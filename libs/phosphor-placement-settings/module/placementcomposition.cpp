@@ -56,6 +56,7 @@
 #include "shaderpreview/shaderpreviewcontroller.h"
 #include "stores/profilestore.h"
 #include "stores/shaderpresetbridge.h"
+#include "utils/placementipcclient.h"
 #include "utils/registryshaderpreviewbackend.h"
 #include "utils/screenhelper.h"
 
@@ -203,12 +204,14 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
 
     m_pages = std::make_unique<PageRegistry>();
     m_staging = std::make_unique<StagingService>();
-    m_service = std::make_unique<PlacementServiceWatcher>();
-    m_screenHelper = std::make_unique<ScreenHelper>(m_settings.get());
+    m_ipc = std::make_unique<PlacementIpcClient>();
+    m_service = std::make_unique<PlacementServiceWatcher>(m_ipc.get());
+    m_screenHelper = std::make_unique<ScreenHelper>(m_settings.get(), nullptr, m_ipc.get());
     m_settingsValues = std::make_unique<SettingsValueSource>(*m_settings);
 
     build();
     buildPages();
+    m_ipc->start();
     registerInto(context);
 }
 
@@ -216,6 +219,10 @@ PlacementComposition::~PlacementComposition()
 {
     // The lambdas go first, so nothing below runs one.
     m_context.reset();
+    // Stop the shared IPC connection before tearing down consumers.
+    if (m_ipc) {
+        m_ipc->stop();
+    }
     // The label lookups of the rule controller read the catalog, the scope,
     // the registries and the rest. Remove them while all of that is alive.
     if (m_rulesPage != nullptr) {
@@ -241,6 +248,7 @@ void PlacementComposition::detachFrom(QObject* application)
                           qObjectOf(m_settings),
                           qObjectOf(m_pages),
                           qObjectOf(m_staging),
+                          qObjectOf(m_ipc),
                           qObjectOf(m_service),
                           qObjectOf(m_screenHelper),
                           qObjectOf(m_settingsValues),
@@ -366,9 +374,9 @@ void PlacementComposition::build()
     m_session->connectSettingsEdits();
 
     // The layouts, desktops and activities that several pages name.
-    m_catalog = new SettingsCatalog(*m_layoutStore, parts);
+    m_catalog = new SettingsCatalog(*m_layoutStore, parts, m_ipc.get());
     m_services.catalog = m_catalog;
-    m_catalog->subscribeToDaemon(failedSubscriptions);
+    m_catalog->subscribeToDaemon();
     m_workspaces = new NamedWorkspaces(
         settings,
         [this] {
@@ -409,12 +417,12 @@ void PlacementComposition::build()
         [this] {
             return m_service->isRunning();
         },
-        parts);
+        parts, m_ipc.get());
     connect(m_screenAssignments, &ScreenAssignments::edited, ctx, [this] {
         m_session->setNeedsSave(true);
     });
     connect(m_catalog, &SettingsCatalog::activitiesChanged, m_screenAssignments, &ScreenAssignments::scheduleRefresh);
-    m_screenAssignments->subscribeToDaemon(failedSubscriptions);
+    m_screenAssignments->subscribeToDaemon();
     connect(m_service.get(), &PlacementServiceWatcher::runningChanged, m_screenAssignments,
             &ScreenAssignments::daemonRunningChanged);
     // A per-monitor override can move the strip direction of a screen.
@@ -555,6 +563,7 @@ void PlacementComposition::build()
                              .animations = *m_animationsPage,
                              .overlayShaders = *m_overlayShaderRegistry,
                              .surfaceShaders = *m_surfaceShaderRegistry,
+                             .ipc = m_ipc.get(),
                          });
 
     // The live preview of an overlay shader, and the overlays controller.
@@ -579,17 +588,15 @@ void PlacementComposition::build()
     connect(m_session.get(), &SettingsSession::layoutOperationFailed, m_layoutLibrary,
             &LayoutLibrary::layoutOperationFailed);
 
-    // The service came up: it read the current config, so reload what comes
-    // from it. Each refresh announces only what changed.
+    // The service came up: reload layout store metadata from it. The IPC
+    // consumers (SettingsCatalog, ScreenHelper, ScreenAssignments) refresh on
+    // PlacementIpcClient::ready and ScreenAssignments::daemonRunningChanged.
     connect(m_service.get(), &PlacementServiceWatcher::runningChanged, ctx, [this] {
         if (!m_service->isRunning()) {
             return;
         }
         m_layoutStore->scheduleLoad();
         m_layoutStore->refreshPrimaryScreenScale();
-        m_catalog->refreshAfterDaemonStart();
-        m_screenHelper->refreshScreens();
-        m_screenAssignments->scheduleRefresh();
     });
 
     // The screens. Wired before the first refresh, so its screensChanged
@@ -616,9 +623,6 @@ void PlacementComposition::build()
         }
         m_session->setNeedsSave(true);
     });
-    m_screenHelper->refreshScreens();
-    // One blocking read, so the first tiles of the pages show the states.
-    m_screenAssignments->seed();
 
     if (!failedSubscriptions.isEmpty()) {
         qCWarning(lcPlacementModule) << failedSubscriptions.size()
@@ -628,8 +632,6 @@ void PlacementComposition::build()
     }
 
     m_layoutStore->scheduleLoad();
-    m_catalog->refreshDesktops();
-    m_catalog->refreshActivities();
 }
 
 ConfigPage* PlacementComposition::makePage(const QString& localId, const QList<PhosphorControl::ConfigEntry>& entries,
@@ -664,7 +666,7 @@ void PlacementComposition::buildPages()
 
     // Virtual Screens: staged splits. The session keeps the dirty mark,
     // Reset and Discard.
-    auto* virtualScreens = new VirtualScreenStaging(parts);
+    auto* virtualScreens = new VirtualScreenStaging(&settings, parts);
     m_services.virtualScreens = virtualScreens;
     connect(virtualScreens, &VirtualScreenStaging::edited, ctx, [this] {
         m_session->setNeedsSave(true);
@@ -935,12 +937,7 @@ void PlacementComposition::buildPages()
         [this] {
             return m_service->isRunning();
         },
-        parts);
-    QStringList failedSubscriptions;
-    runningWindows->subscribeToDaemon(failedSubscriptions);
-    if (!failedSubscriptions.isEmpty()) {
-        qCWarning(lcPlacementModule) << "D-Bus subscriptions failed:" << failedSubscriptions.join(QStringLiteral(", "));
-    }
+        parts, m_ipc.get());
     m_rulesPage->setParts({{QStringLiteral("catalog"), part(m_catalog)},
                            {QStringLiteral("scope"), part(m_monitorScope)},
                            {QStringLiteral("assignments"), part(m_screenAssignments)},

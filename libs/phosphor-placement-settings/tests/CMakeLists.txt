@@ -267,6 +267,11 @@ phosphor_placement_settings_add_test(test_placement_settings_benchmark.cpp)
 set_property(TEST test_placement_settings_benchmark APPEND PROPERTY LABELS "benchmark")
 phosphor_placement_settings_add_test(test_screen_states_cache.cpp)
 phosphor_placement_settings_add_test(utils/test_modifier_utils.cpp)
+phosphor_placement_settings_add_test(utils/test_placement_ipc_consumers.cpp)
+target_sources(test_placement_ipc_consumers PRIVATE
+    ../module/placementservicewatcher.cpp
+    ../module/placementservicewatcher.h)
+target_include_directories(test_placement_ipc_consumers PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../module)
 # The same checks against a host without dynamic workspaces.
 phosphor_placement_settings_add_test(test_page_owned_config_keys.cpp NAME test_page_owned_config_keys_no_workspaces
     NO_WORKSPACES)

@@ -4,32 +4,38 @@
 #pragma once
 
 #include <QObject>
-
-class QDBusServiceWatcher;
+#include <QPointer>
+#include <QtTypes>
 
 namespace PhosphorPlacementSettings {
 
-/// Whether the placement service (PhosphorProtocol::Service::Name) is on the
-/// session bus. The parts that ask the service for live data read it, and the
-/// module reloads that data each time the service comes up.
+class PlacementIpcClient;
+
+/// Whether the placement host is reachable on the shared IPC socket and
+/// reports running == true in placement.status(). The parts that ask the host
+/// for live data read it, and the module reloads that data each time the host
+/// comes up.
 class PlacementServiceWatcher : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit PlacementServiceWatcher(QObject* parent = nullptr);
+    explicit PlacementServiceWatcher(PlacementIpcClient* ipc = nullptr, QObject* parent = nullptr);
     ~PlacementServiceWatcher() override;
 
-    bool isRunning() const;
+    [[nodiscard]] bool isRunning() const;
 
 Q_SIGNALS:
     /// isRunning() changed.
     void runningChanged();
 
 private:
+    void probeStatus();
     void setRunning(bool running);
 
-    QDBusServiceWatcher* m_watcher = nullptr;
+    QPointer<PlacementIpcClient> m_ipc;
+    int m_statusSub = 0;
+    quint64 m_statusGen = 0;
     bool m_running = false;
 };
 

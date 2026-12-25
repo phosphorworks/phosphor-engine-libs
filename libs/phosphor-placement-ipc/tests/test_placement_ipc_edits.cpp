@@ -44,7 +44,8 @@ private Q_SLOTS:
         allowed.sort();
         QCOMPARE(allowed,
                  QStringList({QStringLiteral("assignments.list"), QStringLiteral("assignments.resolve"),
-                              QStringLiteral("assignments.slots"), QStringLiteral("rules.status")}));
+                              QStringLiteral("assignments.slots"), QStringLiteral("assignments.states"),
+                              QStringLiteral("rules.status")}));
         m_host->setSessionLocked(true);
         const QString code = QStringLiteral("SESSION_LOCKED");
         const QJsonArray noChanges{QJsonValue(QJsonArray())};
@@ -949,6 +950,90 @@ private Q_SLOTS:
         }
         rule.insert(QStringLiteral("managed"), false);
         QCOMPARE(faultOf(rules("save", {rule})), QStringLiteral("INVALID_ARG rule managed"));
+    }
+
+    void states()
+    {
+        const QString layoutId = addLayout();
+        const QString tplId = addTemplate();
+        const QString currentAct = m_activities->currentActivity();
+        // Save a multi-slot assignment on screen A (desktop 1, current activity, exact context)
+        // with snapping, tiling and scrolling.
+        PhosphorZones::AssignmentEntry multi;
+        multi.mode = EngineMode::Autotile;
+        multi.snappingLayout = layoutId;
+        multi.tilingAlgorithm = QStringLiteral("bsp");
+        multi.scrollingTemplateLayout = tplId;
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, currentAct, multi);
+
+        // Apply a session-only assignment on screen B (must NOT flip saved *Explicit flags).
+        const IpcReply sessionReply = applyChanges({QJsonObject{{QStringLiteral("screen"), kScreenB},
+                                                                {QStringLiteral("desktop"), 1},
+                                                                {QStringLiteral("activity"), currentAct},
+                                                                {kMode, kSnapping},
+                                                                {kLayout, QStringLiteral("none")}}},
+                                                   /*sessionOnly=*/true);
+        QCOMPARE(faultOf(sessionReply), kNoFault);
+
+        const IpcReply reply = assignments("states");
+        QCOMPARE(faultOf(reply), kNoFault);
+        const QList<ScreenStateInfo> states = listFromJson<ScreenStateInfo>(reply.result.toArray());
+        QCOMPARE(states.size(), 2);
+
+        const auto findState = [&states](const QString& screen) -> const ScreenStateInfo* {
+            for (const ScreenStateInfo& entry : states) {
+                if (entry.screen == screen) {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        };
+
+        const ScreenStateInfo* const stateA = findState(kScreenA);
+        QVERIFY(stateA);
+        QCOMPARE(stateA->desktop, 1);
+        QCOMPARE(stateA->activity, currentAct);
+        QCOMPARE(stateA->mode, kTiling);
+        QCOMPARE(stateA->layoutId, layoutId);
+        QCOMPARE(stateA->snappingLayoutId, layoutId);
+        QVERIFY(stateA->layoutIdExplicit);
+        QCOMPARE(stateA->algorithmId, QStringLiteral("bsp"));
+        QVERIFY(stateA->algorithmIdExplicit);
+        QCOMPARE(stateA->scrollingTemplateId, tplId);
+        QVERIFY(stateA->scrollingTemplateExplicit);
+        QVERIFY(stateA->activeScrollingTemplateId.isEmpty());
+
+        const ScreenStateInfo* const stateB = findState(kScreenB);
+        QVERIFY(stateB);
+        QCOMPARE(stateB->desktop, 1);
+        QCOMPARE(stateB->activity, currentAct);
+        QCOMPARE(stateB->mode, kSnapping);
+        QVERIFY(stateB->layoutId.isEmpty());
+        QCOMPARE(stateB->snappingLayoutId, QStringLiteral("none"));
+        // Session assignment is not a saved exact context entry.
+        QVERIFY(!stateB->layoutIdExplicit);
+        QVERIFY(!stateB->algorithmIdExplicit);
+        QVERIFY(!stateB->scrollingTemplateExplicit);
+        QCOMPARE(stateB->algorithmId, m_runtime->layoutManager()->tilingAlgorithmForScreen(kScreenB, 1, currentAct));
+        // No tiling engine runs on snapping screen B, so tiledWindowCount is absent.
+        QVERIFY(!stateB->tiledWindowCount.has_value());
+
+        // On an unassigned context (desktop 2 on screen B), snappingLayoutId stays empty
+        // rather than turning into "none".
+        m_desktops->setCurrentDesktop(QStringLiteral("desktop-2"));
+        const QList<ScreenStateInfo> desktop2States =
+            listFromJson<ScreenStateInfo>(assignments("states").result.toArray());
+        const ScreenStateInfo* stateB2 = nullptr;
+        for (const ScreenStateInfo& entry : desktop2States) {
+            if (entry.screen == kScreenB) {
+                stateB2 = &entry;
+                break;
+            }
+        }
+        QVERIFY(stateB2);
+        QCOMPARE(stateB2->desktop, 2);
+        QVERIFY(stateB2->snappingLayoutId.isEmpty());
+        QVERIFY(!stateB2->layoutIdExplicit);
     }
 
 private:

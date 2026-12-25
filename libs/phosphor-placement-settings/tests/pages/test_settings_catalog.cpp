@@ -5,28 +5,31 @@
  * @file test_settings_catalog.cpp
  * @brief SettingsCatalog owns the virtual desktops and the activities.
  *
- * The replies of the daemon become state through two plain functions, so the
- * first cases pin them with hand-made replies: a failed or empty reply gives
- * the fallback of its half, and the count says whether it came from the
- * daemon. The last cases drive the catalog over a real LayoutStore and the
- * private session bus of the test, where no daemon answers.
+ * The IPC replies of the placement host become state through two plain
+ * functions, so the first cases pin them with hand-made replies: a failed or
+ * malformed reply gives the fallback of its half, and the count says whether
+ * it came from the host. The remaining cases drive the catalog over a real
+ * LayoutStore.
  */
 
-#include <QDBusMessage>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
 
-#include "placementsettingsnamespace.h"
 #include "helpers/IsolatedConfigGuard.h"
 #include "pages/settingscatalog.h"
+#include "placementsettingsnamespace.h"
 #include "services/layoutstore.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
+#include <PhosphorIpc/IpcClient.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
-#include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorPlacementIpc/PlacementTypes.h>
 #include <PhosphorRules/RuleStore.h>
+#include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
 
@@ -35,25 +38,19 @@ using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
 
 namespace {
 
-QDBusMessage call()
+PhosphorIpc::IpcReply okReply(const QJsonValue& value)
 {
-    return QDBusMessage::createMethodCall(QStringLiteral("org.example"), QStringLiteral("/"),
-                                          QStringLiteral("org.example.Iface"), QStringLiteral("method"));
+    PhosphorIpc::IpcReply r;
+    r.result = value;
+    return r;
 }
 
-QDBusMessage reply(const QVariant& value)
+PhosphorIpc::IpcReply errorReply(const QString& code = QStringLiteral("NOT_CONNECTED"))
 {
-    return call().createReply(value);
-}
-
-QDBusMessage emptyReply()
-{
-    return call().createReply();
-}
-
-QDBusMessage error()
-{
-    return call().createErrorReply(QStringLiteral("org.example.Error"), QStringLiteral("no daemon"));
+    PhosphorIpc::IpcReply r;
+    r.errorCode = code;
+    r.errorMessage = QStringLiteral("no host");
+    return r;
 }
 
 struct Store
@@ -78,87 +75,92 @@ class TestSettingsCatalog : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void desktops_bothReplies()
+    void desktops_validIpcReply()
     {
+        const QList<PhosphorPlacementIpc::DesktopInfo> list{
+            {.number = 1, .id = QStringLiteral("d1"), .name = QStringLiteral("A"), .current = {}},
+            {.number = 2, .id = QStringLiteral("d2"), .name = QStringLiteral("B"), .current = {}},
+            {.number = 3, .id = QStringLiteral("d3"), .name = QStringLiteral("C"), .current = {}},
+        };
         bool ok = false;
-        const DesktopState state =
-            desktopStateFromReplies(reply(3), reply(QStringList{QStringLiteral("A"), QStringLiteral("B")}), &ok);
+        QStringList ids;
+        const DesktopState state = desktopStateFromIpc(okReply(PhosphorPlacementIpc::listToJson(list)), &ok, &ids);
         QVERIFY(ok);
         QCOMPARE(state.count, 3);
         QVERIFY(state.countFromDaemon);
-        QCOMPARE(state.names, (QStringList{QStringLiteral("A"), QStringLiteral("B")}));
+        QCOMPARE(state.names, (QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")}));
+        QCOMPARE(ids, (QStringList{QStringLiteral("d1"), QStringLiteral("d2"), QStringLiteral("d3")}));
     }
 
-    /// A failed count falls back to one desktop, which is a display value
-    /// only: countFromDaemon is false.
-    void desktops_failedCountIsAFallback()
+    /// A failed or malformed reply falls back to one desktop, which is a
+    /// display value only: countFromDaemon is false.
+    void desktops_failedReplyIsAFallback()
     {
         bool ok = true;
-        DesktopState state = desktopStateFromReplies(error(), reply(QStringList{QStringLiteral("A")}), &ok);
+        QStringList ids;
+        DesktopState state = desktopStateFromIpc(errorReply(), &ok, &ids);
         QVERIFY(!ok);
         QCOMPARE(state.count, 1);
         QVERIFY(!state.countFromDaemon);
-        QCOMPARE(state.names, QStringList{QStringLiteral("A")});
+        QVERIFY(state.names.isEmpty());
+        QVERIFY(ids.isEmpty());
 
-        // A successful reply that carries nothing is no answer either.
-        state = desktopStateFromReplies(emptyReply(), reply(QStringList()), &ok);
+        state = desktopStateFromIpc(okReply(QJsonObject{}), &ok, &ids);
+        QVERIFY(!ok);
+        QVERIFY(!state.countFromDaemon);
+
+        state = desktopStateFromIpc(okReply(QJsonArray{}), &ok, &ids);
         QVERIFY(!ok);
         QVERIFY(!state.countFromDaemon);
     }
 
-    /// A good count with failed names keeps the count from the daemon, but
-    /// the refresh as a whole did not succeed.
-    void desktops_failedNamesFailTheRefresh()
+    void desktops_withoutStableIdsLeavesIdsEmpty()
     {
-        bool ok = true;
-        const DesktopState state = desktopStateFromReplies(reply(4), error(), &ok);
-        QVERIFY(!ok);
-        QCOMPARE(state.count, 4);
+        const QList<PhosphorPlacementIpc::DesktopInfo> list{
+            {.number = 1, .id = {}, .name = QStringLiteral("Main"), .current = {}},
+        };
+        bool ok = false;
+        QStringList ids{QStringLiteral("stale")};
+        const DesktopState state = desktopStateFromIpc(okReply(PhosphorPlacementIpc::listToJson(list)), &ok, &ids);
+        QVERIFY(ok);
+        QCOMPARE(state.count, 1);
         QVERIFY(state.countFromDaemon);
-        QVERIFY(state.names.isEmpty());
+        QVERIFY(ids.isEmpty());
     }
 
-    void activities_allReplies()
+    void activities_validIpcReply()
     {
-        const QString info = QStringLiteral(R"([{"id":"a1","name":"Work"},{"id":"a2","name":"Home"}])");
-        const ActivityState state = activityStateFromReplies(reply(true), reply(info), reply(QStringLiteral("a2")));
+        PhosphorPlacementIpc::ActivityList list;
+        list.available = true;
+        list.current = QStringLiteral("a2");
+        list.activities = {
+            {.id = QStringLiteral("a1"), .name = QStringLiteral("Work"), .icon = QStringLiteral("work")},
+            {.id = QStringLiteral("a2"), .name = QStringLiteral("Home"), .icon = QStringLiteral("home")},
+        };
+        const ActivityState state = activityStateFromIpc(okReply(list.toJson()));
         QVERIFY(state.available);
         QCOMPARE(state.activities.size(), 2);
         QCOMPARE(state.activities.at(0).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("a1"));
+        QCOMPARE(state.activities.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Work"));
         QCOMPARE(state.current, QStringLiteral("a2"));
     }
 
-    /// An error on the availability counts as "not available", and nothing
-    /// else is read then.
-    void activities_failedAvailabilityClearsAll()
+    /// An error, malformed payload, or available == false clears all activities.
+    void activities_failedOrUnavailableClearsAll()
     {
-        const QString info = QStringLiteral(R"([{"id":"a1"}])");
-        ActivityState state = activityStateFromReplies(error(), reply(info), reply(QStringLiteral("a1")));
-        QCOMPARE(state, ActivityState());
-        state = activityStateFromReplies(reply(false), reply(info), reply(QStringLiteral("a1")));
-        QCOMPARE(state, ActivityState());
-    }
+        QCOMPARE(activityStateFromIpc(errorReply()), ActivityState());
+        QCOMPARE(activityStateFromIpc(okReply(QJsonArray{})), ActivityState());
+        QCOMPARE(activityStateFromIpc(okReply(QJsonObject{})), ActivityState());
 
-    /// A failed list or current id clears that part only.
-    void activities_failedPartsClear()
-    {
-        const QString info = QStringLiteral(R"([{"id":"a1"}])");
-        ActivityState state = activityStateFromReplies(reply(true), error(), reply(QStringLiteral("a1")));
-        QVERIFY(state.available);
-        QVERIFY(state.activities.isEmpty());
-        QCOMPARE(state.current, QStringLiteral("a1"));
-
-        state = activityStateFromReplies(reply(true), reply(info), emptyReply());
-        QCOMPARE(state.activities.size(), 1);
-        QVERIFY(state.current.isEmpty());
-
-        // A payload that is not an array clears the list.
-        state = activityStateFromReplies(reply(true), reply(QStringLiteral("{}")), reply(QStringLiteral("a1")));
-        QVERIFY(state.activities.isEmpty());
+        PhosphorPlacementIpc::ActivityList unavailable;
+        unavailable.available = false;
+        unavailable.current = QStringLiteral("a1");
+        unavailable.activities = {{.id = QStringLiteral("a1"), .name = QStringLiteral("Work"), .icon = {}}};
+        QCOMPARE(activityStateFromIpc(okReply(unavailable.toJson())), ActivityState());
     }
 
     /// Before the first read, the catalog shows one desktop that did not come
-    /// from the daemon, and no activities. The layouts are the store's.
+    /// from the host, and no activities. The layouts are the store's.
     void catalog_startsWithTheFallback()
     {
         IsolatedConfigGuard guard;
@@ -177,19 +179,6 @@ private Q_SLOTS:
         QCOMPARE(layoutsChanged.count(), 1);
     }
 
-    /// A daemon desktop signal reads the desktops again and announces the
-    /// change. With no daemon on the bus, the count is the fallback of 1.
-    void catalog_desktopSignalAnnouncesTheChange()
-    {
-        IsolatedConfigGuard guard;
-        Store s;
-        SettingsCatalog catalog(s.store);
-        QSignalSpy changed(&catalog, &SettingsCatalog::virtualDesktopsChanged);
-        QVERIFY(QMetaObject::invokeMethod(&catalog, "onDaemonDesktopsChanged"));
-        QCOMPARE(changed.count(), 1);
-        QCOMPARE(catalog.virtualDesktopCount(), 1);
-    }
-
     /// The first ids renumber nothing. Ids that show a desktop removed
     /// announce the map from the old numbers to the new ones, by id. The same
     /// ids again, a desktop appended at the end and an empty list announce nothing.
@@ -206,39 +195,26 @@ private Q_SLOTS:
             }
             return out;
         };
-        const auto adopt = [&catalog](const QStringList& list) {
-            return QMetaObject::invokeMethod(&catalog, "onDaemonDesktopIdsChanged", Q_ARG(QStringList, list));
-        };
 
-        QVERIFY(adopt(ids({"a", "b", "c"})));
+        catalog.adoptDesktopIds(ids({"a", "b", "c"}));
         QCOMPARE(renumbered.count(), 0);
         QCOMPARE(catalog.virtualDesktopIds(), ids({"a", "b", "c"}));
 
-        QVERIFY(adopt(ids({"a", "c"})));
+        catalog.adoptDesktopIds(ids({"a", "c"}));
         QCOMPARE(renumbered.count(), 1);
         const auto remap = renumbered.takeFirst().first().value<PhosphorEngine::DesktopRemap>();
         QCOMPARE(remap.map(1), 1);
         QCOMPARE(remap.map(2), 0);
         QCOMPARE(remap.map(3), 2);
 
-        QVERIFY(adopt(ids({"a", "c"})));
-        QVERIFY(adopt(ids({"a", "c", "d"})));
-        QVERIFY(adopt(QStringList()));
+        catalog.adoptDesktopIds(ids({"a", "c"}));
+        catalog.adoptDesktopIds(ids({"a", "c", "d"}));
+        catalog.adoptDesktopIds(QStringList());
         QCOMPARE(renumbered.count(), 0);
         QCOMPARE(catalog.virtualDesktopIds(), ids({"a", "c", "d"}));
     }
 
-    void catalog_activitySignalAnnouncesTheChange()
-    {
-        IsolatedConfigGuard guard;
-        Store s;
-        SettingsCatalog catalog(s.store);
-        QSignalSpy changed(&catalog, &SettingsCatalog::activitiesChanged);
-        QVERIFY(QMetaObject::invokeMethod(&catalog, "onDaemonActivitiesChanged"));
-        QCOMPARE(changed.count(), 1);
-    }
-
-    /// After a daemon start, an unchanged state announces nothing.
+    /// After a host start with no IPC client, an unchanged state announces nothing.
     void catalog_daemonStartAnnouncesOnlyAChange()
     {
         IsolatedConfigGuard guard;

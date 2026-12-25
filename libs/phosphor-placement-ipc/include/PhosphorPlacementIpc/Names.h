@@ -26,7 +26,7 @@ inline constexpr QLatin1StringView SocketRole("phosphor-placement");
 /// The version of the functions and events. A break raises the major number,
 /// and a new function or field raises the minor number.
 inline constexpr int ApiMajor = 1;
-inline constexpr int ApiMinor = 0;
+inline constexpr int ApiMinor = 1;
 
 /// The longest request line of the bridge, with a picture of a window or the list of
 /// all windows in it. IpcPlacementTransport and the host set it.

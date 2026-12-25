@@ -27,6 +27,7 @@ public:
     explicit AssignmentsTarget(PhosphorEngineRuntime::EngineRuntime* runtime);
 
     Q_INVOKABLE QJsonArray list();
+    Q_INVOKABLE QJsonArray states();
     Q_INVOKABLE QJsonObject resolve(const QString& screen = {}, int desktop = 0, const QString& activity = {});
     Q_INVOKABLE QJsonObject apply(const QJsonArray& changes, bool sessionOnly = false);
     Q_INVOKABLE QJsonObject slots();

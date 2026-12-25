@@ -275,6 +275,60 @@ QJsonArray AssignmentsTarget::list()
     return listToJson(assignments());
 }
 
+QJsonArray AssignmentsTarget::states()
+{
+    refreshAssignments();
+    if (!engine() || !engine()->layoutService()) {
+        return {};
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(engine()->layoutService()->getScreenStates().toUtf8());
+    if (!doc.isArray()) {
+        return {};
+    }
+    const QJsonArray raw = doc.array();
+    QList<ScreenStateInfo> result;
+    result.reserve(raw.size());
+    for (const QJsonValue& value : raw) {
+        if (!value.isObject()) {
+            continue;
+        }
+        const QJsonObject obj = value.toObject();
+        ScreenStateInfo info;
+        info.screen = obj.value(QLatin1StringView("screenId")).toString();
+        if (info.screen.isEmpty()) {
+            continue;
+        }
+        info.desktop = obj.value(QLatin1StringView("virtualDesktop")).toInt();
+        info.activity = obj.value(QLatin1StringView("activity")).toString();
+        const int rawMode = obj.value(QLatin1StringView("mode")).toInt();
+        if (rawMode == static_cast<int>(AssignmentEntry::Autotile)) {
+            info.mode = modeName(AssignmentEntry::Autotile);
+        } else if (rawMode == static_cast<int>(AssignmentEntry::Scrolling)) {
+            info.mode = modeName(AssignmentEntry::Scrolling);
+        } else {
+            info.mode = modeName(AssignmentEntry::Snapping);
+        }
+        info.layoutsAvailable = obj.value(QLatin1StringView("layoutsAvailable")).toBool();
+        info.layoutId = obj.value(QLatin1StringView("layoutId")).toString();
+        info.layoutName = obj.value(QLatin1StringView("layoutName")).toString();
+        info.snappingLayoutId = obj.value(QLatin1StringView("snappingLayoutId")).toString();
+        info.layoutIdExplicit = obj.value(QLatin1StringView("layoutIdExplicit")).toBool();
+        info.algorithmId = obj.value(QLatin1StringView("algorithmId")).toString();
+        info.algorithmName = obj.value(QLatin1StringView("algorithmName")).toString();
+        info.algorithmIdExplicit = obj.value(QLatin1StringView("algorithmIdExplicit")).toBool();
+        info.scrollingTemplateId = obj.value(QLatin1StringView("scrollingTemplateId")).toString();
+        info.scrollingTemplateName = obj.value(QLatin1StringView("scrollingTemplateName")).toString();
+        info.scrollingTemplateExplicit = obj.value(QLatin1StringView("scrollingTemplateExplicit")).toBool();
+        info.activeScrollingTemplateId = obj.value(QLatin1StringView("activeScrollingTemplateId")).toString();
+        const QJsonValue count = obj.value(QLatin1StringView("tiledWindowCount"));
+        if (count.isDouble()) {
+            info.tiledWindowCount = count.toInt();
+        }
+        result.append(std::move(info));
+    }
+    return listToJson(result);
+}
+
 QJsonObject AssignmentsTarget::resolve(const QString& screen, int desktop, const QString& activity)
 {
     refreshAssignments();
@@ -446,6 +500,29 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                                      "the default one."),
                                field("template", "The same for a screen that scrolls."),
                                field("source", "`saved`, or `session` until the host stops.")}}},
+        {.name = QStringLiteral("states"),
+         .lockClass = IpcLockClass::Allowed,
+         .description = QStringLiteral("The live assignment state of each effective screen on its active desktop."),
+         .result =
+             {.description = QStringLiteral("One ScreenStateInfo entry for each effective screen."),
+              .fields = {field("screen", "The ID of the screen."),
+                         field("desktop", "The active desktop of the screen, or 0 without a desktop manager."),
+                         field("activity", "The active activity ID, or empty without activities."),
+                         field("mode", "`snapping`, `tiling` or `scrolling`."),
+                         field("layoutsAvailable", "Whether layouts are available on the screen."),
+                         field("layoutId", "The resolved snapping layout ID, or empty."),
+                         field("layoutName", "The display name of `layoutId`, or empty."),
+                         field("snappingLayoutId", "The raw cascade snapping layout ID (`none`, ID, or empty)."),
+                         field("layoutIdExplicit", "Whether the saved exact context pins the snapping layout."),
+                         field("algorithmId", "The resolved tiling algorithm ID (`none`, ID, or empty)."),
+                         field("algorithmName", "The display name of `algorithmId`, or empty."),
+                         field("algorithmIdExplicit", "Whether the saved exact context pins the algorithm."),
+                         field("scrollingTemplateId", "The raw cascade scrolling template ID (`none`, ID, or empty)."),
+                         field("scrollingTemplateName", "The display name of `scrollingTemplateId`, or empty."),
+                         field("scrollingTemplateExplicit", "Whether the saved exact context pins the template."),
+                         field("activeScrollingTemplateId", "The resolved scrolling template ID in use, or empty."),
+                         field("tiledWindowCount",
+                               "The live tiled window count. Missing when no tiling engine runs on the screen.")}}},
         {.name = QStringLiteral("resolve"),
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("What places the windows of a screen."),

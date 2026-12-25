@@ -7,9 +7,11 @@
 
 #include <PhosphorScreens/ScreenInfo.h>
 #include <PhosphorZones/AssignmentEntry.h>
+
+#include <QJsonArray>
 #include <QList>
 #include <QString>
-#include <QVariantList>
+
 #include <functional>
 
 class QObject;
@@ -20,22 +22,23 @@ class ISettings;
 
 namespace PhosphorPlacementSettings {
 
-/**
- * @brief Fetch the list of connected screens via D-Bus (daemon) with Qt fallback
- *
- * Each PhosphorScreens::ScreenInfo contains connector name, primary flag,
- * manufacturer, model, resolution, and the stable EDID-based screenId from the
- * daemon. It speaks the placement service's D-Bus protocol. The generic
- * ScreenInfo POD itself lives in phosphor-screens.
- *
- * @param daemonUnavailable  Optional out-pointer. When non-null, set to true
- *                           if the daemon path failed (empty getScreens reply
- *                           or every per-screen getScreenInfo() probe errored)
- *                           and the Qt-fallback branch ran. Settings UIs can
- *                           use this to render a degraded-fallback banner
- *                           without re-doing the D-Bus probing.
- */
-QList<PhosphorScreens::ScreenInfo> fetchScreens(bool* daemonUnavailable = nullptr);
+class PlacementIpcClient;
+
+/// Fallback screen list built from QGuiApplication::screens() when the
+/// placement host is unavailable or returns no screens.
+[[nodiscard]] QList<PhosphorScreens::ScreenInfo> qtFallbackScreens();
+
+/// Converts a screens.list() IPC JSON array (monitors with optional virtual
+/// parts) into effective PhosphorScreens::ScreenInfo entries.
+[[nodiscard]] QList<PhosphorScreens::ScreenInfo> screensFromIpc(const QJsonArray& array);
+
+/// Fetches the connected screens asynchronously via screens.list() on @p ipc,
+/// falling back to qtFallbackScreens() with daemonUnavailable == true on error
+/// or empty result. Skips @p callback if @p context is non-null and destroyed
+/// before the reply arrives.
+void fetchScreensAsync(
+    PlacementIpcClient* ipc, const QObject* context,
+    std::function<void(QList<PhosphorScreens::ScreenInfo> screens, bool daemonUnavailable)> callback);
 
 /**
  * @brief Check whether a given monitor is disabled in settings for the given mode
@@ -61,15 +64,5 @@ bool isMonitorDisabledFor(const ISettings* settings, PhosphorZones::AssignmentEn
  */
 bool setMonitorDisabledFor(ISettings* settings, PhosphorZones::AssignmentEntry::Mode mode, const QString& screenName,
                            bool disabled, const std::function<void()>& onChanged);
-
-/**
- * @brief Connect D-Bus screen change signals to a receiver's refreshScreens() slot.
- *
- * Call this in KCM constructors that need screen change tracking. Returns
- * true if BOTH subscriptions succeeded; on partial failure the receiver
- * may miss screenAdded/screenRemoved broadcasts. The receiver MUST have a
- * `refreshScreens()` slot declared in its meta-object (Q_SLOTS).
- */
-bool connectScreenChangeSignals(QObject* receiver);
 
 } // namespace PhosphorPlacementSettings

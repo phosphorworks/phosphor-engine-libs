@@ -9,9 +9,8 @@
  * ScreenAssignments owns the screen states and stages the assignments of the
  * page. The shaping of the strip preview and the desktop check are plain
  * functions, pinned first. The part itself is driven over a real catalog and
- * staging service on the test's private bus, where no daemon answers. The
- * last cases check that the page QML reads its parts and no longer reads
- * settingsController.
+ * staging service with no IPC host attached. The last cases check that the
+ * page QML reads its parts and no longer reads settingsController.
  */
 
 #include <QFile>
@@ -224,15 +223,10 @@ private Q_SLOTS:
         f.part.stageEntry(screen, 1, QString(), 1, QString(), QStringLiteral("autotile:bsp"));
         f.part.stageEntry(screen, 3, QString(), 0, QStringLiteral("layout-3"), QString());
         f.part.stageEntry(screen, 0, QString(), 2, QString(), QString());
-        QVERIFY(QMetaObject::invokeMethod(
-            &f.catalog, "onDaemonDesktopIdsChanged",
-            Q_ARG(QStringList,
-                  (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}))));
+        f.catalog.adoptDesktopIds({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")});
         QSignalSpy stagingChanged(&f.part, &ScreenAssignments::stagingChanged);
 
-        QVERIFY(QMetaObject::invokeMethod(
-            &f.catalog, "onDaemonDesktopIdsChanged",
-            Q_ARG(QStringList, (QStringList{QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}))));
+        f.catalog.adoptDesktopIds({QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")});
 
         QCOMPARE(stagingChanged.count(), 1);
         QVariantMap staged = f.part.stagedAssignment(screen, 2, QString());
@@ -252,13 +246,10 @@ private Q_SLOTS:
         const QString screen = QStringLiteral("DP-1");
         f.part.stageEntry(screen, 1, QString(), 0, QStringLiteral("layout-1"), QString());
         f.part.stageEntry(screen, 3, QString(), 0, QStringLiteral("layout-3"), QString());
-        QVERIFY(QMetaObject::invokeMethod(
-            &f.catalog, "onDaemonDesktopIdsChanged",
-            Q_ARG(QStringList, (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}))));
+        f.catalog.adoptDesktopIds({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
         QSignalSpy stagingChanged(&f.part, &ScreenAssignments::stagingChanged);
 
-        QVERIFY(QMetaObject::invokeMethod(&f.catalog, "onDaemonDesktopIdsChanged",
-                                          Q_ARG(QStringList, (QStringList{QStringLiteral("a"), QStringLiteral("b")}))));
+        f.catalog.adoptDesktopIds({QStringLiteral("a"), QStringLiteral("b")});
 
         QCOMPARE(stagingChanged.count(), 1);
         QVERIFY(f.part.stagedAssignment(screen, 3, QString()).isEmpty());
@@ -267,7 +258,7 @@ private Q_SLOTS:
     }
 
     /// While the daemon is down a refresh makes no call and the states stay
-    /// as they are. The blocking reads give nothing with no daemon.
+    /// as they are. The non-blocking reads give nothing with no host.
     void refresh_withNoDaemonKeepsTheStates()
     {
         Fixture f;
@@ -282,18 +273,12 @@ private Q_SLOTS:
         QVERIFY(f.part.blueprintProgress(QString()).isEmpty());
     }
 
-    /// The daemon's screen layout signal is announced to the page, and the
-    /// strip axis read is the settings ladder.
-    void part_announcesALayoutChangeAndReadsTheAxis()
+    /// The strip axis read follows the settings ladder.
+    void part_readsTheAxis()
     {
         Fixture f;
         f.running = true;
         QVERIFY(f.part.daemonRunning());
-        QSignalSpy layout(&f.part, &ScreenAssignments::screenLayoutChanged);
-        QVERIFY(QMetaObject::invokeMethod(&f.part, "onDaemonScreenLayoutChanged",
-                                          Q_ARG(QString, QStringLiteral("DP-1")), Q_ARG(QString, QString()),
-                                          Q_ARG(int, 1)));
-        QCOMPARE(layout.count(), 1);
         f.settings.setScrollingStripAxis(ConfigDefaults::scrollingStripAxisVertical());
         QCOMPARE(f.part.stripVertical(QStringLiteral("DP-1")),
                  stripVerticalForScreen(f.settings, QStringLiteral("DP-1")));

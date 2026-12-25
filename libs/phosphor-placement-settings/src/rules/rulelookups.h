@@ -37,6 +37,7 @@ namespace PhosphorPlacementSettings {
 class AnimationsPageController;
 class MonitorScope;
 class NamedWorkspaces;
+class PlacementIpcClient;
 class RuleController;
 class SettingsCatalog;
 
@@ -99,6 +100,7 @@ struct Sources
     const AnimationsPageController& animations;
     const PhosphorShaders::ShaderRegistry& overlayShaders;
     const PhosphorSurfaceShaders::SurfaceShaderRegistry& surfaceShaders;
+    PlacementIpcClient* ipc = nullptr;
 };
 
 /// Installs every lookup and provider on @p rules, once, and refreshes the
