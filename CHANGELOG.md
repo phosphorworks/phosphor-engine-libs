@@ -37,6 +37,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-zones`: an edit of a rule that is off no longer ends a layout switch for the session. Before, the layout
+  went back to the saved one, and the snapped windows stayed in the old zones.
 - `phosphor-engine-runtime`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that the engine floats does not
   count as a float of the user after a restart. The engine floats a tile when its output goes away, and it keeps such a
   float when the window moves between a screen that tiles and one that scrolls. Before, the saved float made other
