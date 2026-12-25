@@ -2040,7 +2040,8 @@ private:
     // Last TILING-FAMILY window order per (screen, desktop, activity), captured when a screen
     // leaves autotile or scrolling and replayed into either engine's seed (a same-pass flip
     // replays one engine's order into the other); keyed by TilingStateKey so each desktop keeps its own.
-    // Its focus half is m_transitionFocusSeed, declared just below: the same two capture sites write both, and
+    // Its focus half is m_transitionFocusSeed, declared just below: the same two capture sites write both (only
+    // the order when the pinned desktop is not in view), and
     // together they make a same-pass flip reproduce the strip the user saw, not only its column order. The
     // lifetimes deliberately differ — see there.
     QHash<TilingStateKey, QStringList> m_lastEngineOrders;

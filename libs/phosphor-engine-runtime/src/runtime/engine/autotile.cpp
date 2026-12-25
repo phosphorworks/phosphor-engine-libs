@@ -372,12 +372,12 @@ void EngineRuntime::updateEngineScreens()
         // and reads this map with its own key throughout. Gating on the resolved
         // desktop would skip those captures for no reason.
         //
-        // Skipped rather than re-keyed. The pin is dropped the moment the engine
-        // releases the screen, so filing under it would store the order where
-        // the re-entry lookup never looks: a wrong-order bug traded for a
-        // no-order one, on exactly the sticky case.
+        // The order goes to the pinned desktop, which looks for it when it is
+        // shown again. No focus is captured.
         if (const int pinned = m_autotileEngine->stickyPinnedDesktopForScreen(screenId);
             pinned != 0 && pinned != desktop) {
+            m_lastEngineOrders[TilingStateKey{screenId, pinned, activity}] =
+                m_autotileEngine->managedWindowOrder(screenId);
             continue;
         }
         QStringList order = m_autotileEngine->managedWindowOrder(screenId);

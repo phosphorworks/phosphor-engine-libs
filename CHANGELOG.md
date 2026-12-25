@@ -386,6 +386,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `IPlacementEngine::liftFloatInHiddenContext()` does this.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: a screen with only windows that are on all desktops keeps their
   places when it switches to a desktop with another mode. Before, the engine released them there.
+- `phosphor-engine-runtime`: such a screen also keeps the order of its tiles when the desktop in view gets another mode
+  with no switch. Before, the desktop with the tiles got a new order when it was shown again.
 - `phosphor-zones`: a saved assignment that ends a session switch of a whole monitor also sends `layoutAssigned` for
   that switch. Before, the layout shortcuts continued from the old layout on the other desktops of the monitor.
   A batch that leaves a saved assignment out ends the session switch that covers it, as a single clear does.
