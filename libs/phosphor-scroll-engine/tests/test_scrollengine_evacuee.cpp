@@ -259,6 +259,56 @@ private Q_SLOTS:
         }
     }
 
+    // A slot of a signal of the return can park the output again, or drop
+    // the last other window of a context. The return then goes on with no
+    // iterator into the old park.
+    void parkChangesWhileAWindowComesBack_data()
+    {
+        QTest::addColumn<bool>("isParkedAgain");
+        QTest::addColumn<int>("desktop");
+        QTest::newRow("output parked again") << true << 1;
+        QTest::newRow("output parked again, out of view") << true << 2;
+        QTest::newRow("last other window dropped") << false << 1;
+        QTest::newRow("last other window dropped, out of view") << false << 2;
+    }
+
+    void parkChangesWhileAWindowComesBack()
+    {
+        QFETCH(bool, isParkedAgain);
+        QFETCH(int, desktop);
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, desktop);
+        const QString tile = QStringLiteral("app|tile");
+        const QString floater = QStringLiteral("app|floater");
+        engine->windowOpened(tile, kS1, 0, 0);
+        engine->windowOpened(floater, kS1, 0, 0);
+        engine->setWindowFloat(floater, true, kS1);
+        QCoreApplication::processEvents();
+        engine->parkOutput(kS1);
+        engine->pruneStatesForRemovedScreen(kS1);
+        returnOutput(engine);
+
+        int calls = 0;
+        QObject::connect(engine, &ScrollEngine::windowFloatingStateSynced, engine,
+                         [engine, &calls, isParkedAgain, tile] {
+                             if (++calls > 1) {
+                                 return;
+                             }
+                             if (isParkedAgain) {
+                                 engine->parkOutput(kS1);
+                             } else {
+                                 engine->dropParked(tile, kS1, 0, QString());
+                             }
+                         });
+        QVERIFY(engine->readoptParked(floater, kS1, kS1));
+        QCOMPARE(calls, 1);
+        QVERIFY(engine->isWindowFloatingInScroll(floater));
+        // The newest park of the output holds the window.
+        QCOMPARE(engine->hasParked(floater, kS1), isParkedAgain);
+        QVERIFY(!engine->hasParked(tile, kS1));
+    }
+
     // The same for a context out of view when KWin returns the windows: they
     // are seated into that desktop's strip at once, the float floating, since
     // nothing announces them again when the desktop is shown (F1095, live).
