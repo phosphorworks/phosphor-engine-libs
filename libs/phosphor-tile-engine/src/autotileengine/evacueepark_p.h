@@ -30,6 +30,8 @@ struct ParkedTileContext
     QStringList order;
     /// The user's floats; an overflow float is parked as a tile.
     QSet<QString> floating;
+    /// Those of @ref floating that are not the word of the user (AutotileEngine::markEngineFloat).
+    QSet<QString> engineFloats;
     /// Windows not yet re-seated or dropped.
     QSet<QString> pending;
     /// Windows granted their place on a context out of view, by the key they

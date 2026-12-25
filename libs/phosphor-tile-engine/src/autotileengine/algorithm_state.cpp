@@ -630,7 +630,6 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
     m_minFitCaps.removeIf([&onRemovedDesktop](const auto& entry) {
         return onRemovedDesktop(entry.key());
     });
-    m_overflow.dropContexts(onRemovedDesktop);
     int pruned = 0;
     QStringList releasedWindows;
     QSet<QString> releasedScreens;
@@ -646,18 +645,17 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
             // windowsReleased — leaving the daemon's WTS and the effect's float
             // cache holding entries for windows this engine no longer manages.
             //
-            // Both scope flags are false: the SCREEN survives this prune, only
-            // one of its desktop contexts is going away. Draining the
-            // screen-keyed overflow bucket would strip the surviving contexts'
-            // overflow windows of their classification (capturePlacement then
-            // mis-reads them as user floats and they stick floating), and
-            // clearing the screen-keyed seed maps would destroy an in-flight
-            // strict order for the current desktop.
-            releaseScreenStateForTeardown(key, state, releasedWindows, /*drainOverflow=*/false,
+            // The scope flag is false: the SCREEN survives this prune, only one
+            // of its desktop contexts is going away. Clearing the screen-keyed
+            // seed maps would destroy an in-flight strict order for the current
+            // desktop.
+            releaseScreenStateForTeardown(key, state, releasedWindows,
                                           /*clearScreenOrderMaps=*/false);
             releasedScreens.insert(key.screenId);
             ++pruned;
         });
+    // After the captures, which tell a float past the limit by its mark.
+    m_overflow.dropContexts(onRemovedDesktop);
     // Clean up reverse-map entries that reference the pruned desktop BEFORE
     // emitting. Stale entries would pollute backfillWindows() and could
     // incorrectly match if desktop numbers are reused — and the daemon's
@@ -719,7 +717,7 @@ void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
             stashScriptState(other, state);
             // The other desktops of the screen keep their overflow marks and
             // the order that waits for the desktop in view.
-            releaseScreenStateForTeardown(other, state, released, /*drainOverflow=*/false,
+            releaseScreenStateForTeardown(other, state, released,
                                           /*clearScreenOrderMaps=*/false);
         });
     m_states.removeWindowsIf([&isReleased](const QString&, const TilingStateKey& other) {
@@ -792,11 +790,10 @@ void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId
             // unified record (the unplug used to get this via the
             // screens-set sweep), and the per-screen order maps are cleared
             // so a replug within PendingOrderTimeoutMs cannot seed
-            // pre-unplug ghost ids. drainOverflow=false — several contexts
-            // can share a screenId, so overflow drains once per screen
-            // below, after all captures (same shape as the orphaned-VS
-            // loop).
-            releaseScreenStateForTeardown(key, state, releasedWindows, /*drainOverflow=*/false);
+            // pre-unplug ghost ids. Several contexts can share a screenId, so
+            // overflow drains once per screen below, after all captures (same
+            // shape as the orphaned-VS loop).
+            releaseScreenStateForTeardown(key, state, releasedWindows);
             releasedScreens.insert(key.screenId);
             m_userTunedSplitRatio.remove(key);
             m_userTunedMasterCount.remove(key);
@@ -891,9 +888,6 @@ void AutotileEngine::pruneStatesForActivities(const QStringList& validActivities
     m_minFitCaps.removeIf([&valid](const auto& entry) {
         return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
     });
-    m_overflow.dropContexts([&valid](const TilingStateKey& key) {
-        return !key.activity.isEmpty() && !valid.contains(key.activity);
-    });
     int pruned = 0;
     QStringList releasedWindows;
     QSet<QString> releasedScreens;
@@ -907,13 +901,17 @@ void AutotileEngine::pruneStatesForActivities(const QStringList& validActivities
             // Full teardown, for the same reasons as the desktop prune above:
             // record snapshot, min-size cleanup and a windowsReleased so the
             // daemon and effect stop tracking windows this engine has dropped.
-            // Both scope flags false for the same reason too — the screen
+            // The scope flag is false for the same reason too — the screen
             // survives, only this activity's contexts are going away.
-            releaseScreenStateForTeardown(key, state, releasedWindows, /*drainOverflow=*/false,
+            releaseScreenStateForTeardown(key, state, releasedWindows,
                                           /*clearScreenOrderMaps=*/false);
             releasedScreens.insert(key.screenId);
             ++pruned;
         });
+    // After the captures, as in the desktop prune.
+    m_overflow.dropContexts([&valid](const TilingStateKey& key) {
+        return !key.activity.isEmpty() && !valid.contains(key.activity);
+    });
     // Reverse-map cleanup BEFORE the emit, same reason as the desktop prune
     // above: the daemon's windowsReleased handler resolves each window's
     // screen and zone, and a stale mapping to the pruned activity would hand

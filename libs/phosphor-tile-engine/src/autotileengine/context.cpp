@@ -580,6 +580,9 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                             if (rec
                                 && rec->slotFor(engineId()).state == PhosphorEngine::WindowPlacement::stateFloating()) {
                                 ts->setFloating(windowId, true);
+                                if (rec->slotFor(engineId()).engineDecided) {
+                                    ts->markEngineFloat(windowId);
+                                }
                             }
                         }
                         // Same "Float this app" admission insertWindow applies
@@ -589,6 +592,7 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         // means nothing later corrects it.
                         if (!ts->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
                             ts->setFloating(windowId, true);
+                            ts->markEngineFloat(windowId);
                         }
                         // Same lifecycle hook every other insert site runs — a
                         // memory algorithm (dwindle-memory's split tree) must
@@ -678,6 +682,12 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
             m_userTunedSplitRatio.remove(key);
             m_userTunedMasterCount.remove(key);
         });
+    // A desktop out of view keeps its state, and with it the marks of its
+    // floats past the limit. Without them they would count as the user's.
+    m_overflow.dropContexts([this](const TilingStateKey& key) {
+        return !m_autotileScreens.contains(key.screenId) && !m_states.stateForKey(key);
+    });
+
     // Clean up reverse-map entries for released windows BEFORE emitting the
     // signal. Signal handlers (the daemon's handleEngineWindowsReleased) check zone
     // assignments and floating state — stale mappings would cause them to see
@@ -693,17 +703,6 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
     if (!releasedWindows.isEmpty()) {
         Q_EMIT windowsReleased(releasedWindows, removed);
     }
-
-    // Clean up any remaining overflow entries for removed screens. KNOWN
-    // LIMITATION: the overflow bucket is keyed per-screenId only, while the
-    // prune loop above (by design) tears down current-context states only —
-    // a preserved other-desktop/activity state on a removed screen loses its
-    // overflow markers here, so its save-time capturePlacement records
-    // overflow-floated windows as user floats (they re-float instead of
-    // re-tiling on re-enable). Accepted: fixing it requires re-keying
-    // OverflowManager per (screen, context), and the window is narrow —
-    // toggle-off while another context holds overflow on the same screen.
-    m_overflow.clearForRemovedScreens(m_autotileScreens);
 
     // Clear the sticky-pin override for removed screens. The per-output-VD map
     // (#648) deliberately STAYS: these screens are leaving autotile, not going
@@ -778,8 +777,8 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
     // reverse-map entries pointing at newKey — which rekeyWindows below then
     // makes resolve to the MIGRATED state, one that does not contain them.
     // Release them properly first, on the same terms pruneStatesForDesktop
-    // uses: the screen survives, only this context is going away, so neither
-    // the screen-keyed overflow bucket nor the screen order maps are cleared.
+    // uses: the screen survives, only this context is going away, so the
+    // overflow marks of the other contexts and the screen order maps stay.
     if (PhosphorTiles::TilingState* existing = m_states.stateForKey(newKey)) {
         // RELEASE FIRST, then unhook, exactly as the scroll twin does and as
         // removeStatesIf documents for its callers. The teardown's placement
@@ -789,8 +788,14 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
         // silent loss no test would see, since the release list and the emit
         // come from the state's own window lists either way.
         QStringList releasedWindows;
-        releaseScreenStateForTeardown(newKey, existing, releasedWindows, /*drainOverflow=*/false,
+        releaseScreenStateForTeardown(newKey, existing, releasedWindows,
                                       /*clearScreenOrderMaps=*/false);
+        // A rename of the screen gives the marks of the migrated windows this key before the call.
+        for (const QString& windowId : std::as_const(releasedWindows)) {
+            if (!migratedState->containsWindow(windowId)) {
+                m_overflow.clearOverflowIn(windowId, newKey);
+            }
+        }
         m_states.takeState(newKey);
         m_states.removeWindowsIf([&](const QString&, const PhosphorEngine::PlacementStateKey& key) {
             return key == newKey;

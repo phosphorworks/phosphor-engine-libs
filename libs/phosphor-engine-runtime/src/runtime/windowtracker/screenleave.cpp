@@ -25,6 +25,8 @@
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
 namespace PhosphorEngineRuntime {
 
@@ -226,6 +228,10 @@ void WindowTracker::windowCrossedScreens(const QString& windowId, const QString&
         || !WindowTrackingInternal::snapZoneScreen(snap, windowId, resolved).isEmpty();
     const auto record = m_service->placementStore().peekExact(canonical);
 
+    if (isSnappingScreen(resolved)) {
+        // The crossing ends here, and the next float is one of this screen.
+        forgetReleasedEngineFloat(windowId);
+    }
     releaseLeftScreens(windowId, resolved, arrival);
     releaseSlotsLeftBehind(m_service, windowId, record, resolved, arrival);
     qCInfo(lcDbusWindow) << "windowCrossedScreens:" << windowId << "from" << fromScreenId << "to" << resolved
@@ -452,6 +458,7 @@ bool WindowTracker::dragEndedOnTilingScreen(PhosphorEngine::PlacementEngineBase*
     if (!snapScreen.isEmpty() && shouldRestoreSizeOnUnsnap(windowId)) {
         preSnapSize = preSnapSizeOn(windowId, releaseScreenId);
     }
+    forgetReleasedEngineFloat(windowId);
     PhosphorEngine::IPlacementEngine::HandoffContext ctx;
     ctx.windowId = windowId;
     ctx.toScreenId = releaseScreenId;
@@ -511,6 +518,7 @@ void WindowTracker::windowScreenChanged(const QString& windowId, const QString& 
     // The effect reports this only when neither end is managed by a tiling
     // engine, so snap memory decides what happens here and any tiling hold is
     // a background context's.
+    forgetReleasedEngineFloat(windowId);
     const QString canonical = shadowWindowId(windowId);
     const QString screenKey = QLatin1String("screen:") + canonical;
     m_heldScreenReports.remove(screenKey);

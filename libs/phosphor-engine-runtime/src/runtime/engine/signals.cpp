@@ -26,7 +26,9 @@
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/PhysicalScreen.h>
+#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
@@ -48,6 +50,29 @@
 using PlacementEngineBase = PhosphorEngine::PlacementEngineBase;
 
 namespace PhosphorEngineRuntime {
+
+namespace {
+/// End the note that @p engine floated the window. The note is per window, so it stays while the window floats in one
+/// of @p floats, the floating windows of the engine on all desktops.
+void clearFloatMarker(PlacementEngineBase& engine, const QStringList& floats, const QString& windowId)
+{
+    if (!floats.contains(windowId)) {
+        engine.clearModeSpecificFloatMarker(windowId);
+    }
+}
+
+QStringList tileFloats(const PlacementEngineBase& engine)
+{
+    const auto* const tile = qobject_cast<const PhosphorTileEngine::AutotileEngine*>(&engine);
+    return tile ? tile->allFloatingWindows() : QStringList();
+}
+
+QStringList scrollFloats(const PlacementEngineBase& engine)
+{
+    const auto* const scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(&engine);
+    return scroll ? scroll->allFloatingWindows() : QStringList();
+}
+} // namespace
 
 void EngineRuntime::initializeUnifiedController()
 {
@@ -702,7 +727,7 @@ void EngineRuntime::syncAutotileFloatState(const QString& windowId, bool floatin
             // the single source of truth and drives the float restore on return to
             // snapping (see windowsReleased).
             m_windowTracker->syncWindowFloating(windowId, false);
-            m_autotileEngine->clearModeSpecificFloatMarker(windowId);
+            clearFloatMarker(*m_autotileEngine, tileFloats(*m_autotileEngine), windowId);
         }
     }
     // NOTE: Do NOT call unsnapForFloat() here — it destroys the window's
@@ -748,7 +773,7 @@ void EngineRuntime::syncAutotileFloatStatePassive(const QString& windowId, bool 
         if (floating) {
             m_autotileEngine->markModeSpecificFloated(windowId);
         } else {
-            m_autotileEngine->clearModeSpecificFloatMarker(windowId);
+            clearFloatMarker(*m_autotileEngine, tileFloats(*m_autotileEngine), windowId);
         }
         return;
     }
@@ -770,7 +795,7 @@ void EngineRuntime::syncAutotileFloatStatePassive(const QString& windowId, bool 
         // Snap-mode float persists in the placement record's snap slot (single
         // source of truth); nothing to save into a parallel set here.
         m_windowTracker->syncWindowFloating(windowId, false);
-        m_autotileEngine->clearModeSpecificFloatMarker(windowId);
+        clearFloatMarker(*m_autotileEngine, tileFloats(*m_autotileEngine), windowId);
     }
     // What the other engines hold of the window off the screen autotile has it on
     // is stale memory (memory_clears_on_move). What they hold on that screen's
@@ -804,7 +829,7 @@ void EngineRuntime::syncScrollFloatStatePassive(const QString& windowId, bool fl
         if (floating) {
             m_scrollEngine->markModeSpecificFloated(windowId);
         } else {
-            m_scrollEngine->clearModeSpecificFloatMarker(windowId);
+            clearFloatMarker(*m_scrollEngine, scrollFloats(*m_scrollEngine), windowId);
         }
         return;
     }
@@ -827,7 +852,7 @@ void EngineRuntime::syncScrollFloatStatePassive(const QString& windowId, bool fl
         // is an INPUT to handleEngineWindowsReleased, which runs right after,
         // so only a still-tracked window's marker is cleared here.
         if (m_scrollEngine->isWindowTracked(windowId)) {
-            m_scrollEngine->clearModeSpecificFloatMarker(windowId);
+            clearFloatMarker(*m_scrollEngine, scrollFloats(*m_scrollEngine), windowId);
         }
     }
     // Scroll twin of the autotile handler's release (F579, F603).

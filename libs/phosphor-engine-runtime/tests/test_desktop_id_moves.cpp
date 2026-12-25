@@ -1167,12 +1167,109 @@ private Q_SLOTS:
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
         QTest::qWait(50);
         QVERIFY(engine->isModeSpecificFloated(kWindowId));
+        // The float of the minimize is not one of the user, although the record names that of desktop 2.
+        const auto minimized = engine->capturePlacement(kWindowId);
+        QVERIFY(minimized && !minimized->slotFor(engine->engineId()).isUserFloat());
         show(2);
         world.pushWindow(1, false, {1, 2});
         QTest::qWait(50);
         QVERIFY(!engine->stateForContext(kScreen, 1, QString())->isFloating(kWindowId));
         QVERIFY(engine->stateForContext(kScreen, 2, QString())->isFloating(kWindowId));
         QVERIFY(engine->isModeSpecificFloated(kWindowId));
+        // It is still the float of the user.
+        const auto placement = engine->capturePlacement(kWindowId);
+        QVERIFY(placement);
+        QVERIFY(placement->slotFor(engine->engineId()).isUserFloat());
+    }
+
+    // The window is minimized on a desktop that snaps, so no tiling engine has it in view. A desktop that is shown for
+    // the first time then takes it as a float, and that float ends too.
+    void minimizedWindow_floatsOnNoNewDesktop_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::newRow("tiles") << false;
+        QTest::newRow("scrolls") << true;
+    }
+
+    void minimizedWindow_floatsOnNoNewDesktop()
+    {
+        QFETCH(bool, scrolls);
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        const PhosphorEngine::PlacementEngineBase* const engine =
+            scrolls ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
+        const auto show = [&world](int desktop) {
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
+            QTest::qWait(50);
+        };
+        for (const int desktop : {1, 2}) {
+            world.runtime->layoutManager()->assignLayoutById(
+                kScreen, desktop, QString(), scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
+        }
+        QTest::qWait(50);
+        world.pushWindow(1, false, {1, 2, 3});
+        world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+        QTest::qWait(50);
+        show(3);
+        QVERIFY(!engine->isActiveOnScreen(kScreen));
+        world.pushWindow(1, true, {1, 2, 3});
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        QTest::qWait(50);
+        show(2);
+        show(1);
+        world.pushWindow(1, false, {1, 2, 3});
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
+        QTest::qWait(50);
+        for (const int desktop : {1, 2}) {
+            show(desktop);
+            const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, desktop, QString());
+            QVERIFY2(state && state->containsWindow(kWindowId), qPrintable(QString::number(desktop)));
+            QVERIFY2(!state->isFloating(kWindowId), qPrintable(QString::number(desktop)));
+        }
+    }
+
+    // The user floated the window on desktop 1, which tiles. A minimize on a desktop that scrolls still ends, also
+    // after a look at a third desktop.
+    void minimizePolicy_endsPastAHiddenFloatOfTheUser()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        world.tracker()->setMinimizeFloatPolicy(true, 0, 0);
+        const auto show = [&world](int desktop) {
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
+            QTest::qWait(50);
+        };
+        world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
+        for (const int desktop : {2, 3}) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), QStringLiteral("scrolling:"));
+        }
+        QTest::qWait(50);
+        world.pushWindow(1, false, {1, 2, 3});
+        world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+        QTest::qWait(50);
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        QTest::qWait(50);
+        const auto floatsOn = [](const PhosphorEngine::PlacementEngineBase* engine, int desktop) {
+            const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, desktop, QString());
+            return state && state->isFloating(kWindowId);
+        };
+        const PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
+        show(2);
+        show(3);
+        show(2);
+        QVERIFY(!floatsOn(scrolling, 2));
+        QVERIFY(!floatsOn(scrolling, 3));
+        world.pushWindow(1, true, {1, 2, 3});
+        QTest::qWait(50);
+        QVERIFY(floatsOn(scrolling, 2));
+        show(3);
+        show(2);
+        world.pushWindow(1, false, {1, 2, 3});
+        QTest::qWait(100);
+        QVERIFY(!floatsOn(scrolling, 2));
+        QVERIFY(floatsOn(world.runtime->autotileEngine(), 1));
     }
 
     // The runtime floats and tiles the minimized window itself, with no call of the compositor.

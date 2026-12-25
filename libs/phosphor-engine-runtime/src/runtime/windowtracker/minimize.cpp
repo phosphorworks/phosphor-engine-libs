@@ -252,10 +252,10 @@ void WindowTracker::noteSuspendedPlace(const QString& windowId, PhosphorEngine::
 }
 
 void WindowTracker::noteCopiedSuspension(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
-                                         const PhosphorEngine::PlacementStateKey& key)
+                                         const PhosphorEngine::PlacementStateKey& key, bool isSuspended)
 {
     // The first place of the window tells that its float is not that of the user.
-    if (m_suspendedPlaces.contains(shadowWindowId(windowId))) {
+    if (isSuspended || m_suspendedPlaces.contains(shadowWindowId(windowId))) {
         noteSuspendedPlace(windowId, engine, key);
     }
 }

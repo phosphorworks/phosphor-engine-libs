@@ -1336,6 +1336,27 @@ private Q_SLOTS:
         QVERIFY(!fx.engine.overflowMarks().isOverflowIn(wid, PhosphorEngine::TilingStateKey{renamed, 2, QString()}));
     }
 
+    /// The new name is that of a screen with windows of its own. They go with
+    /// their marks, and the windows that come keep theirs.
+    void screenRenameDropsTheMarksOfTheDisplacedWindows()
+    {
+        EngineFixture fx(QRect(0, 0, 2000, 1200), /*twoScreens=*/true);
+        const QString comes = EngineFixture::windowId(2);
+        const QString goes = EngineFixture::windowId(12);
+        fx.openWindows({900, 900, 900});
+        for (const int index : {10, 11, 12}) {
+            fx.engine.windowOpened(EngineFixture::windowId(index), kScreen2, 900, 0);
+        }
+        fx.engine.retile(kScreen2);
+        QCoreApplication::processEvents();
+        const PhosphorEngine::TilingStateKey target{kScreen2, 1, QString()};
+        QVERIFY(fx.engine.overflowMarks().isOverflow(comes));
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(goes, target));
+        fx.engine.renameScreen(kScreen, kScreen2);
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(comes, target));
+        QVERIFY(!fx.engine.overflowMarks().isOverflow(goes));
+    }
+
     /// A minimum that changed while the window was parked keeps to the screen
     /// cap when the window is seated again on a desktop out of view.
     void parkedMinimumKeepsTheScreenCapOutOfView()
@@ -1446,6 +1467,51 @@ private Q_SLOTS:
         QVERIFY(!isOnSecond());
         QVERIFY(engine.readoptParked(wid, kScreen, kScreen));
         QVERIFY(isOnSecond());
+    }
+
+    /// The window comes back before its screen tiles, and it floats on the desktop in view. The tile that it had on
+    /// another desktop stays a tile.
+    void parkedTileOutranksAFloatElsewhere()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        AutotileEngine& engine = fx.engine;
+        const auto showOnSecond = [&engine, wid] {
+            engine.setCurrentDesktop(2);
+            engine.reconcileWindowMemberships(wid, [](const QString&) {
+                PhosphorEngine::DesktopSpan s;
+                s.known = true;
+                s.desktops = {1, 2};
+                return s;
+            });
+        };
+        fx.openWindows({0, 0});
+        showOnSecond();
+        QVERIFY(fx.state()->containsWindow(wid) && !fx.state()->isFloating(wid));
+        engine.setCurrentDesktop(1);
+        engine.parkOutput(kScreen);
+        engine.pruneStatesForRemovedScreen(kScreen);
+        engine.setAutotileScreens({});
+        QVERIFY(engine.readoptParked(wid, kScreen, kScreen));
+
+        engine.setAutotileScreens(QSet<QString>{kScreen});
+        engine.setCurrentDesktop(1);
+        engine.windowOpened(wid, kScreen, 0, 0);
+        engine.setWindowFloat(wid, true, kScreen);
+        QVERIFY(fx.state()->isFloating(wid));
+        int synced = 0;
+        bool isToldToFloat = true;
+        QObject::connect(&engine, &AutotileEngine::windowFloatingStateSynced, &engine,
+                         [&synced, &isToldToFloat](const QString&, bool isFloating) {
+                             ++synced;
+                             isToldToFloat = isFloating;
+                         });
+        showOnSecond();
+        QVERIFY(synced > 0 && !isToldToFloat);
+        QVERIFY(fx.state()->containsWindow(wid));
+        QVERIFY(!fx.state()->isFloating(wid));
+        engine.setCurrentDesktop(1);
+        QVERIFY(fx.state()->isFloating(wid));
     }
 
     /// The re-seat of a window tells its float state. A slot of that signal

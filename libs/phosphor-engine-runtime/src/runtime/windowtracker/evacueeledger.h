@@ -38,6 +38,9 @@ struct EvacueeLedger
         /// Snap held the window floating there when the output went away. Read
         /// at the park, since the removed-screen prune drops that float (F670).
         bool snapFloating = false;
+        /// The user floated the window there, in any mode. The float that it
+        /// gets where it lands is then the word of the user too.
+        bool userFloating = false;
     };
 
     /// By canonical window id: one entry per output the window is parked for.
@@ -60,6 +63,8 @@ struct EvacueeLedger
         /// Snap held it floating, so an arrival in snapping with the mode
         /// unknown floats it there.
         bool snapFloat = false;
+        /// The user floated it on the output that went away.
+        bool userFloating = false;
     };
     /// Evacuees that could not be adopted floating when their output went away
     /// (minimized, or on a desktop or activity out of view): their first

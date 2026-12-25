@@ -300,6 +300,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   save has an edit to write.
 - `phosphor-placement-settings`: a value that goes back to its saved state no longer stays unsaved when a page with no
   settings of its own is open, or when it is an override of one screen.
+- `phosphor-engine-runtime`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that the engine floats does not
+  count as a float of the user after a restart. The engine floats a tile when its output goes away, and it keeps such a
+  float when the window moves between a screen that tiles and one that scrolls. Before, the saved float made other
+  windows of the same application float. `IPlacementEngine::HandoffContext::isEngineFloat` tells an engine about it.
+  The float of a minimized window does not count either.
+  The scrolling engine keeps this mark for each desktop of a window: `ScrollState::isEngineFloat()` takes the place of
+  `FloatRestore::engineDecided`.
+- `phosphor-engine-runtime`, `phosphor-scroll-engine`: a window that is minimized on a desktop that snaps does not float
+  for good on a scrolling desktop that the user looks at before the restore. The new list
+  `MembershipReconcileResult::suspended` names these windows.
+- `phosphor-scroll-engine`, `phosphor-tile-engine`: a window that floats on one desktop and has a place on another gets
+  both back when its output returns.
+- `phosphor-scroll-engine`: a window on several desktops that floats on one of them no longer counts as floating on the
+  next one that comes into view. A minimized window no longer gets an empty column there.
+- `phosphor-engine-runtime`: a window that the user floated on several desktops stays floating when it is minimized,
+  the user visits another desktop and then shows the window.
+- `phosphor-tile-engine`: a window that floats on one desktop and is minimized on another is saved with the float of the
+  desktop in view, and not with the state of the other one.
+- `phosphor-tile-engine`: a window that floats past the window limit on a hidden desktop does not become a float of the
+  user when the screen stops tiling or the desktop or the activity goes away.
+  `OverflowManager::clearForRemovedScreens()` is gone, and `dropContexts()` takes its
+  place.
+- `phosphor-engine-runtime`: a float call for another screen moves the window there also when an engine still has a place
+  for it on a hidden desktop of the old screen.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: the return of a window to an output no longer crashes when the
   output goes away again during the return. The newest place of the window on that output counts.
 - `phosphor-tile-engine`: a layout of all screens no longer crashes when a screen goes away in the middle of it, for

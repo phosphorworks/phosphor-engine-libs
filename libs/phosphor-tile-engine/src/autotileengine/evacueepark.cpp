@@ -115,6 +115,9 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         for (const QString& windowId : floats) {
             if (!m_overflow.isOverflowIn(windowId, it.key())) {
                 ctx.floating.insert(windowId);
+                if (state->isEngineFloat(windowId)) {
+                    ctx.engineFloats.insert(windowId);
+                }
             }
         }
         ctx.pending = QSet<QString>(ctx.order.begin(), ctx.order.end());
@@ -242,6 +245,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         handoff.wasFloating = ctx.floating.contains(canonical);
         handoff.insertIndex = parkedInsertIndex(ctx, canonical, state);
         handoff.minSize = ctx.minSizes.value(canonical);
+        handoff.isEngineFloat = ctx.engineFloats.contains(canonical);
         handoffReceive(handoff);
         state = m_states.stateForKey(key);
         if (!state || !state->containsWindow(canonical)) {
@@ -278,19 +282,30 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
                 continue;
             }
             // A window seated in view took its minimum with the handoff.
-            if (!m_states.hasWindow(canonical)) {
+            const bool isPrimary = !m_states.hasWindow(canonical);
+            if (isPrimary) {
                 parkedMin = ctx.minSizes.value(canonical);
             }
+            // Before the signal, so that a slot which drops the state drops the membership too.
+            m_states.addMembership(canonical, key);
             if (ctx.floating.contains(canonical)) {
                 state->setFloating(canonical, true);
+                if (ctx.engineFloats.contains(canonical)) {
+                    state->markEngineFloat(canonical);
+                }
                 // The daemon keeps one float bit per window, the one its
                 // primary context holds (isWindowFloatingInAutotile). Only the
                 // first context of a window held nowhere yet announces, as it
                 // becomes the primary: a window this walk seated in view as a
                 // tile stays a tile there, and a later background context is
                 // never the primary (F1121, F1145).
-                if (!m_states.hasWindow(canonical)) {
+                if (isPrimary) {
                     Q_EMIT windowFloatingStateSynced(canonical, true, key.screenId);
+                    state = m_states.stateForKey(key);
+                    if (!state || !state->containsWindow(canonical)) {
+                        parkedMin.reset();
+                        continue;
+                    }
                 }
             } else {
                 notifyAlgorithmWindowAdded(state, key.screenId, canonical);
@@ -313,9 +328,8 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
     return seated;
 }
 
-std::optional<std::pair<int, bool>> AutotileEngine::takeGrantedParkedPlace(const QString& windowId,
-                                                                           const TilingStateKey& key,
-                                                                           PhosphorTiles::TilingState* state)
+std::optional<GrantedPlace> AutotileEngine::takeGrantedParkedPlace(const QString& windowId, const TilingStateKey& key,
+                                                                   PhosphorTiles::TilingState* state)
 {
     if (!m_evacueePark || !state) {
         return std::nullopt;
@@ -330,7 +344,9 @@ std::optional<std::pair<int, bool>> AutotileEngine::takeGrantedParkedPlace(const
             // left in ctx it went with the context once its last grant was
             // taken (F1030).
             restoreParkedTuning(ctx, key, *state);
-            const std::pair<int, bool> place{parkedInsertIndex(ctx, windowId, state), ctx.floating.contains(windowId)};
+            const GrantedPlace place{.index = parkedInsertIndex(ctx, windowId, state),
+                                     .isFloating = ctx.floating.contains(windowId),
+                                     .isEngineFloat = ctx.engineFloats.contains(windowId)};
             ctx.granted.erase(it);
             dropEmptyContexts(m_evacueePark->byOutput);
             return place;

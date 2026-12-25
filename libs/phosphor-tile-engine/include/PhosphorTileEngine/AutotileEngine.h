@@ -1513,6 +1513,12 @@ public:
     // ═══════════════════════════════════════════════════════════════════════════
 
     void markAutotileFloated(const QString& rawWindowId);
+    /// Say that the window floats by a verdict of an engine or the host, and
+    /// not by the word of the user (EngineSlot::engineDecided). For a float
+    /// that comes from outside this engine, such as one of a window whose
+    /// output went away. The state of the window's primary context keeps the
+    /// mark, and it ends with the float (TilingState::markEngineFloat).
+    void markEngineFloat(const QString& rawWindowId);
     void clearAutotileFloated(const QString& rawWindowId);
     bool isAutotileFloated(const QString& rawWindowId) const;
 
@@ -1534,6 +1540,9 @@ private Q_SLOTS:
     void onLayoutChanged(PhosphorZones::Layout* layout);
 
 private:
+    /// The user minimized the window, or the float of its minimize still lasts.
+    bool isMinimizedOrSuspended(const QString& windowId) const;
+
     void connectSignals();
     bool insertWindow(const QString& windowId, const QString& screenId);
     /// The sizes a tiled window on @p screenId can have, every context (PlacementEngineBase::isManagedSize).
@@ -1681,27 +1690,17 @@ private:
     /**
      * @brief Shared per-state teardown body for screen removal.
      *
-     * Captures every window's placement into the unified record, drops the
-     * overflow set (AFTER capture — the discriminator needs it), appends the
+     * Captures every window's placement into the unified record, appends the
      * released windows, drops their min-size entries (they are screen-capped,
      * so a stale entry would lay a returning window out against the cap of
      * the screen it left), clears the pending-order bookkeeping, and
      * deleteLater()s the state. Callers own the divergent parts: removing
-     * the state from m_states (they iterate it) and the per-path
+     * the state from m_states (they iterate it), dropping the overflow marks
+     * of the states that are gone (AFTER all captures, which need them, and
+     * not those of a context that survives), and the per-path
      * override policy — toggle-off drops only the resolver's in-memory
      * overrides, the orphaned-VS teardown purges persisted settings too.
      *
-     * @param drainOverflow Pass false when tearing down SEVERAL states that
-     *        share one screenId (the orphaned-VS loop spans every
-     *        desktop/activity context); the overflow bucket is keyed per
-     *        screenId only, so the caller must drain once per screen AFTER
-     *        all of that screen's states are captured. Pass false ALSO when
-     *        the screen SURVIVES and only some of its contexts are going
-     *        away (the removed-desktop / removed-activity prunes): draining
-     *        there would strip the current desktop's overflow windows of
-     *        their overflow classification, and capturePlacement would later
-     *        mis-record them as USER floats, so they stick floating instead
-     *        of re-tiling.
      * @param clearScreenOrderMaps Whether to drop the three SCREEN-keyed seed
      *        bookkeeping maps (pending order, generation, strict flag). True
      *        is right when the whole screen is going away. Pass false for a
@@ -1712,8 +1711,7 @@ private:
      * @return Whether the state released any managed windows.
      */
     bool releaseScreenStateForTeardown(const PhosphorEngine::TilingStateKey& key, PhosphorTiles::TilingState* state,
-                                       QStringList& releasedWindows, bool drainOverflow = true,
-                                       bool clearScreenOrderMaps = true);
+                                       QStringList& releasedWindows, bool clearScreenOrderMaps = true);
 
     /**
      * @brief Move a whole TilingState from one context key to another, with
@@ -2372,10 +2370,10 @@ private:
      */
     void processPendingRetiles();
 
-    /// readoptParked's grant to @p windowId on @p key (window-order index, float bit), taken once; seats its tuning.
-    std::optional<std::pair<int, bool>> takeGrantedParkedPlace(const QString& windowId,
-                                                               const PhosphorEngine::TilingStateKey& key,
-                                                               PhosphorTiles::TilingState* state);
+    /// readoptParked's grant to @p windowId on @p key, taken once; seats its tuning.
+    std::optional<GrantedPlace> takeGrantedParkedPlace(const QString& windowId,
+                                                       const PhosphorEngine::TilingStateKey& key,
+                                                       PhosphorTiles::TilingState* state);
     /// tilingStateForScreen's lookup for any context of a known screen, in view or not, made when missing.
     PhosphorTiles::TilingState* tilingStateForKey(const PhosphorEngine::TilingStateKey& key);
 

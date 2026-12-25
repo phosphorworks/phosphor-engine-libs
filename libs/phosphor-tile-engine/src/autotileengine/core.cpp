@@ -51,6 +51,14 @@ void AutotileEngine::markAutotileFloated(const QString& rawWindowId)
     m_autotileFloatedWindows.insert(canonicalizeForLookup(rawWindowId));
 }
 
+void AutotileEngine::markEngineFloat(const QString& rawWindowId)
+{
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    if (PhosphorTiles::TilingState* const state = m_states.stateForKey(m_states.keyForWindow(windowId))) {
+        state->markEngineFloat(windowId);
+    }
+}
+
 void AutotileEngine::clearAutotileFloated(const QString& rawWindowId)
 {
     m_autotileFloatedWindows.remove(canonicalizeForLookup(rawWindowId));
@@ -292,15 +300,12 @@ void AutotileEngine::connectSignals()
                             // a later re-subdivision of the same physical
                             // screen mints vs:0, vs:1... again and the user's
                             // per-monitor configuration must come back with
-                            // them. drainOverflow is
-                            // deferred to the per-screen loop below: this loop
-                            // visits EVERY desktop/activity context of the same
-                            // VS id, and an in-helper drain on the first context
-                            // would blind capturePlacement's overflow
-                            // discriminator for the remaining contexts.
+                            // them. The overflow marks go
+                            // in the per-screen loop below: this loop visits
+                            // EVERY desktop/activity context of the same VS id,
+                            // and capturePlacement needs the marks of each.
                             orphanedVsIds.insert(sid);
-                            if (releaseScreenStateForTeardown(key, state, releasedWindows,
-                                                              /*drainOverflow=*/false)) {
+                            if (releaseScreenStateForTeardown(key, state, releasedWindows)) {
                                 placementChangedScreens.insert(sid);
                             }
                             m_configResolver->removeOverridesForScreen(sid);

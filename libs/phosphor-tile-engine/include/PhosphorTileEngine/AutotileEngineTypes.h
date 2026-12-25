@@ -31,6 +31,15 @@ struct MigrationArrival
 {
     QString windowId;
     bool wasFloating = false;
+    bool isEngineFloat = false; ///< With wasFloating: TilingState::isEngineFloat()
+};
+
+/// The place of a window that comes back to an output (readoptParked).
+struct GrantedPlace
+{
+    int index = 0; ///< In the window order
+    bool isFloating = false;
+    bool isEngineFloat = false; ///< With isFloating: TilingState::isEngineFloat()
 };
 
 /// What the user tuned in a TilingState that goes away for a time. The values are good only for a state with the same
@@ -144,6 +153,7 @@ struct DragInsertPreview
         priorKey; // Key of the prior PhosphorTiles::TilingState (meaningful iff hadPriorState)
     int priorRawIndex = -1; // Raw index in priorState->windowOrder() at begin
     bool priorFloating = false; // Prior floating flag in priorState
+    bool priorEngineFloat = false; // With priorFloating: TilingState::isEngineFloat()
     /// Whether that prior float was an OVERFLOW float rather than a user one.
     /// begin clears the overflow mark when it unfloats the window or moves it
     /// out of its prior state, so cancel has to know

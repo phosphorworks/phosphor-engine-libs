@@ -354,6 +354,7 @@ bool ScrollEngine::beginDragInsertPreview(const QString& rawWindowId, const QStr
             // Before removeFloating, which clears the pair when this window
             // holds it — same capture-then-clear as unfloatWindowInternal.
             preview.priorFloatHadFocus = priorState->floatingHasFocus() && priorState->lastFloatingFocus() == windowId;
+            preview.wasEngineFloat = priorState->isEngineFloat(windowId);
             priorState->removeFloating(windowId);
             preview.carried = preview.floatRestoreEntry;
             // A floating window with no restore entry carries no intents of
@@ -695,7 +696,8 @@ void ScrollEngine::commitDragInsertPreview()
         // preserved for a later unfloat.
         qCWarning(lcScrollEngine) << "commitDragInsertPreview: every insert refused for" << p.windowId
                                   << "— degrading to floating";
-        targetState->addFloating(p.windowId);
+        // Every insert refused the drop, so the engine floats the window.
+        targetState->addFloating(p.windowId, /*isEngineFloat=*/true);
         // A cross-screen carried slot names the PRIOR screen's strip — a
         // later unfloat against the target strip must not consume it.
         FloatRestore carried = p.carried;
@@ -712,8 +714,6 @@ void ScrollEngine::commitDragInsertPreview()
         // true must not leak in through the degrade arm — a future unfloat
         // that honored the field would resurrect fullscreen on a float.
         carried.windowedFullscreen = false;
-        // Every insert refused the drop, so the engine floated the window.
-        carried.engineDecided = true;
         m_floatRestore.insert(p.windowId, carried);
         // Mode marker: this is a scroll-decided float, same as every other
         // float-producing exit (begin removed the marker on the way in).
@@ -919,7 +919,7 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
                 m_scrollFloatedWindows.insert(p.windowId);
             }
             if (targetState) {
-                targetState->addFloating(p.windowId);
+                targetState->addFloating(p.windowId, p.wasEngineFloat);
                 // begin's removeFloating cleared the focus-memory pair when
                 // this window held it; the window is a float again, so put
                 // both halves back (unfloatWindowInternal's restore idiom).
@@ -1034,7 +1034,7 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
     }
 
     if (p.priorFloating) {
-        priorState->addFloating(p.windowId);
+        priorState->addFloating(p.windowId, p.wasEngineFloat);
         if (p.hadFloatRestoreEntry) {
             m_floatRestore.insert(p.windowId, p.floatRestoreEntry);
         }

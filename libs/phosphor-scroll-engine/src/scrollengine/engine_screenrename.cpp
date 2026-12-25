@@ -78,8 +78,8 @@ void ScrollEngine::renameScreen(const QString& oldPhysicalId, const QString& new
             for (const PlacementStateKey& oldKey : std::as_const(returned)) {
                 const PlacementStateKey newKey =
                     *PhosphorEngine::placementKeyAfterRename(oldKey, oldPhysicalId, newPhysicalId);
-                const QSet<QString> owed = contexts.take(oldKey);
-                contexts[newKey].unite(owed);
+                const ScrollEvacueePark::Context owed = contexts.take(oldKey);
+                contexts[newKey].insert(owed);
             }
         }
         PhosphorEngine::renameScreenKeys(m_evacueePark->grants, oldPhysicalId, newPhysicalId);
