@@ -965,6 +965,8 @@ private Q_SLOTS:
                                                             new StubAlgorithm(&server.layouts.algorithms)));
         QVERIFY(server.start());
         QCOMPARE(server.layouts.engineLayout(id).value(QLatin1String("name")).toString(), QStringLiteral("Mine"));
+        // The engine sends a list signal a moment after its start.
+        QTRY_COMPARE(server.layouts.listSignals, 1);
 
         PlacementIpcClient ipc(server.socketPath);
         LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
@@ -1004,6 +1006,9 @@ private Q_SLOTS:
         QVERIFY(changed.value(QLatin1String("autoAssign")).toBool());
         QCOMPARE(changed.value(QLatin1String("aspectRatioClass")).toString(), QStringLiteral("ultrawide"));
         QCOMPARE(failed.count(), 0);
+        // The list signal of the algorithm comes a moment later. The steps below must not take it for their own.
+        QTRY_COMPARE(server.layouts.listSignals, listsAtStart + 1);
+        QVERIFY(waitForFifoFence(ipc, this));
 
         // A change during a read of the list makes the page read again.
         QSignalSpy reads(&store, &LayoutStore::registryReloaded);
