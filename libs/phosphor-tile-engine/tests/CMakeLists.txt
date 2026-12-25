@@ -40,6 +40,7 @@ pte_add_test(test_autotile_background test_autotile_background.cpp)
 pte_add_test(test_autotile_retile_screens test_autotile_retile_screens.cpp)
 # glibc overwrites freed memory, so a read of it fails in each run.
 phosphor_append_test_environment(test_autotile_retile_screens "MALLOC_PERTURB_=165")
+phosphor_append_test_environment(test_autotile_minsize "MALLOC_PERTURB_=165")
 pte_add_test(test_overflow_manager test_overflow_manager.cpp)
 
 pte_add_test(test_phosphortileengine_benchmark test_phosphortileengine_benchmark.cpp)

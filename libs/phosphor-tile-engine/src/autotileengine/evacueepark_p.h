@@ -24,6 +24,8 @@ namespace PhosphorTileEngine {
 struct ParkedTileContext
 {
     PhosphorEngine::TilingStateKey key;
+    /// The park that made this context. A later park of the output has a higher number.
+    quint64 parkNumber = 0;
     /// windowOrder(), floats included: what a re-seat counts predecessors in.
     QStringList order;
     /// The user's floats; an overflow float is parked as a tile.
@@ -48,6 +50,7 @@ struct ParkedTileContext
 struct TileEvacueePark
 {
     QHash<QString, QVector<ParkedTileContext>> byOutput;
+    quint64 lastParkNumber = 0;
 };
 
 } // namespace PhosphorTileEngine

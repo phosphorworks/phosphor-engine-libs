@@ -94,6 +94,7 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         m_evacueePark = std::make_unique<TileEvacueePark>();
     }
     QVector<ParkedTileContext> contexts;
+    const quint64 parkNumber = ++m_evacueePark->lastParkNumber;
     QStringList windows;
     const auto& allStates = m_states.states();
     for (auto it = allStates.constBegin(); it != allStates.constEnd(); ++it) {
@@ -104,6 +105,7 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         }
         ParkedTileContext ctx;
         ctx.key = it.key();
+        ctx.parkNumber = parkNumber;
         ctx.order = state->windowOrder();
         // Only the user's floats. An overflow float re-enters tiled and the
         // cap floats again whatever does not fit; parked as floating it would
@@ -148,22 +150,43 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
     if (!m_evacueePark || windowId.isEmpty() || returnedPhysicalId.isEmpty()) {
         return false;
     }
-    auto outIt = m_evacueePark->byOutput.find(parkedPhysicalId);
-    if (outIt == m_evacueePark->byOutput.end()) {
+    const auto outIt = m_evacueePark->byOutput.constFind(parkedPhysicalId);
+    if (outIt == m_evacueePark->byOutput.cend()) {
         return false;
     }
     const QString canonical = canonicalizeWindowId(windowId);
+    // A re-seat sends signals, and their slots can park the output again or drop parked windows. So no reference to a
+    // context lives across one: each context is looked up again, and only in the park that this call started with. A
+    // newer park of the output knows the places better, and it waits for its own re-adopt.
+    QList<TilingStateKey> parkedKeys;
+    quint64 parkNumber = 0;
+    for (const ParkedTileContext& ctx : outIt.value()) {
+        parkNumber = ctx.parkNumber;
+        if (ctx.pending.contains(canonical)) {
+            parkedKeys.append(ctx.key);
+        }
+    }
+    const auto pendingContext = [&](const TilingStateKey& parkedKey) -> ParkedTileContext* {
+        const auto it = m_evacueePark->byOutput.find(parkedPhysicalId);
+        if (it == m_evacueePark->byOutput.end()) {
+            return nullptr;
+        }
+        const auto ctx = std::ranges::find_if(it.value(), [&](const ParkedTileContext& candidate) {
+            return candidate.parkNumber == parkNumber && candidate.key == parkedKey
+                && candidate.pending.contains(canonical);
+        });
+        return ctx == it.value().end() ? nullptr : &*ctx;
+    };
     bool seated = false;
-    // Out-of-view contexts on a screen this engine tiles, by index into the
-    // output's contexts, seated once the walk is done.
-    QList<std::pair<qsizetype, TilingStateKey>> outOfView;
-    QVector<ParkedTileContext>& contexts = outIt.value();
-    for (qsizetype i = 0; i < contexts.size(); ++i) {
-        ParkedTileContext& ctx = contexts[i];
-        if (!ctx.pending.contains(canonical)) {
+    // Out-of-view contexts on a screen this engine tiles, by their parked key,
+    // seated once the walk is done.
+    QList<std::pair<TilingStateKey, TilingStateKey>> outOfView;
+    for (const TilingStateKey& parkedKey : std::as_const(parkedKeys)) {
+        ParkedTileContext* const parked = pendingContext(parkedKey);
+        if (!parked) {
             continue;
         }
-        ctx.pending.remove(canonical);
+        ParkedTileContext& ctx = *parked;
         const QString screen = translateOntoOutput(ctx.key.screenId, returnedPhysicalId, m_screenManager);
         const TilingStateKey key{screen, ctx.key.desktop, ctx.key.activity};
         if (key != currentKeyForScreen(screen)) {
@@ -174,6 +197,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             // with tiling off, disabled or opted out there fails (F1137), else
             // the raw assignment.
             if (!contextRunsAutotile(key)) {
+                ctx.pending.remove(canonical);
                 continue;
             }
             if (isAutotileScreen(screen)) {
@@ -183,9 +207,11 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
                 // desktop switch's reconcile walks only windows this engine
                 // tracks, so a place left to that arrival was never taken
                 // (F1099).
-                outOfView.append({i, key});
+                // It stays pending until then, so that nothing drops the context.
+                outOfView.append({parkedKey, key});
                 continue;
             }
+            ctx.pending.remove(canonical);
             // The screen is not tiling yet: the place is granted, and taken
             // when the window arrives in that context (insertWindow). It does
             // arrive: the screen's return to autotile drops the effect's
@@ -195,6 +221,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             seated = true;
             continue;
         }
+        ctx.pending.remove(canonical);
         // The context must still be autotile; one that changed mode while the
         // output was away gets nothing back.
         if (!isAutotileScreen(screen)) {
@@ -216,7 +243,8 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         handoff.insertIndex = parkedInsertIndex(ctx, canonical, state);
         handoff.minSize = ctx.minSizes.value(canonical);
         handoffReceive(handoff);
-        if (!state->containsWindow(canonical)) {
+        state = m_states.stateForKey(key);
+        if (!state || !state->containsWindow(canonical)) {
             continue;
         }
         seated = true;
@@ -226,8 +254,13 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
     // retile and no focus. The memo retiles it when it comes into view, and a
     // later announce there finds the window held and inserts nothing.
     std::optional<QSize> parkedMin;
-    for (const auto& [index, key] : std::as_const(outOfView)) {
-        ParkedTileContext& ctx = contexts[index];
+    for (const auto& [parkedKey, key] : std::as_const(outOfView)) {
+        ParkedTileContext* const parked = pendingContext(parkedKey);
+        if (!parked) {
+            continue;
+        }
+        ParkedTileContext& ctx = *parked;
+        ctx.pending.remove(canonical);
         PhosphorTiles::TilingState* state = tilingStateForKey(key);
         if (!state) {
             continue;
