@@ -683,6 +683,9 @@ void RuleController::asyncCommit(bool force)
         m_daemonRulesWhileDirty.reset();
         setDaemonChangedWhileDirty(false);
         setDirty(false);
+        // The page can also commit outside a save, to overwrite the rules of
+        // another process.
+        Q_EMIT filesWritten();
         Q_EMIT applyResult(true, QString());
         return;
     }

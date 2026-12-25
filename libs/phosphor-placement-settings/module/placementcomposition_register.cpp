@@ -9,6 +9,7 @@
 #include "placementchrome.h"
 #include "placementmodulelogging.h"
 
+#include "appstate/settingstransfer.h"
 #include "pageids.h"
 #include "pages/animationspagecontroller.h"
 #include "pages/decorationpagecontroller.h"
@@ -19,11 +20,14 @@
 #include "rules/rulecontroller.h"
 #include "rules/rulemodel.h"
 #include "search/searchproviders.h"
+#include "services/algorithmservice.h"
 #include "services/layoutstore.h"
 #include "services/pageregistry.h"
+#include "services/settingssession.h"
 #include "services/settingsstagingdomain.h"
 #include "stores/profilestore.h"
 
+#include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ISearchProvider.h>
 #include <PhosphorControl/ModuleContext.h>
 #include <PhosphorControl/ModuleMetadata.h>
@@ -162,6 +166,13 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // The active page and the mode of the module follow the application.
     if (PhosphorControl::ApplicationController* app = context.application()) {
         m_pages->setApplication(app);
+        // These parts write files at once and not with a save.
+        const auto announce = &PhosphorControl::ApplicationController::notifyFilesWritten;
+        connect(m_session.get(), &SettingsSession::filesWritten, app, announce);
+        connect(m_transfer, &SettingsTransfer::filesWritten, app, announce);
+        connect(m_algorithmService.get(), &AlgorithmService::filesWritten, app, announce);
+        connect(m_layoutStore.get(), &LayoutStore::filesWritten, app, announce);
+        connect(m_rulesPage, &RuleController::filesWritten, app, announce);
     }
 }
 

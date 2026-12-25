@@ -912,7 +912,9 @@ void LayoutStore::changeLayout(const LayoutChange& change, const std::function<b
     };
     QDBusConnectionInterface* const bus = QDBusConnection::sessionBus().interface();
     if (!bus || !bus->isServiceRegistered(QString(PhosphorProtocol::Service::Name))) {
-        if (!save()) {
+        const bool saved = save();
+        Q_EMIT filesWritten();
+        if (!saved) {
             fail(QStringLiteral("- not saved"));
             return;
         }
@@ -1123,6 +1125,8 @@ int LayoutStore::finishLayoutImport(const LayoutImportResult& result)
     if (result.imported > 0) {
         m_list.pendingSelectId = result.firstLayoutId;
         scheduleLoad();
+        // A source of the host can write the files of the layouts itself.
+        Q_EMIT filesWritten();
     }
     Q_EMIT layoutImportFinished(result.imported, result.message);
     return result.imported;

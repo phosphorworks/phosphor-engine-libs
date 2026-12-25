@@ -693,6 +693,9 @@ bool SettingsTransfer::importAll(const QString& filePath)
         QFile::remove(backupPath);
         Q_EMIT imported();
     }
+    if (configWritten) {
+        Q_EMIT filesWritten();
+    }
     return ok;
 }
 

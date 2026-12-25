@@ -234,6 +234,10 @@ public Q_SLOTS:
     void maybeDrainPendingExternalReload();
 
 Q_SIGNALS:
+    /// defaults() wrote the files of the settings, or a part of them before
+    /// it was refused. Emitted last, after each call. A save has
+    /// savingFinished().
+    void filesWritten();
     /// Emitted after a `save()` call has fully completed, including the
     /// deferred `singleShot(0)` reset of the internal `m_saving` guard
     /// that drains lingering daemon broadcasts. Consumers that need to

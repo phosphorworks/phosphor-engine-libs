@@ -85,6 +85,8 @@ Q_SIGNALS:
     void availableAlgorithmsChanged();
     void algorithmCreated(const QString& algorithmId);
     void algorithmOperationFailed(const QString& reason);
+    /// A script in the algorithms folder of the user was written or removed.
+    void filesWritten();
 
 private:
     QString scriptedFilePath(const QString& algorithmId) const;

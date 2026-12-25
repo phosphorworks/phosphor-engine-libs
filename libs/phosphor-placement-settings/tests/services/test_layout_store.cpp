@@ -594,8 +594,11 @@ private Q_SLOTS:
         QSignalSpy failed(&store, &LayoutStore::operationFailed);
         QSignalSpy changed(&store, &LayoutStore::layoutsChanged);
 
+        // No daemon is on the bus, so the store writes the file and says so.
+        QSignalSpy written(&store, &LayoutStore::filesWritten);
         store.setLayoutHidden(id, true);
         QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(written.count(), 1);
         store.setLayoutAutoAssign(id, true);
         QTRY_COMPARE(changed.count(), 2);
         store.setLayoutAspectRatio(id, 2); // Ultrawide
