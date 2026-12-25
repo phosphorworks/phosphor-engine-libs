@@ -346,6 +346,7 @@ set(phosphorengineruntime_SRCS
     src/runtime/engine/enginerouting.cpp
     src/runtime/engine/engineruntime.cpp
     src/runtime/engine/evacuees.cpp
+    src/runtime/engine/floatmarker_p.h
     src/runtime/engine/gestures.cpp
     src/runtime/engine/helpers.h
     src/runtime/engine/idle.cpp

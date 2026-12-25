@@ -600,6 +600,7 @@ void WindowTracker::windowScreenChanged(const QString& windowId, const QString& 
         ctx.toScreenId = resolved;
         ctx.fromEngineId = source ? source->engineId() : QString();
         ctx.wasFloating = true;
+        ctx.isEngineFloat = isHeldFloatOfEngine(windowId).value_or(false);
         // Canonical-vs-canonical (windowActivated stores the shadow id): the
         // receive seeds its focus memory from this — a screen change that
         // never moved focus produces no report to record the side change.

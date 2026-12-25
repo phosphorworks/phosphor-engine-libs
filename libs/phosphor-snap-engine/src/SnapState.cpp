@@ -434,6 +434,16 @@ void SnapState::setFloating(const QString& rawWindowId, bool floating)
     }
 }
 
+bool SnapState::isMinimizeFloat(const QString& windowId) const
+{
+    return m_table.isMinimizeFloat(canonicalizeForLookup(windowId));
+}
+
+void SnapState::setMinimizeFloat(const QString& windowId, bool isMinimizeFloat)
+{
+    m_table.setMinimizeFloat(canonicalizeForLookup(windowId), isMinimizeFloat);
+}
+
 void SnapState::setFloatingOnScreen(const QString& rawWindowId, const QString& screenId, int virtualDesktop)
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);

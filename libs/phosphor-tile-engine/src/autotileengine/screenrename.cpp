@@ -70,6 +70,9 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
             state->setScreenId(newKey.screenId);
         }
     }
+    m_states.rekeyUserFloats([&](const TilingStateKey& key) {
+        return PhosphorEngine::placementKeyAfterRename(key, oldPhysicalId, newPhysicalId).value_or(key);
+    });
     // What has no state: tuned flags, stashed bags and dirty marks of
     // contexts that are not built at the moment.
     PhosphorEngine::renameScreenKeys(m_userTunedSplitRatio, oldPhysicalId, newPhysicalId);

@@ -27,6 +27,7 @@ namespace Ax = ScrollTestUtils::Ax;
 namespace {
 
 const QString kS1 = QStringLiteral("S1");
+const QString kS2 = QStringLiteral("S2");
 
 QStringList ids(std::initializer_list<const char*> names)
 {
@@ -110,6 +111,117 @@ private Q_SLOTS:
         QCOMPARE(windowsOn(engine, 1), QStringList{QStringLiteral("app|w1")});
         QCOMPARE(windowsOn(engine, 2), QStringList{QStringLiteral("app|w3")});
         QCOMPARE(windowsOn(engine, 3), QStringList{QStringLiteral("app|w4")});
+    }
+
+    // The user floats a window on desktop 3, and then desktop 3 leaves scrolling. The float follows the desktop to its
+    // new number.
+    void removalMovesTheFloatOfTheUser()
+    {
+        QObject owner;
+        const QString wid = QStringLiteral("app|w1");
+        ScrollEngine* engine = floatedOn(&owner, 3);
+        QVERIFY(isFloatingOn(engine, 3, wid));
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        QVERIFY(engine->isModeSpecificFloated(wid));
+        engine->releaseHiddenContext({kS1, 3, QString()});
+        QVERIFY(!engine->stateForContext(kS1, 3, QString()));
+        // The window floats on no desktop of the engine now.
+        QVERIFY(!engine->isModeSpecificFloated(wid));
+
+        engine->pruneStatesForDesktop(2);
+        engine->renumberDesktopsAfterRemoval(2);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileWindowMemberships(wid, onDesktops({1, 2}));
+        QVERIFY(isFloatingOn(engine, 2, wid));
+        QVERIFY(!isFloatingOn(engine, 1, wid));
+    }
+
+    // Desktop 2 leaves scrolling while the user floats a window there. All windows are sticky, but desktop 1 does not
+    // stand for desktop 2.
+    void floatOfTheUserKeepsTheScreenUnpinned()
+    {
+        QObject owner;
+        const QString wid = QStringLiteral("app|w1");
+        ScrollEngine* engine = floatedOn(&owner, 2);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->releaseHiddenContext({kS1, 2, QString()});
+        const PhosphorEngine::StickyPredicate allSticky = [](const QString&) {
+            return true;
+        };
+        engine->updateStickyScreenPins(allSticky, PhosphorEngine::StickyPinPhase::Acquire);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->updateStickyScreenPins(allSticky, PhosphorEngine::StickyPinPhase::Release);
+        engine->reconcileWindowMemberships(wid, onDesktops({1, 2}));
+        QVERIFY(isFloatingOn(engine, 2, wid));
+        QVERIFY(!isFloatingOn(engine, 1, wid));
+    }
+
+    // Desktop 2 leaves scrolling while the user floats a window there. A window that the user then drags to another
+    // screen and back is a new arrival. A drag that the user cancels changes nothing.
+    void floatOfTheUserEndsWithAMoveToAnotherScreen_data()
+    {
+        QTest::addColumn<bool>("isCancelled");
+        QTest::addRow("drag") << false;
+        QTest::addRow("cancelled drag") << true;
+    }
+
+    void floatOfTheUserEndsWithAMoveToAnotherScreen()
+    {
+        QFETCH(bool, isCancelled);
+        QObject owner;
+        const QString wid = QStringLiteral("app|w1");
+        ScrollEngine* engine = floatedOn(&owner, 2);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->releaseHiddenContext({kS1, 2, QString()});
+        QVERIFY(engine->beginDragInsertPreview(wid, kS2));
+        if (isCancelled) {
+            engine->cancelDragInsertPreview(false);
+        } else {
+            engine->commitDragInsertPreview();
+            QCoreApplication::processEvents();
+            QCOMPARE(engine->screenForTrackedWindow(wid), kS2);
+            QVERIFY(engine->beginDragInsertPreview(wid, kS1));
+            engine->commitDragInsertPreview();
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(windowsOn(engine, 1), QStringList{wid});
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileWindowMemberships(wid, onDesktops({1, 2}));
+        QCOMPARE(isFloatingOn(engine, 2, wid), isCancelled);
+    }
+
+    // The float of the user on desktop 2 is kept, and the user drops the window into the columns of desktop 2. That
+    // ends the float, so the window has a column when desktop 2 leaves scrolling and comes back. Desktop 3 holds the
+    // window during the drag, so the float is still kept at the drop.
+    void dropEndsTheKeptFloatOfItsDesktop()
+    {
+        QObject owner;
+        const QString wid = QStringLiteral("app|w1");
+        const auto span = onDesktops({1, 2, 3});
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(wid, kS1, 0, 0);
+        for (const int desktop : {3, 2}) {
+            engine->setCurrentDesktopForScreen(kS1, desktop);
+            engine->reconcileWindowMemberships(wid, span);
+        }
+        engine->setWindowFloat(wid, true, kS1);
+        QVERIFY(isFloatingOn(engine, 2, wid));
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->releaseHiddenContext({kS1, 2, QString()});
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        QVERIFY(engine->beginDragInsertPreview(wid, kS1));
+        engine->commitDragInsertPreview();
+        QCoreApplication::processEvents();
+        QCOMPARE(windowsOn(engine, 2), QStringList{wid});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->reconcileWindowMemberships(wid, span);
+        QCOMPARE(windowsOn(engine, 1), QStringList{wid});
+        engine->releaseHiddenContext({kS1, 2, QString()});
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileWindowMemberships(wid, span);
+        QCOMPARE(windowsOn(engine, 2), QStringList{wid});
+        QVERIFY(!isFloatingOn(engine, 2, wid));
     }
 
     // A strip stashed by a mode change and the context's overrides have no
@@ -218,6 +330,35 @@ private Q_SLOTS:
     }
 
 private:
+    static PhosphorEngine::DesktopSpanQuery onDesktops(const QSet<int>& desktops)
+    {
+        return [desktops](const QString&) {
+            PhosphorEngine::DesktopSpan span;
+            span.known = true;
+            span.desktops = desktops;
+            return span;
+        };
+    }
+
+    static bool isFloatingOn(const ScrollEngine* engine, int desktop, const QString& windowId)
+    {
+        const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kS1, desktop, QString());
+        return state && state->isFloating(windowId);
+    }
+
+    /// app|w1 has a column on desktop 1 of S1, and the user floats it on @p desktop, which S1 shows.
+    static ScrollEngine* floatedOn(QObject* owner, int desktop)
+    {
+        const QString windowId = QStringLiteral("app|w1");
+        ScrollEngine* engine = makeProviderEngine(owner, {kS1, kS2});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(windowId, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, desktop);
+        engine->reconcileWindowMemberships(windowId, onDesktops({1, desktop}));
+        engine->setWindowFloat(windowId, true, kS1);
+        return engine;
+    }
+
     /// Desktops 2, 3 and 4 rotate: 2 -> 3, 3 -> 4, 4 -> 2.
     static DesktopRemap rotation()
     {

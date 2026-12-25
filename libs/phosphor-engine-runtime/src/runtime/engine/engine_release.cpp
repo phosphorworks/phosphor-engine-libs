@@ -9,6 +9,8 @@
 // window when a tiling-family engine gives it up.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+#include "floatmarker_p.h"
+
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 
 #include <PhosphorEngineRuntime/SnapService.h>
@@ -72,6 +74,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
         // Not so for the desktop that comes into view with its activity.
         const bool outOfView =
             m_releasedContext && releasedDesktop != currentDesktopForScreen(m_releasedContext->screenId);
+        // The floats that the engine still holds, all in other contexts.
+        const QStringList floatsLeft = releasedFromScroll ? scrollFloats(*m_scrollEngine)
+            : m_autotileEngine                            ? tileFloats(*m_autotileEngine)
+                                                          : QStringList();
         for (const QString& windowId : windowIds) {
             // A window parked off an output that went away is not handed back
             // to snapping: it floats where KWin put it, and its parked context
@@ -79,7 +85,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // bit, zone or free rect would revive the dead output's state on
             // the monitor it was moved to (F618).
             if (releasingEngine->hasParked(windowId, QString())) {
-                releasingEngine->clearModeSpecificFloatMarker(windowId);
+                clearFloatMarker(*releasingEngine, floatsLeft, windowId);
                 continue;
             }
             // Only process windows whose current WTS screen is one of the
@@ -128,7 +134,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     == otherTilingMode
                 : !windowScreen.isEmpty() && otherEngineClaims;
             if (headedToOtherEngine) {
-                releasingEngine->clearModeSpecificFloatMarker(windowId);
+                clearFloatMarker(*releasingEngine, floatsLeft, windowId);
                 qCDebug(lcDaemon) << "windowsReleased: skipping" << windowId
                                   << "- screen entering the other tiling mode";
                 continue;
@@ -136,18 +142,27 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // The released desktop is out of view. A window that is also on
             // the desktop in view keeps its place there.
             if (outOfView && wts->isOnDesktop(windowId, currentDesktopForScreen(m_releasedContext->screenId))) {
-                releasingEngine->clearModeSpecificFloatMarker(windowId);
+                clearFloatMarker(*releasingEngine, floatsLeft, windowId);
                 continue;
             }
             // Clear autotile-originated floats (they don't persist into snap mode)
+            // The marker is that of the window. When the window still floats on
+            // another desktop, the record that the release wrote tells how it
+            // was on this one.
             bool wasAutotileFloated = releasingEngine->isModeSpecificFloated(windowId);
+            if (wasAutotileFloated && floatsLeft.contains(windowId)) {
+                const auto released = wts->placementStore().peekExact(windowId);
+                wasAutotileFloated = released
+                    && released->slotFor(releasingEngine->engineId()).state
+                        == PhosphorEngine::WindowPlacement::stateFloating();
+            }
             if (wasAutotileFloated && !m_releasedContext) {
                 m_windowTracker->syncWindowFloating(windowId, false);
             } else if (wasAutotileFloated) {
                 // Only told: the entry below, or the zone that the window gets, writes the state of the desktop.
                 m_windowTracker->relayWindowFloatingChanged(windowId, false, m_releasedContext->screenId);
             }
-            releasingEngine->clearModeSpecificFloatMarker(windowId);
+            clearFloatMarker(*releasingEngine, floatsLeft, windowId);
             // Restore the snap-mode float from the SINGLE source of truth — the
             // window's placement record (its snap slot), captured when the screen
             // last left snapping. No parallel saved-float set. Float state is set

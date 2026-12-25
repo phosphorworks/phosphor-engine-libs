@@ -26,6 +26,7 @@
 #include <QTimer>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 
@@ -199,6 +200,9 @@ public:
      * live TilingState float.
      */
     bool isWindowFloatingInAutotile(const QString& windowId) const;
+    /// Whether the user made the float that isWindowFloatingInAutotile() answers for. A capture also counts the float
+    /// of a window that a float rule matches as the engine's (EngineSlot::engineDecided).
+    bool isUserFloat(const QString& windowId) const;
 
     /**
      * @brief All windows currently floating in autotile across every tracked state.
@@ -1519,6 +1523,8 @@ public:
     /// output went away. The state of the window's primary context keeps the
     /// mark, and it ends with the float (TilingState::markEngineFloat).
     void markEngineFloat(const QString& rawWindowId);
+    /// End the mark of markEngineFloat(): the float is the user's from now on.
+    void markUserFloat(const QString& rawWindowId);
     void clearAutotileFloated(const QString& rawWindowId);
     bool isAutotileFloated(const QString& rawWindowId) const;
 
@@ -1576,6 +1582,22 @@ private:
     /// none), with the algorithm's remove hook per state. For the paths on
     /// which the window leaves the engine or its screen.
     void dropFromOtherContexts(const QString& windowId, const PhosphorEngine::TilingStateKey& keepKey);
+    /// Drop @p windowId from @p key, whose state is gone, and from each other context where it does not stay. It stays
+    /// on the other desktops of the screen when the registry says that it is on them too.
+    void dropFromReleasedContext(const QString& windowId, const PhosphorEngine::TilingStateKey& key);
+    /// Whether the user floated the window in the context @p key before the context left this mode. The placement
+    /// record then tells that float again, so the open restores it. The answer is true once.
+    bool takeUserFloat(const QString& windowId, const PhosphorEngine::TilingStateKey& key);
+    /// Forget the floats of takeUserFloat() on the desktops that the window left.
+    void forgetUserFloatsOutside(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
+    /// The windows that the user floats in the context @p key.
+    QStringList userFloatsIn(const PhosphorEngine::TilingStateKey& key) const;
+    /// Whether the window has a place on several desktops, in this engine or by its report in the registry.
+    bool isOnSeveralDesktops(const QString& windowId) const;
+    /// Whether the window floats in a context other than @p key.
+    bool floatsOnOtherContext(const QString& windowId, const PhosphorEngine::TilingStateKey& key) const;
+    /// Whether the registry says that the window is on the desktop and the activity of each key.
+    bool isWindowOnContexts(const QString& windowId, std::initializer_list<PhosphorEngine::TilingStateKey> keys) const;
     /// The tiles of @p key changed while it is not on screen. Its next return
     /// retiles it, and placementChanged tells of the change now, because a rule
     /// can depend on the number of tiles there.
@@ -1686,6 +1708,9 @@ private:
     /// Virtual screen IDs are validated via PhosphorScreens::ScreenManager geometry;
     /// physical IDs via QScreen lookup.
     bool isKnownScreen(const QString& screenId) const;
+
+    /// Drop the minimum size of a window that left the engine, and its maximize when it was a tile.
+    void forgetReleasedWindowValues(const QString& windowId, bool wasTile);
 
     /**
      * @brief Shared per-state teardown body for screen removal.

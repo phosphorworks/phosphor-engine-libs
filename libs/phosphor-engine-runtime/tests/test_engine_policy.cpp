@@ -3251,7 +3251,7 @@ private Q_SLOTS:
         QCOMPARE(back.changeType, QStringLiteral("opened"));
         QVERIFY(back.isFloating);
         QCOMPARE(tracker->getWindowStatesForDesktop(kScreenB, 2).size(), 1);
-        tracker->setWindowFloatingForScreen(freeId, kScreenB, false);
+        tracker->setWindowFloating(freeId, false);
         QCoreApplication::processEvents();
         states.clear();
 
@@ -5000,7 +5000,7 @@ private Q_SLOTS:
         // Toggling float on the newly tiled window must find it in autotile state.
         tracker->setWindowFloatingForScreen(win, kScreenA, true);
         QTRY_VERIFY(tracker->isWindowFloating(win));
-        tracker->setWindowFloatingForScreen(win, kScreenA, false);
+        tracker->setWindowFloating(win, false);
         QTRY_VERIFY(!tracker->isWindowFloating(win));
         QVERIFY(runtime->autotileEngine()->isWindowTiled(win));
     }

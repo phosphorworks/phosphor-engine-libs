@@ -269,6 +269,11 @@ void TilingState::markEngineFloat(const QString& windowId)
     m_store.markEngineFloat(windowId);
 }
 
+void TilingState::markUserFloat(const QString& windowId)
+{
+    m_store.markUserFloat(windowId);
+}
+
 bool TilingState::isEngineFloat(const QString& windowId) const
 {
     return m_store.isEngineFloat(windowId);

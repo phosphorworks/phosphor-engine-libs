@@ -79,6 +79,8 @@ public:
         FlagHasPreFloatZones = 1u << 4,
         FlagHasPreFloatScreen = 1u << 5,
         FlagAutoSnapped = 1u << 6,
+        /// Only with FlagFloating, and it goes with that flag: a minimize made the float, and not the user.
+        FlagMinimizeFloat = 1u << 7,
         FlagManagedMask = FlagHasZones | FlagFloating | FlagAutoSnapped,
         FlagAnyDataMask = FlagHasZones | FlagHasScreen | FlagHasDesktop | FlagFloating | FlagHasPreFloatZones
             | FlagHasPreFloatScreen | FlagAutoSnapped,
@@ -157,6 +159,7 @@ public:
     bool isSnapped(QStringView windowId) const noexcept;
     bool isFloating(QStringView windowId) const noexcept;
     bool isAutoSnapped(QStringView windowId) const noexcept;
+    bool isMinimizeFloat(QStringView windowId) const noexcept;
     int desktopForWindow(QStringView windowId) const noexcept;
     QString screenForWindow(QStringView windowId) const;
     QString zoneForWindow(QStringView windowId) const;
@@ -271,6 +274,8 @@ public:
 
     bool setFloating(const QString& windowId, bool floating);
     SetFloatingOnScreenResult setFloatingOnScreen(const QString& windowId, const QString& screenId, int virtualDesktop);
+    /// Says who made the float that the window has. Changes nothing for a window that does not float.
+    void setMinimizeFloat(QStringView windowId, bool isMinimizeFloat);
 
     bool clearPreFloatZone(QStringView windowId);
     bool addPreFloatZone(const QString& windowId, const QStringList& zoneIds);

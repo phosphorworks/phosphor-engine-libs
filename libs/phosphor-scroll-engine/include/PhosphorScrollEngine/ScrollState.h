@@ -66,9 +66,23 @@ public:
             m_engineFloats.insert(windowId);
         }
     }
+    /// End the mark of the float: it is the user's from now on.
+    void markUserFloat(const QString& windowId)
+    {
+        m_engineFloats.remove(windowId);
+    }
     bool isEngineFloat(const QString& windowId) const
     {
         return m_engineFloats.contains(windowId);
+    }
+    /// The floats without the mark of addFloating().
+    QStringList userFloats() const
+    {
+        QStringList result = floatingWindows();
+        result.removeIf([this](const QString& windowId) {
+            return isEngineFloat(windowId);
+        });
+        return result;
     }
     /// Whether anything floats out of this strip, without building the sorted
     /// list floatingWindows() returns — the emptiness question has a caller on

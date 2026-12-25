@@ -325,6 +325,8 @@ public:
      * with the float: a window that tiles and floats again has none.
      */
     void markEngineFloat(const QString& windowId);
+    /// End the mark of markEngineFloat(): the float is the user's from now on.
+    void markUserFloat(const QString& windowId);
     bool isEngineFloat(const QString& windowId) const;
 
     /**

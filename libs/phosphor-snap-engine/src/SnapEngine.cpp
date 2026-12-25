@@ -8,6 +8,7 @@
 #include <PhosphorSnapEngine/IZoneAdjacencyResolver.h>
 #include <PhosphorSnapEngine/ISnapSettings.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include "evacueepark_p.h"
@@ -1079,6 +1080,46 @@ const PhosphorEngine::IPlacementState* SnapEngine::stateForScreen(const QString&
         return m_globals;
     }
     return m_states.stateForKey(key);
+}
+
+const PhosphorEngine::IPlacementState* SnapEngine::stateForContext(const QString& screenId, int desktop,
+                                                                   const QString& activity) const
+{
+    return m_states.stateForKey(PhosphorEngine::PlacementStateKey{screenId, desktop, activity});
+}
+
+bool SnapEngine::isMinimizeFloat(const QString& windowId) const
+{
+    return stateForWindow(windowId)->isMinimizeFloat(windowId);
+}
+
+void SnapEngine::setMinimizeFloat(const QString& windowId, bool isMinimizeFloat)
+{
+    stateForWindow(windowId)->setMinimizeFloat(windowId, isMinimizeFloat);
+}
+
+bool SnapEngine::endMinimizeFloatsOutOfView(const QString& rawWindowId)
+{
+    const QString windowId = canonicalWindowId(rawWindowId);
+    bool hadFloat = false;
+    for (const PhosphorEngine::PlacementStateKey& key : m_states.membershipsForWindow(windowId)) {
+        SnapState* const state = m_states.stateForKey(key);
+        if (!state || key == currentKeyForScreen(key.screenId) || !state->isMinimizeFloat(windowId)) {
+            continue;
+        }
+        hadFloat = true;
+        const QStringList zones = state->preFloatZones(windowId);
+        if (zones.isEmpty()
+            || !PhosphorZones::LayoutUtils::contextLayoutHoldsZones(m_layoutManager, key.screenId, key.desktop,
+                                                                    key.activity, zones)) {
+            state->setMinimizeFloat(windowId, false);
+            continue;
+        }
+        state->setFloating(windowId, false);
+        state->clearPreFloatZone(windowId);
+        state->assignWindowToZones(windowId, zones, key.screenId, key.desktop);
+    }
+    return hadFloat;
 }
 
 } // namespace PhosphorSnapEngine

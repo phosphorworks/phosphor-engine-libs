@@ -202,6 +202,7 @@ struct CarryPlan
     std::optional<PhosphorEngine::ZoneAssignmentEntry> applied; // the one apply, through the batch
     QList<std::pair<int, QStringList>> silentZones; // pinned per-key writes, no apply
     QList<int> floats; // float bit and residence
+    QSet<int> minimizeFloats; // the floats that a minimize made
     QHash<int, QStringList> preFloats; // a suspension float's pre-float slot
     QSet<int> wrote; // desktops given state
     bool zoneAfter = false; // a zone remains on this screen
@@ -319,6 +320,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         PlacementStateKey source;
         bool found = false;
         bool activityMove = false;
+        bool isMinimizeFloat = false;
         const bool intoView = entry.span.coversActivity(currentActivity());
         for (const PlacementStateKey& stale : entry.stale) {
             const SnapState* state = m_states.stateForKey(stale);
@@ -359,6 +361,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             if (state->isFloating(entry.windowId)) {
                 plan.sourceFloating = true;
                 preFloat = state->preFloatZones(entry.windowId);
+                isMinimizeFloat = state->isMinimizeFloat(entry.windowId);
             } else {
                 zones = state->zonesForWindow(entry.windowId);
                 if (zones.isEmpty()) {
@@ -383,8 +386,9 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             bool floating = false;
             QStringList zones;
             QStringList preFloat;
+            bool isMinimizeFloat = false;
         };
-        const CarrySource firstFound{source.desktop, plan.sourceFloating, zones, preFloat};
+        const CarrySource firstFound{source.desktop, plan.sourceFloating, zones, preFloat, isMinimizeFloat};
         // An activity move plans each desktop from the store the window held
         // on that desktop of the activity it left: its own zone there, or its
         // float. The store found first above would otherwise decide for every
@@ -406,10 +410,11 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 }
                 if (state->isFloating(entry.windowId)) {
                     ownSources.insert(stale.desktop,
-                                      {stale.desktop, true, QStringList{}, state->preFloatZones(entry.windowId)});
+                                      {stale.desktop, true, QStringList{}, state->preFloatZones(entry.windowId),
+                                       state->isMinimizeFloat(entry.windowId)});
                     plan.sourceFloating = true;
                 } else if (const QStringList held = state->zonesForWindow(entry.windowId); !held.isEmpty()) {
-                    ownSources.insert(stale.desktop, {stale.desktop, false, held, QStringList{}});
+                    ownSources.insert(stale.desktop, {stale.desktop, false, held, QStringList{}, false});
                 }
             }
         }
@@ -419,7 +424,6 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         };
         const QList<int> destinations = carryDestinationDesktops(entry.span, activityMove ? 0 : source.desktop);
         const int viewDesktop = entry.span.coversKey(currentKey) ? currentKey.desktop : 0;
-        const bool suspension = plan.sourceFloating && m_windowTracker->isSuspensionFloat(entry.windowId);
         QList<ZoneLanding> zoned;
         QSet<int> keptFloats;
         QList<int> noSlot;
@@ -457,7 +461,8 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             if (from.floating) {
                 plan.floats.append(desktop);
                 plan.wrote.insert(desktop);
-                if (suspension) {
+                if (from.isMinimizeFloat) {
+                    plan.minimizeFloats.insert(desktop);
                     if (const QStringList mapped = slotFor(from.preFloat, from.desktop, source.activity, desktop).first;
                         !mapped.isEmpty()) {
                         plan.preFloats.insert(desktop, mapped);
@@ -645,6 +650,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             for (const int desktop : std::as_const(plan->floats)) {
                 SnapState* state = stateForWindowOnScreen(entry.windowId, screenId, desktop);
                 state->setFloatingOnScreen(entry.windowId, screenId, desktop);
+                state->setMinimizeFloat(entry.windowId, plan->minimizeFloats.contains(desktop));
                 if (const QStringList slot = plan->preFloats.value(desktop); !slot.isEmpty()) {
                     state->addPreFloatZone(entry.windowId, slot);
                     state->addPreFloatScreen(entry.windowId, screenId);

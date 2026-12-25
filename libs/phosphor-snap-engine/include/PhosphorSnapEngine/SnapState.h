@@ -192,6 +192,11 @@ public:
     /// routing reaches this engine.
     void setFloatingOnScreen(const QString& windowId, const QString& screenId, int virtualDesktop);
 
+    /// Whether the window floats here only because it was minimized. Every other float is one of the user. The mark
+    /// goes with the float.
+    bool isMinimizeFloat(const QString& windowId) const;
+    void setMinimizeFloat(const QString& windowId, bool isMinimizeFloat);
+
     /// Save zone assignment before floating for later restore.
     UnassignResult unsnapForFloat(const QString& windowId);
     QString preFloatZone(const QString& windowId) const;

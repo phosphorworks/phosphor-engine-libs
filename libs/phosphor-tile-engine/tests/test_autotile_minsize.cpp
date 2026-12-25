@@ -5,6 +5,7 @@
 // opens, and minimums that cannot all fit on the screen.
 
 #include <PhosphorEngine/InteractiveResize.h>
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
@@ -306,6 +307,23 @@ struct EngineFixture
     {
         for (int i = 0; i < minSizes.size(); ++i) {
             engine.windowOpened(windowId(i), kScreen, minSizes[i].width(), minSizes[i].height());
+        }
+        engine.retile(kScreen);
+        QCoreApplication::processEvents();
+    }
+
+    /// Show @p desktop. The first three windows are on desktop 1 and on this one, and get a place here.
+    void showOnBoth(int desktop)
+    {
+        engine.setCurrentDesktop(desktop);
+        for (int i = 0; i < 3; ++i) {
+            engine.reconcileWindowMemberships(windowId(i), [desktop](const QString&) {
+                PhosphorEngine::DesktopSpan span;
+                span.known = true;
+                // On desktop 1 the span has the second desktop of the tests.
+                span.desktops = desktop == 1 ? QSet<int>{1, 2} : QSet<int>{1, desktop};
+                return span;
+            });
         }
         engine.retile(kScreen);
         QCoreApplication::processEvents();
@@ -766,6 +784,203 @@ private Q_SLOTS:
         fx.engine.pruneStatesForActivities({QStringLiteral("kept")});
         QVERIFY(!fx.engine.desktopsWithActiveState().contains(4));
         QVERIFY(!fx.engine.overflowMarks().isOverflow(EngineFixture::windowId(2)));
+    }
+
+    /// A maximize ends with the last tile of the window, in each order in
+    /// which the engine visits its desktops. That order is not fixed, so the
+    /// rows change the two desktops. Window 0 is a tile on the desktop in view
+    /// and floats on the other one. Window 1 is the reverse. Both are
+    /// maximized.
+    void activityPruneEndsTheMaximize_data()
+    {
+        QTest::addColumn<int>("desktopInView");
+        QTest::addRow("desktop 1") << 1;
+        QTest::addRow("desktop 2") << 2;
+    }
+
+    void activityPruneEndsTheMaximize()
+    {
+        QFETCH(int, desktopInView);
+        EngineFixture fx;
+        const QString first = EngineFixture::windowId(0);
+        const QString second = EngineFixture::windowId(1);
+        fx.engine.setCurrentActivity(QStringLiteral("gone"));
+        fx.engine.setCurrentDesktop(desktopInView);
+        fx.openWindows({0, 0, 0});
+        fx.showOnBoth(3 - desktopInView);
+        fx.engine.setWindowFloat(first, true, kScreen);
+        QVERIFY(fx.state()->isFloating(first));
+        QVERIFY(fx.engine.toggleMaximizeToEdges(kScreen, second));
+        QVERIFY(fx.engine.isMaximizedToEdges(second));
+        fx.showOnBoth(desktopInView);
+        fx.engine.setWindowFloat(second, true, kScreen);
+        QVERIFY(fx.state()->isFloating(second));
+        QVERIFY(!fx.state()->isFloating(first));
+        QVERIFY(fx.engine.toggleMaximizeToEdges(kScreen, first));
+        QCoreApplication::processEvents();
+        QVERIFY(fx.engine.isMaximizedToEdges(first));
+
+        fx.engine.setCurrentActivity(QStringLiteral("kept"));
+        fx.engine.pruneStatesForActivities({QStringLiteral("kept")});
+        QVERIFY(!fx.engine.isMaximizedToEdges(first));
+        fx.openWindows({0, 0, 0});
+        QVERIFY(!fx.state()->isFloating(second));
+        QVERIFY(!fx.engine.isMaximizedToEdges(first));
+        QVERIFY(!fx.engine.isMaximizedToEdges(second));
+    }
+
+    /// A maximized window floats on desktop 2. Its maximize comes back with
+    /// the end of the float, also when desktop 1 left tiling before.
+    void maximizeWaitsForTheEndOfAFloatOnAnotherDesktop()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        fx.openWindows({0, 0, 0});
+        QVERIFY(fx.engine.toggleMaximizeToEdges(kScreen, wid));
+        fx.showOnBoth(2);
+        QVERIFY(fx.engine.isMaximizedToEdges(wid));
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.engine.isMaximizedToEdges(wid));
+        fx.engine.releaseHiddenContext({kScreen, 1, QString()});
+        fx.engine.setWindowFloat(wid, false, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+        QVERIFY(fx.engine.isMaximizedToEdges(wid));
+    }
+
+    /// The user floats a window on desktop 3, and then desktop 3 leaves
+    /// tiling. The float follows the desktop to its new number.
+    void desktopRenumberMovesTheFloatOfTheUser()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        fx.openWindows({0, 0, 0});
+        fx.showOnBoth(3);
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QVERIFY(fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(1);
+        // The runtime sets the marker when it hears of the float.
+        fx.engine.markModeSpecificFloated(wid);
+        fx.engine.releaseHiddenContext({kScreen, 3, QString()});
+        QVERIFY(!fx.engine.stateForContext(kScreen, 3, QString()));
+        // The window floats on no desktop of the engine now.
+        QVERIFY(!fx.engine.isModeSpecificFloated(wid));
+
+        fx.engine.pruneStatesForDesktop(2);
+        fx.engine.renumberDesktopsAfterRemoval(2);
+        fx.showOnBoth(2);
+        QVERIFY(fx.state()->isFloating(wid));
+        const PhosphorEngine::IPlacementState* const first = fx.engine.stateForContext(kScreen, 1, QString());
+        QVERIFY(first && !first->isFloating(wid));
+    }
+
+    /// Desktop 2 leaves tiling while the user floats a window there. All
+    /// windows are sticky, but desktop 1 does not stand for desktop 2.
+    void floatOfTheUserKeepsTheScreenUnpinned()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        fx.openWindows({0, 0, 0});
+        fx.showOnBoth(2);
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QVERIFY(fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.releaseHiddenContext({kScreen, 2, QString()});
+        const PhosphorEngine::StickyPredicate allSticky = [](const QString&) {
+            return true;
+        };
+        fx.engine.updateStickyScreenPins(allSticky, PhosphorEngine::StickyPinPhase::Acquire);
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.updateStickyScreenPins(allSticky, PhosphorEngine::StickyPinPhase::Release);
+        fx.showOnBoth(2);
+        const PhosphorEngine::IPlacementState* const second = fx.engine.stateForContext(kScreen, 2, QString());
+        QVERIFY(second && second->isFloating(wid));
+        const PhosphorEngine::IPlacementState* const first = fx.engine.stateForContext(kScreen, 1, QString());
+        QVERIFY(first && !first->isFloating(wid));
+    }
+
+    /// Desktop 2 leaves tiling while the user floats a window there. A window
+    /// that then goes to another screen and comes back is a new arrival. A
+    /// drag that the user cancels changes nothing.
+    void floatOfTheUserEndsWithAMoveToAnotherScreen_data()
+    {
+        QTest::addColumn<QString>("move");
+        QTest::addColumn<bool>("isKept");
+        QTest::addRow("drag") << QStringLiteral("drag") << false;
+        QTest::addRow("cancelled drag") << QStringLiteral("cancel") << true;
+        QTest::addRow("focus report") << QStringLiteral("focus") << false;
+    }
+
+    void floatOfTheUserEndsWithAMoveToAnotherScreen()
+    {
+        QFETCH(QString, move);
+        QFETCH(bool, isKept);
+        EngineFixture fx(QRect(0, 0, 2000, 1200), true);
+        const QString wid = EngineFixture::windowId(0);
+        fx.openWindows({0, 0, 0});
+        fx.showOnBoth(2);
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QVERIFY(fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.releaseHiddenContext({kScreen, 2, QString()});
+        for (const QString& screenId : {kScreen2, kScreen}) {
+            if (move == QLatin1String("focus")) {
+                fx.engine.windowFocused(wid, screenId);
+            } else if (move == QLatin1String("drag")) {
+                QVERIFY(fx.engine.beginDragInsertPreview(wid, screenId));
+                fx.engine.commitDragInsertPreview();
+            } else if (screenId == kScreen2) {
+                QVERIFY(fx.engine.beginDragInsertPreview(wid, screenId));
+                fx.engine.cancelDragInsertPreview(false);
+            }
+            QCoreApplication::processEvents();
+        }
+        const PhosphorEngine::IPlacementState* const first = fx.engine.stateForContext(kScreen, 1, QString());
+        QVERIFY(first && first->containsWindow(wid));
+        fx.showOnBoth(2);
+        QVERIFY(fx.state()->containsWindow(wid));
+        QCOMPARE(fx.state()->isFloating(wid), isKept);
+    }
+
+    /// A window has a place on desktop 1, and it gets the focus on desktop 2.
+    void focusOnAnotherDesktopKeepsTheFirstPlace_data()
+    {
+        QTest::addColumn<QList<int>>("desktops");
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<bool>("isOnFirst");
+        QTest::addColumn<bool>("isOnSecond");
+        QTest::addRow("on both") << QList<int>{1, 2} << false << true << true;
+        QTest::addRow("on both, minimized") << QList<int>{1, 2} << true << true << false;
+        QTest::addRow("moved to desktop 2") << QList<int>{2} << false << false << true;
+    }
+
+    void focusOnAnotherDesktopKeepsTheFirstPlace()
+    {
+        QFETCH(QList<int>, desktops);
+        QFETCH(bool, isMinimized);
+        // The registry outlives the engine that reads it.
+        PhosphorEngine::WindowRegistry windows;
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        fx.openWindows({0, 0, 0});
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.virtualDesktop = desktops.first();
+        if (desktops.size() > 1) {
+            metadata.virtualDesktops = desktops;
+        }
+        metadata.isMinimized = isMinimized;
+        windows.upsert(QStringLiteral("win-0"), metadata);
+        fx.engine.setWindowRegistry(&windows);
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowFocused(wid, kScreen);
+        QCoreApplication::processEvents();
+        const auto isOn = [&engine = fx.engine, &wid](int desktop) {
+            const PhosphorEngine::IPlacementState* const state = engine.stateForContext(kScreen, desktop, QString());
+            return state && state->containsWindow(wid);
+        };
+        QTEST(isOn(1), "isOnFirst");
+        QTEST(isOn(2), "isOnSecond");
     }
 
     /// A window that overflowed on one desktop still returns when room opens

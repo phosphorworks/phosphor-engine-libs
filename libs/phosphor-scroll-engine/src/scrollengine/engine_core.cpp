@@ -218,6 +218,8 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
 
     QStringList releasedWindows;
     QSet<QString> releasedScreens;
+    QHash<QString, PhosphorEngine::PlacementStateKey> releasedFrom;
+    QStringList userFloats;
     for (const QString& screenId : removed) {
         // Prune ONLY the leaving screen's CURRENT (desktop, activity)
         // context; its windows are released to whichever engine now owns
@@ -249,13 +251,17 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
             [&currentKey](const PhosphorEngine::PlacementStateKey& key, ScrollState*) {
                 return key == currentKey;
             },
-            [this, &releasedWindows, &releasedScreens, &screenId,
+            [this, &releasedWindows, &releasedScreens, &releasedFrom, &userFloats, &screenId,
              fallbackAxis](const PhosphorEngine::PlacementStateKey& key, ScrollState* state) {
                 // Mode reassignment: remember the strip's structure so a
                 // cycle back to Scrolling rebuilds it (stacks, widths,
                 // tabbed flags) instead of a default one-window-per-column
                 // strip. Captured BEFORE the release strips the state.
                 stashStripStructure(key, state, fallbackAxis);
+                for (const QString& windowId : state->managedWindows()) {
+                    releasedFrom.insert(windowId, key);
+                }
+                userFloats += state->userFloats();
                 releaseScreenState(key, state, releasedWindows);
                 // Inside the callback so the payload names only screens that
                 // had a MATCHING STATE — the daemon's release handler uses
@@ -287,24 +293,26 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
         clearColumnGroupsForScreen(screenId);
     }
     if (!releasedWindows.isEmpty()) {
-        // A released window leaves this engine on the screen it is on, so
-        // the leaving screen's OTHER desktops' strips give it up too: the
-        // prune above tore down the current-context state only, and
-        // removeWindowsIf drops every membership, which would leave those
-        // strips holding a tile nothing reaps.
+        // A window that is on several desktops keeps its column or its float
+        // on the others. Any other window leaves this engine, so the leaving
+        // screen's OTHER desktops' strips give it up too: the prune above tore
+        // down the current-context state only, and dropping the memberships
+        // alone would leave those strips holding a tile nothing reaps.
         // Its per-window memories go with the last of them: releaseScreenState
         // keeps them for a window another live context still holds, and that
         // context has just let it go. No snapshot is owed first, because the
         // released context is the current one, which is the window's primary,
         // so releaseScreenState has already recorded it.
         for (const QString& windowId : std::as_const(releasedWindows)) {
-            dropFromOtherContexts(windowId, PhosphorEngine::PlacementStateKey{});
-            forgetReleasedWindowMemories(windowId);
+            const PhosphorEngine::PlacementStateKey key = releasedFrom.value(windowId);
+            dropFromReleasedContext(windowId, key);
+            if (userFloats.contains(windowId)) {
+                m_states.keepUserFloat(windowId, key);
+            }
+            if (!m_states.hasWindow(windowId)) {
+                forgetReleasedWindowMemories(windowId);
+            }
         }
-        const QSet<QString> releasedSet(releasedWindows.cbegin(), releasedWindows.cend());
-        m_states.removeWindowsIf([&releasedSet](const QString& windowId, const PhosphorEngine::PlacementStateKey&) {
-            return releasedSet.contains(windowId);
-        });
         Q_EMIT windowsReleased(releasedWindows, releasedScreens);
     }
 
@@ -1305,6 +1313,14 @@ void ScrollEngine::markEngineFloat(const QString& windowId)
     const QString id = canonicalizeForLookup(windowId);
     if (ScrollState* const state = stateForWindow(id)) {
         state->markEngineFloat(id);
+    }
+}
+
+void ScrollEngine::markUserFloat(const QString& windowId)
+{
+    const QString id = canonicalizeForLookup(windowId);
+    if (ScrollState* const state = stateForWindow(id)) {
+        state->markUserFloat(id);
     }
 }
 

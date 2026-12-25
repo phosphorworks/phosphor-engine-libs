@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include "floatmarker_p.h"
+
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include "runtime/engine/helpers.h"
 #include <PhosphorEngineRuntime/Settings.h>
@@ -50,29 +52,6 @@
 using PlacementEngineBase = PhosphorEngine::PlacementEngineBase;
 
 namespace PhosphorEngineRuntime {
-
-namespace {
-/// End the note that @p engine floated the window. The note is per window, so it stays while the window floats in one
-/// of @p floats, the floating windows of the engine on all desktops.
-void clearFloatMarker(PlacementEngineBase& engine, const QStringList& floats, const QString& windowId)
-{
-    if (!floats.contains(windowId)) {
-        engine.clearModeSpecificFloatMarker(windowId);
-    }
-}
-
-QStringList tileFloats(const PlacementEngineBase& engine)
-{
-    const auto* const tile = qobject_cast<const PhosphorTileEngine::AutotileEngine*>(&engine);
-    return tile ? tile->allFloatingWindows() : QStringList();
-}
-
-QStringList scrollFloats(const PlacementEngineBase& engine)
-{
-    const auto* const scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(&engine);
-    return scroll ? scroll->allFloatingWindows() : QStringList();
-}
-} // namespace
 
 void EngineRuntime::initializeUnifiedController()
 {

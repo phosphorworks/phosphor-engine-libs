@@ -120,8 +120,10 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         // Read before the prunes, which drop the float with its store (F670).
         const bool snapFloating = m_cachedSnapEngine && m_cachedSnapEngine->isFloating(windowId);
         // Snap keeps the float of a window whose screen tiles now. It is the word of the user only where no tiling
-        // engine held the window.
-        const bool userFloating = tilingHeld.contains(windowId) ? userFloats.contains(windowId) : snapFloating;
+        // engine held the window, and only when no minimize made it.
+        const bool userFloating = tilingHeld.contains(windowId)
+            ? userFloats.contains(windowId)
+            : snapFloating && !m_cachedSnapEngine->isMinimizeFloat(windowId);
         const auto known = std::find_if(entries.begin(), entries.end(), [&](const EvacueeLedger::Entry& e) {
             return e.physicalId == physicalScreenId;
         });
@@ -451,6 +453,16 @@ void WindowTracker::markHeldFloatAsEngine(const PhosphorEngine::PlacementEngineB
     captureWindowPlacement(windowId, QString(), /*fromStateChange=*/true);
 }
 
+void WindowTracker::markHeldFloatAsUser(const PhosphorEngine::PlacementEngineBase* engine, const QString& windowId)
+{
+    if (m_cachedAutotileEngine && engine == m_cachedAutotileEngine.data()) {
+        m_cachedAutotileEngine->markUserFloat(windowId);
+    } else if (m_cachedScrollEngine && engine == m_cachedScrollEngine.data()) {
+        m_cachedScrollEngine->markUserFloat(windowId);
+    }
+    captureWindowPlacement(windowId, QString(), /*fromStateChange=*/true);
+}
+
 void WindowTracker::floatEvacuee(const OutputSettleRow& row, bool snapFloating, bool userFloating)
 {
     const QString windowId = shadowWindowId(row.windowId);
@@ -501,7 +513,8 @@ void WindowTracker::floatEvacuee(const OutputSettleRow& row, bool snapFloating, 
     });
     if (tiling) {
         // Floats where KWin put it; the tiles already there do not move.
-        applyFloatForScreen(row.windowId, screen, true, QString(), /*isVerdict=*/!userFloating);
+        applyFloatForScreen(row.windowId, screen, true, QString(),
+                            userFloating ? FloatCause::Bridge : FloatCause::Verdict);
         // The float bit of a window that floated before does not change, so nothing else captures the float where it
         // landed.
         captureWindowPlacement(windowId, QString(), /*fromStateChange=*/true);

@@ -1823,7 +1823,7 @@ private Q_SLOTS:
         }
 
         // The word of the user replaces the verdict of the engine.
-        tracker->setWindowFloatingForScreen(window, kScreenB, false);
+        tracker->setWindowFloating(window, false);
         QCoreApplication::processEvents();
         tracker->setWindowFloatingForScreen(window, kScreenB, true);
         QCoreApplication::processEvents();
@@ -2244,7 +2244,7 @@ private Q_SLOTS:
         tracker->screenDesktopChanged(kScreenA, 1);
         QCoreApplication::processEvents();
         QVERIFY(!engine->isWindowTiled(window));
-        tracker->setWindowFloatingForScreen(window, kScreenA, false);
+        tracker->setWindowFloating(window, false);
         QCoreApplication::processEvents();
         QVERIFY(engine->isWindowTiled(window));
         QVERIFY(!engine->isModeSpecificFloated(window));
@@ -2414,7 +2414,7 @@ private Q_SLOTS:
         tracker->setWindowFloatingForScreen(window, kScreenA, true);
         tiles->markEngineFloat(window);
         show(2);
-        tracker->setWindowFloatingForScreen(window, kScreenA, false);
+        tracker->setWindowFloating(window, false);
         tracker->setWindowFloatingForScreen(window, kScreenA, true);
         QCoreApplication::processEvents();
         QVERIFY(tiles->tilingStateForScreen(kScreenA)->isFloating(window));

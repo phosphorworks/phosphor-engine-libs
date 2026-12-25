@@ -802,6 +802,9 @@ void SnapEngine::handoffReceive(const HandoffContext& ctx)
     }
     stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)
         ->setFloatingOnScreen(ctx.windowId, ctx.toScreenId, currentDesktop);
+    if (ctx.isEngineFloat && m_windowTracker->isSuspensionFloat(ctx.windowId)) {
+        stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)->setMinimizeFloat(ctx.windowId, true);
+    }
     m_windowTracker->setWindowFloating(ctx.windowId, true);
     Q_EMIT windowFloatingChanged(ctx.windowId, true, ctx.toScreenId);
 }
