@@ -12,6 +12,7 @@
 // ledger and answers with a verdict.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+#include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include "runtime/windowtracker/evacueeledger.h"
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
@@ -329,6 +330,12 @@ bool WindowTracker::readoptEvacuee(const QString& windowId, const QString& onScr
     for (PhosphorEngine::PlacementEngineBase* engine : engines) {
         if (engine) {
             engine->releaseWindowOffScreen(canonical, returnedPhysical);
+        }
+    }
+    // The output can come back with another id, and the parked places go there.
+    if (const auto places = m_suspendedPlaces.find(canonical); places != m_suspendedPlaces.end()) {
+        for (SuspendedPlace& place : *places) {
+            PhosphorEngine::renamePlacementKeyValue(place.key, parkedPhysicalId, returnedPhysical);
         }
     }
     bool seated = false;

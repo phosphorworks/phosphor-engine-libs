@@ -425,8 +425,13 @@ ScrollEngine::capturePlacementIn(const QString& windowId, const ScrollState* sta
     placement.virtualDesktop = key.desktop;
     placement.activity = key.activity;
 
+    // The float of a minimize ends with it, so the record says that the window
+    // is a tile. A float that the user made here has no mark of the engine.
+    const bool isSuspendedTile = state->isEngineFloat(windowId) && m_windowTracker
+        && m_windowTracker->isSuspendedPlace(windowId, engineId(), key);
+
     PhosphorEngine::EngineSlot slot;
-    if (state->isFloating(windowId)) {
+    if (state->isFloating(windowId) && !isSuspendedTile) {
         slot.state = PhosphorEngine::WindowPlacement::stateFloating();
         // A float of the engine's own verdict says so (ScrollState::isEngineFloat).
         // The record keeps its free geometry for the verdict's next float, and

@@ -702,6 +702,11 @@ void WindowTrackingService::setEngineFloatWriter(EngineFloatWriter writer)
     m_engineFloatWriter = std::move(writer);
 }
 
+void WindowTrackingService::setSuspendedPlaceResolver(SuspendedPlaceResolver resolver)
+{
+    m_suspendedPlaceResolver = std::move(resolver);
+}
+
 void WindowTrackingService::setEngineFloatLister(EngineFloatLister lister)
 {
     m_engineFloatLister = std::move(lister);

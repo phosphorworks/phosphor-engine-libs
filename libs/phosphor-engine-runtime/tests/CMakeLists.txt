@@ -84,6 +84,8 @@ target_compile_definitions(test_engine_policy
 phosphorengineruntime_add_test(test_desktop_id_moves)
 target_link_libraries(test_desktop_id_moves PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                                                     PhosphorSnapEngine::PhosphorSnapEngine)
+target_compile_definitions(test_desktop_id_moves
+    PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
 # A screen with the name of a connector and no other data. The screen of the plain offscreen platform has no name.
 phosphor_append_test_environment(test_desktop_id_moves
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")

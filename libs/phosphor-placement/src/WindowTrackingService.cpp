@@ -985,6 +985,12 @@ bool WindowTrackingService::isSuspensionFloat(const QString& windowId) const
     return m_suspensionFloats.contains(canonicalizeForLookup(windowId));
 }
 
+bool WindowTrackingService::isSuspendedPlace(const QString& windowId, const QString& engineId,
+                                             const PhosphorEngine::PlacementStateKey& key) const
+{
+    return m_suspendedPlaceResolver && m_suspendedPlaceResolver(windowId, engineId, key);
+}
+
 void WindowTrackingService::markSuspensionFloat(const QString& windowId)
 {
     m_suspensionFloats.insert(canonicalizeForLookup(windowId));

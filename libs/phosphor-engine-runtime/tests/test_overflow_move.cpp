@@ -1840,6 +1840,79 @@ private Q_SLOTS:
         QVERIFY2(settled->slotFor(engine).isUserFloat(), "a second report does not take the float from the user");
     }
 
+    // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.
+    void minimizedTile_getsItsPlaceBackOnTheReturnedOutput_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<QString>("returnedId");
+        for (const bool scrolls : {false, true}) {
+            QTest::addRow("%s, the same id", scrolls ? "scrolls" : "tiles") << scrolls << kScreenA;
+            QTest::addRow("%s, a new id", scrolls ? "scrolls" : "tiles")
+                << scrolls << QString(kScreenA + QStringLiteral("/DP-3"));
+        }
+    }
+
+    void minimizedTile_getsItsPlaceBackOnTheReturnedOutput()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(QString, returnedId);
+        World world(2, 2);
+        QVERIFY(world.start());
+        for (const QString& screenId : {QString(kScreenA), returnedId, QString(kScreenB)}) {
+            world.assignTiling(screenId, isScrolling);
+        }
+        auto* const tracker = world.runtime->windowTracker();
+        tracker->setMinimizeFloatPolicy(true, 0, 0);
+        const PhosphorEngine::PlacementEngineBase* const engine = isScrolling
+            ? static_cast<const PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+            : world.runtime->autotileEngine();
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("now");
+        const QString window = world.pushWindow(instance, app, QRect(100, 100, 800, 600));
+        world.showWindow(instance, app);
+        world.openAutotileWindow(window, kScreenA);
+        world.showWindow(instance, app, /*isMinimized=*/true);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->stateForContext(kScreenA, 1, QString())->isFloating(window));
+
+        const PhysicalScreen first = world.screenSource->primaryScreen();
+        QCOMPARE(first.identifier, kScreenA);
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.outputUuid = QStringLiteral("uuid-b");
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = false;
+        row.hasS0 = true;
+        row.s0Uuid = QStringLiteral("uuid-a");
+        row.s0ScreenId = kScreenA;
+        QCOMPARE(tracker->reportOutputSettle({row}).constFirst().verdict,
+                 PhosphorProtocol::OutputSettleVerdict::EvacueeFloat);
+
+        PhysicalScreen returned = first;
+        returned.identifier = returnedId;
+        world.screenSource->addScreen(returned);
+        tracker->seedScreenDesktop(returnedId, 1);
+        QCoreApplication::processEvents();
+        row.outputUuid = QStringLiteral("uuid-a");
+        row.screenId = returnedId;
+        row.sourceScreenId = kScreenB;
+        row.sourceConnected = true;
+        QCOMPARE(tracker->reportOutputSettle({row}).constFirst().verdict,
+                 PhosphorProtocol::OutputSettleVerdict::Readopt);
+        QCoreApplication::processEvents();
+
+        world.showWindow(instance, app);
+        QCoreApplication::processEvents();
+        const PhosphorEngine::IPlacementState* const state = engine->stateForContext(returnedId, 1, QString());
+        QVERIFY(state);
+        QVERIFY(state->containsWindow(window));
+        QVERIFY(!state->isFloating(window));
+    }
+
     // Snapping keeps the float of a window while its screen tiles. That float says nothing about the tile.
     void frozenSnapFloatOfATileIsNotTheUsers()
     {
@@ -2172,8 +2245,9 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         const auto placement = engine->capturePlacement(window);
         QVERIFY(placement);
+        // The float ends with the minimize, so the record says that the window is a tile.
         const PhosphorEngine::EngineSlot slot = placement->slotFor(engine->engineId());
-        QCOMPARE(slot.state, PhosphorEngine::WindowPlacement::stateFloating());
+        QCOMPARE(slot.state, PhosphorEngine::WindowPlacement::stateTiled());
         QVERIFY(!slot.isUserFloat());
     }
 

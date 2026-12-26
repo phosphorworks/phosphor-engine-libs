@@ -156,9 +156,23 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         m_cachedScrollEngine->setOpenParamsResolver({});
     }
 
+    for (PhosphorEngine::PlacementEngineBase* const engine : {m_autotileEngine.data(), m_scrollEngine.data()}) {
+        if (engine) {
+            disconnect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateMoved, this, nullptr);
+        }
+    }
     m_snapEngine = snapEngine;
     m_autotileEngine = autotileEngine;
     m_scrollEngine = scrollEngine;
+    for (PhosphorEngine::PlacementEngineBase* const engine : {autotileEngine, scrollEngine}) {
+        if (engine) {
+            connect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateMoved, this,
+                    [this, engine](const PhosphorEngine::PlacementStateKey& oldKey,
+                                   const PhosphorEngine::PlacementStateKey& newKey) {
+                        moveSuspendedPlaces(engine, oldKey, newKey);
+                    });
+        }
+    }
     m_cachedSnapEngine = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine);
     m_cachedAutotileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine);
     m_cachedScrollEngine = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine);

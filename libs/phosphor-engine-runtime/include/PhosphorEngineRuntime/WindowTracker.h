@@ -1565,6 +1565,10 @@ public:
     /// is minimized while its desktop or activity is out of view, so call this when another one comes into view.
     void suspendMinimizedInView(const QStringList& screenIds);
 
+    /// Whether the window floats in the context @p key of a tiling engine only because it was minimized there.
+    bool isSuspendedPlace(const QString& windowId, const QString& engineId,
+                          const PhosphorEngine::PlacementStateKey& key) const;
+
     /// Return true when the engine manages minimize-to-float and unminimize-to-unfloat transitions.
     bool minimizeFloatPolicyEnabled() const;
 
@@ -1863,6 +1867,10 @@ public:
     void remapSuspendedPlaces(const PhosphorEngine::DesktopRemap& remap);
     /// The same places follow a screen that gets a new id.
     void renameSuspendedPlaces(const QString& oldId, const QString& newId);
+    /// The same places of @p engine follow a state that gets another context.
+    void moveSuspendedPlaces(const PhosphorEngine::PlacementEngineBase* engine,
+                             const PhosphorEngine::PlacementStateKey& oldKey,
+                             const PhosphorEngine::PlacementStateKey& newKey);
 
     // In-process only, like the pruneExcludedPlacements block above.
     /**

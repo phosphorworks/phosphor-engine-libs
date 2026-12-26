@@ -137,6 +137,7 @@ void ScrollEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate&
                 contextChangedScreens.insert(screenId);
                 const PhosphorEngine::PlacementStateKey oldKey{screenId, pinnedDesktop, m_context.currentActivity()};
                 if (migrateStateKey(oldKey, newKey, displacedWindows, displacedScreens)) {
+                    Q_EMIT pinnedStateMoved(oldKey, newKey);
                     qCInfo(lcScrollEngine) << "Migrated screen" << screenId << "strip from desktop" << pinnedDesktop
                                            << "to" << newKey.desktop;
                 }

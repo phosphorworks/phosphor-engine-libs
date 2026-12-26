@@ -647,6 +647,12 @@ void EngineRuntime::initEnginesAndWiring()
                 return EngineRouting::engineIdForMode(EngineRouting::windowEngineMode(routing, windowId, screenId));
             });
 
+        m_windowTracker->service()->setSuspendedPlaceResolver(
+            [tracker = QPointer(m_windowTracker)](const QString& windowId, const QString& engineId,
+                                                  const PhosphorEngine::PlacementStateKey& key) {
+                return tracker && tracker->isSuspendedPlace(windowId, engineId, key);
+            });
+
         m_windowTracker->service()->setEngineFloatResolver(
             [screenModeForWindow, snapEnginePtr = QPointer(snapEngine), autotilePtr = QPointer(autotileEngine),
              scrollPtr = QPointer(scrollEngine)](const QString& windowId) -> bool {

@@ -386,6 +386,11 @@ Q_SIGNALS:
     /// Emitted when the placement layout changes for a screen.
     void placementChanged(const QString& screenId);
 
+    /// Emitted when the screen leaves the desktop that sticky windows kept it on: the state of @p oldKey, with its
+    /// tiles and floats, is that of @p newKey now. A rename of a screen or a renumber of the desktops does not emit it.
+    void pinnedStateMoved(const PhosphorEngine::PlacementStateKey& oldKey,
+                          const PhosphorEngine::PlacementStateKey& newKey);
+
     /// Emitted when windows are released from engine management.
     void windowsReleased(const QStringList& windowIds, const QSet<QString>& releasedScreenIds);
 
