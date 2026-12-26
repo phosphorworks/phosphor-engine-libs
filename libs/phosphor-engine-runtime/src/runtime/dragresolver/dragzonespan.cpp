@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/DragResolver.h>
+#include <PhosphorContext/ContextResolver.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <QScopedValueRollback>
@@ -250,36 +251,59 @@ void DragResolver::aimAtRelease(int x, int y)
     }
 }
 
-void DragResolver::aimAcrossScreens(const QString& windowId, int x, int y, int modifiers, int mouseButtons)
+bool DragResolver::aimAcrossScreens(const QString& windowId, int x, int y, int modifiers, int mouseButtons)
 {
     using PhosphorProtocol::DragBypassReason;
-    // After Escape and the key again, a live preview keeps dragMoved() from clearing m_snapCancelled. The tick for the
-    // release clears it when the key is down.
-    const bool isEscaped = m_snapCancelled && !m_triggerReleasedAfterCancel;
-    if (windowId != m_draggedWindowId || m_currentDragPolicy.bypassReason == DragBypassReason::None || isEscaped) {
-        return;
-    }
-    if (!m_hasDragTick && m_originalGeometry.contains(x, y)) {
-        // A click with the move key also starts a move. On a window that lies across two screens, it is not a drop.
-        return;
-    }
+    const bool isActive = windowId == m_draggedWindowId;
     const ScreenResolution release = resolveScreenAt(QPointF(x, y));
-    if (release.screenId.isEmpty() || dragInsertEngineFor(release.screenId)
+    if (release.screenId.isEmpty()
         || PhosphorScreens::ScreenIdentity::screensMatch(m_currentDragPolicy.screenId, release.screenId)) {
-        return;
+        return false;
+    }
+    const bool isToEngine = dragInsertEngineFor(release.screenId) != nullptr;
+    if (isToEngine) {
+        // Also a drag that waits for a trigger, because the engine can insert without one.
+        if ((!isActive && windowId != m_pendingSnapDragWindowId)
+            || (m_contextResolver && m_contextResolver->isDisabled(m_contextResolver->handleFor(release.screenId)))) {
+            return false;
+        }
+    } else {
+        // After Escape and the key again, a live preview keeps dragMoved() from clearing m_snapCancelled. The tick for
+        // the release clears it when the key is down.
+        const bool isEscaped = m_snapCancelled && !m_triggerReleasedAfterCancel;
+        if (!isActive || m_currentDragPolicy.bypassReason == DragBypassReason::None || isEscaped) {
+            return false;
+        }
+    }
+    if (!m_hasReport && (isActive ? m_originalGeometry : m_pendingSnapDragGeometry).contains(x, y)) {
+        // A click with the move key also starts a move. On a window that lies across two screens, it is not a drop.
+        return false;
     }
     const PhosphorProtocol::DragPolicy policy = m_currentDragPolicy;
     const bool isReorder = m_dragReorderActive;
     {
         const QScopedValueRollback<bool> atRelease(m_isAtRelease, true);
-        updateDragCursor(windowId, x, y, m_hasDragTick ? m_lastTickModifiers : modifiers,
-                         m_hasDragTick ? m_lastTickMouseButtons : mouseButtons);
+        updateDragCursor(windowId, x, y, m_hasReport ? m_lastTickModifiers : modifiers,
+                         m_hasReport ? m_lastTickMouseButtons : mouseButtons);
+    }
+    if (isToEngine) {
+        const PhosphorEngine::IPlacementEngine* const preview = dragInsertPreviewEngine();
+        // A tile can also come over a snapping screen. Its engine still holds it, and the compositor floats it.
+        const auto holds = [&windowId](const PhosphorEngine::IPlacementEngine* engine) {
+            return engine && !engine->heldScreenForWindow(windowId).isEmpty();
+        };
+        return policy.bypassReason == DragBypassReason::None && windowId == m_draggedWindowId
+            && !holds(m_autotileEngine) && !holds(m_scrollEngine)
+            && !(preview
+                 && PhosphorScreens::ScreenIdentity::screensMatch(preview->dragInsertPreviewScreenId(),
+                                                                  release.screenId));
     }
     if (m_currentDragPolicy.bypassReason != DragBypassReason::None || m_currentZoneId.isEmpty()) {
         // No zone, so the compositor floats the window as the policy that it knows says.
         m_currentDragPolicy = policy;
         m_dragReorderActive = isReorder;
     }
+    return false;
 }
 
 bool DragResolver::isLastTickAt(const QPoint& release) const

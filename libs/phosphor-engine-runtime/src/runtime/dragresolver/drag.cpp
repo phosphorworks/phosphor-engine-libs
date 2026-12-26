@@ -422,6 +422,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
     m_lastTickModifiers = static_cast<int>(mods);
     m_lastTickMouseButtons = mouseButtons;
     m_hasDragTick = true;
+    m_hasReport = true;
     // beginDrag starts the clock before any tick can arrive; the guard only
     // keeps a tick on an unstarted clock (nothing legitimate) from reading
     // an undefined elapsed value.
@@ -791,7 +792,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
                 // Skipped while the auto-scroll or a registered drop proxy owns
                 // aiming: the placement-map miniature sits on the bar at the
                 // screen edge and must not fight the edge selector or auto-scroll.
-                if (stripSelector && !overDropProxy && !insertEngine->dragAutoScrollActive()) {
+                if (stripSelector && !overDropProxy && !insertEngine->dragAutoScrollActive() && !m_isAtRelease) {
                     checkZoneSelectorTrigger(cursorX, cursorY);
                 }
                 m_lastDragCursorPos = QPoint(cursorX, cursorY);
