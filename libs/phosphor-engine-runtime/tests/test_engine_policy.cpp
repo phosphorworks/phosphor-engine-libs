@@ -2877,17 +2877,21 @@ private Q_SLOTS:
     }
 
     /// Without an algorithm the key saves tiling, but nothing tiles, and the key tells why. A desktop that is off comes
-    /// on with the same text.
+    /// on with the same text. The text is also the only one where snapping, which then runs, is off.
     void keyForTilingWithoutAnAlgorithm_data()
     {
         QTest::addColumn<bool>("isOff");
-        QTest::newRow("on") << false;
-        QTest::newRow("off") << true;
+        QTest::addColumn<bool>("isSnappingOff");
+        QTest::newRow("on") << false << false;
+        QTest::newRow("off") << true << false;
+        QTest::newRow("snapping is off for the screen") << false << true;
+        QTest::newRow("off, snapping is off for the screen") << true << true;
     }
     void keyForTilingWithoutAnAlgorithm()
     {
         using Mode = PhosphorZones::AssignmentEntry::Mode;
         QFETCH(const bool, isOff);
+        QFETCH(const bool, isSnappingOff);
         auto runtime = createHeadlessRuntime();
         QVERIFY(runtime->init());
         runtime->start();
@@ -2898,14 +2902,19 @@ private Q_SLOTS:
         PhosphorEngineRuntime::Settings* const settings = runtime->settings();
         settings->setSnappingEnabled(true);
         settings->setAutotileEnabled(true);
+        settings->setScrollingEnabled(true);
         settings->setSuppressDefaultLayoutAssignment(true);
         runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
         PhosphorZones::AssignmentEntry entry;
-        entry.mode = Mode::Snapping;
+        // The key leaves a screen alone where its present mode is off, so that case starts from scrolling.
+        entry.mode = isSnappingOff ? Mode::Scrolling : Mode::Snapping;
         entry.snappingLayout = installTwoZoneLayout(*runtime, kScreenA)->id().toString();
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
         if (isOff) {
             QVERIFY(settings->setDisabledDesktops(Mode::Autotile, {kScreenA + QStringLiteral("/1")}));
+        }
+        if (isSnappingOff) {
+            QVERIFY(settings->setDisabledMonitors(Mode::Snapping, {kScreenA}));
         }
         // One message, and it is the one with the reason.
         static QStringList messages;
@@ -2913,7 +2922,7 @@ private Q_SLOTS:
         std::expected<void, PhosphorEngineRuntime::LayoutService::ModeChoiceFault> done;
         {
             const auto old = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
-                if (text.contains(QLatin1String("No layout"))) {
+                if (text.contains(QLatin1String("No layout")) || text.contains(QLatin1String("Off on"))) {
                     messages.append(text);
                 }
             });
@@ -3052,6 +3061,72 @@ private Q_SLOTS:
         }
         const QString told = messages.join(QLatin1Char('\n'));
         QVERIFY2(messages.size() == (message.isEmpty() ? 0 : 1), qPrintable(told));
+        QVERIFY2(told.contains(message), qPrintable(told));
+    }
+
+    /// The user goes to a desktop with a mode that is off in the settings. The message names the settings, and not a
+    /// layout or an algorithm.
+    void desktopSwitchTellsThatTheModeIsOff_data()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QTest::addColumn<Mode>("mode");
+        QTest::addColumn<QString>("algorithm");
+        QTest::addColumn<bool>("isSnappingOff"); ///< Snapping, which then runs, is off for the screen
+        QTest::addColumn<QString>("message");
+        const QString scrolling = QStringLiteral("Scrolling is off in the settings");
+        const QString tiling = QStringLiteral("Tiling is off in the settings");
+        QTest::newRow("scrolling") << Mode::Scrolling << QString() << false << scrolling;
+        QTest::newRow("scrolling, snapping off for the screen") << Mode::Scrolling << QString() << true << scrolling;
+        QTest::newRow("tiling") << Mode::Autotile << QString() << false << tiling;
+        QTest::newRow("tiling with an algorithm") << Mode::Autotile << QStringLiteral("bsp") << false << tiling;
+    }
+    void desktopSwitchTellsThatTheModeIsOff()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const Mode, mode);
+        QFETCH(const QString, algorithm);
+        QFETCH(const bool, isSnappingOff);
+        QFETCH(const QString, message);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(false);
+        settings->setScrollingEnabled(false);
+        settings->setShowOsdOnDesktopSwitch(true);
+        if (isSnappingOff) {
+            QVERIFY(settings->setDisabledMonitors(Mode::Snapping, {kScreenA}));
+        }
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = mode;
+        entry.tilingAlgorithm = algorithm;
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        auto* const desktops = runtime->virtualDesktopManager();
+        // The first report of a screen is not a switch.
+        desktops->updateScreenDesktop(kScreenA, 2);
+        QTest::qWait(50);
+        static QStringList messages;
+        messages.clear();
+        {
+            const auto old = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+                if (text.contains(QLatin1String("No layout")) || text.contains(QLatin1String("off in the settings"))
+                    || text.contains(QLatin1String("Off on")) || text.contains(QLatin1String("Preview OSD"))) {
+                    messages.append(text);
+                }
+            });
+            const auto restore = qScopeGuard([old] {
+                qInstallMessageHandler(old);
+            });
+            desktops->updateScreenDesktop(kScreenA, 1);
+            QTest::qWait(50);
+        }
+        const QString told = messages.join(QLatin1Char('\n'));
+        QVERIFY2(messages.size() == 1, qPrintable(told));
         QVERIFY2(told.contains(message), qPrintable(told));
     }
 

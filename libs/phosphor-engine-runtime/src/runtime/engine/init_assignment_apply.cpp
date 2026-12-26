@@ -233,19 +233,20 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
             showModeOffOsd(osd.screenId, osd.declaredMode);
             continue;
         }
+        // Tiling without an algorithm, and the caller of this apply tells it. This goes
+        // first, because osd.disabled is about the snapping that then runs.
+        if (!m_layoutService->announcesMissingLayout() && osd.declaredMode == Mode::Autotile
+            && osd.mode != osd.declaredMode
+            && contextDisabledReason(m_settings.get(), osd.declaredMode, osd.screenId, osd.desktop, activity)
+                == DisabledReason::NotDisabled) {
+            continue;
+        }
         // Disabled context → announce the reason, never a layout or a
         // mode. Bypasses showOsdOnLayoutSwitch for the same reason the
         // locked card below does: it explains why an explicit user
         // apply had no visible effect on this screen.
         if (osd.disabled != DisabledReason::NotDisabled) {
             showContextDisabledOsd(osd.screenId, osd.desktop, activity, osd.disabled);
-            continue;
-        }
-        // Tiling without an algorithm, and the caller of this apply tells it.
-        if (!m_layoutService->announcesMissingLayout() && osd.declaredMode == PhosphorZones::AssignmentEntry::Autotile
-            && osd.mode != osd.declaredMode
-            && contextDisabledReason(m_settings.get(), osd.declaredMode, osd.screenId, osd.desktop, activity)
-                == DisabledReason::NotDisabled) {
             continue;
         }
         // Suppressed context → no active layout. Announce that, rather

@@ -333,6 +333,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-scroll-engine`: a strip that moves from a lost output to a desktop with no settings of its own now uses the
   global settings to decide if it keeps its scroll position. It used the settings of the desktop in view.
+- `phosphor-engine-runtime`: a switch to a desktop with tiling or scrolling that is off for all screens gives a message
+  that names the settings. The message at the start does too. Before, it said that there is no layout, or it named the
+  algorithm of a tiling that does not run.
+- `phosphor-engine-runtime`: tiling without an algorithm gives one message, also where snapping is off for the screen.
+  Before, the screen got a second message about snapping.
 - `phosphor-engine-runtime`: an apply of an assignment tells why its mode does not run. It says "Tiling is off in the
   settings" when the mode is off for all screens, and the same for snapping and scrolling. Before, it said "No layout
   assigned" or showed the card of a layout. Snapping without any layout says "No layout assigned". Before, it said
