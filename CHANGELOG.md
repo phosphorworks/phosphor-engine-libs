@@ -219,6 +219,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the file until the user corrects it or changes that setting in a program. The settings of one screen and the splits
   of a screen do the same.
   ([workspace#251](https://github.com/phosphorworks/workspace/issues/251))
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that floats on one desktop and has a tile on another gets a
+  tile on a desktop that is new to it. Before, it floated there. A window that floats on every desktop where it is still
+  floats on a new one.
 - **Breaking.** `phosphor-engine-runtime`: `ControlService::toggleAutotileForScreen()` returns the reason when the
   screen does not get the other mode, as a `std::expected`. The handler of `setModeToggleHandler()` returns it too, so a
   handler that returned nothing needs `return {};`. The function is no longer a slot, so it cannot be called by its
@@ -386,6 +389,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   place back when the one where it floats comes into view. Before, it stayed at the place and size of the tile or zone.
   A compositor whose border depends on the state of a window reports a frame where only the border changed with the new
   `WindowTracker::restateFrameGeometry()`.
+- `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window on several desktops gets its own state
+  back on each desktop after a restart, and after all its desktops had another mode for a time. Before, one state
+  counted for all desktops, so a float of the user could end or show on another desktop. The new
+  `EngineSlot::placeByContext` holds the state and the zones for each desktop. The saved file has it as
+  `placeByDesktop`. An earlier version ignores this key, and a file without it loads as before. Its zones have no
+  activity, so they count for the activity that shows first.
+- `phosphor-engine-runtime`, `phosphor-snap-engine`: a desktop whose tiling or scrolling turns off gives a window the
+  zone or the float that it had on that desktop, also after a restart. Before, it could give the zone of another
+  desktop.
+- `phosphor-snap-engine`: a snapping desktop that shows for the first time after a restart gives a window the zone or the
+  float that it had there. Before, a window that started on a tiling desktop got nothing, and a float was lost.
+- `phosphor-snap-engine`: a change on one desktop or in one activity keeps the recorded places of the others that were not
+  shown since a restart. Before, an unsnap, a mode that goes off, or a removed desktop or zone could take them. An opening
+  window gets the place of the desktop where it opens, and not that of another desktop.
+- `phosphor-snap-engine`: a window that is on a hidden desktop or in a hidden activity at a restart keeps its zones and
+  floats there, and takes its zone along when it moves. Before, it got a zone or a float in the context in view.
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.

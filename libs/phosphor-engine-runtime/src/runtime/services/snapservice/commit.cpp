@@ -75,9 +75,10 @@ void SnapService::releaseSnapSlotIfFree(const QString& windowId)
 {
     // With no store holding a zone or the float bit for the window, the
     // record's snap slot goes too, or a reopen would restore the zone just left.
+    // After a restart, the record can name places that no store holds yet.
     if (m_adaptor && m_adaptor->service() && !m_engine->isFloating(windowId)
         && WindowTrackingInternal::snapZoneScreen(m_engine, windowId, QString()).isEmpty()) {
-        m_adaptor->service()->releaseEngineSlot(windowId, PhosphorEngine::WindowPlacement::snapEngineId());
+        m_adaptor->service()->releaseSlotKeepingPlaces(windowId, PhosphorEngine::WindowPlacement::snapEngineId());
     }
 }
 

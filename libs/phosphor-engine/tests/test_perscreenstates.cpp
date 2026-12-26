@@ -9,6 +9,8 @@
 
 #include <QTest>
 
+using PhosphorEngine::DesktopContext;
+using PhosphorEngine::DesktopPlace;
 using PhosphorEngine::PerScreenStates;
 using PhosphorEngine::PlacementStateKey;
 
@@ -82,6 +84,7 @@ private Q_SLOTS:
     void migrate_sameKeyIsANoOp();
     void removeWindowsIf_isPerMembership();
     void userFloat_livesWithTheMemberships();
+    void userFloat_onADesktopThatIsNew();
 
 private:
     std::vector<std::unique_ptr<FakeState>> m_owned;
@@ -371,37 +374,113 @@ void TestPerScreenStates::userFloat_livesWithTheMemberships()
     const auto d1 = key(QStringLiteral("S1"), 1);
     const auto d2 = key(QStringLiteral("S1"), 2);
     const auto d3 = key(QStringLiteral("S1"), 3);
-    states.keepUserFloat(w, d2);
+    states.keepUserFloat(w, d2, true);
     QVERIFY2(!states.takeUserFloat(w, d2), "a window that no state holds has none");
 
     states.addMembership(w, d1);
-    states.keepUserFloat(w, d2);
+    states.keepUserFloat(w, d2, true);
     QCOMPARE(states.userFloatDesktops(), QSet<int>{2});
-    QVERIFY(states.hasUserFloatOnOtherDesktop(QStringLiteral("S1"), 1));
-    QVERIFY(!states.hasUserFloatOnOtherDesktop(QStringLiteral("S1"), 2));
-    QVERIFY(!states.hasUserFloatOnOtherDesktop(QStringLiteral("S2"), 1));
+    const auto hasOther = [&states](const PlacementStateKey& k, std::optional<bool> here) {
+        return states.hasOtherUserFloat(k, [&](const QString&, const PlacementStateKey&) {
+            return here;
+        });
+    };
+    QVERIFY(hasOther(d1, false));
+    QVERIFY(hasOther(d1, std::nullopt));
+    QVERIFY(!hasOther(d1, true));
+    QVERIFY(!hasOther(d2, false));
+    QVERIFY(!hasOther(key(QStringLiteral("S2"), 1), false));
     QVERIFY(!states.takeUserFloat(w, d1));
-    QVERIFY(states.takeUserFloat(w, d2));
+    QCOMPARE(states.takeUserFloat(w, d2), std::optional(true));
     QVERIFY2(!states.takeUserFloat(w, d2), "one time only");
 
     // Two desktops that change places.
-    states.keepUserFloat(w, d2);
+    states.keepUserFloat(w, d2, false);
+    QVERIFY2(!hasOther(d1, false), "a tile on both");
+    QVERIFY2(hasOther(d1, true), "a tile there, a float here");
     states.rekeyUserFloats([&](const PlacementStateKey& k) {
         return std::optional(k == d2 ? d3 : d2);
     });
     QVERIFY(!states.takeUserFloat(w, d2));
-    QVERIFY(states.takeUserFloat(w, d3));
+    QCOMPARE(states.takeUserFloat(w, d3), std::optional(false));
 
-    states.keepUserFloat(w, d2);
+    states.keepUserFloat(w, d2, true);
+    states.keepUserFloat(w, d2, std::nullopt);
+    QVERIFY2(!states.takeUserFloat(w, d2), "a float that the engine made replaces it");
+
+    states.keepUserFloat(w, d2, true);
     states.removeWindowsIf([&](const QString&, const PlacementStateKey& k) {
         return k == d2;
     });
     QVERIFY2(!states.takeUserFloat(w, d2), "a desktop that is gone");
 
-    states.keepUserFloat(w, d2);
+    states.keepUserFloat(w, d2, true);
     states.removeMembership(w, d1);
     states.addMembership(w, d1);
     QVERIFY2(!states.takeUserFloat(w, d2), "a window that left the engine");
+}
+
+/// A desktop that is new to the window gets a float only when the window floats on all the others.
+void TestPerScreenStates::userFloat_onADesktopThatIsNew()
+{
+    using Floats = PerScreenStates<FakeState>::UserFloats;
+    PerScreenStates<FakeState> states;
+    const QString w = QStringLiteral("w");
+    const auto d1 = key(QStringLiteral("S1"), 1);
+    const auto d2 = key(QStringLiteral("S1"), 2);
+    const auto d3 = key(QStringLiteral("S1"), 3);
+    const auto held = [](std::optional<bool> floats) {
+        return [floats](const PlacementStateKey&) {
+            return floats;
+        };
+    };
+    states.addMembership(w, d1);
+    QCOMPARE(states.userFloatOnArrival(w, d3, held(true)), std::optional(true));
+    QCOMPARE(states.userFloatOnArrival(w, d3, held(false)), std::optional(false));
+    QVERIFY2(!states.userFloatOnArrival(w, d3, held(std::nullopt)), "a float of the engine");
+
+    states.keepUserFloat(w, d2, true);
+    QCOMPARE(states.userFloatOnArrival(w, d3, held(true)), std::optional(true));
+    QCOMPARE(states.userFloatOnArrival(w, d3, held(false)), std::optional(false));
+    QCOMPARE(states.userFloatOnArrival(w, d2, held(false)), std::optional(true));
+    states.keepUserFloat(w, d2, false);
+    QCOMPARE(states.userFloatOnArrival(w, d3, held(true)), std::optional(false));
+    QVERIFY2(!states.userFloatOnArrival(w, key(QStringLiteral("S2"), 3), held(true)), "another screen");
+
+    // A desktop that had another mode is no new desktop.
+    using Arrival = PerScreenStates<FakeState>::Arrival;
+    states.keepUserFloat(w, d2, std::nullopt);
+    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, false, held(true)), std::optional(true));
+    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, true, held(true)), std::optional(false));
+    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, true, held(false)), std::optional(false));
+    QVERIFY(!states.arrive(w, d3, Arrival::Migration, false, held(true)));
+    for (const Arrival arrival : {Arrival::NewPlace, Arrival::Migration}) {
+        states.keepUserFloat(w, d2, true);
+        QCOMPARE(states.arrive(w, d2, arrival, true, held(false)), std::optional(true));
+        QVERIFY(!states.takeUserFloat(w, d2));
+    }
+    states.keepUserFloat(w, d2, false);
+
+    // The live state counts for the record, and a float of the engine has no entry.
+    const QHash<DesktopContext, DesktopPlace> both{{{1, QString()}, true}, {{2, QString()}, false}};
+    QCOMPARE(states.userFloatsForRecord(w, QStringLiteral("S1"), held(true)), both);
+    const QHash<DesktopContext, DesktopPlace> kept{{{2, QString()}, false}};
+    QCOMPARE(states.userFloatsForRecord(w, QStringLiteral("S1"), held(std::nullopt)), kept);
+    QVERIFY(states.userFloatsForRecord(w, QStringLiteral("S2"), held(true)).isEmpty());
+
+    // The loader answers for a window that no state holds, and only then.
+    const Floats saved{{d1, false}, {d2, true}};
+    states.setUserFloatLoader([&](const QString&) {
+        return saved;
+    });
+    QCOMPARE(states.userFloatOnArrival(w, d2, held(true)), std::optional(false));
+    states.removeWindow(w);
+    QCOMPARE(states.userFloatOnArrival(w, d2, held(true)), std::optional(true));
+    QCOMPARE(states.userFloatOnArrival(w, d3, held(true)), std::optional(false));
+    states.setKeyForWindow(w, d1);
+    QCOMPARE(states.takeUserFloat(w, d1), std::optional(false));
+    QCOMPARE(states.takeUserFloat(w, d2), std::optional(true));
+    QVERIFY(!states.takeUserFloat(w, d2));
 }
 
 QTEST_MAIN(TestPerScreenStates)

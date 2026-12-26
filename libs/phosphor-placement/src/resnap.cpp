@@ -171,7 +171,7 @@ void WindowTrackingService::populateResnapBufferForAllScreens(const QSet<QString
         // only with no VDM wired, where the record's own desktop stands.
         int desktop = rec.virtualDesktop;
         const int shown = m_virtualDesktopManager ? m_virtualDesktopManager->currentDesktopForScreen(rec.screenId) : 0;
-        if (!snapSlot.zonesByDesktop.isEmpty() && shown > 0)
+        if ((!snapSlot.zonesByDesktop.isEmpty() || !snapSlot.placeByContext.isEmpty()) && shown > 0)
             desktop = shown;
         // Where the window IS answers over where the record says it was: a
         // window moved to another desktop or activity since the record was
@@ -190,7 +190,7 @@ void WindowTrackingService::populateResnapBufferForAllScreens(const QSet<QString
                 desktop = shown;
             }
         }
-        addCandidate(rec.windowId, snapZonesOnDesktopInView(snapSlot, rec.screenId), rec.screenId, desktop);
+        addCandidate(rec.windowId, snapZonesOnDesktopInView(rec), rec.screenId, desktop);
     }
 
     // 3. A window minimized while its monitor switches layouts is not moved,
@@ -561,7 +561,8 @@ WindowTrackingService::pendingRestoreGeometries() const
         }
         // A single-desktop record from another desktop is left to the resolve;
         // a multi-desktop record answers with the zone of the desktop shown
-        // (F130).
+        // (F130). Another window opens with this record, and gets no places by
+        // activity from it, so the map answers.
         QStringList zoneIds;
         if (snapSlot.zonesByDesktop.isEmpty()) {
             if (desktopMatchesFilter(p.virtualDesktop, shown)) {

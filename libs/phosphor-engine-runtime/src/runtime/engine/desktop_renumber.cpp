@@ -422,6 +422,12 @@ void EngineRuntime::onActivitiesChanged()
             engine->pruneStatesForActivities(activities);
         }
     }
+    // After the engines, whose teardown records the windows.
+    if (PhosphorPlacement::WindowTrackingService* const service =
+            m_windowTracker ? m_windowTracker->service() : nullptr;
+        service && !activities.isEmpty()) {
+        service->forgetUserFloatsOfOtherActivities(activities);
+    }
     pruneContextMapsForActivities(validSet);
 }
 

@@ -33,11 +33,13 @@
 #include <QScopeGuard>
 
 #include <PhosphorEngineRuntime/SeedOrderFilter.h>
+#include "helpers.h"
 #include <QGuiApplication>
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -678,6 +680,10 @@ void EngineRuntime::updateEngineScreens()
     // into preClaimedZoneIds and the batched restore — consuming it here strands previously-floated windows off their
     // zones (found the hard way).
     emitPendingSnapFloatRestoresForResnapBuffer(/*preserveZoneEntries=*/true);
+    // After a restart, snapping does not hold a window on a desktop that tiled since the start. The record gives it
+    // the place there, before a caller lays out what snapping holds.
+    const QSet<QString> toAdoptOn = std::exchange(m_screensToAdoptOn, {});
+    reconcileMembershipsForScreens(m_tilingService, QStringList(toAdoptOn.cbegin(), toAdoptOn.cend()));
     // A desktop just given the tiling opt-out drops the floats snap held there (autotile_none_float_owner).
     WindowTrackingInternal::dropOptOutFloats(m_windowTracker);
 

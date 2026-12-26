@@ -355,6 +355,10 @@ public:
     /// pre-float home and persisted per-desktop entry. Emits nothing.
     void releaseWindowOffScreen(const QString& windowId, const QString& keepScreenId) override;
 
+    /// Whether snapping holds @p windowId on the screen of @p key, but only in
+    /// other contexts. A write for the window then goes to one of those.
+    bool holdsOnlyBeside(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) const;
+
     /// Silently release every membership @p windowId holds outside where it
     /// actually is: one off @p screenId (in any spelling of it), and, when
     /// @p span is known, one in a context @p span does not cover. This is what
@@ -647,10 +651,23 @@ public:
     /// other float is the bare bit, as before.
     void setFloatingWithResidence(const QString& windowId, const QString& screenId);
     /// Re-seed a restored record's other desktops' zones into their stores under
-    /// @p activity, which every caller passes as the live one (currentActivity()),
-    /// never the record's: the restore's commit lands there.
-    void seedPersistedDesktopZones(const QString& windowId, const PhosphorEngine::EngineSlot& slot,
-                                   const QString& screenId, int restoreDesktop, const QString& activity);
+    /// currentActivity(), never the record's activity: the restore's commit lands there.
+    void seedPersistedDesktopZones(const QString& windowId, const PhosphorEngine::WindowPlacement& record,
+                                   const QString& screenId, int restoreDesktop);
+    /// The activity whose places of @p record count now: the current one, or that
+    /// of the last save while none is known.
+    QString recordedActivity(const PhosphorEngine::WindowPlacement& record) const;
+    /// Hold @p windowId in the contexts of its places when snapping shows it nowhere. The answer is whether it is so.
+    bool holdAtPlaces(const QString& windowId, const QString& screenId, PhosphorEngine::RestoreReason reason);
+    /// Hold @p windowId, which is where @p windowNow tells, in each context where @p record names a place.
+    void restorePlaces(const QString& windowId, const PhosphorEngine::WindowPlacement& record,
+                       const PhosphorEngine::WindowDesktopContext& windowNow);
+    /// Whether the context @p key can give the window the recorded @p place now.
+    bool canHoldPlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
+                      const PhosphorEngine::DesktopPlace& place) const;
+    /// Write the recorded @p place into the store of @p key, with no signal.
+    void restorePlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
+                      const PhosphorEngine::DesktopPlace& place);
     void setCurrentActivity(const QString& activity) override;
 
     // Reclaim per-(screen,desktop,activity) stores whose context no longer exists,

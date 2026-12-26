@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/WindowRegistry.h>
@@ -385,6 +386,52 @@ private Q_SLOTS:
         QCOMPARE(fx.wts->zonesForWindow(win), (QStringList{z1, z2}));
         QCOMPARE(fx.wts->takeDirty(),
                  static_cast<WindowTrackingService::DirtyMask>(WindowTrackingService::DirtyZoneAssignments));
+
+        // A float that goes from the record is saved, once.
+        PhosphorEngine::WindowPlacement placement;
+        placement.windowId = win;
+        placement.appId = QStringLiteral("app");
+        placement.screenId = QStringLiteral("DP-1");
+        PhosphorEngine::EngineSlot slot;
+        slot.state = PhosphorEngine::WindowPlacement::stateTiled();
+        slot.placeByContext.insert({2, QString()}, true);
+        const QString engine = PhosphorEngine::WindowPlacement::autotileEngineId();
+        placement.engines.insert(engine, slot);
+        QVERIFY(fx.wts->placementStore().record(placement));
+        const auto all = [](const PhosphorEngine::DesktopContext&) {
+            return true;
+        };
+        fx.wts->forgetUserFloats(win, engine, all);
+        QCOMPARE(fx.wts->takeDirty(),
+                 static_cast<WindowTrackingService::DirtyMask>(WindowTrackingService::DirtyWindowPlacements));
+        fx.wts->forgetUserFloats(win, engine, all);
+        QCOMPARE(fx.wts->peekDirty(), static_cast<WindowTrackingService::DirtyMask>(WindowTrackingService::DirtyNone));
+
+        // An activity that is gone takes its entry along.
+        const PhosphorEngine::DesktopContext kept{1, QStringLiteral("kept")};
+        const PhosphorEngine::DesktopContext everywhere{2, QString()};
+        placement.engines[engine].placeByContext = {{kept, true},
+                                                    {{1, QStringLiteral("gone")}, false},
+                                                    {everywhere, true}};
+        QVERIFY(fx.wts->placementStore().record(placement));
+        fx.wts->forgetUserFloatsOfOtherActivities({QStringLiteral("kept")});
+        QCOMPARE(fx.wts->takeDirty(),
+                 static_cast<WindowTrackingService::DirtyMask>(WindowTrackingService::DirtyWindowPlacements));
+        const auto entries = [&store = fx.wts->placementStore(), &win, &engine] {
+            return store.peekExact(win)->slotFor(engine).placeByContext;
+        };
+        QCOMPARE(
+            entries(),
+            (QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace>{{kept, true}, {everywhere, true}}));
+        fx.wts->forgetUserFloatsOfOtherActivities({QStringLiteral("kept")});
+        QCOMPARE(fx.wts->peekDirty(), static_cast<WindowTrackingService::DirtyMask>(WindowTrackingService::DirtyNone));
+
+        // A window that left its screen keeps no float of a desktop there.
+        PhosphorEngine::PlacementEngineBase::releaseLeftRecord(fx.wts.get(), win);
+        QVERIFY(entries().isEmpty());
+        QCOMPARE(fx.wts->placementStore().peekExact(win)->slotFor(engine).state,
+                 QString(PhosphorEngine::WindowPlacement::stateReleased()));
+        fx.wts->takeDirty();
 
         // All-empty multi-zone assign is a no-op.
         fx.wts->assignWindowToZones(win, {QString(), QString()}, QStringLiteral("DP-1"), 2);

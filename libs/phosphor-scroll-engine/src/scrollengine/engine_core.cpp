@@ -219,7 +219,7 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
     QStringList releasedWindows;
     QSet<QString> releasedScreens;
     QHash<QString, PhosphorEngine::PlacementStateKey> releasedFrom;
-    QStringList userFloats;
+    QHash<QString, std::optional<bool>> userFloats;
     for (const QString& screenId : removed) {
         // Prune ONLY the leaving screen's CURRENT (desktop, activity)
         // context; its windows are released to whichever engine now owns
@@ -260,8 +260,8 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
                 stashStripStructure(key, state, fallbackAxis);
                 for (const QString& windowId : state->managedWindows()) {
                     releasedFrom.insert(windowId, key);
+                    userFloats.insert(windowId, userFloatIn(windowId, key));
                 }
-                userFloats += state->userFloats();
                 releaseScreenState(key, state, releasedWindows);
                 // Inside the callback so the payload names only screens that
                 // had a MATCHING STATE — the daemon's release handler uses
@@ -306,9 +306,7 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
         for (const QString& windowId : std::as_const(releasedWindows)) {
             const PhosphorEngine::PlacementStateKey key = releasedFrom.value(windowId);
             dropFromReleasedContext(windowId, key);
-            if (userFloats.contains(windowId)) {
-                m_states.keepUserFloat(windowId, key);
-            }
+            m_states.keepUserFloat(windowId, key, userFloats.value(windowId));
             if (!m_states.hasWindow(windowId)) {
                 forgetReleasedWindowMemories(windowId);
             }

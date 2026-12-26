@@ -181,18 +181,33 @@ public:
     /// Downgrade one engine's slot to WindowPlacement::stateReleased() on
     /// every record for the same live instance. Returns true if any record changed.
     bool releaseEngineSlot(const QString& windowId, const QString& engineId);
+    /// The same for a window that stays on its screen: the places of its
+    /// other desktops stay in the slot. The caller forgets the one it leaves.
+    bool releaseSlotKeepingPlaces(const QString& windowId, const QString& engineId);
 
-    /// Drop one desktop's entry from an engine slot's zonesByDesktop map.
+    /// Drop one desktop's entry from an engine slot's zonesByDesktop map, unless another activity has a zone there, and
+    /// the entries of placeByContext that name a zone there: the one of @p activity and the
+    /// one that was saved without an activity, or all of them without @p activity.
     /// Returns true when an entry was actually removed.
-    bool forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop);
+    bool forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop,
+                            const std::optional<QString>& activity = std::nullopt);
+
+    /// Drop the entries of one engine slot's placeByContext that match @p pred.
+    /// Returns true when an entry was actually removed.
+    bool forgetUserFloats(const QString& windowId, const QString& engineId,
+                          const std::function<bool(const DesktopContext&)>& pred);
+    /// Drop the entries of all records for an activity that is not in
+    /// @p activities. The number of records that changed.
+    int forgetUserFloatsOfOtherActivities(const QStringList& activities);
 
     /// Drop @p removedDesktop from every slot's zonesByDesktop map and shift higher desktops down. A record-level
     /// desktop on the removed one keeps its number, which is the successor unless the removed desktop was the last.
     /// A caller that knows the desktop list uses remapDesktopZones.
     int renumberDesktopZones(int removedDesktop);
 
-    /// Move every slot's zonesByDesktop entries and the record-level desktop through @p remap. A removed
-    /// desktop's zones go. A record-level desktop that was removed takes DesktopRemap::successor, never 0.
+    /// Move every slot's zonesByDesktop and placeByContext entries and the record-level desktop through
+    /// @p remap. The entries of a removed desktop go. A record-level desktop that was removed takes
+    /// DesktopRemap::successor, never 0.
     int remapDesktopZones(const DesktopRemap& remap);
 
     /// Remap desktop zones for restored records stamped at or below @p restoredUpTo.
@@ -236,6 +251,7 @@ public:
     static int formatVersionOf(const QJsonObject& stored);
 
 private:
+    bool releaseSlot(const QString& windowId, const QString& engineId, bool keepsPlaces);
     static constexpr uint32_t InvalidSlot = std::numeric_limits<uint32_t>::max();
 
     static constexpr uint8_t FlagCompositeKey = 1U << 0;

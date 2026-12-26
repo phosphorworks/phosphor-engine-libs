@@ -240,7 +240,7 @@ bool SnapEngine::migrateWindowToKey(const QString& windowId, const PhosphorEngin
             lastUsedCleared |= oldState->unassignWindow(canonical).lastUsedZoneCleared;
         }
         if (m_windowTracker && oldKey.desktop >= 1) {
-            m_windowTracker->forgetDesktopZones(canonical, engineId(), oldKey.desktop);
+            m_windowTracker->forgetDesktopZones(canonical, engineId(), oldKey.desktop, oldKey.activity);
         }
         // A floating window moved to another monitor forgets the zone it
         // floated from, so an unfloat there never throws it back across.
@@ -323,6 +323,7 @@ void SnapEngine::forgetWindow(const QString& windowId)
         m_pendingCarries->byWindow.remove(canonical);
         m_pendingCarries->owedFloatBacks.remove(canonical);
         m_pendingCarries->ownWorkspaceHolds.remove(canonical);
+        m_pendingCarries->untold.remove(canonical);
     }
 }
 
@@ -674,6 +675,7 @@ int SnapEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
         for (auto it = holds.begin(); it != holds.end();) {
             it = aliveWindowIds.contains(it.key()) ? std::next(it) : holds.erase(it);
         }
+        m_pendingCarries->untold.intersect(aliveWindowIds);
     }
     for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
         it = aliveWindowIds.contains(it.key()) ? std::next(it) : m_pendingOverflowMoves.erase(it);
