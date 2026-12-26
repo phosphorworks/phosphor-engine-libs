@@ -216,15 +216,16 @@ void SnapEngine::restorePlaces(const QString& windowId, const PhosphorEngine::Wi
     }
 }
 
-void SnapEngine::holdInHiddenActivities(const QString& windowId, const QString& screenId)
+void SnapEngine::takeRecordedPlaces(const QString& rawWindowId, const PhosphorEngine::DesktopSpan& span)
 {
+    const QString windowId = canonicalWindowId(rawWindowId);
     const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
-    if (!own || own->screenId != screenId) {
+    if (!own || !span.known || staleContexts(windowId, own->screenId, span).isEmpty()) {
         return;
     }
     const auto places = own->slotFor(engineId()).placeByContext;
     for (auto it = places.cbegin(); it != places.cend(); ++it) {
-        const PhosphorEngine::PlacementStateKey key{screenId, it.key().desktop, it.key().activity};
+        const PhosphorEngine::PlacementStateKey key{own->screenId, it.key().desktop, it.key().activity};
         if (!key.activity.isEmpty() && key.activity != currentActivity() && !m_states.hasMembership(windowId, key)
             && canHoldPlace(windowId, key, *it)) {
             restorePlace(windowId, key, *it);

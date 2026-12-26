@@ -708,13 +708,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         }
         return plan;
     };
-    for (PendingMembership entry : pending) {
-        if (!entry.stale.isEmpty()) {
-            // After a restart, only the record has the places of the activities
-            // that did not show. They go along or stay as the live ones do.
-            holdInHiddenActivities(entry.windowId, screenId);
-            entry.stale = staleContexts(entry.windowId, screenId, entry.span);
-        }
+    for (const PendingMembership& entry : pending) {
         const std::optional<CarryPlan> plan = planCarry(entry);
         const int viewDesktop = entry.span.coversKey(currentKey) ? currentKey.desktop : 0;
         // The window is being carried into the very context the adopt arm

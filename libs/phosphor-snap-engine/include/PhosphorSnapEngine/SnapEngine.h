@@ -668,8 +668,9 @@ public:
     /// Whether the context @p key can give the window the recorded @p place now.
     bool canHoldPlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                       const PhosphorEngine::DesktopPlace& place) const;
-    /// Hold @p windowId also in each activity out of view where its record names a place on @p screenId.
-    void holdInHiddenActivities(const QString& windowId, const QString& screenId);
+    /// Hold @p windowId also in each activity out of view where its record names a place, when it leaves a context. The
+    /// places then go along or stay as the live ones do.
+    void takeRecordedPlaces(const QString& windowId, const PhosphorEngine::DesktopSpan& span) override;
     /// Write the recorded @p place into the store of @p key, with no signal.
     void restorePlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                       const PhosphorEngine::DesktopPlace& place);
