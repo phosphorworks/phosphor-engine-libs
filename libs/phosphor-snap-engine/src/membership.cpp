@@ -306,6 +306,10 @@ QList<PlacementStateKey> SnapEngine::staleContexts(const QString& windowId, cons
     stale.removeIf([&](const PlacementStateKey& key) {
         return key.screenId != screenId || span.coversKey(key);
     });
+    // The first one with a place gives it. What the user sees counts before the other activities.
+    std::stable_partition(stale.begin(), stale.end(), [this](const PlacementStateKey& key) {
+        return key.activity == currentActivity();
+    });
     return stale;
 }
 
