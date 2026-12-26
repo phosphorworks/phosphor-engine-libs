@@ -884,6 +884,8 @@ public:
     /// back among the windows there, with the focus, before that context is
     /// retiled, instead of its later announce there.
     void returnFromOwnWorkspace(const QString& windowId) override;
+    void setHiddenLeftOutProvider(std::function<QStringList()> provider) override;
+    void queueHiddenLayout(const QString& screenId, int desktop) override;
     void dropOwnWorkspaceHold(const QString& windowId) override;
     QJsonObject ownWorkspaceHoldJson(const QString& windowId) const override;
     void restoreOwnWorkspaceHold(const QString& windowId, const QJsonObject& hold) override;
@@ -1510,6 +1512,11 @@ Q_SIGNALS:
      * @param tileRequestsJson JSON array of {windowId,x,y,width,height}
      */
     void windowsTiled(const QString& tileRequestsJson);
+    /// The layout of a desktop that changed while it is not in view, in the
+    /// form of windowsTiled. It has the tiles only, and no window that is also
+    /// in view. The state does not change, and the desktop is laid out again
+    /// when it shows.
+    void hiddenWindowsTiled(const QString& tileRequestsJson);
 
 public:
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1616,6 +1623,13 @@ private:
     /// retiles it, and placementChanged tells of the change now, because a rule
     /// can depend on the number of tiles there.
     void noteBackgroundChange(const PhosphorEngine::TilingStateKey& key);
+    /// The minimum size of @p windowId changed: each desktop out of view that holds it needs a new layout.
+    void noteMinSizeOutOfView(const QString& windowId);
+    void queueHiddenLayout(const PhosphorEngine::TilingStateKey& key);
+    void sendHiddenLayouts();
+    /// Lay out a copy of the state of @p key without the windows of @p leftOut,
+    /// with the settings of its last layout, and send the tiles.
+    void sendHiddenLayout(const PhosphorEngine::TilingStateKey& key, const QStringList& leftOut);
     /// Queues placementChanged, because the callers are in the middle of a
     /// change. One signal for each screen follows a burst.
     void queuePlacementChanged(const QString& screenId);
@@ -1652,6 +1666,15 @@ private:
     /// Write @p minSize into each parked context that still holds @p windowId.
     void updateParkedMinSize(const QString& windowId, const QSize& minSize);
     bool recalculateLayout(const QString& screenId);
+    /// The settings that the context in view of @p screenId gives a layout.
+    PhosphorTiles::LayoutSettings layoutSettingsFor(const QString& screenId) const;
+    /// Calculate the zones of the first @p cappedCount tiles of @p state in
+    /// @p screen, and store them there. @p held is the window of a drag-insert
+    /// preview, which never overflows. The answer is the number of tiles that
+    /// the minimum sizes allow, or nothing when the algorithm fails.
+    std::optional<int> calculateLayout(PhosphorTiles::TilingState& state, const QRect& screen,
+                                       const PhosphorTiles::LayoutSettings& settings, int cappedCount,
+                                       const QString& held);
     /// The settings of a screen that decide how many windows the minimum
     /// sizes let it tile (see minFitInputs()), resolved once.
     struct MinFitSettings
@@ -1669,6 +1692,7 @@ private:
         int maxWindows = 0;
     };
     MinFitSettings minFitSettings(const QString& screenId) const;
+    MinFitSettings minFitSettings(const QRect& screen, const PhosphorTiles::LayoutSettings& settings) const;
     /**
      * @brief How many windows the minimum sizes let a tiling state hold
      *        depends on these inputs, as one comparable value.
@@ -2227,7 +2251,8 @@ private:
     /// host reports minimums live (setLiveMinSizeReports()).
     void dropMinSizeOnReturnToTiles(const QString& windowId);
 
-    // Canonical windowId → tile rect last emitted for it by applyTiling.
+    // Canonical windowId → tile rect last emitted for it by applyTiling, or
+    // by sendHiddenLayout for a desktop out of view.
     // Backs lastManagedRect(): deliberately NOT cleared when the window
     // leaves the tiled state (that survival is the point — see the base
     // doc). Cleared on exactly two events: a genuine cross-screen move off
@@ -2332,6 +2357,9 @@ private:
     QSet<PhosphorEngine::TilingStateKey> m_dirtyBackgroundContexts;
     /// The screens that announceBackgroundChanges() tells of.
     QSet<QString> m_changedBackgroundScreens;
+    /// The contexts that sendHiddenLayouts() lays out.
+    QSet<PhosphorEngine::TilingStateKey> m_queuedHiddenLayouts;
+    std::function<QStringList()> m_hiddenLeftOutProvider;
     bool m_retilePending = false;
 
     // Bounded retry for transient screen geometry failures.

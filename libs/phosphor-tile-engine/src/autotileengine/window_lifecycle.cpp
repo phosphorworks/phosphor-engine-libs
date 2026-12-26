@@ -345,8 +345,8 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
     // compositor ever reports 0x0 for a window that previously reported
     // non-zero is not something the code can answer. Closing this properly
     // needs that observation first, not a guess.
-    if (minWidth > 0 || minHeight > 0) {
-        storeWindowMinSize(windowId, minWidth, minHeight);
+    if ((minWidth > 0 || minHeight > 0) && storeWindowMinSize(windowId, minWidth, minHeight)) {
+        noteMinSizeOutOfView(windowId);
     }
 
     if (crossScreenMigration) {
@@ -395,11 +395,21 @@ void AutotileEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWid
         return; // No change
     }
 
-    // Retile the screen this window is on
+    noteMinSizeOutOfView(windowId);
+    // Retile the screen that shows this window
     const auto stateKey = m_states.keyForWindow(windowId);
-    const QString screenId = stateKey.screenId;
-    if (!screenId.isEmpty() && m_states.containsKey(stateKey)) {
-        scheduleRetileForScreen(screenId);
+    if (m_states.containsKey(stateKey) && stateKey == currentKeyForScreen(stateKey.screenId)) {
+        scheduleRetileForScreen(stateKey.screenId);
+    }
+}
+
+void AutotileEngine::noteMinSizeOutOfView(const QString& windowId)
+{
+    const auto memberships = m_states.membershipsForWindow(windowId);
+    for (const TilingStateKey& key : memberships) {
+        if (key != currentKeyForScreen(key.screenId)) {
+            noteBackgroundChange(key);
+        }
     }
 }
 

@@ -55,6 +55,27 @@ SplitTree::SplitTree(SplitTree&& other) noexcept
 {
 }
 
+SplitTree SplitTree::clone() const
+{
+    syncFromLegacyIfDirty();
+    SplitTree copy;
+    copy.m_splitRatios = m_splitRatios;
+    copy.m_firstChild = m_firstChild;
+    copy.m_secondChild = m_secondChild;
+    copy.m_parent = m_parent;
+    copy.m_flags = m_flags;
+    copy.m_generations = m_generations;
+    copy.m_slotToLeafIdx = m_slotToLeafIdx;
+    copy.m_freeSlots = m_freeSlots;
+    copy.m_leafSlots = m_leafSlots;
+    copy.m_leafHashes = m_leafHashes;
+    copy.m_windowIds = m_windowIds;
+    copy.m_rootSlot = m_rootSlot;
+    copy.m_rootSplitHorizontal = m_rootSplitHorizontal;
+    // The pointer mirror is built when a caller asks for it.
+    return copy;
+}
+
 SplitTree& SplitTree::operator=(SplitTree&& other) noexcept
 {
     if (this != &other) {

@@ -1370,6 +1370,74 @@ private Q_SLOTS:
         QCOMPARE(freePosition(), moved);
     }
 
+    /// A tile closes on a desktop out of view. A host that names the windows to leave out gets the new frame of the
+    /// other tile, and the report of it is no free position. Another host gets no frame, and no report is waited for.
+    void hiddenLayoutOfTiles_goesToAHostThatNamesTheWindows_data()
+    {
+        QTest::addColumn<bool>("namesTheWindows");
+        QTest::newRow("the host names them") << true;
+        QTest::newRow("the host does not") << false;
+    }
+    void hiddenLayoutOfTiles_goesToAHostThatNamesTheWindows()
+    {
+        QFETCH(const bool, namesTheWindows);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+        QCoreApplication::processEvents();
+
+        const QString app = QStringLiteral("org.example.tile");
+        const QString stays = app + QStringLiteral("|stays");
+        const QString closes = app + QStringLiteral("|closes");
+        QSignalSpy tiles(runtime->tilingService(), &PhosphorEngineRuntime::TilingService::windowsTileRequested);
+        for (const QString& instance : {QStringLiteral("stays"), QStringLiteral("closes")}) {
+            pushWindow(*runtime, instance, app, instance, QRect(100, 100, 800, 600), 1, WindowType::Normal, kShown);
+            runtime->tilingService()->windowOpened(app + QLatin1Char('|') + instance, kScreenA, 0, 0);
+        }
+        QTRY_VERIFY(!tiles.isEmpty()
+                    && tiles.constLast().constFirst().value<PhosphorProtocol::TileRequestList>().size() == 2);
+        const auto batch = tiles.constLast().constFirst().value<PhosphorProtocol::TileRequestList>();
+        const PhosphorProtocol::TileRequestEntry tile = batch.at(0).windowId == stays ? batch.at(0) : batch.at(1);
+        QCOMPARE(tile.windowId, stays);
+        tracker->setFrameGeometry(stays, tile.x, tile.y, tile.width, tile.height);
+        if (namesTheWindows) {
+            runtime->autotileEngine()->setHiddenLeftOutProvider([]() {
+                return QStringList();
+            });
+        }
+        runtime->autotileEngine()->setCurrentDesktopForScreen(kScreenA, 2);
+        QCoreApplication::processEvents();
+
+        QSignalSpy hidden(runtime->tilingService(), &PhosphorEngineRuntime::TilingService::hiddenWindowsTileRequested);
+        runtime->tilingService()->windowClosed(closes);
+        QCoreApplication::processEvents();
+        QCOMPARE(hidden.count(), namesTheWindows ? 1 : 0);
+        QRect frame = QRect(tile.x, tile.y, tile.width, tile.height).marginsAdded(QMargins(0, 0, 90, 70));
+        if (namesTheWindows) {
+            const auto sent = hidden.constFirst().constFirst().value<PhosphorProtocol::TileRequestList>();
+            QCOMPARE(sent.size(), 1);
+            QCOMPARE(sent.constFirst().windowId, stays);
+            QVERIFY(!sent.constFirst().floating);
+            frame = QRect(sent.constFirst().x, sent.constFirst().y, sent.constFirst().width, sent.constFirst().height);
+            QVERIFY(frame != QRect(tile.x, tile.y, tile.width, tile.height));
+        }
+        // The client stops short of the size.
+        frame = frame.marginsRemoved(QMargins(0, 0, 7, 11));
+        QVERIFY(!tracker->isSettledManagedFrame(stays, frame));
+        tracker->setFrameGeometry(stays, frame.x(), frame.y(), frame.width(), frame.height());
+        QCOMPARE(tracker->isSettledManagedFrame(stays, frame), namesTheWindows);
+    }
+
     /// An engine can maximize a tile, or make it full screen in its place. The
     /// frame is the one of the tile then, also after a restart.
     void filledTile_isNoFreePositionAfterARestart_data()

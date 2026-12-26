@@ -109,6 +109,7 @@ add_library(PhosphorTileEngine SHARED
     src/autotileengine/resize.cpp
     src/autotileengine/insert.cpp
     src/autotileengine/layout_apply.cpp
+    src/autotileengine/hiddenlayout.cpp
     src/autotileengine/drag_preview.cpp
     src/autotileengine/evacueepark.cpp
     src/autotileengine/evacueepark_p.h

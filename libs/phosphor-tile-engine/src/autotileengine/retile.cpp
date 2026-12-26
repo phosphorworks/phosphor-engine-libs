@@ -237,28 +237,28 @@ void AutotileEngine::swapWindows(const QString& rawId1, const QString& rawId2)
         return;
     }
 
-    const bool swapped = state->swapWindowsById(windowId1, windowId2);
-    retileAfterOperation(screen1, swapped);
+    if (state->swapWindowsById(windowId1, windowId2)) {
+        retileContextAfterChange(key1);
+    }
 }
 
 void AutotileEngine::promoteToMaster(const QString& rawWindowId)
 {
     const QString windowId = canonicalizeWindowId(rawWindowId);
-    QString screenId;
-    PhosphorTiles::TilingState* state = stateForWindow(windowId, &screenId);
+    PhosphorTiles::TilingState* state = stateForWindow(windowId);
     if (!state) {
         return;
     }
 
-    const bool promoted = state->moveToTiledPosition(windowId, 0);
-    retileAfterOperation(screenId, promoted);
+    if (state->moveToTiledPosition(windowId, 0)) {
+        retileContextAfterChange(m_states.keyForWindow(windowId));
+    }
 }
 
 void AutotileEngine::demoteFromMaster(const QString& rawWindowId)
 {
     const QString windowId = canonicalizeWindowId(rawWindowId);
-    QString screenId;
-    PhosphorTiles::TilingState* state = stateForWindow(windowId, &screenId);
+    PhosphorTiles::TilingState* state = stateForWindow(windowId);
     if (!state) {
         return;
     }
@@ -267,12 +267,9 @@ void AutotileEngine::demoteFromMaster(const QString& rawWindowId)
     const int masterCount = state->masterCount();
     const int currentPos = state->tiledWindowIndex(windowId);
 
-    bool demoted = false;
-    if (currentPos >= 0 && currentPos < masterCount) {
-        demoted = state->moveToTiledPosition(windowId, masterCount);
+    if (currentPos >= 0 && currentPos < masterCount && state->moveToTiledPosition(windowId, masterCount)) {
+        retileContextAfterChange(m_states.keyForWindow(windowId));
     }
-
-    retileAfterOperation(screenId, demoted);
 }
 
 bool AutotileEngine::toggleMaximizeToEdges(const QString& screenId, const QString& rawWindowId)
@@ -287,8 +284,7 @@ bool AutotileEngine::toggleMaximizeToEdges(const QString& screenId, const QStrin
     if (windowId.isEmpty()) {
         return false;
     }
-    QString ownerScreen;
-    PhosphorTiles::TilingState* state = stateForWindow(windowId, &ownerScreen);
+    PhosphorTiles::TilingState* state = stateForWindow(windowId);
     if (!state || !state->containsWindow(windowId) || state->isFloating(windowId)) {
         return false;
     }
@@ -304,7 +300,7 @@ bool AutotileEngine::toggleMaximizeToEdges(const QString& screenId, const QStrin
     if (!m_maximizedToEdgesWindows.remove(windowId)) {
         m_maximizedToEdgesWindows.insert(windowId);
     }
-    retileAfterOperation(ownerScreen, true);
+    retileContextAfterChange(m_states.keyForWindow(windowId));
     return true;
 }
 

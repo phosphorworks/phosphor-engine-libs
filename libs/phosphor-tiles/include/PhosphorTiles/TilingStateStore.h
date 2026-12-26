@@ -103,6 +103,9 @@ public:
 
     TilingStateStore(const TilingStateStore&) = delete;
     TilingStateStore& operator=(const TilingStateStore&) = delete;
+
+    /// A store with the same windows, order, floats, focus, zones and split tree.
+    TilingStateStore clone() const;
     TilingStateStore(TilingStateStore&& other) noexcept;
     TilingStateStore& operator=(TilingStateStore&& other) noexcept;
 

@@ -79,6 +79,7 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     PhosphorEngine::renameScreenKeys(m_userTunedMasterCount, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeysStd(m_scriptStateStash, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_dirtyBackgroundContexts, oldPhysicalId, newPhysicalId);
+    PhosphorEngine::renameScreenKeys(m_queuedHiddenLayouts, oldPhysicalId, newPhysicalId);
 
     // The per-screen bookkeeping.
     const bool screenSetChanged = PhosphorEngine::renameScreenKeys(m_autotileScreens, oldPhysicalId, newPhysicalId) > 0;

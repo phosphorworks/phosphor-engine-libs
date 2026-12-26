@@ -204,13 +204,15 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
     m_context.remapDesktops(remap);
     remapPendingOverflowMoves(remap);
     // The dirty-background memo indexes it too.
-    QSet<TilingStateKey> remappedDirty;
-    for (const TilingStateKey& key : std::as_const(m_dirtyBackgroundContexts)) {
-        if (const int to = remap.map(key.desktop); to > 0) {
-            remappedDirty.insert(TilingStateKey{key.screenId, to, key.activity});
+    for (QSet<TilingStateKey>* const contexts : {&m_dirtyBackgroundContexts, &m_queuedHiddenLayouts}) {
+        QSet<TilingStateKey> remapped;
+        for (const TilingStateKey& key : std::as_const(*contexts)) {
+            if (const int to = remap.map(key.desktop); to > 0) {
+                remapped.insert(TilingStateKey{key.screenId, to, key.activity});
+            }
         }
+        *contexts = std::move(remapped);
     }
-    m_dirtyBackgroundContexts = std::move(remappedDirty);
     // So does a parked output's every context, and the key a parked window
     // was granted its place on. One on a removed desktop has nothing left to
     // re-seat.

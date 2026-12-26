@@ -1031,6 +1031,8 @@ void EngineRuntime::initEnginesAndWiring()
         });
     connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::windowsTiled, m_tilingService,
             &TilingService::relayTileRequestsJson);
+    connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::hiddenWindowsTiled, m_tilingService,
+            &TilingService::relayHiddenTileRequestsJson);
     connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested, m_tilingService,
             &TilingService::focusWindowRequested);
     connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_tilingService,

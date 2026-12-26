@@ -4,8 +4,10 @@
 #pragma once
 
 #include "AutotileConstants.h"
+#include "SingleWindowAspect.h"
 #include "TilingStateStore.h"
 #include <PhosphorEngine/IPlacementState.h>
+#include <PhosphorLayoutApi/EdgeGaps.h>
 #include "phosphortiles_export.h"
 #include <QObject>
 #include <QJsonObject>
@@ -13,6 +15,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <QVector>
 
 #include <memory>
@@ -33,6 +36,19 @@ struct TuningSource
     std::optional<int> masterCountOverride;
 
     bool operator==(const TuningSource&) const = default;
+};
+
+/// The settings of one layout of a TilingState, as the screen, the desktop and the rules gave them then.
+struct LayoutSettings
+{
+    QString algorithmId;
+    QVariantMap customParams;
+    int innerGap = 0;
+    ::PhosphorLayout::EdgeGaps outerGaps;
+    bool smartGaps = false;
+    bool respectMinimumSize = false;
+    AutotileSingleWindowAspect singleWindowAspect{};
+    int maxWindows = 0;
 };
 
 /**
@@ -71,6 +87,9 @@ public:
     // Prevent copying (QObject rule)
     TilingState(const TilingState&) = delete;
     TilingState& operator=(const TilingState&) = delete;
+
+    /// A state of its own with the same content, for a layout that must not change this one.
+    std::unique_ptr<TilingState> clone() const;
 
     /**
      * @brief Read-only access to the underlying data-oriented TilingStateStore.
@@ -526,6 +545,17 @@ public:
         m_tuningSource = source;
     }
 
+    /// The settings of the last layout, or nothing before the first one. The engine holds the settings of the desktop
+    /// in view only, so a layout of a desktop out of view uses these.
+    const std::optional<LayoutSettings>& layoutSettings() const
+    {
+        return m_layoutSettings;
+    }
+    void setLayoutSettings(const LayoutSettings& settings)
+    {
+        m_layoutSettings = settings;
+    }
+
 Q_SIGNALS:
     /**
      * @brief Emitted when window count changes (add/remove)
@@ -572,6 +602,7 @@ Q_SIGNALS:
 private:
     TilingStateStore m_store;
     TuningSource m_tuningSource;
+    std::optional<LayoutSettings> m_layoutSettings;
 
     // Helper to emit stateChanged after other signals
     void notifyStateChanged();
