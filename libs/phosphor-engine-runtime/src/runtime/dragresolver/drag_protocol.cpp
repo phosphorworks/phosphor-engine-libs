@@ -526,8 +526,8 @@ bool DragResolver::activateSnapDragIfNeeded(int modifiers, int mouseButtons, int
     // The exclusion gate mirrors checkZoneSelectorTrigger's, the size floor
     // included: an edge hover must not promote a drag whose popup the very
     // next tick refuses.
-    if (!triggerHeld && !toggleMode && !m_dragWindowExcludedFromSelector && !dragClientSizeBelowMinimum()
-        && m_settings) {
+    if (!triggerHeld && !toggleMode && !m_isAtRelease && !m_dragWindowExcludedFromSelector
+        && !dragClientSizeBelowMinimum() && m_settings) {
         // Live-mode disable check — `handleFor` not `handleForMode(Snapping)`.
         // The user may have flipped the screen's mode between beginDrag
         // and this cursor tick; consult the destination's actual mode
@@ -694,8 +694,20 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         return outcome;
     }
 
-    if (!cancelled) {
-        aimAcrossScreens(windowId, cursorX, cursorY, modifiers, mouseButtons);
+    if (!cancelled && aimAcrossScreens(windowId, cursorX, cursorY, modifiers, mouseButtons)) {
+        // The compositor does not know yet that the drag left the snapping screen. So the engine floats the window
+        // here, with its size from before the zone, as it does for a drag without a trigger.
+        const QString releaseScreenId = resolveScreenAt(QPointF(cursorX, cursorY)).screenId;
+        setEngineInteractiveDragWindow(QString());
+        m_currentDragPolicy = {};
+        hideOverlayAndSelector();
+        resetDragState();
+        if (m_windowTracking && !m_windowTracking->dragEndedOnScreen(windowId, releaseScreenId, /*floatIfSnapped=*/true)
+            && !m_windowTracking->getZoneForWindow(windowId).isEmpty()) {
+            m_windowTracking->notifyDragOutUnsnap(windowId);
+        }
+        outcome.action = PhosphorProtocol::DragOutcome::NoOp;
+        return outcome;
     }
     // A drop on the drop proxy of a snapping screen needs no trigger, and the
     // release can be the first report of the pointer there. A zone does not get
@@ -723,8 +735,9 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // m_currentDragPolicy.bypassReason == None, and the only mutator of that field
         // afterwards (the policy-flip in updateDragCursor) runs solely after the early
         // `windowId != m_draggedWindowId` return there, i.e. only when m_draggedWindowId
-        // is non-empty — never while the drag is still pending. So there is no bypass to
-        // promote here; a pending never-activated drag can only unsnap-and-NoOp.
+        // is non-empty — never while the drag is still pending. A release on another
+        // engine screen that activates the drag is no longer pending here. So there is no
+        // bypass to promote; a pending never-activated drag can only unsnap-and-NoOp.
         const bool wasSnapped = m_pendingSnapDragWasSnapped;
         qCInfo(lcDbusWindow) << "endDrag: pending snap drag never activated" << windowId << "wasSnapped=" << wasSnapped
                              << "cancelled=" << cancelled << "promotionBarred=" << m_pendingSnapDragCancelled;
@@ -907,7 +920,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // show it held. Hold mode only, as on a tick, since a toggle needs a
         // press it never saw, and with no tick there is no grace stamp. Only
         // on the screen the drag started on, which is the one the latch was
-        // armed for; a drop on another screen floats where it lands. Once a
+        // armed for; for another screen, aimAcrossScreens gave a tick. Once a
         // tick ran, the tick decided: a preview it began was settled above,
         // and none means the trigger kept the drag out, the begin was
         // refused, or the preview was canceled since, all of which float.
@@ -1067,6 +1080,10 @@ void DragResolver::updateDragCursor(const QString& windowId, int cursorX, int cu
     // every crossing back for the whole drag, so nothing else would).
     if (m_draggedWindowId.isEmpty() && m_pendingSnapDragWindowId == windowId) {
         if (!activateSnapDragIfNeeded(modifiers, mouseButtons, cursorX, cursorY)) {
+            // For the release, because the keys can go up just before it
+            m_lastTickModifiers = static_cast<int>(resolveReportedModifiers(modifiers));
+            m_lastTickMouseButtons = mouseButtons;
+            m_hasReport = true;
             return;
         }
     }

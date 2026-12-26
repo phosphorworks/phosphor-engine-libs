@@ -1116,6 +1116,7 @@ void DragResolver::resetDragState(bool keepEscapeShortcut)
     m_aimsBySpan = false;
     m_insertsByTrigger = false;
     m_hasDragTick = false;
+    m_hasReport = false;
     m_aimsAtDropProxy = false;
     m_snapCancelled = false;
     m_triggerReleasedAfterCancel = false;

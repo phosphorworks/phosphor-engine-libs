@@ -363,6 +363,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: a desktop that changes its mode while a window is minimized records
   the window as a tile. Before, it recorded the float of the minimize, so the window floated when the desktop had its
   earlier mode again.
+- `phosphor-engine-runtime`: a quick drag to another screen with tiling or scrolling has the same result as a slow one.
+  Where the settings insert a dragged window, it gets the slot at the release. Before, it floated when the drag ended
+  before a report came from that screen. A window that the settings do not insert floats. Before, it could be tiled when
+  the drag showed the zones of a snapping screen.
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.

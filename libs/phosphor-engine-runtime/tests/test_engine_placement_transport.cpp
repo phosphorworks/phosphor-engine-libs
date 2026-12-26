@@ -11,8 +11,10 @@
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/ScrollingService.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorProtocol/BridgeMarshalling.h>
 #include <PhosphorProtocol/BridgeTypes.h>
 #include <PhosphorProtocol/DragMarshalling.h>
@@ -43,7 +45,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <memory>
+#include <optional>
 
 namespace EngineTransportTest {
 
@@ -1125,6 +1129,309 @@ private Q_SLOTS:
             QCOMPARE(outcome.zoneId, ids.at(zone));
         } else if (isFromTiling) {
             QCOMPARE(outcome.action, PhosphorProtocol::DragOutcome::ApplyFloat);
+        }
+    }
+
+    /// A quick drag to another screen can end before a report comes from there. The window then gets the same place as
+    /// after a slow drag, which gives a report there.
+    void dropOnAnotherTilingScreen_data()
+    {
+        QTest::addColumn<int>("from"); ///< The mode of the screen where the drag starts
+        QTest::addColumn<int>("to");
+        QTest::addColumn<QString>("insert"); ///< What inserts a dragged window
+        QTest::addColumn<QString>("activate"); ///< What shows the zones for a dragged window
+        QTest::addColumn<bool>("isSnapped"); ///< The window has a zone at the start
+        QTest::addColumn<QString>("before"); ///< What the screen of the start reports
+        QTest::addColumn<int>("keys"); ///< The keys of these reports
+        QTest::addColumn<bool>("isInserted");
+        const int snapping = 0;
+        const int tiling = 1;
+        const int scrolling = 2;
+        const int shift = int(Qt::ShiftModifier);
+        const QString always = QStringLiteral("always");
+        const QString key = QStringLiteral("key");
+        const QString toggle = QStringLiteral("toggle");
+        const QString reorder = QStringLiteral("reorder");
+        const QString none;
+        const QString report = QStringLiteral("report");
+        const QString escape = QStringLiteral("Escape");
+        const QString click = QStringLiteral("click");
+        const QString back = QStringLiteral("back");
+        const QString proxy = QStringLiteral("proxy");
+        const auto row = [](const QByteArray& name, int from, int to, const QString& insert, const QString& activate,
+                            bool isSnapped, const QString& before, int keys, bool isInserted) {
+            QTest::newRow(name.constData())
+                << from << to << insert << activate << isSnapped << before << keys << isInserted;
+        };
+        row("tiling to tiling", tiling, tiling, always, none, false, report, 0, true);
+        row("tiling to tiling, no report", tiling, tiling, always, none, false, none, 0, true);
+        row("tiling to tiling, reorder", tiling, tiling, reorder, none, false, report, 0, true);
+        row("tiling to tiling, with the key", tiling, tiling, key, none, false, report, shift, true);
+        row("tiling to scrolling", tiling, scrolling, always, none, false, report, 0, true);
+        row("scrolling to tiling", scrolling, tiling, always, none, false, report, 0, true);
+        row("snapping to tiling", snapping, tiling, always, none, false, report, 0, true);
+        row("snapping to tiling, no report", snapping, tiling, always, none, false, none, 0, true);
+        row("snapping to tiling, with the key", snapping, tiling, key, none, false, report, shift, true);
+        row("snapping to tiling, with zones", snapping, tiling, always, always, false, report, 0, true);
+        row("snapping to tiling, from a zone", snapping, tiling, always, none, true, report, 0, true);
+        row("snapping to scrolling", snapping, scrolling, always, none, false, report, 0, true);
+        row("tiling and back over snapping", tiling, tiling, always, none, false, back, 0, true);
+        // The proxy has a cell for the main window.
+        row("snapping to tiling, on a proxy", snapping, tiling, none, none, true, proxy, 0, true);
+        // These float.
+        // The drag reports from a snapping screen, and ends on the screen where it began.
+        row("tiling and back over snapping, no trigger", tiling, tiling, none, none, false, back, 0, false);
+        row("snapping to tiling, from a zone, with zones, after Escape", snapping, tiling, always, always, true, escape,
+            0, false);
+        row("tiling to tiling, no trigger", tiling, tiling, none, none, false, report, 0, false);
+        row("tiling to tiling, without the key", tiling, tiling, key, none, false, report, 0, false);
+        row("tiling to tiling, kept out", tiling, tiling, always, none, false, report, shift, false);
+        row("tiling to tiling, after Escape", tiling, tiling, always, none, false, escape, 0, false);
+        row("tiling to tiling, a click", tiling, tiling, always, none, false, click, 0, false);
+        row("snapping to tiling, no trigger", snapping, tiling, none, none, false, report, 0, false);
+        row("snapping to tiling, after Escape", snapping, tiling, always, none, false, escape, 0, false);
+        row("snapping to tiling, a click", snapping, tiling, always, none, false, click, 0, false);
+        for (const bool isSnapped : {false, true}) {
+            const QByteArray from = isSnapped ? "snapping to tiling, from a zone, " : "snapping to tiling, free, ";
+            row(from + "kept out", snapping, tiling, always, none, isSnapped, report, shift, false);
+            row(from + "zones without a report", snapping, tiling, none, always, isSnapped, none, 0, false);
+            row(from + "zones", snapping, tiling, none, always, isSnapped, report, 0, false);
+            row(from + "toggled zones", snapping, tiling, none, toggle, isSnapped, none, 0, false);
+        }
+    }
+    void dropOnAnotherTilingScreen()
+    {
+        QFETCH(const int, from);
+        QFETCH(const int, to);
+        QFETCH(const QString, insert);
+        QFETCH(const QString, activate);
+        QFETCH(const bool, isSnapped);
+        QFETCH(const QString, before);
+        QFETCH(const int, keys);
+        QFETCH(const bool, isInserted);
+        const bool isClick = before == QStringLiteral("click");
+        const bool isBack = before == QStringLiteral("back");
+
+        struct Result
+        {
+            QStringList order; ///< The tiles of the target screen, from the left or from the main window
+            int action = -1;
+            bool isFloating = false;
+            QString zone;
+            QSize restoredSize; ///< What the end of the drag asks the compositor for
+        };
+        const auto drag = [&](bool isSlow) -> std::optional<Result> {
+            auto fixture = createHeadlessRuntime();
+            if (!fixture.runtime->init()) {
+                return std::nullopt;
+            }
+            fixture.runtime->start();
+            const auto stopGuard = qScopeGuard([&fixture]() {
+                fixture.runtime->stop();
+            });
+            EnginePlacementTransport transport(fixture.runtime.get());
+            bool isOk = true;
+            const auto call = [&](const QString& iface, const QString& method, const QVariantList& args) {
+                TransportReply reply;
+                transport.callAsync(this, iface, method, args, [&reply](const TransportReply& r) {
+                    reply = r;
+                });
+                QCoreApplication::processEvents();
+                if (!reply.ok) {
+                    qWarning() << method << reply.errorName;
+                    isOk = false;
+                }
+                return reply;
+            };
+            using PhosphorEngineRuntime::DragModifier;
+            const auto triggers = [](const QString& what) {
+                const auto trigger = [](DragModifier modifier) {
+                    return QVariantMap{{QStringLiteral("modifier"), int(modifier)}, {QStringLiteral("mouseButton"), 0}};
+                };
+                QVariantList list;
+                if (what == QStringLiteral("always")) {
+                    // The key then turns it off.
+                    list.append(trigger(DragModifier::AlwaysActive));
+                }
+                if (!what.isEmpty() && what != QStringLiteral("reorder")) {
+                    list.append(trigger(DragModifier::Shift));
+                }
+                return list;
+            };
+            auto* const settings = fixture.runtime->settings();
+            settings->setDragActivationTriggers(triggers(activate));
+            settings->setToggleActivation(activate == QStringLiteral("toggle"));
+            settings->setAutotileDragInsertTriggers(triggers(insert));
+            settings->setScrollingDragInsertTriggers(triggers(insert));
+            settings->setAutotileDragBehavior(insert == QStringLiteral("reorder")
+                                                  ? PhosphorTiles::AutotileDragBehavior::Reorder
+                                                  : PhosphorTiles::AutotileDragBehavior::Float);
+            const QString start = QStringLiteral("Acme:DisplayA:1001");
+            const QString other = QStringLiteral("Acme:DisplayB:2002");
+            const QString target = isBack ? start : other;
+            auto* const layouts = fixture.runtime->layoutService();
+            const QString layout = layouts->createLayout(QStringLiteral("OtherColumns"), QStringLiteral("columns"));
+            const auto assign = [&](const QString& screen, int mode) {
+                layouts->setAssignmentEntry(screen, 1, QString(), mode, mode == 0 ? layout : QString(),
+                                            mode == 1 ? QStringLiteral("master-stack") : QString());
+            };
+            assign(start, from);
+            assign(other, isBack ? 0 : to);
+            layouts->applyAssignmentChanges();
+            QCoreApplication::processEvents();
+
+            // Each run has windows of its own, because the engine remembers a window.
+            const QString prefix =
+                QStringLiteral("win-other-%1-").arg(QUuid::createUuid().toString(QUuid::Id128).left(8));
+            const auto open = [&](const QString& name, const QString& screen) {
+                (void)call(QString(Interface::Tiling), QStringLiteral("windowOpened"),
+                           {QString(prefix + name), screen, 0, 0});
+            };
+            open(QStringLiteral("a"), target);
+            open(QStringLiteral("b"), target);
+            const QString window = prefix + QStringLiteral("w");
+            if (from != 0) {
+                open(QStringLiteral("w"), start);
+            } else if (isSnapped) {
+                const QString zone = QJsonDocument::fromJson(layouts->getLayout(layout).toUtf8())
+                                         .object()
+                                         .value(QStringLiteral("zones"))
+                                         .toArray()
+                                         .at(0)
+                                         .toObject()
+                                         .value(QStringLiteral("id"))
+                                         .toString();
+                // The engine snaps only a window that it knows, and gives it its size from before the zone again.
+                (void)call(QString(Interface::WindowTracking), QStringLiteral("setWindowMetadata"),
+                           {window, QStringLiteral("app"), QStringLiteral("app"), QStringLiteral("App"), QString(), 0,
+                            1, QString(), 0, QVariantMap()});
+                fixture.runtime->windowTracker()->service()->recordFreeGeometry(window, start,
+                                                                                QRect(300, 300, 640, 480), true);
+                (void)call(QString(Interface::Snap), QStringLiteral("windowSnapped"), {window, zone, start});
+                if (call(QString(Interface::WindowTracking), QStringLiteral("getZoneForWindow"), {window})
+                        .argAt<QString>(0)
+                    != zone) {
+                    qWarning() << "the window has no zone before the drag";
+                    return std::nullopt;
+                }
+            }
+            const auto order = [&] {
+                QStringList ids;
+                const auto append = [&](const QJsonArray& tiles) {
+                    for (const QJsonValue& value : tiles) {
+                        const QJsonObject tile = value.toObject();
+                        if (!tile.value(QStringLiteral("floating")).toBool()) {
+                            // A window with metadata has the name of its app before the ID.
+                            ids.append(tile.value(QStringLiteral("windowId")).toString().section(prefix, -1));
+                        }
+                    }
+                };
+                if (to == 2) {
+                    const QJsonArray columns =
+                        QJsonDocument::fromJson(fixture.runtime->scrollingService()->stripModelJson(target).toUtf8())
+                            .object()
+                            .value(QStringLiteral("columns"))
+                            .toArray();
+                    for (const QJsonValue& column : columns) {
+                        append(column.toObject().value(QStringLiteral("tiles")).toArray());
+                    }
+                } else {
+                    append(QJsonDocument::fromJson(
+                               call(QString(Interface::Tiling), QStringLiteral("currentTilesJson"), {target})
+                                   .argAt<QString>(0)
+                                   .toUtf8())
+                               .array());
+                }
+                return ids;
+            };
+            QStringList others = order();
+            others.removeAll(QStringLiteral("w"));
+            if (others != QStringList{QStringLiteral("a"), QStringLiteral("b")}) {
+                qWarning() << "the tiles before the drag" << order();
+                return std::nullopt;
+            }
+
+            const int button = int(Qt::LeftButton);
+            const auto report = [&](const QPoint& at) {
+                (void)call(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                           {window, at.x(), at.y(), keys, button});
+            };
+            // On the main window, or on the first column
+            const QPoint there(isBack ? 240 : 2800, 450);
+            const QPoint here(isBack ? 3760 : 1200, 700);
+            if (before == QStringLiteral("proxy")) {
+                // The coordinates are those of the screen.
+                const QJsonArray rect{200, 400, 100, 100};
+                const QJsonObject cell{{QStringLiteral("id"), QString(prefix + QStringLiteral("a"))},
+                                       {QStringLiteral("rect"), rect}};
+                const QJsonObject json{{QStringLiteral("rect"), rect}, {QStringLiteral("cells"), QJsonArray{cell}}};
+                (void)call(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"),
+                           {target, QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact))});
+            }
+            // For a click, the window lies across both screens.
+            (void)call(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                       {window, isClick ? 2000 : 400, 400, 900, 700, start, button});
+            if (!before.isEmpty() && !isClick) {
+                report(here);
+            }
+            if (before == QStringLiteral("Escape")) {
+                (void)call(QString(Interface::WindowDrag), QStringLiteral("cancelSnap"), {});
+                report(here);
+            }
+            if (isSlow) {
+                report(there);
+            }
+            QSize restoredSize;
+            connect(fixture.runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested,
+                    this,
+                    [&restoredSize, window](const QString& id, int, int, int width, int height, const QString&,
+                                            const QString&, bool sizeOnly) {
+                        if (id == window && sizeOnly) {
+                            restoredSize = QSize(width, height);
+                        }
+                    });
+            // The key goes up just before the button.
+            const auto outcome = call(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                                      {window, there.x(), there.y(), 0, 0, false})
+                                     .argAt<PhosphorProtocol::DragOutcome>(0);
+            if (outcome.action == PhosphorProtocol::DragOutcome::ApplyFloat) {
+                // The compositor does this.
+                (void)call(QString(Interface::WindowTracking), QStringLiteral("setWindowFloatingForScreen"),
+                           {window, target, true});
+            }
+            QCoreApplication::processEvents();
+            Result result;
+            result.order = order();
+            result.action = int(outcome.action);
+            result.restoredSize = restoredSize;
+            result.isFloating =
+                call(QString(Interface::WindowTracking), QStringLiteral("isWindowFloating"), {window}).argAt<bool>(0);
+            result.zone = call(QString(Interface::WindowTracking), QStringLiteral("getZoneForWindow"), {window})
+                              .argAt<QString>(0);
+            return isOk ? std::optional(result) : std::nullopt;
+        };
+
+        const auto quick = drag(false);
+        QVERIFY(quick);
+        QCOMPARE(quick->order.contains(QStringLiteral("w")), isInserted);
+        QCOMPARE(quick->isFloating, !isInserted);
+        QCOMPARE(quick->zone, QString());
+        if (isInserted) {
+            // The engine adds a window at the end first. The release then moves it.
+            QVERIFY2(quick->order.last() != QStringLiteral("w"), qPrintable(quick->order.join(u' ')));
+        } else if (isSnapped) {
+            // After a slow drag, the compositor has this size already.
+            QCOMPARE(quick->restoredSize, QSize(640, 480));
+        }
+        if (!isClick) {
+            const auto slow = drag(true);
+            QVERIFY(slow);
+            QCOMPARE(quick->order, slow->order);
+            if (isInserted || from != 0) {
+                QCOMPARE(quick->action, slow->action);
+            }
+            QCOMPARE(quick->isFloating, slow->isFloating);
+            QCOMPARE(quick->zone, slow->zone);
         }
     }
 

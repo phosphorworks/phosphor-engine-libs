@@ -744,9 +744,11 @@ private:
     void clearZoneTarget();
     /// The zone at the position of the release. The last report before it can be missing or from another place.
     void aimAtRelease(int x, int y);
-    /// A release on a screen without an engine, after a last report on a screen with another policy. The policy of the
-    /// release screen applies only when the release gives a zone.
-    void aimAcrossScreens(const QString& windowId, int x, int y, int modifiers, int mouseButtons);
+    /// A release on another screen than the one of the last report acts as one more report, with the keys of the last
+    /// one. The policy of a screen without an engine applies only when the release gives a zone.
+    /// Returns true for an active drag from a snapping screen that gets no slot on the screen of an engine. The window
+    /// is not a tile of another screen.
+    bool aimAcrossScreens(const QString& windowId, int x, int y, int modifiers, int mouseButtons);
     /// The selector that is open, at the position of the release
     void aimSelectorAtRelease(const QString& screenId, const QPoint& release);
     /// The preview of a tiling or scrolling engine, at the position of the release
@@ -939,7 +941,8 @@ private:
     bool m_insertsByTrigger = false; ///< Else only a drop proxy asks an engine for the preview
     bool m_aimsAtDropProxy = false;
     bool m_hasDragTick = false; ///< This drag had a tick, so the last tick is one of its own
-    bool m_isAtRelease = false; ///< The tick is for the release, which opens no zone selector
+    bool m_hasReport = false; ///< The same, or a report of a drag that waited for a trigger
+    bool m_isAtRelease = false; ///< The tick is for the release. A zone selector does not open, or activate the drag.
     // Drag-to-reorder mode is active for the cursor's current ENGINE screen
     // (autotile or scrolling): cached so per-tick dragMoved work (60+ Hz)
     // doesn't re-query settings + engine per cursor update. Seeded at
