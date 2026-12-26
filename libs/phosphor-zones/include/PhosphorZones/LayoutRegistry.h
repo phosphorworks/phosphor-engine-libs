@@ -1546,6 +1546,10 @@ Q_SIGNALS:
     /// Emitted when quick-layout slots change from a local edit or an external
     /// quicklayouts.json reload. Never emitted on a no-op reload.
     void quickLayoutSlotsChanged();
+    /// The registry read a good layout-settings.json, also one with no change, or
+    /// found none.
+    /// It comes during the read, so a slot must not call the registry.
+    void layoutSettingsFileRead();
     /// Emitted when layout-settings.json changes from a local edit or an
     /// external reload. Never emitted on a no-op reload.
     void layoutSettingsChanged();
@@ -1632,6 +1636,7 @@ private:
     void restoreUserFiles(const QList<RemovedFile>& files);
     QString quickLayoutsFilePath() const;
     QString layoutSettingsFilePath() const;
+    void readLayoutSettingsFile(bool* changed = nullptr);
     bool readQuickLayouts();
     bool writeQuickLayouts();
     /// The flags of the settings file. The aspect ratio is not one of them.

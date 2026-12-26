@@ -153,6 +153,8 @@ private Q_SLOTS:
         QTest::newRow("not a color") << CD::snappingZonesColorsGroup() << CD::highlightKey()
                                      << QJsonValue(QStringLiteral("reddish"))
                                      << QStringLiteral("has a value that is not valid");
+        QTest::newRow("not text") << CD::snappingZonesColorsGroup() << CD::highlightKey() << QJsonValue(QJsonArray{3})
+                                  << QStringLiteral("must be text");
         QTest::newRow("a color") << CD::snappingZonesColorsGroup() << CD::highlightKey()
                                  << QJsonValue(QStringLiteral("#FF0000")) << QString();
         QTest::newRow("a list with a bad part")
@@ -199,10 +201,37 @@ private Q_SLOTS:
             {QStringLiteral("Other"), 1},
         };
         const QJsonObject corrected = withoutConfigMistakes(schema, root);
-        QVERIFY(configMistakes(schema, corrected).isEmpty());
+        // The user wrote the number in place of an object, and the message about it follows.
+        QCOMPARE(configMistakes(schema, corrected).size(), 1);
         QCOMPARE(corrected,
                  QJsonObject({{CD::gapsGroup(), QJsonObject{{CD::innerGapKey(), CD::innerGapMax()}}},
+                              {CD::animationsGroup(), 5},
                               {QStringLiteral("Other"), 1}}));
+    }
+
+    /// The settings of one screen and the splits too.
+    void aMigrationHasNoMistakeOfAScreen()
+    {
+        const auto perScreen = [](const QJsonObject& values) {
+            return QJsonObject{{QStringLiteral("Autotile"), QJsonObject{{kScreen, values}}}};
+        };
+        const QString split = CD::virtualScreenGroupPrefix() + QStringLiteral("Screen");
+        const QJsonObject root{
+            {QStringLiteral("PerScreen"),
+             perScreen({{QStringLiteral("AutotileMasterCount"), 100000},
+                        {QStringLiteral("AutotileInnerGap"), QStringLiteral("wide")}})},
+            {split, QJsonObject{{CD::virtualScreenCountKey(), 1000}}},
+            {split + QStringLiteral("2"), 5},
+        };
+        const QJsonObject corrected = Settings::withoutFileMistakes(buildSettingsSchema(), root);
+        const Settings settings;
+        QCOMPARE(settings.fileMistakes(root).size(), 4);
+        // The user wrote the number in place of an object.
+        QCOMPARE(settings.fileMistakes(corrected).size(), 1);
+        QCOMPARE(corrected.value(split + QStringLiteral("2")), QJsonValue(5));
+        QCOMPARE(corrected.value(split), QJsonValue(QJsonValue::Undefined));
+        QCOMPARE(corrected.value(QStringLiteral("PerScreen")).toObject(),
+                 perScreen({{QStringLiteral("AutotileMasterCount"), CD::autotileMasterCountMax()}}));
     }
 
     void aWrongValueKeepsTheOneFromBefore()

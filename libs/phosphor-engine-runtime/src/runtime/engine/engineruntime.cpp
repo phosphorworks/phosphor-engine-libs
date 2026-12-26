@@ -128,11 +128,11 @@ namespace {
 
 using FileMistake = SettingsFileNotice::Mistake;
 
-QList<FileMistake> settingsFileMistakes(const QStringList& reasons)
+QList<FileMistake> settingsFileMistakes(const QList<Settings::EntryMistake>& entries)
 {
     QList<FileMistake> mistakes;
-    for (const QString& reason : reasons) {
-        mistakes.append({.reason = reason});
+    for (const Settings::EntryMistake& entry : entries) {
+        mistakes.append({.reason = entry.reason, .place = {.path = entry.path, .isWhole = !entry.isObject}});
     }
     return mistakes;
 }
@@ -162,6 +162,9 @@ bool isOwnWrite(const QJsonObject& content, const QJsonObject& written)
 // Conceptually distinct from DELAYED_PANEL_REQUERY_MS in autotile.cpp (which schedules a
 // follow-up panel geometry requery after the debounced update completes).
 constexpr int GEOMETRY_UPDATE_DEBOUNCE_MS = 400;
+
+// The limit of PhosphorRules::RuleStore and PhosphorZones::LayoutSettingsStore. They take nothing from a larger file.
+constexpr qint64 MAX_STORE_FILE_BYTES = 8 * 1024 * 1024;
 } // anonymous namespace
 
 /// The scan of the rules.json watcher. It is the one of PhosphorRules::RuleStoreWatcher, but it can wait.
@@ -299,7 +302,7 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
         m_settings->configFilePath(),
         SettingsFileNotice::Checks{.mistakes =
                                        [this](const QJsonObject& content) {
-                                           return settingsFileMistakes(m_settings->fileMistakes(content));
+                                           return settingsFileMistakes(m_settings->wrongFileEntries(content));
                                        },
                                    .takeOwnWrite =
                                        [this](const QJsonObject& content) {
@@ -314,17 +317,39 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
                                    .takeOwnWrite =
                                        [this](const QJsonObject& content) {
                                            return isOwnWrite(content, m_ruleStore->takeWrittenDocument());
-                                       }});
-    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get()}) {
+                                       },
+                                   .maxBytes = MAX_STORE_FILE_BYTES});
+    // The layout registry reads this file, and it takes no part of a faulty one. A wrong value in it gives no message.
+    const QString layoutSettingsPath =
+        QFileInfo(m_ruleStore->filePath()).absolutePath() + QStringLiteral("/layout-settings.json");
+    m_layoutSettingsNotice = std::make_unique<SettingsFileNotice>(
+        layoutSettingsPath,
+        SettingsFileNotice::Checks{.mistakes = {}, .takeOwnWrite = {}, .maxBytes = MAX_STORE_FILE_BYTES});
+    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::layoutSettingsFileRead, this, [this] {
+        if (m_layoutSettingsNotice) {
+            m_layoutSettingsNotice->noteRead();
+        }
+    });
+    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get(), m_layoutSettingsNotice.get()}) {
         connect(notice, &SettingsFileNotice::mistakeFound, this, &EngineRuntime::settingsFileMistake);
     }
 
-    connect(m_settings.get(), &Settings::configFileRead, this, [this] {
+    const auto noteReadOfConfig = [this] {
         const Settings::ReadFile& read = m_settings->lastReadFile();
-        if (m_configNotice && !read.isUnreadable && m_settings->fileMistakes(read.content).isEmpty()) {
-            m_configNotice->setHasCurrentValues();
+        if (m_configNotice && !read.isUnreadable) {
+            QList<SettingsFileNotice::Place> places;
+            for (const Settings::EntryMistake& entry : m_settings->wrongFileEntries(read.content)) {
+                places.append({.path = entry.path, .isWhole = !entry.isObject});
+            }
+            m_configNotice->noteRead(places);
         }
-    });
+    };
+    connect(m_settings.get(), &Settings::configFileRead, this, noteReadOfConfig);
+    // Both files were read before. When a hold lasts from the start, the notices do not see that they were good.
+    noteReadOfConfig();
+    if (!m_ruleStore->loadFailed() && !m_ruleStore->blankFile()) {
+        m_rulesNotice->noteRead();
+    }
 
     // Configure geometry update debounce timer
     // This prevents cascading recalculations when multiple geometry changes occur rapidly.
@@ -530,15 +555,15 @@ void EngineRuntime::setFileMessagesHeld(bool held)
 void EngineRuntime::loadRules()
 {
     m_ruleStore->load();
-    if (m_rulesNotice && !m_ruleStore->loadFailed()) {
-        m_rulesNotice->setHasCurrentValues();
+    if (m_rulesNotice && !m_ruleStore->loadFailed() && !m_ruleStore->blankFile()) {
+        m_rulesNotice->noteRead();
     }
 }
 
 void EngineRuntime::forEachFileNotice(const std::function<void(SettingsFileNotice&)>& change)
 {
     // stop() ends them.
-    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get()}) {
+    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get(), m_layoutSettingsNotice.get()}) {
         if (notice) {
             change(*notice);
         }

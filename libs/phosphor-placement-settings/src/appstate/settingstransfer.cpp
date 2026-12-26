@@ -17,14 +17,17 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorFsLoader/FileLock.h>
+#include <PhosphorFsLoader/SettingsFile.h>
 #include <PhosphorRules/RuleSet.h>
 
 #include <cmath>
 #include <limits>
+#include <optional>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -94,6 +97,39 @@ bool haveValidRuleStore(const QString& rulesPath)
     // profile for no reason.
     const auto rules = PhosphorRules::RuleSet::loadFromFile(rulesPath);
     return rules.has_value() && rules->count() > 0;
+}
+
+/// The rule store takes nothing from a larger file.
+constexpr qint64 MAX_RULE_STORE_BYTES = 8 * 1024 * 1024;
+
+/// Why the rule store at @p rulesPath does not load. Empty when it does, or when there is none.
+std::optional<PhosphorFsLoader::SettingsFileMistake> ruleStoreMistake(const QString& rulesPath)
+{
+    if (!QFile::exists(rulesPath)) {
+        return std::nullopt;
+    }
+    // As the store, which checks the size before the content.
+    if (QFileInfo(rulesPath).size() > MAX_RULE_STORE_BYTES) {
+        return PhosphorFsLoader::SettingsFileMistake{.reason = PlacementI18n::tr("the file is too large")};
+    }
+    const auto document = PhosphorFsLoader::readSettingsFile(rulesPath);
+    if (!document) {
+        return document.error();
+    }
+    // A wrong rule stops no load, so only the mistakes of the document count. loadFromFile() is not enough: it takes a
+    // "rules" that is no list as an empty one, but the rule store refuses it.
+    QJsonObject head = *document;
+    if (head.value(QLatin1String("rules")).isArray()) {
+        head.insert(QStringLiteral("rules"), QJsonArray());
+    }
+    const QStringList mistakes = PhosphorRules::RuleSet::mistakes(head);
+    if (!mistakes.isEmpty()) {
+        return PhosphorFsLoader::SettingsFileMistake{.reason = mistakes.constFirst()};
+    }
+    if (!PhosphorRules::RuleSet::loadFromFile(rulesPath)) {
+        return PhosphorFsLoader::SettingsFileMistake{.reason = PlacementI18n::tr("the file cannot be read")};
+    }
+    return std::nullopt;
 }
 
 /// The canonical identity of @p info, to compare two files.
@@ -437,6 +473,18 @@ bool SettingsTransfer::importAll(const QString& filePath)
         qCWarning(lcCore) << "Import file is not JSON and the host converts no earlier format, refusing:" << filePath;
         Q_EMIT failed(PlacementI18n::tr("That is not a settings file this app can read."));
         return false;
+    }
+
+    // The migration of the host moves data into the rule store. It must not replace one that does not load, and an
+    // empty file counts as one too: the daemon can still run with the rules that it held. Refuse before anything
+    // changes, and name the file that the user must repair.
+    if (configMigrationHost().migrateImportedConfig || isLegacy) {
+        if (const auto mistake = ruleStoreMistake(rulesPath)) {
+            qCWarning(lcCore) << "importAll: the rule store does not load, refusing:" << rulesPath;
+            Q_EMIT failed(PhosphorFsLoader::settingsFileMessage(rulesPath, *mistake,
+                                                                PhosphorFsLoader::SettingsFallback::Current));
+            return false;
+        }
     }
 
     // Whether this profile had settings before the import. A new profile has

@@ -308,6 +308,24 @@ private Q_SLOTS:
         QVERIFY(!store1.settingsFor(idA).isEmpty());
         QVERIFY(!store1.saveToFile(settingsPath));
 
+        // A store that starts on the empty file refuses too: another process still runs with the settings.
+        for (const QByteArray& blank : {QByteArray(), QByteArrayLiteral(" \n\t\n")}) {
+            QVERIFY(writeAtomicBytes(settingsPath, blank));
+            LayoutSettingsStore started;
+            started.loadFromFile(settingsPath);
+            QVERIFY(started.loadFailed());
+            QVERIFY(started.blankFile());
+            started.setSettingsFor(idB, QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}});
+            QVERIFY(!started.saveToFile(settingsPath));
+            // Also when the file became empty after the start.
+            LayoutSettingsStore unread;
+            unread.setSettingsFor(idB, QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}});
+            QVERIFY(!unread.saveToFile(settingsPath));
+            QFile file(settingsPath);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), blank);
+        }
+
         QVERIFY(writeAtomicBytes(settingsPath, QByteArrayLiteral("{bad")));
         store1.loadFromFile(settingsPath);
         QVERIFY(store1.loadFailed());

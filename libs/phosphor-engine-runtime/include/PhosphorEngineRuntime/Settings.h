@@ -2602,8 +2602,25 @@ public:
     };
     const ReadFile& lastReadFile() const;
 
+    /// A wrong entry of a settings file
+    struct EntryMistake
+    {
+        /// The names from the root to the entry
+        QStringList path;
+        /// The translated reason without a period
+        QString reason;
+        /// Whether the entry is an object, which can also have good entries
+        bool isObject = false;
+    };
+    /// The wrong entries in @p content of a settings file.
+    QList<EntryMistake> wrongFileEntries(const QJsonObject& content) const;
     /// The mistakes in @p content of a settings file, one reason for each.
     QStringList fileMistakes(const QJsonObject& content) const;
+    /// @p content without its wrong values: each one has the nearest good value, or goes away when there is none. A
+    /// migration of an old version calls it on its result, because the user did not make those mistakes. An entry that
+    /// is no object where one belongs stays, as in withoutConfigMistakes(). It needs no Settings, because a host
+    /// migrates before it makes one.
+    static QJsonObject withoutFileMistakes(const PhosphorConfig::Schema& schema, QJsonObject content);
     /// What the last save of this object wrote. Empty before the first one and after each call.
     QJsonObject takeOwnFileContent();
 
@@ -3255,12 +3272,16 @@ private:
         /// The key of the screen in the members when the file was read. The file can have the name of its connector,
         /// and another screen can have that connector later. A split names its screens in the path.
         QString screen = {};
+        /// The nearest good value, when there is one.
+        QJsonValue corrected = QJsonValue::Undefined;
     };
     static QList<ScreenMistake> perScreenMistakes(const QJsonObject& root);
-    QList<ScreenMistake> virtualScreenMistakes(const QJsonObject& root) const;
-    /// The screens whose split the entry gives, now or before. An entry can hold several, because the backend nests a
-    /// name that has a period.
-    QStringList screensOfSplitMistake(const ScreenMistake& mistake) const;
+    /// The screens that have a split, now or in m_memberBase
+    QStringList splitScreens() const;
+    static QList<ScreenMistake> virtualScreenMistakes(const QJsonObject& root, const QStringList& splitScreens);
+    /// The screens of @p splitScreens whose split the entry gives. An entry can hold several, because the backend nests
+    /// a name that has a period.
+    static QStringList screensOfSplitMistake(const ScreenMistake& mistake, const QStringList& splitScreens);
     /// The members get the value of m_memberBase, from before the read, for each wrong entry.
     void keepPerScreenValues();
     void keepVirtualScreens();

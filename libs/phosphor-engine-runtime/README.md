@@ -14,7 +14,8 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 - `Settings`, the store-backed model that the runtime reads and writes. It has a NOTIFY for each key, and announces
   changes on reload, discard and reset.
 - The mistakes in the settings file. A wrong entry keeps the value from before, stays in the file, and gives a message
-  (`configMistakes()`, `EngineRuntime::settingsFileMistake()`). The same signal tells the wrong rules in `rules.json`.
+  (`configMistakes()`, `EngineRuntime::settingsFileMistake()`). The same signal tells the wrong rules in
+  `rules.json`, and a `rules.json` or `layout-settings.json` that the runtime cannot use.
 - The host settings extension. Through it, a host adds its own keys to the same file, names the keys that belong to
   one machine, and labels its token keys.
 - The name of the host's config directory. Every config and data path is composed from it.
@@ -58,7 +59,7 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 | `HostSettingsExtension` | `SettingsSchema.h` | A host's own keys, machine-scoped keys and labels |
 | `ConfigMigrationHost` | `ConfigMigrationHost.h` | A host's schema version, the migration that brings an older config up to it, and the migration of an imported config file |
 | `createConfigBackend`, `createDefaultConfigBackend` | `ConfigBackends.h` | The backend of a config file of the app's shape, at a given path or at the default path |
-| `configMistakes`, `withoutConfigMistakes` | `ConfigMistakes.h` | The wrong entries of the declared keys in a settings file, and the file without them |
+| `configMistakes`, `withoutConfigMistakes` | `ConfigMistakes.h` | The wrong entries of the declared keys in a settings file, and the file without them. `Settings::withoutFileMistakes()` also corrects the settings of one screen and the splits |
 | `PlacementSettingsHost` | `PlacementSettingsHost.h` | What a host gives the placement settings module: the preview lattice, dynamic workspaces, layout import sources |
 | `parseDaemonScreenScale`, `queryDaemonScreenScale` | `DaemonScreenScale.h` | The scale and pixel size of a screen, from the daemon |
 | `PerScreenResolver` | `PerScreenResolver.h` | Per-screen overrides resolved over the global values |

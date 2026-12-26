@@ -399,6 +399,62 @@ private Q_SLOTS:
         QCOMPARE(imported.count(), 2);
     }
 
+    /// The migration of the host does not write over a rule store that does not load. The user reads which file to
+    /// repair, and nothing changes.
+    void import_namesAFaultyRuleStore_data()
+    {
+        QTest::addColumn<QByteArray>("rules");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("a comma is missing") << QByteArray("{\n\"_version\": 4\n\"rules\": []}")
+                                            << QStringLiteral("rules.json, line 2: a comma is missing");
+        QTest::newRow("empty") << QByteArray() << QStringLiteral("rules.json: the file is empty");
+        const int version = PhosphorRules::RuleSet::SchemaVersion;
+        QTest::newRow("another version") << QByteArray(R"({"_version": 9999, "rules": [1]})")
+                                         << QStringLiteral("rules.json: _version must be %1").arg(version);
+        QTest::newRow("no list")
+            << QByteArray(R"({"_version": %1, "rules": {}})").replace("%1", QByteArray::number(version))
+            << QStringLiteral("rules.json: rules must be a list");
+        // The size counts first, also when there is another mistake.
+        QTest::newRow("too large") << QByteArray(8 * 1024 * 1024 + 1, '{')
+                                   << QStringLiteral("rules.json: the file is too large");
+    }
+
+    void import_namesAFaultyRuleStore()
+    {
+        QFETCH(QByteArray, rules);
+        QFETCH(QString, reason);
+        IsolatedConfigGuard guard;
+        installHost(true, kSchemaVersion);
+        const QByteArray live = configDocument(kSchemaVersion);
+        const QString configPath = ConfigDefaults::configFilePath();
+        QVERIFY(QDir().mkpath(QFileInfo(configPath).absolutePath()));
+        QVERIFY(writeFile(configPath, live));
+        QVERIFY(writeFile(ConfigDefaults::rulesFilePath(), rules));
+        Settings settings;
+        SettingsTransfer transfer(settings);
+        QSignalSpy failed(&transfer, &SettingsTransfer::failed);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const int version : {kSchemaVersion - 1, kSchemaVersion}) {
+            const QString source = dir.filePath(QStringLiteral("source.json"));
+            QVERIFY(writeFile(source, configDocument(version)));
+            QVERIFY(!transfer.importAll(source));
+            QCOMPARE(lastReason(failed), reason + QStringLiteral(". Keeping the current settings."));
+            QCOMPARE(readBytes(configPath), live);
+            QCOMPARE(readBytes(ConfigDefaults::rulesFilePath()), rules);
+            QVERIFY(!QFile::exists(configPath + QStringLiteral(".bak")));
+        }
+        QCOMPARE(failed.count(), 2);
+        // A file in an earlier format too, also when the host upgrades no other import.
+        installHost(true, 0, false);
+        const QString legacy = dir.filePath(QStringLiteral("legacy.conf"));
+        QVERIFY(writeFile(legacy, "[General]\nold=1\n"));
+        QVERIFY(!transfer.importAll(legacy));
+        QCOMPARE(lastReason(failed), reason + QStringLiteral(". Keeping the current settings."));
+        QCOMPARE(readBytes(configPath), live);
+        QCOMPARE(s_hostCalls, QStringList());
+    }
+
     /// With no migration of an imported file from the host, a file older
     /// than the schema is refused before anything is written: nothing would
     /// lift it. A file with no stamp counts as version 1. A file at the
@@ -435,8 +491,11 @@ private Q_SLOTS:
 
         const QString current = dir.filePath(QStringLiteral("current.json"));
         QVERIFY(writeFile(current, configDocument(kSchemaVersion)));
+        // No migration touches the rule store, so a faulty one does not stop the import.
+        QVERIFY(writeFile(ConfigDefaults::rulesFilePath(), "{"));
         transfer.importAll(current);
         QCOMPARE(imported.count(), 1);
+        QCOMPARE(readBytes(ConfigDefaults::rulesFilePath()), QByteArray("{"));
         QVERIFY(s_hostCalls.isEmpty());
         installHost(true);
     }

@@ -142,11 +142,12 @@ void Settings::loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend)
     QStringList wrongGroups;
     m_virtualScreenConfigs = readVirtualScreens(backend, &wrongGroups);
     const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(backend);
-    m_virtualScreenMistakes = json ? virtualScreenMistakes(json->jsonRootSnapshot()) : QList<ScreenMistake>();
+    m_virtualScreenMistakes =
+        json ? virtualScreenMistakes(json->jsonRootSnapshot(), splitScreens()) : QList<ScreenMistake>();
     keepVirtualScreens();
 }
 
-QList<Settings::ScreenMistake> Settings::virtualScreenMistakes(const QJsonObject& root) const
+QList<Settings::ScreenMistake> Settings::virtualScreenMistakes(const QJsonObject& root, const QStringList& splitScreens)
 {
     PhosphorConfig::JsonBackend document{QString()};
     document.replaceRoot(root);
@@ -192,7 +193,8 @@ QList<Settings::ScreenMistake> Settings::virtualScreenMistakes(const QJsonObject
         const auto isScreen = [&](const QString& key) {
             return !isOfSplit(key)
                 && (values.value(key).isObject() || key.startsWith(QLatin1Char(':'))
-                    || !screensOfSplitMistake({QStringList(path) << key, values.value(key), {}, true}).isEmpty());
+                    || !screensOfSplitMistake({QStringList(path) << key, values.value(key), {}, true}, splitScreens)
+                            .isEmpty());
         };
         const QStringList keys = values.keys();
         const bool isSplit = std::ranges::any_of(keys, isOfSplit) || std::ranges::none_of(keys, isScreen);
@@ -226,27 +228,30 @@ bool Settings::isFlatScreenName(const QStringList& path)
     });
 }
 
-QStringList Settings::screensOfSplitMistake(const ScreenMistake& mistake) const
+QStringList Settings::splitScreens() const
+{
+    QStringList screens = m_memberBase.virtualScreens.keys() + m_virtualScreenConfigs.keys();
+    screens.removeDuplicates();
+    return screens;
+}
+
+QStringList Settings::screensOfSplitMistake(const ScreenMistake& mistake, const QStringList& splitScreens)
 {
     const QString name = mistake.path.join(QLatin1Char('.')).sliced(ConfigDefaults::virtualScreenGroupPrefix().size());
-    QStringList screens;
     if (mistake.entry.isObject()) {
         return {name};
     }
-    for (const auto* const splits : {&m_memberBase.virtualScreens, &m_virtualScreenConfigs}) {
-        for (auto it = splits->cbegin(); it != splits->cend(); ++it) {
-            if ((it.key() == name || it.key().startsWith(name + QLatin1Char('.'))) && !screens.contains(it.key())) {
-                screens.append(it.key());
-            }
-        }
-    }
+    QStringList screens;
+    std::ranges::copy_if(splitScreens, std::back_inserter(screens), [&name](const QString& screen) {
+        return screen == name || screen.startsWith(name + QLatin1Char('.'));
+    });
     return screens;
 }
 
 void Settings::keepVirtualScreens()
 {
     for (const ScreenMistake& mistake : std::as_const(m_virtualScreenMistakes)) {
-        for (const QString& screen : screensOfSplitMistake(mistake)) {
+        for (const QString& screen : screensOfSplitMistake(mistake, splitScreens())) {
             if (isFlatScreenName(mistake.path) && m_virtualScreenConfigs.contains(screen)) {
                 // The file has the split in the right place too.
                 continue;

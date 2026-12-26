@@ -350,18 +350,13 @@ bool LayoutSettingsStore::loadFromFile(const QString& path, bool* changed)
                               << ") and refusing writes until repaired";
         return false;
     case DiskRead::Blank:
-        if (hasPrior || m_loadFailed) {
-            m_loadFailed = true;
-            qCWarning(lcZonesLib) << "LayoutSettingsStore:" << path
-                                  << "is blank, keeping prior settings (count:" << m_byLayout.size()
-                                  << ") and refusing writes until valid JSON returns";
-            return false;
-        }
-        m_loadFailed = false;
-        m_baseSettings.clear();
-        m_explicitlyRemovedLayouts.clear();
-        m_pendingMerged.reset();
-        return true;
+        // Another process can still run with the settings that the file held. So an empty file also refuses writes
+        // when this store read no settings yet.
+        m_loadFailed = true;
+        qCWarning(lcZonesLib) << "LayoutSettingsStore:" << path
+                              << "is blank, keeping prior settings (count:" << m_byLayout.size()
+                              << ") and refusing writes until valid JSON returns";
+        return false;
     case DiskRead::Ok:
         m_loadFailed = false;
         break;
@@ -407,7 +402,7 @@ std::optional<QJsonObject> LayoutSettingsStore::prepareMergedJson(const QString&
         qCWarning(lcZonesLib) << "LayoutSettingsStore: refusing to overwrite unreadable" << path;
         return std::nullopt;
     }
-    if (read == DiskRead::Blank && !m_baseSettings.isEmpty()) {
+    if (read == DiskRead::Blank) {
         m_loadFailed = true;
         m_blankFile = true;
         qCWarning(lcZonesLib) << "LayoutSettingsStore: refusing to overwrite truncated" << path;

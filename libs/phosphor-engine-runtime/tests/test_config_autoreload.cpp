@@ -1184,6 +1184,8 @@ private Q_SLOTS:
         const QString rulesPath = ConfigDefaults::rulesFilePath();
         QVERIFY(writeAtomicBytes(configPath, config(100000)));
         QVERIFY(writeAtomicBytes(rulesPath, rules(1)));
+        const QString layoutsPath = ConfigDefaults::layoutSettingsFilePath();
+        QVERIFY(writeAtomicBytes(layoutsPath, "{"));
         EngineRuntime runtime(makePlatform({}));
         QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
         QVERIFY(runtime.init());
@@ -1192,6 +1194,7 @@ private Q_SLOTS:
             runtime.stop();
         });
         runtime.setFileMessagesHeld(true);
+        QVERIFY(writeAtomicBytes(layoutsPath, R"({"_version": 1})"));
         const int threshold = runtime.settings()->adjacentThreshold() + 5;
         QVERIFY(writeAtomicBytes(configPath, config(threshold)));
         QVERIFY(writeAtomicBytes(rulesPath, rules(PhosphorRules::RuleSet::SchemaVersion)));
@@ -1199,15 +1202,246 @@ private Q_SLOTS:
         QTest::qWait(300);
         QVERIFY(writeAtomicBytes(configPath, config(100000)));
         QVERIFY(writeAtomicBytes(rulesPath, rules(1)));
+        QVERIFY(writeAtomicBytes(layoutsPath, "{"));
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 0);
+        runtime.setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 3);
+        for (const QList<QVariant>& arguments : std::as_const(told)) {
+            const QString text = arguments.constFirst().toString();
+            QVERIFY2(text.contains(QStringLiteral(". Keeping the current ")), qPrintable(text));
+        }
+        QCOMPARE(runtime.settings()->adjacentThreshold(), threshold);
+    }
+
+    /// An empty file holds no values, so the runtime has the defaults, also when a hold lasts from the start.
+    void anEmptyFileAtTheStartMeansTheDefaults()
+    {
+        IsolatedXdgGuard xdg;
+        QVERIFY(writeAtomicBytes(ConfigDefaults::configFilePath(), QByteArray()));
+        QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), " \n"));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        runtime.setFileMessagesHeld(true);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        runtime.setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 2);
+        QStringList texts;
+        for (const QList<QVariant>& arguments : std::as_const(told)) {
+            texts.append(arguments.constFirst().toString());
+        }
+        texts.sort();
+        QCOMPARE(texts,
+                 QStringList({QStringLiteral("config.json: the file is empty. Using the defaults."),
+                              QStringLiteral("rules.json: the file is empty. Using the defaults.")}));
+
+        // Another program can still have what the files held, so no change here writes over them.
+        Settings& settings = *runtime.settings();
+        settings.setInnerGap(settings.innerGap() + 1);
+        QVERIFY(!settings.save());
+        QVERIFY(!runtime.ruleService()->commitRules({PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("New"), QString(), 0, QString(), QStringLiteral("autotile"), QString(),
+            QStringLiteral("bsp"), 100, QString())}));
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("not readable");
+        };
+        QCOMPARE(read(ConfigDefaults::configFilePath()), QByteArray());
+        QCOMPARE(read(ConfigDefaults::rulesFilePath()), QByteArray(" \n"));
+    }
+
+    /// The layout registry reads it, and a faulty one gives a message like the other files.
+    void aFaultyLayoutSettingsFileIsTold()
+    {
+        IsolatedXdgGuard xdg;
+        const QString path = ConfigDefaults::layoutSettingsFilePath();
+        QVERIFY(writeAtomicBytes(path, QByteArray()));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        const auto lastText = [&told] {
+            return told.last().constFirst().toString();
+        };
+        QTRY_COMPARE(told.count(), 1);
+        QCOMPARE(lastText(), QStringLiteral("layout-settings.json: the file is empty. Using the defaults."));
+        // The runtime did not write its first content over it.
+        QCOMPARE(QFileInfo(path).size(), 0);
+        QVERIFY(writeAtomicBytes(path, R"({"_version": 1})"));
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 1);
+        QVERIFY(writeAtomicBytes(path, "{\n\"_version\" 1}"));
+        QTRY_COMPARE(told.count(), 2);
+        QVERIFY2(lastText().startsWith(QStringLiteral("layout-settings.json, line 2: "))
+                     && lastText().endsWith(QStringLiteral(" Keeping the current settings.")),
+                 qPrintable(lastText()));
+    }
+
+    /// The runtime read both files before the hold could let anybody see it.
+    void aHoldFromTheStartNamesTheValuesInUse()
+    {
+        IsolatedXdgGuard xdg;
+        const QByteArray goodRules =
+            QJsonDocument(QJsonObject{{QStringLiteral("_version"), PhosphorRules::RuleSet::SchemaVersion},
+                                      {QStringLiteral("rules"), QJsonArray()}})
+                .toJson();
+        QVERIFY(writeAtomicBytes(ConfigDefaults::configFilePath(), R"({"Snapping": {"Gaps": {}}})"));
+        QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), goodRules));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        runtime.setFileMessagesHeld(true);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        QVERIFY(writeAtomicBytes(ConfigDefaults::configFilePath(), "{"));
+        QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), R"({"_version": 1, "rules": []})"));
         QTest::qWait(300);
         QCOMPARE(told.count(), 0);
         runtime.setFileMessagesHeld(false);
         QTRY_COMPARE(told.count(), 2);
         for (const QList<QVariant>& arguments : std::as_const(told)) {
             const QString text = arguments.constFirst().toString();
-            QVERIFY2(text.contains(QStringLiteral(". Keeping the current ")), qPrintable(text));
+            QVERIFY2(text.endsWith(QStringLiteral(". Keeping the current settings.")), qPrintable(text));
         }
-        QCOMPARE(runtime.settings()->adjacentThreshold(), threshold);
+    }
+
+    /// A value that was wrong in each read has its default, and each other one has the value of the user.
+    void aHoldFromTheStartTellsWhereEachValueComesFrom_data()
+    {
+        QTest::addColumn<QByteArray>("later");
+        QTest::addColumn<QStringList>("endings");
+        QTest::addColumn<QByteArray>("first");
+        const QByteArray first = R"({"Gaps": {"Inner": -1, "Outer": 12}})";
+        const QString isDefault = QStringLiteral(". Using the default.");
+        const QString isCurrent = QStringLiteral(". Keeping the current value.");
+        QTest::newRow("no JSON") << QByteArray("{") << QStringList{QStringLiteral(". Keeping the current settings.")}
+                                 << first;
+        QTest::newRow("the same value") << QByteArray(R"({"Gaps": {"Inner": -1, "Outer": 12}})")
+                                        << QStringList{isDefault} << first;
+        QTest::newRow("another value") << QByteArray(R"({"Gaps": {"Inner": 11, "Outer": -1}})")
+                                       << QStringList{isCurrent} << first;
+        QTest::newRow("both") << QByteArray(R"({"Gaps": {"Inner": -1, "Outer": -1}})")
+                              << QStringList{isDefault, isCurrent} << first;
+        // The same value, with another reason.
+        QTest::newRow("no object at first")
+            << QByteArray(R"({"Gaps": {"Inner": -1}})") << QStringList{isDefault} << QByteArray(R"({"Gaps": 5})");
+        // The gap outside was good before.
+        QTest::newRow("no object later") << QByteArray(R"({"Gaps": 5})") << QStringList{isCurrent} << first;
+    }
+
+    void aHoldFromTheStartTellsWhereEachValueComesFrom()
+    {
+        QFETCH(QByteArray, later);
+        QFETCH(QStringList, endings);
+        QFETCH(QByteArray, first);
+        IsolatedXdgGuard xdg;
+        const QString path = ConfigDefaults::configFilePath();
+        const auto text = [](QByteArray json) {
+            return json.replace("Inner", ConfigDefaults::innerGapKey().toUtf8())
+                .replace("Outer", ConfigDefaults::outerGapKey().toUtf8())
+                .replace("Gaps", ConfigDefaults::gapsGroup().toUtf8());
+        };
+        QVERIFY(writeAtomicBytes(path, text(first)));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        runtime.setFileMessagesHeld(true);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        const int outerGap = runtime.settings()->outerGap();
+        QCOMPARE(outerGap == 12, first.contains("12"));
+        QVERIFY(writeAtomicBytes(path, text(later)));
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 0);
+        QCOMPARE(runtime.settings()->outerGap(), outerGap);
+        runtime.setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), endings.size());
+        for (qsizetype i = 0; i < endings.size(); ++i) {
+            const QString message = told.at(i).constFirst().toString();
+            QVERIFY2(message.endsWith(endings.at(i)), qPrintable(message));
+        }
+    }
+
+    /// The object of a wrong split can also have the good split of a screen whose name starts with it and a period.
+    void aHoldFromTheStartTellsEachSplitOfAnObject()
+    {
+        IsolatedXdgGuard xdg;
+        const QString path = ConfigDefaults::configFilePath();
+        const QString outer = ConfigDefaults::virtualScreenGroupPrefix() + QStringLiteral("Acme");
+        const QString inner = QStringLiteral(":DisplayB:1002");
+        const QString screen = QStringLiteral("Acme.") + inner;
+        QVERIFY(Settings().saveVirtualScreenConfig(screen, makeTwoWaySplit(screen)));
+        const auto read = [&path] {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+        };
+        QJsonObject root = read();
+        QJsonObject splits = root.value(outer).toObject();
+        QVERIFY(splits.value(inner).isObject());
+        const auto write = [&] {
+            root.insert(outer, splits);
+            return writeAtomicBytes(path, QJsonDocument(root).toJson());
+        };
+        // A split without its parts
+        splits.insert(ConfigDefaults::virtualScreenCountKey(), 2);
+        QVERIFY(write());
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        runtime.setFileMessagesHeld(true);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        QCOMPARE(runtime.settings()->virtualScreenConfig(screen).screens.size(), 2);
+        splits.insert(inner, 5);
+        QVERIFY(write());
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 0);
+        runtime.setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 2);
+        QCOMPARE(told.at(0).constFirst().toString(),
+                 QStringLiteral("config.json: %1 is not a valid split of the screen. Using the default.").arg(outer));
+        QCOMPARE(told.at(1).constFirst().toString(),
+                 QStringLiteral("config.json: %1.%2 must be an object. Keeping the current value.").arg(outer, inner));
+        QCOMPARE(runtime.settings()->virtualScreenConfig(screen).screens.size(), 2);
+    }
+
+    /// The stores take nothing from a file above their limit.
+    void aFileThatIsTooLargeIsTold_data()
+    {
+        QTest::addColumn<QByteArray>("start");
+        QTest::newRow("JSON") << QByteArray(R"({"_version": 1})");
+        QTest::newRow("no JSON") << QByteArray(R"({"_version" 1})");
+    }
+
+    void aFileThatIsTooLargeIsTold()
+    {
+        QFETCH(const QByteArray, start);
+        IsolatedXdgGuard xdg;
+        const QByteArray rest = QByteArray(8 * 1024 * 1024, ' ');
+        QVERIFY(writeAtomicBytes(ConfigDefaults::layoutSettingsFilePath(), start + rest));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        QTRY_COMPARE(told.count(), 1);
+        QCOMPARE(told.first().constFirst().toString(),
+                 QStringLiteral("layout-settings.json: the file is too large. Using the defaults."));
     }
 
     /// No message comes during a call of the host, so a host can end the runtime when it gets one.
