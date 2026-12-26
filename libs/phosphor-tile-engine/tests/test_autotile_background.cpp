@@ -719,8 +719,8 @@ private Q_SLOTS:
     void hiddenLayoutAfterAWindowLeavesTheDesktopInView()
     {
         HiddenWorld world;
-        const auto stayOn = [&world](const QSet<int>& desktops) {
-            world.engine.reconcileWindowMemberships(kOther, [&desktops](const QString&) {
+        const auto stayOn = [&engine = world.engine](const QSet<int>& desktops) {
+            engine.reconcileWindowMemberships(kOther, [&desktops](const QString&) {
                 PhosphorEngine::DesktopSpan span;
                 span.known = true;
                 span.desktops = desktops;
@@ -748,6 +748,28 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QVERIFY(!tiled.isEmpty());
         QVERIFY(framesOf(tiled.constLast()).value(kWindow).width() >= 1200);
+    }
+
+    // Desktop 2 has a place for the window too, and its neighbors there make room.
+    void hiddenLayoutAfterAnAnnounceOfAWindowOnBothDesktops()
+    {
+        HiddenWorld world;
+        world.engine.reconcileWindowMemberships(kOther, [](const QString&) {
+            PhosphorEngine::DesktopSpan span;
+            span.known = true;
+            span.desktops = {1, 2};
+            return span;
+        });
+        QCoreApplication::processEvents();
+        world.hidden.clear();
+        world.engine.windowOpened(kOther, kScreen, 1200, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.tiles(2), 3);
+        QCOMPARE(world.hidden.count(), 1);
+        const Frames sent = framesOf(world.hidden.at(0));
+        QVERIFY(!sent.contains(kOther));
+        QCOMPARE(sent.size(), 2);
+        QVERIFY(sent.value(kWindow).width() + sent.value(kThird).width() <= 800);
     }
 
     // The desktop in view has a place for the window too.
