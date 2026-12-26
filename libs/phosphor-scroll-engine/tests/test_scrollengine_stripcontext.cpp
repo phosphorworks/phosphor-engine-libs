@@ -56,6 +56,9 @@ private Q_SLOTS:
     void aSpanWindowJoinsOnlyTheDesktopsItCovers();
     void announcedStripEpochsMatchTheAnnouncements();
     void aStickyWindowKeepsTheAppliedRectOfEachDesktop();
+    void theTilesOfAStripHaveTheirOwnPlaces();
+    void theTilesOfAHiddenStripAreThoseOfTheSwitch_data();
+    void theTilesOfAHiddenStripAreThoseOfTheSwitch();
 };
 
 namespace {
@@ -776,6 +779,123 @@ void TestScrollEngineStripContext::aSpanWindowJoinsOnlyTheDesktopsItCovers()
     QCoreApplication::processEvents();
     QVERIFY(!holdsPlaceOn(engine, kS1, 2, kSpan));
     QVERIFY(holdsPlaceOn(engine, kS1, 1, kSpan));
+}
+
+// The engine commits a column that the viewport does not show below all
+// outputs. A picture of the whole desktop needs its place on the strip, also
+// while another desktop is in view.
+void TestScrollEngineStripContext::theTilesOfAStripHaveTheirOwnPlaces()
+{
+    QObject owner;
+    const GeometryFn geometry = [](const QString&) {
+        return defaultScreenRect();
+    };
+    const QString s1 = QStringLiteral("S1");
+    ScrollEngine* engine = makeProviderEngine(&owner, {s1}, geometry, geometry);
+    QCOMPARE(engine->stripTilesForDesktop(s1, 1), QVector<ScrollStripPlacedTile>());
+    engine->setCurrentDesktopForScreen(s1, 1);
+    const QStringList ids{QStringLiteral("app|a"), QStringLiteral("app|b"), QStringLiteral("app|c"),
+                          QStringLiteral("app|d"), QStringLiteral("app|e")};
+    for (const QString& id : ids) {
+        engine->windowOpened(id, s1, 0, 0);
+    }
+    QCoreApplication::processEvents();
+
+    const QVector<ScrollStripPlacedTile> shown = engine->stripTilesForDesktop(s1, 1);
+    QCOMPARE(shown, engine->stripTilesForDesktop(s1, 0));
+    QCOMPARE(shown.size(), ids.size());
+    const StripAxis axis = ScrollTestUtils::Ax::vertical() ? StripAxis::vertical() : StripAxis::horizontal();
+    int parked = 0;
+    for (qsizetype i = 0; i < shown.size(); ++i) {
+        QCOMPARE(shown.at(i).windowId, ids.at(i));
+        QVERIFY(!shown.at(i).hidden);
+        // One after the other, with the same place across the strip.
+        QCOMPARE(axis.crossLow(shown.at(i).rect), axis.crossLow(shown.first().rect));
+        QVERIFY(i == 0 || axis.mainLow(shown.at(i).rect) > axis.mainHigh(shown.at(i - 1).rect));
+        const QRect committed = engine->lastManagedRect(ids.at(i));
+        if (shown.at(i).rect.intersects(defaultScreenRect())) {
+            QCOMPARE(committed, shown.at(i).rect);
+        } else {
+            ++parked;
+            QVERIFY(committed.top() > defaultScreenRect().bottom());
+            QCOMPARE(committed.size(), shown.at(i).rect.size());
+        }
+    }
+    QVERIFY2(parked > 0, "no column is outside the screen");
+
+    // The strip keeps these places while another desktop is in view.
+    engine->setCurrentDesktopForScreen(s1, 2);
+    engine->windowOpened(QStringLiteral("app|other"), s1, 0, 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(engine->stripTilesForDesktop(s1, 1), shown);
+    QCOMPARE(engine->stripTilesForDesktop(s1, 0).size(), 1);
+    QCOMPARE(engine->stripTilesForDesktop(s1, 2), engine->stripTilesForDesktop(s1, 0));
+    QCOMPARE(engine->stripTilesForDesktop(s1, 3), QVector<ScrollStripPlacedTile>());
+}
+
+void TestScrollEngineStripContext::theTilesOfAHiddenStripAreThoseOfTheSwitch_data()
+{
+    QTest::addColumn<QVariantMap>("overrides"); // of the desktop in view
+    QTest::addColumn<bool>("isKnown"); // the hidden desktop was in view with no overrides
+    const QVariantMap centered{
+        {ScrollPerScreenKeys::centerFocusedColumn(), static_cast<int>(CenterFocusedColumn::Always)}};
+    // 1 is horizontal and 2 is vertical.
+    const QVariantMap otherAxis{{ScrollPerScreenKeys::stripAxis(), ScrollTestUtils::Ax::vertical() ? 1 : 2}};
+    QTest::newRow("smaller work area") << QVariantMap{} << false;
+    QTest::newRow("centered") << centered << false;
+    QTest::newRow("other axis") << otherAxis << false;
+    QTest::newRow("centered, not on the hidden desktop") << centered << true;
+    QTest::newRow("other axis, not on the hidden desktop") << otherAxis << true;
+}
+
+// The work area and the settings of the screen change while the desktop is
+// hidden. A desktop with no settings yet gets those of the desktop in view, and
+// one that the screen showed with none keeps none.
+void TestScrollEngineStripContext::theTilesOfAHiddenStripAreThoseOfTheSwitch()
+{
+    QFETCH(const QVariantMap, overrides);
+    QFETCH(const bool, isKnown);
+    QObject owner;
+    QRect area = defaultScreenRect();
+    const GeometryFn geometry = [&area](const QString&) {
+        return area;
+    };
+    const QString s1 = QStringLiteral("S1");
+    ScrollEngine* engine = makeProviderEngine(&owner, {s1}, geometry, geometry);
+    engine->setCurrentDesktopForScreen(s1, 1);
+    for (const QString& id : {QStringLiteral("app|a"), QStringLiteral("app|b"), QStringLiteral("app|c"),
+                              QStringLiteral("app|d"), QStringLiteral("app|e")}) {
+        engine->windowOpened(id, s1, 0, 0);
+    }
+    engine->windowFocused(QStringLiteral("app|c"), s1);
+    if (isKnown) {
+        engine->applyPerScreenConfig(s1, {});
+    }
+    QCoreApplication::processEvents();
+    const QVector<ScrollStripPlacedTile> before = engine->stripTilesForDesktop(s1, 1);
+
+    engine->setCurrentDesktopForScreen(s1, 2);
+    area.setSize(area.size() * 0.8);
+    engine->applyPerScreenConfig(s1, overrides);
+    QCoreApplication::processEvents();
+    const QVector<ScrollStripPlacedTile> hidden = engine->stripTilesForDesktop(s1, 1);
+    QCOMPARE(hidden.size(), before.size());
+    QVERIFY(hidden != before);
+
+    // The steps of a host at a switch.
+    engine->setCurrentDesktopForScreen(s1, 1);
+    engine->setActiveScreens({s1});
+    engine->applyPerScreenConfig(s1, isKnown ? QVariantMap{} : overrides);
+    QCoreApplication::processEvents();
+    QCOMPARE(engine->stripTilesForDesktop(s1, 0), hidden);
+    int onScreen = 0;
+    for (const ScrollStripPlacedTile& tile : hidden) {
+        if (area.contains(tile.rect)) {
+            ++onScreen;
+            QCOMPARE(engine->lastManagedRect(tile.windowId), tile.rect);
+        }
+    }
+    QVERIFY(onScreen > 0);
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineStripContext)

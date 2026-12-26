@@ -244,6 +244,21 @@ struct ScrollStripSnapshot
     bool valid = false;
 };
 
+/// One tile of a whole strip at its own place, on or off the screen
+/// (ScrollEngine::stripTilesForDesktop).
+struct ScrollStripPlacedTile
+{
+    QString windowId;
+    /// The rect that the strip gives the tile, in screen coordinates. A tile
+    /// that the viewport does not show lies past an end of the work area. The
+    /// engine commits such a window elsewhere, below all outputs.
+    QRect rect;
+    /// True for a tab that its column does not show.
+    bool hidden = false;
+
+    bool operator==(const ScrollStripPlacedTile&) const = default;
+};
+
 /// One tile of a strip MODEL (see ScrollStripModel). Unlike the visible-tile
 /// walk this keeps every tile the strip holds, minimized and hidden ones
 /// included, because a map of the whole strip has to draw the columns the

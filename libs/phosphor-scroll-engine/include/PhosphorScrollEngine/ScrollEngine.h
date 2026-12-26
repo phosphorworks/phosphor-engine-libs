@@ -851,6 +851,19 @@ public:
     /// answers the default-constructed model.
     ScrollStripModel stripModelForScreen(const QString& screenId) const;
 
+    /// Every tile of the strip of @p desktop on @p screenId at its place on
+    /// the strip, for a picture of a whole desktop. @p desktop can be out of
+    /// view, and 0 means the desktop in view. The current activity counts.
+    /// Minimized tiles are left out. Empty when there is no strip. A pinned
+    /// screen gives its pinned strip for every desktop. Changes nothing.
+    ///
+    /// The strip out of view is laid out as a switch to it lays it out, from
+    /// what the engine knows now. These come only with the switch: windows on
+    /// their way back to the desktop, sticky windows and windows on several
+    /// desktops that the desktop did not show yet, new per-screen overrides,
+    /// and learned minimum sizes that no longer hold there.
+    QVector<ScrollStripPlacedTile> stripTilesForDesktop(const QString& screenId, int desktop) const;
+
     void setInitialWindowOrder(const QString& screenId, const QStringList& windowIds) override;
     QString managedFocusedWindow(const QString& screenId) const override;
     /// The desktop this engine has pinned this screen to, or 0. See the
@@ -1670,7 +1683,9 @@ private:
     /// column sizing) hold for every desktop of the screen, at the price of
     /// also borrowing the shown desktop's own rules and template. For a caller
     /// predicting the params a context the screen has not shown yet will lay
-    /// out against (stashStripForOutputMove).
+    /// out against (stashStripForOutputMove, stripTilesForDesktop). A context
+    /// that the screen showed with no overrides has an empty map, and borrows
+    /// nothing.
     enum class UnseenContextOverrides : quint8 {
         Defaults,
         ScreenCurrent,
