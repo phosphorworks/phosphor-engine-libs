@@ -5418,6 +5418,115 @@ private Q_SLOTS:
         }
     }
 
+    // The window leaves its zone before the activity service answers. The zone does not come back.
+    void unsnapBeforeTheActivity_staysAfterARestart()
+    {
+        const QString home = QStringLiteral("home");
+        QString snapping;
+        std::unique_ptr<World> world;
+        const auto start = [&](bool isKnown) {
+            world.reset();
+            world = std::make_unique<World>();
+            if (!world->start()) {
+                return false;
+            }
+            if (isKnown) {
+                world->enterActivity(home);
+            }
+            const PhosphorZones::Layout* const layout = snapping.isEmpty()
+                ? world->addColumns(2)
+                : world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            snapping = layout->id().toString();
+            world->useAllModes(layout);
+            world->assignModes(snapping);
+            world->pushWindow();
+            world->restoreWindow();
+            return true;
+        };
+        QVERIFY(start(true));
+        const QString zone =
+            world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping))->zones().at(1)->id().toString();
+        world->runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+        settle();
+        QVERIFY(start(false));
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+        world->runtime->snapService()->windowUnsnapped(kWindowId);
+        settle();
+        world->enterActivity(home);
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+        QVERIFY(start(true));
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+    }
+
+    // The window is on all activities, with zone 1 or a float in the first one and zone 2 in the second one. The
+    // activity service answers late, with the activity of the last session or with the other one.
+    void placesOfTwoActivities_stayWithALateAnswer_data()
+    {
+        QTest::addColumn<bool>("isFloat");
+        QTest::addColumn<bool>("answersWithTheLast");
+        QTest::addColumn<bool>("endsBeforeTheAnswer");
+        for (const bool isFloat : {false, true}) {
+            const char* const place = isFloat ? "float" : "zone";
+            QTest::addRow("%s, the same activity", place) << isFloat << true << false;
+            QTest::addRow("%s, another activity", place) << isFloat << false << false;
+            QTest::addRow("%s, a session that gets no answer", place) << isFloat << false << true;
+        }
+    }
+
+    void placesOfTwoActivities_stayWithALateAnswer()
+    {
+        QFETCH(bool, isFloat);
+        QFETCH(bool, answersWithTheLast);
+        QFETCH(bool, endsBeforeTheAnswer);
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->activities->setActivities({home, work});
+        world->enterActivity(work);
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString snapping = layout->id().toString();
+        const QStringList zones = {layout->zones().at(0)->id().toString(), layout->zones().at(1)->id().toString()};
+        world->useAllModes(layout);
+        world->assignModes(snapping);
+        world->pushWindow();
+        world->runtime->snapService()->windowSnapped(kWindowId, zones.at(1), kScreen);
+        settle();
+        world->enterActivity(home);
+        world->runtime->snapService()->windowSnapped(kWindowId, zones.at(0), kScreen);
+        world->tracker()->setWindowFloating(kWindowId, isFloat);
+        settle();
+        const auto startLate = [&] {
+            world.reset();
+            world = std::make_unique<World>();
+            if (!world->start()) {
+                return false;
+            }
+            world->activities->setActivities({home, work});
+            world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping)));
+            world->assignModes(snapping);
+            world->pushWindow();
+            world->restoreWindow();
+            return true;
+        };
+        const auto check = [&](const QString& activity) {
+            const bool isHome = activity == home;
+            QCOMPARE(world->tracker()->isWindowFloating(kWindowId), isHome && isFloat);
+            QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId),
+                     isHome && isFloat ? QStringList{} : QStringList{zones.at(isHome ? 0 : 1)});
+        };
+        QVERIFY(startLate());
+        check(home);
+        if (endsBeforeTheAnswer) {
+            QVERIFY(startLate());
+            check(home);
+        }
+        for (const QString& activity : answersWithTheLast ? QStringList{home, work} : QStringList{work, home}) {
+            world->enterActivity(activity);
+            check(activity);
+        }
+    }
+
     // The window has a zone on the desktop where it floats in a tiling mode. The activity gets known late.
     void floatBesideAZone_staysWithTheLateActivity_data()
     {

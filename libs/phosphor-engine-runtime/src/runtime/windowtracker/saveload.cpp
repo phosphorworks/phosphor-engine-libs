@@ -179,11 +179,17 @@ void WindowTracker::saveState()
     }
 
     // The desktop ids the session last saw (the daemon's start-up desktop sweep). KWin's ids are UUIDs, no comma.
+    // The last activity goes with them.
     if (dirty & D::DirtyKnownDesktops) {
         if (m_knownDesktopIds.isEmpty()) {
             tracking->deleteKey(ConfigKeys::knownDesktopIdsKey());
         } else {
             tracking->writeString(ConfigKeys::knownDesktopIdsKey(), m_knownDesktopIds.join(QLatin1Char(',')));
+        }
+        if (m_knownActivity.isEmpty()) {
+            tracking->deleteKey(ConfigKeys::knownActivityKey());
+        } else {
+            tracking->writeString(ConfigKeys::knownActivityKey(), m_knownActivity);
         }
     }
 
@@ -441,6 +447,7 @@ void WindowTracker::loadState()
     }
     m_knownDesktopIds =
         readVal(ConfigKeys::knownDesktopIdsKey(), QString()).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    m_knownActivity = readVal(ConfigKeys::knownActivityKey(), QString());
 
     // The monitor sizes the last session saw. Session state is a file a user
     // can edit, so an entry that is not two positive integers within the
@@ -547,6 +554,17 @@ void WindowTracker::setKnownDesktopIds(const QStringList& ids)
         using D = PhosphorPlacement::WindowTrackingService;
         m_service->markDirty(D::DirtyKnownDesktops
                              | (renumbers ? D::DirtyScrollStrips | D::DirtyWindowPlacements : D::DirtyNone));
+    }
+}
+
+void WindowTracker::setKnownActivity(const QString& activity)
+{
+    if (activity.isEmpty() || activity == m_knownActivity) {
+        return;
+    }
+    m_knownActivity = activity;
+    if (m_service) {
+        m_service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyKnownDesktops);
     }
 }
 
