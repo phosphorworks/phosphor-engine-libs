@@ -1163,6 +1163,14 @@ public:
         Q_UNUSED(spanOf)
         return {};
     }
+    /// The compositor reports that @p windowId goes to the contexts of @p span. The host calls this on each engine
+    /// before the first reconcileWindowMemberships(), because that pass of one engine drops the recorded places of all
+    /// engines in the contexts that the window left. After a restart, an engine can have places only in the record.
+    virtual void takeRecordedPlaces(const QString& windowId, const DesktopSpan& span)
+    {
+        Q_UNUSED(windowId)
+        Q_UNUSED(span)
+    }
     virtual QSet<int> desktopsWithActiveState() const
     {
         return {};
