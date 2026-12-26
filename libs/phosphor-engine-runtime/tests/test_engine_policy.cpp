@@ -1557,6 +1557,49 @@ private Q_SLOTS:
         QVERIFY(record() != before);
     }
 
+    /// Only the border changes of a window that fills its output. The frame still tells whether a zone gave the place.
+    void borderOfAMaximizedWindow_keepsTheMark_data()
+    {
+        QTest::addColumn<bool>("hadZone");
+        QTest::newRow("from a zone") << true;
+        QTest::newRow("free") << false;
+    }
+
+    void borderOfAMaximizedWindow_keepsTheMark()
+    {
+        QFETCH(bool, hadZone);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        const QString zone = installTwoZoneLayout(*runtime, kScreenA)->zones().at(0)->id().toString();
+        const QString instance = QStringLiteral("border");
+        const QString app = QStringLiteral("org.example.border");
+        const QString id = app + QLatin1Char('|') + instance;
+        const QRect output(0, 0, 2560, 1440);
+        const QRect inner = output.adjusted(1, 1, -1, -1);
+        pushWindow(*runtime, instance, app, instance, QRect(300, 300, 600, 500), 1, WindowType::Normal, kShown);
+        if (hadZone) {
+            const QRect zoneFrame = tracker->service()->zoneGeometry(zone, kScreenA);
+            runtime->snapService()->windowSnapped(id, zone, kScreenA);
+            tracker->setFrameGeometry(id, zoneFrame.x(), zoneFrame.y(), zoneFrame.width(), zoneFrame.height());
+        }
+        pushWindow(*runtime, instance, app, instance, output, 1, WindowType::Normal, kMaximized);
+        QCOMPARE(tracker->isSettledManagedFrame(id, output), hadZone);
+        if (hadZone) {
+            runtime->snapService()->windowUnsnapped(id);
+        }
+        tracker->restateFrameGeometry(id, inner.x(), inner.y(), inner.width(), inner.height());
+        QCOMPARE(tracker->isSettledManagedFrame(id, inner), hadZone);
+        QVERIFY(!tracker->isSettledManagedFrame(id, output));
+    }
+
     /// A free position at the corner of the zone stays one when the window goes
     /// back to it.
     void freePositionAtTheCornerOfAZone_staysFree()
@@ -2820,6 +2863,62 @@ private Q_SLOTS:
         QVERIFY(runtime->layoutService()->chooseMode(left, 1, QString(), int(Mode::Snapping)));
         QCOMPARE(registry->snappingLayoutForScreen(left, 1, QString()), ofMonitor.snappingLayout);
         QCOMPARE(registry->tilingAlgorithmForScreen(left, 1, QString()), QStringLiteral("bsp"));
+    }
+
+    /// A window is on all activities. It floats in one at a place of the user, and has a tile in the other.
+    void floatOfAnActivityGetsItsPlaceBack()
+    {
+        FakeActivityBackend* activities = nullptr;
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        auto runtime = createHeadlessRuntime(nullptr, 1, nullptr, nullptr, &activities, {home, work});
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->settings()->setAutotileEnabled(true);
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        for (const QString& activity : {home, work}) {
+            runtime->layoutManager()->assignLayoutById(kScreenA, 1, activity, QStringLiteral("autotile:bsp"));
+        }
+        QTest::qWait(50);
+        const QString windowId = QStringLiteral("org.example.mover|mover1");
+        tracker->setWindowMetadata(QStringLiteral("mover1"), QStringLiteral("org.example.mover"),
+                                   QStringLiteral("org.example.mover"), QStringLiteral("Mover"), QString(), 100, 1,
+                                   QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+        tracker->setFrameGeometry(windowId, 100, 100, 800, 600);
+        const auto show = [&](const QString& activity) {
+            activities->setCurrentActivityNow(activity);
+            QTest::qWait(50);
+            runtime->tilingService()->windowOpened(windowId, kScreenA, 0, 0);
+            QTest::qWait(50);
+        };
+        show(home);
+        show(work);
+        QVERIFY(runtime->autotileEngine()->isWindowTiled(windowId));
+        show(home);
+        tracker->setWindowFloatingForScreen(windowId, kScreenA, true);
+        QTest::qWait(50);
+        const QRect own(300, 200, 700, 500);
+        tracker->setFrameGeometry(windowId, own.x(), own.y(), own.width(), own.height());
+        show(work);
+        QVERIFY(runtime->autotileEngine()->isWindowTiled(windowId));
+        const QRect tile = runtime->autotileEngine()->lastManagedRect(windowId);
+        QVERIFY(tile.isValid());
+        tracker->setFrameGeometry(windowId, tile.x(), tile.y(), tile.width(), tile.height());
+        QList<QRect> placed;
+        QObject receiver;
+        QObject::connect(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested, &receiver,
+                         [&placed](const QString&, int x, int y, int width, int height) {
+                             placed.append(QRect(x, y, width, height));
+                         });
+        activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        QVERIFY(!runtime->autotileEngine()->isWindowTiled(windowId));
+        QCOMPARE(placed, QList<QRect>{own});
     }
 
     /// The key for the next mode turns the desktop on too. A screen or an activity that is off stays off.

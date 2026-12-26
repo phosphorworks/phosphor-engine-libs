@@ -933,13 +933,41 @@ void WindowTracker::setWindowMetadata(const QString& instanceId, const QString& 
 
 void WindowTracker::setFrameGeometry(const QString& windowId, int x, int y, int width, int height)
 {
-    if (windowId.isEmpty() || width <= 0 || height <= 0) {
+    takeFrameGeometry(windowId, QRect(x, y, width, height), true);
+}
+
+void WindowTracker::restateFrameGeometry(const QString& windowId, int x, int y, int width, int height)
+{
+    const QRect frame(x, y, width, height);
+    const QString shadowId = shadowWindowId(windowId);
+    const QRect before = m_frameGeometry.value(shadowId);
+    if (before.isValid() && frame.isValid()) {
+        // The marks tell what gave the window its place, and the place is the same.
+        if (const auto managed = m_lastManagedFrame.find(shadowId);
+            managed != m_lastManagedFrame.end() && *managed == before) {
+            // A float that did not go to its tile yet had the border of one for a moment.
+            if (m_service && isRecordedFree(shadowId, frame)) {
+                m_lastManagedFrame.erase(managed);
+            } else {
+                *managed = frame;
+            }
+        }
+        if (const auto output = m_outputFrames.find(shadowId);
+            output != m_outputFrames.end() && output->frame == before) {
+            output->frame = frame;
+        }
+    }
+    takeFrameGeometry(windowId, frame, !before.isValid());
+}
+
+void WindowTracker::takeFrameGeometry(const QString& windowId, const QRect& frame, bool isMoved)
+{
+    if (windowId.isEmpty() || frame.isEmpty()) {
         return;
     }
     // Key on the CANONICAL id: a raw key would drop a class-mutating app's
     // float-back. Reads match.
     const QString shadowId = shadowWindowId(windowId);
-    const QRect frame(x, y, width, height);
     const bool isNewFrame = m_frameGeometry.value(shadowId) != frame;
     storeFrameGeometry(shadowId, frame);
     const bool isHeld =
@@ -986,9 +1014,10 @@ void WindowTracker::setFrameGeometry(const QString& windowId, int x, int y, int 
             m_lastManagedFrame[shadowId] = frame;
         }
         if (isNewFrame && awaited != m_awaitedRects.end()) {
-            if (const qsizetype answered = answeredRect(awaited->unanswered, frame); answered >= 0) {
+            const qsizetype answered = answeredRect(awaited->unanswered, frame);
+            if (answered >= 0) {
                 awaited->unanswered.remove(0, answered + 1);
-            } else if (!isHeld) {
+            } else if (!isHeld && isMoved) {
                 // The window moved on its own, so the next frames are free ones.
                 awaited->unanswered.clear();
             }
@@ -1073,10 +1102,15 @@ void WindowTracker::noteTileRequests(const PhosphorProtocol::TileRequestList& re
 
 bool WindowTracker::isLateAnswer(const QString& shadowId, const QRect& frame) const
 {
+    return isAnswerDue(shadowId) && answeredRect(m_awaitedRects.value(shadowId).unanswered, frame) >= 0
+        && !isRecordedFree(shadowId, frame);
+}
+
+bool WindowTracker::isAnswerDue(const QString& shadowId) const
+{
     const auto awaited = m_awaitedRects.constFind(shadowId);
     return awaited != m_awaitedRects.cend() && !awaited->unanswered.isEmpty()
-        && !awaited->sinceNoted.hasExpired(AnswerTimeLimitMs) && answeredRect(awaited->unanswered, frame) >= 0
-        && !isRecordedFree(shadowId, frame);
+        && !awaited->sinceNoted.hasExpired(AnswerTimeLimitMs);
 }
 
 bool WindowTracker::isRecordedFree(const QString& shadowId, const QRect& frame) const

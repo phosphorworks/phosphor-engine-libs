@@ -134,6 +134,7 @@ void EngineRuntime::applyScreenDesktopSeed(const QString& screenId, int desktop)
         if (m_windowTracker) {
             m_windowTracker->suspendMinimizedInView(m_screenManager->virtualScreenIdsFor(screenId));
         }
+        placeFloatsBehindAnnounce(m_tilingService, m_windowTracker, m_screenManager->virtualScreenIdsFor(screenId));
     }
 }
 

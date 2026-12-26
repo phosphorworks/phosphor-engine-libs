@@ -185,6 +185,7 @@ void WindowTracker::clearMinimizeFloatState(const QString& windowId)
     cancelPendingUnminimizeTimer(shadowId);
     m_minimizeSuspensionRecords.remove(shadowId);
     m_suspendedPlaces.remove(shadowId);
+    m_owedFloatPlaces.remove(shadowId);
     if (shadowId != windowId) {
         cancelPendingMinimizeTimer(windowId);
         cancelPendingUnminimizeTimer(windowId);
@@ -238,6 +239,7 @@ void WindowTracker::pruneMinimizeFloatState(const QSet<QString>& aliveInstances)
     };
     m_minimizeSuspensionRecords.removeIf(isGone);
     m_suspendedPlaces.removeIf(isGone);
+    m_owedFloatPlaces.removeIf(isGone);
 }
 
 void WindowTracker::noteSuspendedPlace(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
@@ -376,6 +378,11 @@ void WindowTracker::renameSuspendedPlaces(const QString& oldId, const QString& n
         for (SuspendedPlace& place : places) {
             PhosphorEngine::renamePlacementKeyValue(place.key, oldId, newId);
         }
+    }
+    for (QString& screenId : m_owedFloatPlaces) {
+        PhosphorEngine::PlacementStateKey key{screenId, 0, QString()};
+        PhosphorEngine::renamePlacementKeyValue(key, oldId, newId);
+        screenId = key.screenId;
     }
 }
 
@@ -622,6 +629,104 @@ bool WindowTracker::restoreValidatedPreTileGeometry(const QString& windowId, con
     Q_EMIT applyGeometryRequested(windowId, x, y, width, height, QString(), screenId, false,
                                   static_cast<int>(PhosphorProtocol::PlacementPurpose::Restatement));
     return true;
+}
+
+QStringList WindowTracker::spanningFloats(const PhosphorEngine::PlacementEngineBase* engine,
+                                          const QString& screenId) const
+{
+    const PhosphorEngine::IPlacementState* const state = engine ? engine->stateForScreen(screenId) : nullptr;
+    if (!state || !m_service || !m_windowRegistry) {
+        return {};
+    }
+    const bool hasActivities = m_layoutManager && !m_layoutManager->currentActivity().isEmpty();
+    QStringList floats = state->floatingWindows();
+    floats.removeIf([&](const QString& windowId) {
+        const auto meta = m_windowRegistry->metadata(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+        const bool spans = meta
+            && (m_service->isWindowSticky(windowId) || meta->virtualDesktops.size() > 1 || meta->activities.size() > 1
+                || (hasActivities && meta->activity.isEmpty()));
+        return !spans || m_service->isSuspensionFloat(windowId) || isInteractiveDragWindow(windowId);
+    });
+    return floats;
+}
+
+void WindowTracker::recordFloatsInView(const QStringList& screenIds)
+{
+    for (const QString& screenId : screenIds) {
+        const QStringList floats = spanningFloats(engineOnScreen(screenId), screenId);
+        for (const QString& windowId : floats) {
+            // The end of the free frame recorded the place already (recordFloatBeforeState).
+            if (!m_windowRegistry->minimizedState(windowId).value_or(false)
+                && !m_windowRegistry->fillsOutputState(windowId).value_or(false)) {
+                // Only the place: the layout registry answers for the next desktop already.
+                m_service->recordFreeGeometry(windowId, screenId, frameGeometry(windowId), true);
+            }
+        }
+    }
+}
+
+void WindowTracker::recordFloatBeforeState(const QString& windowId)
+{
+    const QString screenId = resolveScreenForMinimize(windowId);
+    const QRect frame = frameGeometry(windowId);
+    // The frame of a maximize can come before the state.
+    if (PhosphorScreens::ScreenManager* const screens = m_service ? m_service->screenManager() : nullptr;
+        screens && frame.contains(screens->screenAvailableGeometry(screenId))) {
+        return;
+    }
+    if (spanningFloats(engineOnScreen(screenId), screenId).contains(shadowWindowId(windowId))) {
+        m_service->recordFreeGeometry(windowId, screenId, frame, true);
+    }
+}
+
+void WindowTracker::placeFloatsInView(const QStringList& screenIds)
+{
+    for (const QString& screenId : screenIds) {
+        m_owedFloatPlaces.removeIf([&screenId](const auto& owed) {
+            return owed.value() == screenId;
+        });
+        const PhosphorEngine::PlacementEngineBase* const engine = engineOnScreen(screenId);
+        const QStringList floats = spanningFloats(engine, screenId);
+        for (const QString& windowId : floats) {
+            const QString shadowId = shadowWindowId(windowId);
+            const bool isAtTile = isSettledManagedFrame(windowId, frameGeometry(windowId));
+            // Else the place is the one that the user gave it.
+            if (!isAtTile && !isAnswerDue(shadowId)) {
+                continue;
+            }
+            if (m_windowRegistry->minimizedState(windowId).value_or(false)
+                || m_windowRegistry->fillsOutputState(windowId).value_or(false)) {
+                m_owedFloatPlaces.insert(shadowId, screenId);
+            } else if (engine != m_snapEngine.data() || !isAtTile) {
+                placeFloat(windowId, screenId);
+            }
+        }
+    }
+}
+
+void WindowTracker::placeOwedFloat(const QString& windowId)
+{
+    const QString shadowId = shadowWindowId(windowId);
+    const auto owed = m_owedFloatPlaces.constFind(shadowId);
+    if (owed == m_owedFloatPlaces.cend() || m_windowRegistry->minimizedState(shadowId).value_or(false)
+        || m_windowRegistry->fillsOutputState(shadowId).value_or(false)) {
+        return;
+    }
+    const QString screenId = *owed;
+    m_owedFloatPlaces.erase(owed);
+    if (spanningFloats(engineOnScreen(screenId), screenId).contains(shadowId)) {
+        placeFloat(shadowId, screenId);
+    }
+}
+
+void WindowTracker::placeFloat(const QString& windowId, const QString& screenId)
+{
+    const auto place = m_service->validatedUnmanagedGeometry(windowId, screenId);
+    if (place) {
+        Q_EMIT applyGeometryRequested(windowId, place->x(), place->y(), place->width(), place->height(), QString(),
+                                      screenId, false,
+                                      static_cast<int>(PhosphorProtocol::PlacementPurpose::Restatement));
+    }
 }
 
 } // namespace PhosphorEngineRuntime

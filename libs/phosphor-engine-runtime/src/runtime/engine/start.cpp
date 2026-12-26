@@ -643,6 +643,9 @@ void EngineRuntime::connectDesktopActivity()
                 if (m_dragResolver) {
                     m_dragResolver->cancelDragInsertPreviewsForScreen(screenId);
                 }
+                if (m_windowTracker) {
+                    m_windowTracker->recordFloatsInView(m_screenManager->virtualScreenIdsFor(screenId));
+                }
                 // [SEQ B] Pin screens where all autotiled windows are sticky BEFORE
                 // changing the desktop context, so currentKeyForScreen() still
                 // resolves existing TilingStates ("virtualdesktopsonlyonprimary").
@@ -707,6 +710,8 @@ void EngineRuntime::connectDesktopActivity()
                 if (m_tilingService) {
                     m_tilingService->notifyEngineScreensChanged(/*isDesktopSwitch=*/true);
                 }
+                placeFloatsBehindAnnounce(m_tilingService, m_windowTracker,
+                                          m_screenManager->virtualScreenIdsFor(screenId));
                 // A desktop whose assignment is snapping demotes the screen out
                 // of tiling in the recompute above; nothing further on this path
                 // consumes the preserved snap-ZONE half, so put the released
@@ -860,6 +865,9 @@ void EngineRuntime::connectDesktopActivity()
                     // an empty report later on leaves the registry empty too,
                     // and the next real switch would then lose its OSD.
                     const bool welcome = m_welcomeOsdAwaitsActivity && !activityId.isEmpty();
+                    if (m_windowTracker) {
+                        m_windowTracker->recordFloatsInView(m_screenManager->effectiveScreenIds());
+                    }
                     // Registry before overlay — see the initial-activity note
                     // above (the overlay's refresh resolves via the registry).
                     m_layoutManager->setCurrentActivity(activityId);
@@ -930,6 +938,7 @@ void EngineRuntime::connectDesktopActivity()
                     if (m_windowTracker) {
                         m_windowTracker->suspendMinimizedInView(m_screenManager->effectiveScreenIds());
                     }
+                    placeFloatsBehindAnnounce(m_tilingService, m_windowTracker, m_screenManager->effectiveScreenIds());
                     // Same reason as the per-screen desktop switch above: this
                     // path has no other consumer for the preserved snap-ZONE
                     // half, so what is left of it goes out here.
