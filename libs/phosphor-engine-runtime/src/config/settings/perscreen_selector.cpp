@@ -230,6 +230,7 @@ void Settings::setPerScreenZoneSelectorSetting(const QString& screenIdOrName, co
 
 void Settings::clearPerScreenZoneSelectorSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::zoneSelectorGroupPrefix(), screenIdOrName);
     if (removePerScreenEntry(m_perScreenZoneSelectorSettings, screenIdOrName)) {
         Q_EMIT perScreenZoneSelectorSettingsChanged();
         Q_EMIT settingsChanged();
@@ -295,6 +296,7 @@ void Settings::setPerScreenScrollingZoneSelectorSetting(const QString& screenIdO
 
 void Settings::clearPerScreenScrollingZoneSelectorSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::scrollingZoneSelectorGroupPrefix(), screenIdOrName);
     if (removePerScreenEntry(m_perScreenScrollingZoneSelectorSettings, screenIdOrName)) {
         Q_EMIT perScreenScrollingZoneSelectorSettingsChanged();
         Q_EMIT settingsChanged();
@@ -354,6 +356,7 @@ bool Settings::hasPerScreenZoneSelectorPositionSettings(const QString& screenIdO
 }
 void Settings::clearPerScreenZoneSelectorPositionSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::zoneSelectorGroupPrefix(), screenIdOrName, isSelectorPositionKey);
     if (PerScreenDetail::clearPerScreenKeySubset(m_perScreenZoneSelectorSettings, screenIdOrName, isSelectorPositionKey,
                                                  /*clearMatch=*/true)) {
         Q_EMIT perScreenZoneSelectorSettingsChanged();
@@ -368,6 +371,7 @@ bool Settings::hasPerScreenZoneSelectorArrangementSettings(const QString& screen
 }
 void Settings::clearPerScreenZoneSelectorArrangementSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::zoneSelectorGroupPrefix(), screenIdOrName, isSelectorArrangementKey);
     if (PerScreenDetail::clearPerScreenKeySubset(m_perScreenZoneSelectorSettings, screenIdOrName,
                                                  isSelectorArrangementKey, /*clearMatch=*/true)) {
         Q_EMIT perScreenZoneSelectorSettingsChanged();
@@ -382,6 +386,7 @@ bool Settings::hasPerScreenZoneSelectorSizeSettings(const QString& screenIdOrNam
 }
 void Settings::clearPerScreenZoneSelectorSizeSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::zoneSelectorGroupPrefix(), screenIdOrName, isSelectorSizeKey);
     if (PerScreenDetail::clearPerScreenKeySubset(m_perScreenZoneSelectorSettings, screenIdOrName, isSelectorSizeKey,
                                                  /*clearMatch=*/true)) {
         Q_EMIT perScreenZoneSelectorSettingsChanged();
@@ -396,6 +401,7 @@ bool Settings::hasPerScreenScrollingZoneSelectorPositionSettings(const QString& 
 }
 void Settings::clearPerScreenScrollingZoneSelectorPositionSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::scrollingZoneSelectorGroupPrefix(), screenIdOrName, isSelectorPositionKey);
     if (PerScreenDetail::clearPerScreenKeySubset(m_perScreenScrollingZoneSelectorSettings, screenIdOrName,
                                                  isSelectorPositionKey, /*clearMatch=*/true)) {
         Q_EMIT perScreenScrollingZoneSelectorSettingsChanged();
@@ -410,6 +416,7 @@ bool Settings::hasPerScreenScrollingZoneSelectorSizeSettings(const QString& scre
 }
 void Settings::clearPerScreenScrollingZoneSelectorSizeSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::scrollingZoneSelectorGroupPrefix(), screenIdOrName, isSelectorSizeKey);
     if (PerScreenDetail::clearPerScreenKeySubset(m_perScreenScrollingZoneSelectorSettings, screenIdOrName,
                                                  isSelectorSizeKey, /*clearMatch=*/true)) {
         Q_EMIT perScreenScrollingZoneSelectorSettingsChanged();

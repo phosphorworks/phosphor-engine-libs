@@ -3,6 +3,8 @@
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 
+#include "config/settingsfilenotice.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -74,6 +76,7 @@
 #include <PhosphorEngineRules/ExclusionRules.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleSet.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorFsLoader/IScanStrategy.h>
 #include <PhosphorFsLoader/WatchedDirectorySet.h>
@@ -123,6 +126,18 @@ static_assert(::PhosphorZones::ZoneDefaults::BorderWidthMax == 10
               "in libs/phosphor-engine-rules/src/descriptors_p.h to match");
 
 namespace {
+
+/// The store refuses a file of another version and keeps its rules. It reads the rules one by one, and a rule that it
+/// drops is not a part of this.
+QStringList rulesFileMistakes(const QJsonObject& content)
+{
+    const QString name = QStringLiteral("_version");
+    const QJsonValue version = content.value(name);
+    if (version.isDouble() && version.toInt() == PhosphorRules::RuleSet::SchemaVersion) {
+        return {};
+    }
+    return {RuntimeI18n::tr("%1 must be %2").arg(name).arg(PhosphorRules::RuleSet::SchemaVersion)};
+}
 
 // Debounce interval (ms): coalesce rapid geometry changes (multi-screen, panel editor) into one update.
 // Conceptually distinct from DELAYED_PANEL_REQUERY_MS in autotile.cpp (which schedules a
@@ -261,6 +276,27 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     connect(m_settings.get(), &Settings::screenRenameFinished, this, &EngineRuntime::onScreenRenameFinished);
     m_configWatcher->setPaths({m_settings->configFilePath()});
 
+    m_configNotice = std::make_unique<SettingsFileNotice>(
+        m_settings->configFilePath(),
+        SettingsFileNotice::Checks{.mistakes =
+                                       [this](const QJsonObject& content) {
+                                           return m_settings->fileMistakes(content);
+                                       },
+                                   .takeOwnWrite =
+                                       [this](const QJsonObject& content) {
+                                           return content == m_settings->takeOwnFileContent();
+                                       }});
+    m_rulesNotice =
+        std::make_unique<SettingsFileNotice>(m_ruleStore->filePath(),
+                                             SettingsFileNotice::Checks{.mistakes =
+                                                                            [](const QJsonObject& content) {
+                                                                                return rulesFileMistakes(content);
+                                                                            },
+                                                                        .takeOwnWrite = {}});
+    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get()}) {
+        connect(notice, &SettingsFileNotice::mistakeFound, this, &EngineRuntime::settingsFileMistake);
+    }
+
     // Configure geometry update debounce timer
     // This prevents cascading recalculations when multiple geometry changes occur rapidly.
     // Use a longer debounce so KDE panel edit mode exit and other transient
@@ -394,6 +430,9 @@ bool EngineRuntime::isLayoutComputeIdle() const
 
 void EngineRuntime::setConfigWatchDebounceForTest(int ms)
 {
+    forEachFileNotice([ms](SettingsFileNotice& notice) {
+        notice.setDebounceInterval(ms);
+    });
     if (m_configWatcher) {
         m_configWatcher->setDebounceInterval(ms);
     }
@@ -436,6 +475,9 @@ void EngineRuntime::setFileReloadEnabled(bool enabled)
     }
     // The watchers stay and only their reads wait, so a slot of a reload can call this.
     m_fileReloadEnabled = enabled;
+    forEachFileNotice([enabled](SettingsFileNotice& notice) {
+        notice.setFollowing(enabled);
+    });
     if (enabled) {
         readChangedFiles(/*onlyWhileEnabled=*/true);
         return;
@@ -449,12 +491,32 @@ void EngineRuntime::setFileReloadEnabled(bool enabled)
     }
 }
 
+void EngineRuntime::setFileMessagesHeld(bool held)
+{
+    forEachFileNotice([held](SettingsFileNotice& notice) {
+        notice.setHeld(held);
+    });
+}
+
+void EngineRuntime::forEachFileNotice(const std::function<void(SettingsFileNotice&)>& change)
+{
+    // stop() ends them.
+    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get()}) {
+        if (notice) {
+            change(*notice);
+        }
+    }
+}
+
 void EngineRuntime::reloadChangedFiles()
 {
     if (m_settings && m_settings->isScreenRenaming()) {
         m_readAfterRename = true;
         return;
     }
+    forEachFileNotice([](SettingsFileNotice& notice) {
+        notice.checkOnce();
+    });
     readChangedFiles(/*onlyWhileEnabled=*/false);
 }
 

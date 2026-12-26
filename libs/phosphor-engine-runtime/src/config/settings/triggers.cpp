@@ -3,6 +3,7 @@
 
 #include <PhosphorEngineRuntime/Settings.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/settingsstore.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
 #include <PhosphorProtocol/ServiceConstants.h>

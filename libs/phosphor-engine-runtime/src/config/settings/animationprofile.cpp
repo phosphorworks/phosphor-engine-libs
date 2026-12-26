@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/Settings.h>
+#include "config/settings/settingspreview.h"
+#include "config/settings/settingsstore.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
@@ -43,7 +45,7 @@ QJsonObject readProfileObject(const PhosphorConfig::Store& store)
 }
 
 /// Write @p obj as the Profile blob (stored as a nested QVariantMap).
-void writeProfileObject(PhosphorConfig::Store& store, const QJsonObject& obj)
+void writeProfileObject(SettingsStore& store, const QJsonObject& obj)
 {
     store.write(ConfigDefaults::animationsGroup(), ConfigDefaults::animationProfileKey(), obj.toVariantMap());
 }
@@ -57,6 +59,14 @@ bool Settings::hasExplicitAnimationProfile() const
     // user has ever opened the page. Callers that must rank the global
     // profile as user INTENT rather than as a shipped default need the
     // storage fact, which only the store can answer.
+    const auto kept =
+        m_preview->kept().constFind({ConfigDefaults::animationsGroup(), ConfigDefaults::animationProfileKey()});
+    if (kept != m_preview->kept().cend()) {
+        // The entry in the file is wrong. The value from before is the default when there was none.
+        return *kept
+            != QJsonValue::fromVariant(
+                m_store->schema().defaultFor(ConfigDefaults::animationsGroup(), ConfigDefaults::animationProfileKey()));
+    }
     return m_store->hasExplicitValue(ConfigDefaults::animationsGroup(), ConfigDefaults::animationProfileKey());
 }
 

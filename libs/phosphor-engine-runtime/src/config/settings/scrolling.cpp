@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/settingsstore.h"
 #include "config/settings/settingspreview.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
@@ -261,7 +262,15 @@ void Settings::normalizeScrollingColumnWidthValue()
     // pair; the engine never sees the bad value, so this is deliberate.
     qCWarning(lcConfig) << "scrolling: stored column width" << stored << "is out of range for the current kind" << kind
                         << "— repaired to" << coerced << "in memory for this session";
-    m_store->write(ConfigDefaults::scrollingGroup(), ConfigDefaults::defaultColumnWidthValueKey(), coerced);
+    const SettingsPreview::Key valueKey{ConfigDefaults::scrollingGroup(), ConfigDefaults::defaultColumnWidthValueKey()};
+    QMap<SettingsPreview::Key, QJsonValue> kept = m_preview->kept();
+    if (kept.contains(valueKey) || kept.contains({valueKey.first, ConfigDefaults::defaultColumnWidthKindKey()})) {
+        // One of the pair is wrong in the file. A write would replace what the user wrote.
+        kept.insert(valueKey, coerced);
+        m_preview->setKept(kept);
+        return;
+    }
+    m_store->write(valueKey.first, valueKey.second, coerced);
     // NO Q_EMIT here. EVERY caller — load(), applyConfigOverlayStaged, and the
     // per-page discardKeys/resetKeys —
     // snapshots every Q_PROPERTY before mutating the store and re-emits each

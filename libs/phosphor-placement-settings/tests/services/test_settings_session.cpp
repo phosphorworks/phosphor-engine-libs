@@ -13,6 +13,7 @@
  * marks, and how an external change keeps the edits.
  */
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -25,6 +26,7 @@
 
 #include "helpers/IsolatedConfigGuard.h"
 #include "helpers/TestHost.h"
+#include "pages/animationspagecontroller.h"
 #include "pages/namedworkspaces.h"
 #include "pages/pagekeys.h"
 #include "pages/pagetopology.h"
@@ -41,6 +43,7 @@
 #include "utils/placementipcclient.h"
 #include "utils/screenhelper.h"
 
+#include <PhosphorAnimation/ShaderProfileTree.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -55,6 +58,7 @@
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/VirtualScreen.h>
+#include <PhosphorSurface/DecorationProfileTree.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -132,6 +136,39 @@ struct Fixture
         return settings.shaderFrameRate() == 30 ? 45 : 30;
     }
 };
+
+QJsonObject readConfig()
+{
+    QFile file(ConfigDefaults::configFilePath());
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+}
+
+bool writeConfig(const QJsonObject& root)
+{
+    const QString path = ConfigDefaults::configFilePath();
+    const QByteArray text = QJsonDocument(root).toJson();
+    QFile file(path);
+    return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        && file.write(text) == text.size();
+}
+
+void setShader(Settings& settings, const QString& path)
+{
+    PhosphorAnimationShaders::ShaderProfileTree tree = settings.shaderProfileTree();
+    PhosphorAnimationShaders::ShaderProfile profile;
+    profile.effectId = QStringLiteral("genie");
+    tree.setOverride(path, profile);
+    settings.setShaderProfileTree(tree);
+}
+
+void setDecoration(Settings& settings, const QString& path)
+{
+    PhosphorSurfaceShaders::DecorationProfileTree tree = settings.decorationProfileTree();
+    PhosphorSurfaceShaders::DecorationProfile profile;
+    profile.chain = QStringList{QStringLiteral("glow")};
+    tree.setOverride(path, profile);
+    settings.setDecorationProfileTree(tree);
+}
 
 /// Runs the queued work of the current event-loop turn.
 void settle()
@@ -417,6 +454,171 @@ private Q_SLOTS:
         QVERIFY(!domain.isDirty());
         Settings again;
         QVERIFY(again.hasPerScreenAutotileSettings(QStringLiteral("DP-1")));
+    }
+
+    /// The page writes its part of a tree back. The wrong entry that the edit replaced comes back too, also when a
+    /// reset of the page took a path away and the discard put it at the end of its tree.
+    void discardOfAPartOfATreeGivesTheWrongEntryBack_data()
+    {
+        QTest::addColumn<bool>("isReset");
+        QTest::newRow("edit") << false;
+        QTest::newRow("reset") << true;
+    }
+
+    void discardOfAPartOfATreeGivesTheWrongEntryBack()
+    {
+        QFETCH(bool, isReset);
+        Fixture f;
+        AnimationsPageController animations(nullptr, &f.settings);
+        f.services.animations = &animations;
+        f.session = std::make_unique<SettingsSession>(f.services);
+        QJsonObject root;
+        if (isReset) {
+            for (const char* path : {"osd.show", "window.appearance.open"}) {
+                QVERIFY(animations.setOverride(QString::fromLatin1(path), {{QStringLiteral("duration"), 200}}));
+            }
+            setShader(f.settings, QStringLiteral("osd.show"));
+            setShader(f.settings, QStringLiteral("window.appearance.open"));
+            setDecoration(f.settings, QStringLiteral("osd"));
+            setDecoration(f.settings, QStringLiteral("shell"));
+            QVERIFY(f.settings.save());
+            root = readConfig();
+        }
+        root.insert(ConfigDefaults::animationsGroup(), 5);
+        root.insert(ConfigDefaults::decorationsGroup(), 5);
+        QVERIFY(writeConfig(root));
+        f.settings.reloadPreservingLocalEdits();
+        const QVariantMap timings = f.settings.motionProfileTree();
+
+        const QString animationPage = QStringLiteral("animations-osds");
+        const QString decorationPage = QStringLiteral("decorations-osds");
+        if (isReset) {
+            f.session->resetPage(animationPage);
+            f.session->resetPage(decorationPage);
+        } else {
+            QVERIFY(animations.setOverride(QStringLiteral("osd.show"), {{QStringLiteral("duration"), 200}}));
+            setShader(f.settings, QStringLiteral("osd.show"));
+            setDecoration(f.settings, QStringLiteral("osd"));
+        }
+        QVERIFY(f.settings.isKeyModified(ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey()));
+        QVERIFY(f.settings.isKeyModified(ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey()));
+        QVERIFY(
+            f.settings.isKeyModified(ConfigDefaults::decorationsGroup(), ConfigDefaults::decorationProfileTreeKey()));
+
+        f.session->discardPage(animationPage);
+        f.session->discardPage(decorationPage);
+        QCOMPARE(f.settings.motionProfileTree(), timings);
+        QVERIFY(!f.settings.hasUnsavedOwnEdits());
+        QVERIFY(f.settings.save());
+        QCOMPARE(readConfig().value(ConfigDefaults::animationsGroup()), QJsonValue(5));
+        QCOMPARE(readConfig().value(ConfigDefaults::decorationsGroup()), QJsonValue(5));
+    }
+
+    /// A reset of all trees and a discard of each page leave no edit.
+    void discardOfEachPageAfterAResetLeavesNoEdit()
+    {
+        Fixture f;
+        AnimationsPageController animations(nullptr, &f.settings);
+        f.services.animations = &animations;
+        f.session = std::make_unique<SettingsSession>(f.services);
+        for (const char* path : {"osd.show", "window.appearance.open"}) {
+            QVERIFY(animations.setOverride(QString::fromLatin1(path), {{QStringLiteral("duration"), 200}}));
+        }
+        QVERIFY(f.settings.save());
+        const QVariantMap timings = f.settings.motionProfileTree();
+        f.settings.resetKeys({{ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey()}});
+        QVERIFY(f.settings.motionProfileTree() != timings);
+        f.session->discardPage(QStringLiteral("animations-windows"));
+        f.session->discardPage(QStringLiteral("animations-osds"));
+        QCOMPARE(f.settings.motionProfileTree(), timings);
+        QVERIFY(!f.settings.hasUnsavedOwnEdits());
+    }
+
+    /// The setter leaves out a path that has no shader, which the file can have.
+    void discardOfAPageComparesWhatTheReadersGet()
+    {
+        Fixture f;
+        setShader(f.settings, QStringLiteral("osd.show"));
+        QVERIFY(f.settings.save());
+        QJsonObject root = readConfig();
+        QJsonObject group = root.value(ConfigDefaults::animationsGroup()).toObject();
+        QJsonObject tree = group.value(ConfigDefaults::shaderProfileTreeKey()).toObject();
+        QJsonArray overrides = tree.value(QStringLiteral("overrides")).toArray();
+        QCOMPARE(overrides.size(), 1);
+        QJsonObject other = overrides.at(0).toObject();
+        other.insert(QStringLiteral("path"), QStringLiteral("panel.slideIn"));
+        overrides.append(other);
+        tree.insert(QStringLiteral("overrides"), overrides);
+        group.insert(ConfigDefaults::shaderProfileTreeKey(), tree);
+        root.insert(ConfigDefaults::animationsGroup(), group);
+        QVERIFY(writeConfig(root));
+        f.settings.reloadPreservingLocalEdits();
+        root.insert(ConfigDefaults::animationsGroup(), 5);
+        QVERIFY(writeConfig(root));
+        f.settings.reloadPreservingLocalEdits();
+        PhosphorAnimationShaders::ShaderProfileTree edited = f.settings.shaderProfileTree();
+        QVERIFY(edited.clearOverride(QStringLiteral("osd.show")));
+        f.settings.setShaderProfileTree(edited);
+        f.session->discardPage(QStringLiteral("animations-osds"));
+        QVERIFY(f.settings.save());
+        QCOMPARE(readConfig().value(ConfigDefaults::animationsGroup()), QJsonValue(5));
+    }
+
+    /// The setter leaves out what equals the default, and the default then comes last.
+    void discardOfAPageIgnoresTheOrderOfTheDecorations()
+    {
+        Fixture f;
+        const QString osd = QStringLiteral("osd");
+        const auto seeds = f.settings.decorationSeedTree();
+        QVERIFY(seeds.hasOverride(osd));
+        PhosphorSurfaceShaders::DecorationProfile glow;
+        glow.chain = QStringList{QStringLiteral("glow")};
+        PhosphorSurfaceShaders::DecorationProfileTree tree;
+        tree.setOverride(osd, seeds.directOverride(osd));
+        tree.setOverride(QStringLiteral("shell"), glow);
+        QVERIFY(writeConfig({{ConfigDefaults::decorationsGroup(),
+                              QJsonObject{{ConfigDefaults::decorationProfileTreeKey(), tree.toJson()}}}}));
+        f.settings.reloadPreservingLocalEdits();
+        QVERIFY(f.settings.committedDecorationProfileTree().hasOverride(QStringLiteral("shell")));
+        QVERIFY(writeConfig({{ConfigDefaults::decorationsGroup(), 5}}));
+        f.settings.reloadPreservingLocalEdits();
+        f.session->resetPage(QStringLiteral("decorations-osds"));
+        QVERIFY(f.settings.hasUnsavedOwnEdits());
+        f.session->discardPage(QStringLiteral("decorations-osds"));
+        QVERIFY(!f.settings.hasUnsavedOwnEdits());
+        QVERIFY(f.settings.save());
+        QCOMPARE(readConfig().value(ConfigDefaults::decorationsGroup()), QJsonValue(5));
+    }
+
+    /// The wrong entry comes after the reset, and the reset stays a change of its own.
+    void aMistakeAfterAResetDoesNotComeBack()
+    {
+        Fixture f;
+        setShader(f.settings, QStringLiteral("osd.show"));
+        QVERIFY(f.settings.save());
+        f.settings.resetKeys({{ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey()}});
+        QVERIFY(writeConfig(
+            {{ConfigDefaults::animationsGroup(), QJsonObject{{ConfigDefaults::shaderProfileTreeKey(), 5}}}}));
+        f.settings.reloadPreservingLocalEdits();
+        f.session->discardPage(QStringLiteral("animations-osds"));
+        QVERIFY(f.settings.shaderProfileTree().hasOverride(QStringLiteral("osd.show")));
+        QVERIFY(f.settings.save());
+        QCOMPARE(f.settings.fileMistakes(readConfig()), QStringList());
+    }
+
+    /// The reset of the whole tree is a change of its own, also when the tree equals the one from before.
+    void discardOfAPartOfATreeKeepsTheResetOfTheTree()
+    {
+        Fixture f;
+        QVERIFY(writeConfig(
+            {{ConfigDefaults::animationsGroup(), QJsonObject{{ConfigDefaults::shaderProfileTreeKey(), 5}}}}));
+        f.settings.reloadPreservingLocalEdits();
+        f.settings.resetKeys({{ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey()}});
+        f.settings.reloadPreservingLocalEdits();
+        setShader(f.settings, QStringLiteral("osd.show"));
+        f.session->discardPage(QStringLiteral("animations-osds"));
+        QVERIFY(f.settings.save());
+        QCOMPARE(f.settings.fileMistakes(readConfig()), QStringList());
     }
 
     /// The Discard of the splits keeps an edit of another page.

@@ -8,6 +8,7 @@
 // Daemon's, in daemon/daemon.cpp.
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include "config/settingsfilenotice.h"
 #include "runtime/engine/helpers.h"
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/UnifiedLayoutController.h>
@@ -166,6 +167,11 @@ void EngineRuntime::start()
     // the startup OSD that finalizeStartup() is responsible for.
     m_running = true;
     // NOTE: daemonReady() is emitted by finalizeStartup() — do NOT emit again here.
+
+    // The host connected to settingsFileMistake() by now.
+    forEachFileNotice([](SettingsFileNotice& notice) {
+        notice.start();
+    });
 }
 
 void EngineRuntime::setSessionStart(std::optional<std::chrono::steady_clock::time_point> start)
@@ -266,6 +272,8 @@ void EngineRuntime::stop()
     m_curveLoader.reset();
     m_ruleStoreWatcher.reset();
     m_configWatcher.reset();
+    m_configNotice.reset();
+    m_rulesNotice.reset();
     m_pendingConfigReload = false;
     if (m_layoutManager) {
         m_layoutManager->stopWatching();

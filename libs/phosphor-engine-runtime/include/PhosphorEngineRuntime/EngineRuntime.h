@@ -260,6 +260,9 @@ public:
     {
         return m_fileReloadEnabled;
     }
+    /// Whether settingsFileMistake() waits, for example while the session is locked. After that, it comes only for a
+    /// mistake that is still in the file. The changes of the files apply meanwhile.
+    void setFileMessagesHeld(bool held);
     /// Read the files of setFileReloadEnabled() now, also while that is off. An
     /// unsaved setting keeps its value.
     void reloadChangedFiles();
@@ -452,6 +455,10 @@ public:
     void onCheatsheetDismissed();
 
 Q_SIGNALS:
+    /// The user saved config.json with a mistake or a rules.json that cannot be read, or start() found one. @p message
+    /// is ready to show, below the title PhosphorFsLoader::settingsFileMessageTitle(). It comes one time for each
+    /// faulty save. A save of another program that leaves the mistake in the file is one.
+    void settingsFileMistake(const QString& message);
     /// Emitted by stop() once the shortcut grabs and the dynamic workspaces are
     /// released and before any service is detached or reset. The host withdraws
     /// its outward surface here (its transport name and its bindings' borrows of
@@ -1617,6 +1624,10 @@ private:
     /// Watches config.json for external writes (for example from a settings UI
     /// or hand edit) and reloads through Settings::reloadPreservingLocalEdits().
     std::unique_ptr<PhosphorFsLoader::WatchedFileSet> m_configWatcher;
+    /// They tell the user about a faulty config.json and rules.json.
+    std::unique_ptr<SettingsFileNotice> m_configNotice;
+    std::unique_ptr<SettingsFileNotice> m_rulesNotice;
+    void forEachFileNotice(const std::function<void(SettingsFileNotice&)>& change);
     bool m_pendingConfigReload = false;
     bool m_releaseAfterRename = false; ///< setFileReloadEnabled(true) came during a rename
     bool m_readAfterRename = false; ///< reloadChangedFiles() came during a rename

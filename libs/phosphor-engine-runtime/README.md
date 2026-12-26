@@ -13,6 +13,8 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
   brings an older file up to that version. The migration steps are the host's own.
 - `Settings`, the store-backed model that the runtime reads and writes. It has a NOTIFY for each key, and announces
   changes on reload, discard and reset.
+- The mistakes in the settings file. A wrong entry keeps the value from before, stays in the file, and gives a message
+  (`configMistakes()`, `EngineRuntime::settingsFileMistake()`).
 - The host settings extension. Through it, a host adds its own keys to the same file, names the keys that belong to
   one machine, and labels its token keys.
 - The name of the host's config directory. Every config and data path is composed from it.
@@ -56,6 +58,7 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 | `HostSettingsExtension` | `SettingsSchema.h` | A host's own keys, machine-scoped keys and labels |
 | `ConfigMigrationHost` | `ConfigMigrationHost.h` | A host's schema version, the migration that brings an older config up to it, and the migration of an imported config file |
 | `createConfigBackend`, `createDefaultConfigBackend` | `ConfigBackends.h` | The backend of a config file of the app's shape, at a given path or at the default path |
+| `configMistakes`, `withoutConfigMistakes` | `ConfigMistakes.h` | The wrong entries of the declared keys in a settings file, and the file without them |
 | `PlacementSettingsHost` | `PlacementSettingsHost.h` | What a host gives the placement settings module: the preview lattice, dynamic workspaces, layout import sources |
 | `parseDaemonScreenScale`, `queryDaemonScreenScale` | `DaemonScreenScale.h` | The scale and pixel size of a screen, from the daemon |
 | `PerScreenResolver` | `PerScreenResolver.h` | Per-screen overrides resolved over the global values |
@@ -100,7 +103,13 @@ To start the runtime, a host follows these steps:
 2. Give it the host interfaces.
 3. Bind the services to the host's transport.
 4. Call `init()`.
-5. Call `start()`.
+5. Connect `EngineRuntime::settingsFileMistake()` and show its text to the user. `start()` does the first check of the
+   settings files.
+6. Call `start()`.
+
+The title of that message is `PhosphorFsLoader::settingsFileMessageTitle()`, so the host links `PhosphorFsLoader`. A
+translated host adds `src/settingsfile.cpp` of that library to the sources of its own catalog. The reasons are in the
+catalog of the runtime.
 
 ### Compositor hosts (in-process screens and panels)
 
@@ -146,6 +155,7 @@ A compositor hosting `EngineRuntime` in its own process is not a Wayland client:
 | Qt Core, Gui, Qml and Quick | The runtime and its overlays |
 | PhosphorPaths | Where the config and data live, named by the host's `PhosphorPaths::setAppDirectoryName` |
 | PhosphorConfig | The store |
+| PhosphorFsLoader | Privately, the watch of the settings files and the message about a mistake |
 | PhosphorAnimation | Motion profiles |
 | PhosphorSurface and PhosphorRegistry | Decoration and overlay trees |
 | PhosphorRules | Per-mode disable rules |

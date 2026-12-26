@@ -3,12 +3,16 @@
 
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
+#include "config/configmistakes_p.h"
 #include "config/settings/perscreen_detail.h"
 #include "config/settings/settings_detail.h"
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/PerScreenResolver.h>
 #include <PhosphorEngineRuntime/Constants.h>
+#include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorEngine/PerScreenKeys.h>
+#include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <QSet>
@@ -16,6 +20,9 @@
 #include <QUuid>
 #include <algorithm>
 #include <iterator>
+#include <limits>
+#include <memory>
+#include <span>
 
 namespace PhosphorEngineRuntime {
 
@@ -446,9 +453,10 @@ void migrateConnectorNames(QHash<QString, QVariantMap>& settings)
 using PerScreenReadFn = QVariant (*)(PhosphorConfig::IGroup&, const QString&);
 using PerScreenValidateFn = QVariant (*)(const QString&, const QVariant&);
 
-void loadPerScreenGroup(PhosphorConfig::IBackend* backend, const QStringList& allGroups, const QString& prefix,
-                        const QLatin1String* keys, size_t keyCount, PerScreenReadFn readEntry,
-                        PerScreenValidateFn validate, QHash<QString, QVariantMap>& dest)
+/// Returns the names that the file has for the screens with a good value.
+QStringList loadPerScreenGroup(PhosphorConfig::IBackend* backend, const QStringList& allGroups, const QString& prefix,
+                               const QLatin1String* keys, size_t keyCount, PerScreenReadFn readEntry,
+                               PerScreenValidateFn validate, QHash<QString, QVariantMap>& dest)
 {
     dest.clear();
     for (const QString& groupName : allGroups) {
@@ -474,7 +482,9 @@ void loadPerScreenGroup(PhosphorConfig::IBackend* backend, const QStringList& al
             dest[screenIdOrName] = overrides;
         }
     }
+    const QStringList names = dest.keys();
     migrateConnectorNames(dest);
+    return names;
 }
 
 } // anonymous namespace
@@ -502,25 +512,43 @@ static void normalizeAutotileKeys(QHash<QString, QVariantMap>& settings)
 void Settings::loadPerScreenOverrides(PhosphorConfig::IBackend* backend)
 {
     const QStringList allGroups = backend->groupList();
-    loadPerScreenGroup(backend, allGroups, ConfigDefaults::zoneSelectorGroupPrefix(),
-                       PerScreenDetail::kZoneSelectorKeys, std::size(PerScreenDetail::kZoneSelectorKeys),
-                       PerScreenDetail::readZoneSelectorEntry, PerScreenDetail::validateZoneSelectorValue,
-                       m_perScreenZoneSelectorSettings);
-    loadPerScreenGroup(backend, allGroups, ConfigDefaults::scrollingZoneSelectorGroupPrefix(),
-                       PerScreenDetail::kStripSelectorKeys, std::size(PerScreenDetail::kStripSelectorKeys),
-                       PerScreenDetail::readZoneSelectorEntry, PerScreenDetail::validateStripSelectorValue,
-                       m_perScreenScrollingZoneSelectorSettings);
-    loadPerScreenGroup(backend, allGroups, ConfigDefaults::autotileScreenGroupPrefix(), kPerScreenAutotileKeys,
-                       std::size(kPerScreenAutotileKeys), readPerScreenAutotileEntry, validatePerScreenAutotileValue,
-                       m_perScreenAutotileSettings);
+    QHash<QString, QStringList> namesInFile;
+    namesInFile[ConfigDefaults::zoneSelectorGroupPrefix()] = loadPerScreenGroup(
+        backend, allGroups, ConfigDefaults::zoneSelectorGroupPrefix(), PerScreenDetail::kZoneSelectorKeys,
+        std::size(PerScreenDetail::kZoneSelectorKeys), PerScreenDetail::readZoneSelectorEntry,
+        PerScreenDetail::validateZoneSelectorValue, m_perScreenZoneSelectorSettings);
+    namesInFile[ConfigDefaults::scrollingZoneSelectorGroupPrefix()] = loadPerScreenGroup(
+        backend, allGroups, ConfigDefaults::scrollingZoneSelectorGroupPrefix(), PerScreenDetail::kStripSelectorKeys,
+        std::size(PerScreenDetail::kStripSelectorKeys), PerScreenDetail::readZoneSelectorEntry,
+        PerScreenDetail::validateStripSelectorValue, m_perScreenScrollingZoneSelectorSettings);
+    namesInFile[ConfigDefaults::autotileScreenGroupPrefix()] =
+        loadPerScreenGroup(backend, allGroups, ConfigDefaults::autotileScreenGroupPrefix(), kPerScreenAutotileKeys,
+                           std::size(kPerScreenAutotileKeys), readPerScreenAutotileEntry,
+                           validatePerScreenAutotileValue, m_perScreenAutotileSettings);
     // Normalize autotile keys from disk format ("AutotileAlgorithm") to short format
     // ("Algorithm") that QML uses for lookup via PerScreenOverrideHelper.settingValue().
     normalizeAutotileKeys(m_perScreenAutotileSettings);
     // Scrolling keys carry no prefix asymmetry: disk form IS the in-memory
     // form, so no normalize/expand pair.
-    loadPerScreenGroup(backend, allGroups, ConfigDefaults::scrollingScreenGroupPrefix(), kPerScreenScrollingKeys,
-                       std::size(kPerScreenScrollingKeys), readPerScreenScrollingEntry, validatePerScreenScrollingValue,
-                       m_perScreenScrollingSettings);
+    namesInFile[ConfigDefaults::scrollingScreenGroupPrefix()] =
+        loadPerScreenGroup(backend, allGroups, ConfigDefaults::scrollingScreenGroupPrefix(), kPerScreenScrollingKeys,
+                           std::size(kPerScreenScrollingKeys), readPerScreenScrollingEntry,
+                           validatePerScreenScrollingValue, m_perScreenScrollingSettings);
+    const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(backend);
+    m_perScreenMistakes = json ? perScreenMistakes(json->jsonRootSnapshot()) : QList<ScreenMistake>();
+    // The settings under the ID of a screen win over the ones under the name of its connector
+    // (migrateConnectorNames), also over the wrong ones.
+    m_perScreenMistakes.removeIf([&namesInFile](const ScreenMistake& mistake) {
+        if (mistake.path.size() < 3 || mistake.path.at(2) == mistake.screen) {
+            return false;
+        }
+        const QList<QString> prefixes = namesInFile.keys();
+        return std::ranges::any_of(prefixes, [&](const QString& prefix) {
+            return PerScreenPathResolver::prefixToCategory(prefix.chopped(1)) == mistake.path.at(1)
+                && namesInFile.value(prefix).contains(mistake.screen);
+        });
+    });
+    keepPerScreenValues();
     // The width pair's per-key validation cannot see the pair, so a
     // {Kind, Value} combination that is individually legal but jointly
     // impossible survives it — from a hand edit or a config import. Repair it
@@ -528,8 +556,21 @@ void Settings::loadPerScreenOverrides(PhosphorConfig::IBackend* backend)
     // setPerScreenScrollingSetting applies on a kind write. Screens overriding
     // the value WITHOUT a kind are skipped inside the helper (the engine
     // ignores such a value entirely).
+    // A wrong kind keeps the one from before. The width that the user wrote for the new kind then stays in the file.
+    const QString kindKey{QLatin1String(PerScreenScrollingKey::DefaultColumnWidthKind)};
+    const QList<ScreenMistake> found = m_perScreenMistakes;
     for (auto it = m_perScreenScrollingSettings.begin(); it != m_perScreenScrollingSettings.end(); ++it) {
-        repairPerScreenScrollingWidth(it.value());
+        if (!repairPerScreenScrollingWidth(it.value())) {
+            continue;
+        }
+        for (const ScreenMistake& mistake : found) {
+            if (mistake.path.size() == 4 && mistake.path.at(3) == kindKey && mistake.screen == it.key()) {
+                const QStringList path = mistake.path.first(3)
+                    << QString(QLatin1String(PerScreenScrollingKey::DefaultColumnWidthValue));
+                m_perScreenMistakes.append({path, ConfigMistakeDetail::entryAt(json->jsonRootSnapshot(), path),
+                                            QString(), false, mistake.screen});
+            }
+        }
     }
     // No separate per-screen snapping group to load: per-monitor gaps are unified
     // and live in the per-screen autotile store loaded above.
@@ -588,6 +629,390 @@ void Settings::saveAllPerScreenOverrides(PhosphorConfig::IBackend* backend)
     savePerScreenOverrides(backend, ConfigDefaults::scrollingScreenGroupPrefix(), m_perScreenScrollingSettings);
     // No separate per-screen snapping group to save: per-monitor gaps are unified
     // and persisted in the per-screen autotile store above.
+}
+
+namespace {
+/// The settings that one kind of per-screen group has.
+struct PerScreenKind
+{
+    QString prefix;
+    std::span<const QLatin1String> keys;
+    PerScreenReadFn read;
+    PerScreenValidateFn validate;
+};
+
+QList<PerScreenKind> perScreenKinds()
+{
+    return {
+        {ConfigDefaults::zoneSelectorGroupPrefix(), PerScreenDetail::kZoneSelectorKeys,
+         PerScreenDetail::readZoneSelectorEntry, PerScreenDetail::validateZoneSelectorValue},
+        {ConfigDefaults::scrollingZoneSelectorGroupPrefix(), PerScreenDetail::kStripSelectorKeys,
+         PerScreenDetail::readZoneSelectorEntry, PerScreenDetail::validateStripSelectorValue},
+        {ConfigDefaults::autotileScreenGroupPrefix(), kPerScreenAutotileKeys, readPerScreenAutotileEntry,
+         validatePerScreenAutotileValue},
+        {ConfigDefaults::scrollingScreenGroupPrefix(), kPerScreenScrollingKeys, readPerScreenScrollingEntry,
+         validatePerScreenScrollingValue},
+    };
+}
+
+/// The reason why the entry is wrong. Empty when it is good.
+QString perScreenReason(const PerScreenKind& kind, PhosphorConfig::IGroup& group, const QString& key,
+                        const QString& name)
+{
+    const QVariant read = kind.read(group, key);
+    const QVariant accepted = read.isValid() ? kind.validate(key, read) : QVariant();
+    if (accepted.isValid()) {
+        const auto written = ConfigMistakeDetail::typedValue(QMetaType::Type(accepted.typeId()), group.readJson(key));
+        if (written && (*written == accepted || qFuzzyCompare(1.0 + written->toDouble(), 1.0 + accepted.toDouble()))
+            && written->toString().isEmpty() == accepted.toString().isEmpty()) {
+            return {};
+        }
+    }
+    // The validator tells the range.
+    if (kind.validate(key, true).typeId() == QMetaType::Bool) {
+        return ConfigMistakeDetail::mustBeBool(name);
+    }
+    const QVariant minimum = kind.validate(key, std::numeric_limits<int>::min());
+    const QVariant maximum = kind.validate(key, std::numeric_limits<int>::max());
+    if (minimum.typeId() == QMetaType::Int && maximum.typeId() == QMetaType::Int) {
+        return ConfigMistakeDetail::mustBeWholeNumber(name, minimum, maximum);
+    }
+    if (minimum.typeId() == QMetaType::Double && maximum.typeId() == QMetaType::Double) {
+        return ConfigMistakeDetail::mustBeNumber(name, minimum, maximum);
+    }
+    return ConfigMistakeDetail::notValid(name);
+}
+} // namespace
+
+QList<Settings::ScreenMistake> Settings::perScreenMistakes(const QJsonObject& root)
+{
+    const QString top = PerScreenPathResolver::perScreenKey();
+    const QJsonValue all = root.value(top);
+    if (all.isUndefined()) {
+        return {};
+    }
+    if (!all.isObject()) {
+        return {{{top}, all, ConfigMistakeDetail::mustBeObject(top), true}};
+    }
+    // The readers of the entries read a group of a backend.
+    PhosphorConfig::JsonBackend document{QString()};
+    document.setPathResolver(std::make_shared<PerScreenPathResolver>());
+    document.replaceRoot(root);
+    document.clearDirty();
+
+    QList<ScreenMistake> mistakes;
+    for (const PerScreenKind& kind : perScreenKinds()) {
+        const QString category = PerScreenPathResolver::prefixToCategory(kind.prefix.chopped(1));
+        const QJsonValue screens = all.toObject().value(category);
+        if (screens.isUndefined()) {
+            continue;
+        }
+        const QString categoryName = top + QLatin1Char('.') + category;
+        if (!screens.isObject()) {
+            mistakes.append({{top, category}, screens, ConfigMistakeDetail::mustBeObject(categoryName), true});
+            continue;
+        }
+        const QJsonObject values = screens.toObject();
+        for (auto screen = values.constBegin(); screen != values.constEnd(); ++screen) {
+            const QString screenName = categoryName + QLatin1Char('.') + screen.key();
+            if (!screen.value().isObject()) {
+                mistakes.append({{top, category, screen.key()},
+                                 screen.value(),
+                                 ConfigMistakeDetail::mustBeObject(screenName),
+                                 true,
+                                 canonicalPerScreenKey(screen.key())});
+                continue;
+            }
+            if (screen.key().isEmpty()) {
+                continue;
+            }
+            const auto group = document.group(kind.prefix + screen.key());
+            for (const QLatin1String keyName : kind.keys) {
+                const QString key(keyName);
+                if (!group->hasKey(key)) {
+                    continue;
+                }
+                const QString reason = perScreenReason(kind, *group, key, screenName + QLatin1Char('.') + key);
+                if (!reason.isEmpty()) {
+                    mistakes.append({{top, category, screen.key(), key},
+                                     group->readJson(key),
+                                     reason,
+                                     false,
+                                     canonicalPerScreenKey(screen.key())});
+                }
+            }
+        }
+    }
+    return mistakes;
+}
+
+namespace {
+/// The settings of the members for a category of the file. Null for another name.
+template<typename Members>
+auto* perScreenStore(Members& members, const QString& category)
+{
+    const auto is = [&category](const QString& prefix) {
+        return category == PerScreenPathResolver::prefixToCategory(prefix.chopped(1));
+    };
+    return is(ConfigDefaults::zoneSelectorGroupPrefix())         ? &members.zoneSelector
+        : is(ConfigDefaults::scrollingZoneSelectorGroupPrefix()) ? &members.scrollingZoneSelector
+        : is(ConfigDefaults::autotileScreenGroupPrefix())        ? &members.autotile
+        : is(ConfigDefaults::scrollingScreenGroupPrefix())       ? &members.scrolling
+                                                                 : nullptr;
+}
+} // namespace
+
+void Settings::keepPerScreenValues()
+{
+    MemberState now = captureMemberState();
+    for (const ScreenMistake& mistake : std::as_const(m_perScreenMistakes)) {
+        if (mistake.path.size() == 1) {
+            now.zoneSelector = m_memberBase.zoneSelector;
+            now.scrollingZoneSelector = m_memberBase.scrollingZoneSelector;
+            now.autotile = m_memberBase.autotile;
+            now.scrolling = m_memberBase.scrolling;
+            break;
+        }
+        auto* const store = perScreenStore(now, mistake.path.at(1));
+        const auto* const before = perScreenStore(m_memberBase, mistake.path.at(1));
+        if (mistake.path.size() == 2) {
+            *store = *before;
+            continue;
+        }
+        // The members from before can have the connector, when the screen was not there yet.
+        const QString& screen = mistake.screen;
+        const QVariantMap valuesBefore = before->value(before->contains(screen) ? screen : mistake.path.at(2));
+        QVariantMap values = store->value(screen);
+        if (mistake.path.size() == 3) {
+            values = valuesBefore;
+        } else {
+            const bool isAutotile = store == &now.autotile;
+            const QString key = isAutotile ? stripAutotilePrefix(mistake.path.at(3)) : mistake.path.at(3);
+            const QVariant value = valuesBefore.value(key);
+            if (value.isValid()) {
+                values.insert(key, value);
+            } else {
+                values.remove(key);
+            }
+        }
+        if (values.isEmpty()) {
+            store->remove(screen);
+        } else {
+            store->insert(screen, values);
+        }
+    }
+    m_perScreenZoneSelectorSettings = now.zoneSelector;
+    m_perScreenScrollingZoneSelectorSettings = now.scrollingZoneSelector;
+    m_perScreenAutotileSettings = now.autotile;
+    m_perScreenScrollingSettings = now.scrolling;
+}
+
+QVariant Settings::memberValueAt(const MemberState& members, const QStringList& path)
+{
+    const auto wholeStore = [](const QHash<QString, QVariantMap>& store) {
+        QVariantMap screens;
+        for (auto it = store.cbegin(); it != store.cend(); ++it) {
+            screens.insert(it.key(), it.value());
+        }
+        return screens;
+    };
+    if (path.size() == 1) {
+        return QVariantList{wholeStore(members.zoneSelector), wholeStore(members.scrollingZoneSelector),
+                            wholeStore(members.autotile), wholeStore(members.scrolling)};
+    }
+    const auto* const store = perScreenStore(members, path.at(1));
+    if (path.size() == 2) {
+        return wholeStore(*store);
+    }
+    const QVariantMap values = store->value(path.at(2));
+    if (path.size() == 3) {
+        return values;
+    }
+    return values.value(store == &members.autotile ? stripAutotilePrefix(path.at(3)) : path.at(3));
+}
+
+QStringList Settings::memberPath(const ScreenMistake& mistake, const QString& screen)
+{
+    QStringList path = mistake.path;
+    if (path.size() >= 3) {
+        path[2] = screen;
+    }
+    return path;
+}
+
+QString Settings::renamedScreen(QString screen, const ScreenRenames& renames)
+{
+    for (const auto& [from, to] : renames) {
+        const QString renamed = PhosphorEngine::screenIdAfterRename(screen, from, to);
+        if (!renamed.isEmpty()) {
+            screen = renamed;
+        }
+    }
+    return screen;
+}
+
+void Settings::dropMistakesOfPerScreenRename(const QString& oldId, const QString& newId)
+{
+    const MemberState now = captureMemberState();
+    m_perScreenMistakes.removeIf([&](const ScreenMistake& mistake) {
+        if (mistake.path.size() < 3) {
+            return false;
+        }
+        const QHash<QString, QVariantMap>& store = *perScreenStore(now, mistake.path.at(1));
+        const QString screen = renamedScreen(mistake.screen, m_perScreenRenames);
+        const QString renamed = PhosphorEngine::screenIdAfterRename(screen, oldId, newId);
+        const bool isGone = renamed.isEmpty()
+            ? std::ranges::any_of(store.keys(),
+                                  [&](const QString& other) {
+                                      const QString moved = PhosphorEngine::screenIdAfterRename(other, oldId, newId);
+                                      return !moved.isEmpty() && moved == screen;
+                                  })
+            : !store.contains(screen) && store.contains(renamed);
+        if (isGone) {
+            m_clearedScreenMistakes.append(mistake);
+        }
+        return isGone;
+    });
+}
+
+void Settings::dropMistakesOfSplitRename(const QString& oldId, const QString& newId)
+{
+    const bool isMoved = m_virtualScreenConfigs.contains(oldId);
+    const bool isNewKnown = m_virtualScreenConfigs.contains(newId);
+    m_virtualScreenMistakes.removeIf([&](const ScreenMistake& mistake) {
+        const QString name =
+            mistake.path.join(QLatin1Char('.')).sliced(ConfigDefaults::virtualScreenGroupPrefix().size());
+        const QString screen = renamedScreen(name, m_splitRenames);
+        const bool isGone = (screen == newId && isMoved) || (screen == oldId && !isMoved && isNewKnown);
+        if (isGone) {
+            m_clearedSplitMistakes.append(mistake);
+        }
+        return isGone;
+    });
+}
+
+Settings::MemberState Settings::memberBaseAfterRenames() const
+{
+    MemberState base = m_memberBase;
+    for (const auto& [from, to] : m_perScreenRenames) {
+        for (auto* const store : {&base.zoneSelector, &base.scrollingZoneSelector, &base.autotile, &base.scrolling}) {
+            PhosphorEngine::renameScreenKeys(*store, from, to);
+        }
+    }
+    for (const auto& [from, to] : m_splitRenames) {
+        if (base.virtualScreens.contains(from)) {
+            base.virtualScreens.insert(to, splitOfRenamedScreen(base.virtualScreens.take(from), to));
+        }
+    }
+    return base;
+}
+
+bool Settings::isScreenEntryUntouched(const MemberState& now, const MemberState& before,
+                                      const ScreenMistake& mistake) const
+{
+    const QStringList path = memberPath(mistake, renamedScreen(mistake.screen, m_perScreenRenames));
+    if (memberValueAt(now, path) != memberValueAt(before, path)) {
+        return false;
+    }
+    // The width that belongs to a wrong kind goes with a change of the kind.
+    if (path.size() == 4 && perScreenStore(now, path.at(1)) == &now.scrolling
+        && path.at(3) == QLatin1String(PerScreenScrollingKey::DefaultColumnWidthValue)) {
+        const QStringList kind = path.first(3) << QString(QLatin1String(PerScreenScrollingKey::DefaultColumnWidthKind));
+        return memberValueAt(now, kind) == memberValueAt(before, kind);
+    }
+    return true;
+}
+
+QStringList Settings::writtenScreenPath(const ScreenMistake& mistake) const
+{
+    return memberPath(mistake, renamedScreen(mistake.screen, m_perScreenRenames));
+}
+
+QStringList Settings::writtenSplitPath(const ScreenMistake& mistake) const
+{
+    const QString prefix = ConfigDefaults::virtualScreenGroupPrefix();
+    const QString screen = mistake.path.join(QLatin1Char('.')).sliced(prefix.size());
+    const QString renamed = renamedScreen(screen, m_splitRenames);
+    if (renamed == screen) {
+        return mistake.path;
+    }
+    return isFlatScreenName(mistake.path) ? QStringList{prefix + renamed}
+                                          : QString(prefix + renamed).split(QLatin1Char('.'));
+}
+
+void Settings::forgetWrongScreenValues(const QString& groupPrefix, const QString& screenIdOrName,
+                                       bool (*isCleared)(const QString&))
+{
+    const QString category = PerScreenPathResolver::prefixToCategory(groupPrefix.chopped(1));
+    const QString screen = canonicalPerScreenKey(screenIdOrName);
+    m_perScreenMistakes.removeIf([&](const ScreenMistake& mistake) {
+        if (mistake.path.size() < 3 || mistake.path.at(1) != category
+            || canonicalPerScreenKey(renamedScreen(mistake.screen, m_perScreenRenames)) != screen) {
+            return false;
+        }
+        const bool isGone =
+            !isCleared || (mistake.path.size() == 4 && isCleared(stripAutotilePrefix(mistake.path.at(3))));
+        if (isGone) {
+            m_clearedScreenMistakes.append(mistake);
+        }
+        return isGone;
+    });
+}
+
+void Settings::restoreWrongScreenEntries()
+{
+    auto* const json = dynamic_cast<PhosphorConfig::JsonBackend*>(m_configBackend);
+    if (!json
+        || (m_perScreenMistakes.isEmpty() && m_virtualScreenMistakes.isEmpty() && m_clearedScreenMistakes.isEmpty()
+            && m_clearedSplitMistakes.isEmpty())) {
+        return;
+    }
+    using ConfigMistakeDetail::entryAt;
+    using ConfigMistakeDetail::withEntry;
+    const MemberState now = captureMemberState();
+    const MemberState before = memberBaseAfterRenames();
+    QJsonObject root = json->jsonRootSnapshot();
+    // The backend does not see something else than an object as a group, so the save left it there.
+    const auto takeAway = [&root](const ScreenMistake& mistake) {
+        const bool isGroup = mistake.entry.isObject() && !isFlatScreenName(mistake.path);
+        if (mistake.isObjectExpected && !isGroup && entryAt(root, mistake.path) == mistake.entry) {
+            root = withEntry(root, mistake.path, QJsonValue(QJsonValue::Undefined));
+        }
+    };
+    for (const ScreenMistake& mistake : m_clearedScreenMistakes + m_clearedSplitMistakes) {
+        takeAway(mistake);
+    }
+    for (const ScreenMistake& mistake : std::as_const(m_perScreenMistakes)) {
+        takeAway(mistake);
+        if (isScreenEntryUntouched(now, before, mistake)) {
+            root = withEntry(root, writtenScreenPath(mistake), mistake.entry);
+        }
+    }
+    for (const ScreenMistake& mistake : std::as_const(m_virtualScreenMistakes)) {
+        takeAway(mistake);
+        const bool isUntouched = std::ranges::all_of(screensOfSplitMistake(mistake), [&](const QString& screen) {
+            const QString name = renamedScreen(screen, m_splitRenames);
+            return now.virtualScreens.value(name) == before.virtualScreens.value(name);
+        });
+        if (!isUntouched) {
+            continue;
+        }
+        const QStringList path = writtenSplitPath(mistake);
+        QJsonValue entry = mistake.entry;
+        if (entry.isObject() && !isFlatScreenName(path)) {
+            // The other objects at this place are the splits of other screens.
+            QJsonObject split = entry.toObject();
+            const QJsonObject written = entryAt(root, path).toObject();
+            for (auto it = written.constBegin(); it != written.constEnd(); ++it) {
+                if (it.value().isObject() && !split.contains(it.key())) {
+                    split.insert(it.key(), it.value());
+                }
+            }
+            entry = split;
+        }
+        root = withEntry(root, path, entry);
+    }
+    json->replaceRoot(root);
 }
 
 // Canonical storage-key form of a screen identifier: resolve a connector name
@@ -699,6 +1124,7 @@ bool Settings::perScreenGapDimensionsDiffer(const QHash<QString, QVariantMap>& b
 
 void Settings::clearPerScreenGapOverride(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::autotileScreenGroupPrefix(), screenIdOrName, isPerScreenGapDimensionKey);
     if (clearPerScreenKeySubset(m_perScreenAutotileSettings, screenIdOrName, isPerScreenGapDimensionKey,
                                 /*clearMatch=*/true)) {
         Q_EMIT perScreenAutotileSettingsChanged();
@@ -761,6 +1187,7 @@ void Settings::clearPerScreenAutotileSettings(const QString& screenIdOrName)
     // clearPerScreenGapOverride / the gap-dimension write path.
     const bool hadGaps = hasPerScreenKeySubset(m_perScreenAutotileSettings, screenIdOrName, isPerScreenGapDimensionKey,
                                                /*wantMatch=*/true);
+    forgetWrongScreenValues(ConfigDefaults::autotileScreenGroupPrefix(), screenIdOrName);
     if (removePerScreenEntry(m_perScreenAutotileSettings, screenIdOrName)) {
         Q_EMIT perScreenAutotileSettingsChanged();
         if (hadGaps) {
@@ -789,6 +1216,8 @@ bool Settings::hasPerScreenAutotileAlgorithmSettings(const QString& screenIdOrNa
 
 void Settings::clearPerScreenAutotileAlgorithmSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::autotileScreenGroupPrefix(), screenIdOrName,
+                            isPerScreenAutotileAlgorithmKey);
     if (clearPerScreenKeySubset(m_perScreenAutotileSettings, screenIdOrName, isPerScreenAutotileAlgorithmKey,
                                 /*clearMatch=*/true)) {
         Q_EMIT perScreenAutotileSettingsChanged();
@@ -847,6 +1276,7 @@ void Settings::setPerScreenScrollingSetting(const QString& screenIdOrName, const
 
 void Settings::clearPerScreenScrollingSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::scrollingScreenGroupPrefix(), screenIdOrName);
     if (removePerScreenEntry(m_perScreenScrollingSettings, screenIdOrName)) {
         Q_EMIT perScreenScrollingSettingsChanged();
         Q_EMIT settingsChanged();
@@ -869,6 +1299,8 @@ bool Settings::hasPerScreenScrollingSizingSettings(const QString& screenIdOrName
 
 void Settings::clearPerScreenScrollingSizingSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::scrollingScreenGroupPrefix(), screenIdOrName,
+                            isPerScreenScrollingSizingKey);
     if (clearPerScreenKeySubset(m_perScreenScrollingSettings, screenIdOrName, isPerScreenScrollingSizingKey,
                                 /*clearMatch=*/true)) {
         Q_EMIT perScreenScrollingSettingsChanged();
@@ -884,6 +1316,7 @@ bool Settings::hasPerScreenScrollingAxisSettings(const QString& screenIdOrName) 
 
 void Settings::clearPerScreenScrollingAxisSettings(const QString& screenIdOrName)
 {
+    forgetWrongScreenValues(ConfigDefaults::scrollingScreenGroupPrefix(), screenIdOrName, isPerScreenScrollingAxisKey);
     if (clearPerScreenKeySubset(m_perScreenScrollingSettings, screenIdOrName, isPerScreenScrollingAxisKey,
                                 /*clearMatch=*/true)) {
         Q_EMIT perScreenScrollingSettingsChanged();
@@ -918,6 +1351,19 @@ void Settings::reloadMembersKeepingEdits()
 
     loadPerScreenOverrides(m_configBackend);
     loadVirtualScreenConfigs(m_configBackend);
+    // A clear is an edit too, also of a wrong entry that has no value in the members.
+    const auto clearAgain = [](QList<ScreenMistake>& mistakes, QList<ScreenMistake>& cleared) {
+        const QList<ScreenMistake> before = std::exchange(cleared, {});
+        mistakes.removeIf([&](const ScreenMistake& mistake) {
+            const bool isCleared = std::ranges::contains(before, mistake.path, &ScreenMistake::path);
+            if (isCleared) {
+                cleared.append(mistake);
+            }
+            return isCleared;
+        });
+    };
+    clearAgain(m_perScreenMistakes, m_clearedScreenMistakes);
+    clearAgain(m_virtualScreenMistakes, m_clearedSplitMistakes);
     // The file's values are what disk holds from here on.
     m_memberBase = captureMemberState();
     // Usually no member was changed in memory. The values of the file are

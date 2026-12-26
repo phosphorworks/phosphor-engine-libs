@@ -67,13 +67,47 @@ void SettingsPreview::setValues(const QMap<Key, QJsonValue>& values)
     }
 }
 
+const QMap<SettingsPreview::Key, QJsonValue>& SettingsPreview::kept() const
+{
+    return m_kept;
+}
+
+void SettingsPreview::setKept(const QMap<Key, QJsonValue>& kept)
+{
+    if (m_backend && kept != m_kept) {
+        m_kept = kept;
+        apply();
+    }
+}
+
+const QMap<SettingsPreview::Key, SettingsPreview::Change>& SettingsPreview::changed() const
+{
+    return m_changed;
+}
+
+void SettingsPreview::setChanged(const QMap<Key, Change>& changed)
+{
+    m_changed = changed;
+}
+
+void SettingsPreview::addChanged(const Key& key, Change change)
+{
+    if (m_changed.value(key, Change::Write) == Change::Write) {
+        m_changed.insert(key, change);
+    }
+}
+
 void SettingsPreview::apply()
 {
     QJsonObject overlay;
-    if (!isPaused()) {
-        for (auto it = m_values.cbegin(); it != m_values.cend(); ++it) {
+    const auto lay = [&overlay](const QMap<Key, QJsonValue>& values) {
+        for (auto it = values.cbegin(); it != values.cend(); ++it) {
             overlay = withValue(overlay, it.key().first.split(QLatin1Char('.')), it.key().second, it.value());
         }
+    };
+    lay(m_kept);
+    if (!isPaused()) {
+        lay(m_values);
     }
     m_backend->setOverlay(overlay);
 }

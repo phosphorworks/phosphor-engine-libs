@@ -73,6 +73,7 @@ namespace PhosphorEngineRuntime {
 
 enum class DisabledReason;
 struct SeedScope;
+class SettingsFileNotice;
 class Settings;
 class OverlayService;
 

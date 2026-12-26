@@ -461,7 +461,7 @@ private Q_SLOTS:
         const auto trigger = [](double modifier) {
             return QJsonObject{{QStringLiteral("modifier"), modifier}, {QStringLiteral("mouseButton"), 0}};
         };
-        // The setting drops a modifier that does not exist, and rounds a number.
+        // The setting rounds a number. A modifier that does not exist makes the whole list wrong.
         insertAt(root, CD::snappingBehaviorZoneSpanGroup().split(QLatin1Char('.')),
                  {{CD::triggersKey(), QJsonArray{trigger(1), trigger(2.7)}}});
         insertAt(root, CD::snappingBehaviorGroup().split(QLatin1Char('.')),
@@ -472,7 +472,7 @@ private Q_SLOTS:
                  QStringList(
                      {QStringLiteral("animationDuration changed"), QStringLiteral("animationMinDistance refused"),
                       QStringLiteral("autotilePerAlgorithmSettings changed"),
-                      QStringLiteral("dragActivationTriggers changed"), QStringLiteral("zoneSpanTriggers changed")}));
+                      QStringLiteral("dragActivationTriggers refused"), QStringLiteral("zoneSpanTriggers changed")}));
     }
 
     /// A member that is no object

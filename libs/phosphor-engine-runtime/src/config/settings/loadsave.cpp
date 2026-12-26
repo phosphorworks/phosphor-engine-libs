@@ -5,6 +5,12 @@
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
+#include "config/configmistakes_p.h"
+
+#include <PhosphorConfig/JsonBackend.h>
+
+#include <algorithm>
+
 namespace PhosphorEngineRuntime {
 
 // All Store-backed groups (Shaders, Appearance, Ordering, Animations,
@@ -28,11 +34,20 @@ namespace PhosphorEngineRuntime {
 
 // ── Virtual screen config load/save ──────────────────────────────────────────
 
-void Settings::loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend)
+namespace {
+/// Reads the splits of the screens. @p wrongGroups gets the name of each group that has a part or a split that is not
+/// valid.
+QHash<QString, PhosphorScreens::VirtualScreenConfig> readVirtualScreens(PhosphorConfig::IBackend* backend,
+                                                                        QStringList* wrongGroups)
 {
-    m_virtualScreenConfigs.clear();
+    QHash<QString, PhosphorScreens::VirtualScreenConfig> configs;
     const QStringList allGroups = backend->groupList();
     const QString prefix = ConfigDefaults::virtualScreenGroupPrefix();
+
+    // A part has a default for each value, so a value of another type is no longer visible after the read.
+    const auto isTyped = [](const PhosphorConfig::IGroup& group, const QString& key, QMetaType::Type type) {
+        return !group.hasKey(key) || ConfigMistakeDetail::typedValue(type, group.readJson(key)).has_value();
+    };
 
     for (const QString& groupName : allGroups) {
         if (!groupName.startsWith(prefix))
@@ -43,8 +58,14 @@ void Settings::loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend)
             continue;
 
         auto group = backend->group(groupName);
-        int count = group->readInt(ConfigDefaults::virtualScreenCountKey(), 0);
-        count = qBound(0, count, ConfigDefaults::maxVirtualScreensPerPhysical());
+        // The name of a screen can have a period, and the backend then nests the group in another one.
+        if (group->keyList().isEmpty()) {
+            continue;
+        }
+        // Until the split is read as a whole.
+        wrongGroups->append(groupName);
+        const int written = group->readInt(ConfigDefaults::virtualScreenCountKey(), 0);
+        const int count = qBound(0, written, ConfigDefaults::maxVirtualScreensPerPhysical());
         if (count <= 0) {
             qCWarning(lcConfig) << "VirtualScreen config for" << physId << "has invalid count:" << count;
             continue;
@@ -52,6 +73,7 @@ void Settings::loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend)
 
         PhosphorScreens::VirtualScreenConfig config;
         config.physicalScreenId = physId;
+        bool isEachTyped = isTyped(*group, ConfigDefaults::virtualScreenCountKey(), QMetaType::Int);
 
         for (int i = 0; i < count; ++i) {
             const QString p = QString::number(i) + QLatin1Char('/');
@@ -68,6 +90,13 @@ void Settings::loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend)
             qreal h = group->readDouble(p + ConfigDefaults::virtualScreenHeightKey(), defaultRegion.height());
             vs.region = QRectF(x, y, w, h);
             config.screens.append(vs);
+            isEachTyped =
+                isEachTyped && isTyped(*group, p + ConfigDefaults::virtualScreenNameKey(), QMetaType::QString);
+            for (const QString& key :
+                 {ConfigDefaults::virtualScreenXKey(), ConfigDefaults::virtualScreenYKey(),
+                  ConfigDefaults::virtualScreenWidthKey(), ConfigDefaults::virtualScreenHeightKey()}) {
+                isEachTyped = isEachTyped && isTyped(*group, p + key, QMetaType::Double);
+            }
         }
 
         // Drop individually-invalid entries (surviving entries keep contiguous
@@ -99,7 +128,136 @@ void Settings::loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend)
             continue;
         }
 
-        m_virtualScreenConfigs.insert(physId, config);
+        configs.insert(physId, config);
+        if (config.screens.size() == written && isEachTyped) {
+            wrongGroups->removeOne(groupName);
+        }
+    }
+    return configs;
+}
+} // namespace
+
+void Settings::loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend)
+{
+    QStringList wrongGroups;
+    m_virtualScreenConfigs = readVirtualScreens(backend, &wrongGroups);
+    const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(backend);
+    m_virtualScreenMistakes = json ? virtualScreenMistakes(json->jsonRootSnapshot()) : QList<ScreenMistake>();
+    keepVirtualScreens();
+}
+
+QList<Settings::ScreenMistake> Settings::virtualScreenMistakes(const QJsonObject& root) const
+{
+    PhosphorConfig::JsonBackend document{QString()};
+    document.replaceRoot(root);
+    document.clearDirty();
+    QStringList wrongGroups;
+    readVirtualScreens(&document, &wrongGroups);
+
+    const QString prefix = ConfigDefaults::virtualScreenGroupPrefix();
+    QList<ScreenMistake> mistakes;
+    const auto look = [&](const auto& self, const QStringList& path, const QJsonValue& entry) -> void {
+        const QString name = path.join(QLatin1Char('.'));
+        if (!entry.isObject()) {
+            mistakes.append({path, entry, ConfigMistakeDetail::mustBeObject(name), true});
+            return;
+        }
+        if (isFlatScreenName(path)) {
+            mistakes.append({path, entry, ConfigMistakeDetail::mustBeNested(name), true});
+            return;
+        }
+        const QJsonObject values = entry.toObject();
+        // The object holds a split, or the objects of the screens whose names start with it and a period.
+        const QStringList valueNames{ConfigDefaults::virtualScreenNameKey(), ConfigDefaults::virtualScreenXKey(),
+                                     ConfigDefaults::virtualScreenYKey(), ConfigDefaults::virtualScreenWidthKey(),
+                                     ConfigDefaults::virtualScreenHeightKey()};
+        const auto isValueOfSplit = [&valueNames](const QString& key) {
+            // The name of a screen can have a period and end in "0/DP-1".
+            bool isNumber = false;
+            key.section(QLatin1Char('/'), 0, 0).toInt(&isNumber);
+            return key == ConfigDefaults::virtualScreenCountKey()
+                || (isNumber && valueNames.contains(key.section(QLatin1Char('/'), 1)));
+        };
+        const auto isPart = [&](const QString& key) {
+            // The user wrote a part as an object, in place of "0/x". The split of another screen can have a stray "x".
+            const QJsonObject part = values.value(key).toObject();
+            return !key.startsWith(QLatin1Char(':')) && std::ranges::none_of(part.keys(), isValueOfSplit)
+                && std::ranges::any_of(valueNames, [&part](const QString& name) {
+                       return part.contains(name) && !part.value(name).isObject();
+                   });
+        };
+        const auto isOfSplit = [&](const QString& key) {
+            return isValueOfSplit(key) || isPart(key);
+        };
+        const auto isScreen = [&](const QString& key) {
+            return !isOfSplit(key)
+                && (values.value(key).isObject() || key.startsWith(QLatin1Char(':'))
+                    || !screensOfSplitMistake({QStringList(path) << key, values.value(key), {}, true}).isEmpty());
+        };
+        const QStringList keys = values.keys();
+        const bool isSplit = std::ranges::any_of(keys, isOfSplit) || std::ranges::none_of(keys, isScreen);
+        if (isSplit && (wrongGroups.contains(name) || std::ranges::any_of(keys, isPart))) {
+            QJsonObject split = values;
+            for (const QString& key : keys) {
+                if (isScreen(key)) {
+                    split.remove(key);
+                }
+            }
+            mistakes.append({path, split, ConfigMistakeDetail::wrongScreenSplit(name), true});
+        }
+        for (const QString& key : keys) {
+            if (isScreen(key) || !isSplit) {
+                self(self, QStringList(path) << key, values.value(key));
+            }
+        }
+    };
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+        if (it.key().startsWith(prefix) && it.key().size() > prefix.size()) {
+            look(look, {it.key()}, it.value());
+        }
+    }
+    return mistakes;
+}
+
+bool Settings::isFlatScreenName(const QStringList& path)
+{
+    return std::ranges::any_of(path, [](const QString& name) {
+        return name.contains(QLatin1Char('.'));
+    });
+}
+
+QStringList Settings::screensOfSplitMistake(const ScreenMistake& mistake) const
+{
+    const QString name = mistake.path.join(QLatin1Char('.')).sliced(ConfigDefaults::virtualScreenGroupPrefix().size());
+    QStringList screens;
+    if (mistake.entry.isObject()) {
+        return {name};
+    }
+    for (const auto* const splits : {&m_memberBase.virtualScreens, &m_virtualScreenConfigs}) {
+        for (auto it = splits->cbegin(); it != splits->cend(); ++it) {
+            if ((it.key() == name || it.key().startsWith(name + QLatin1Char('.'))) && !screens.contains(it.key())) {
+                screens.append(it.key());
+            }
+        }
+    }
+    return screens;
+}
+
+void Settings::keepVirtualScreens()
+{
+    for (const ScreenMistake& mistake : std::as_const(m_virtualScreenMistakes)) {
+        for (const QString& screen : screensOfSplitMistake(mistake)) {
+            if (isFlatScreenName(mistake.path) && m_virtualScreenConfigs.contains(screen)) {
+                // The file has the split in the right place too.
+                continue;
+            }
+            const auto before = m_memberBase.virtualScreens.constFind(screen);
+            if (before == m_memberBase.virtualScreens.cend()) {
+                m_virtualScreenConfigs.remove(screen);
+            } else {
+                m_virtualScreenConfigs.insert(screen, *before);
+            }
+        }
     }
 }
 
