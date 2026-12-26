@@ -136,6 +136,13 @@ public:
     /// Drop @p windowId's open claim, so a claim never outlives the instance that made it.
     void releaseOpenClaim(const QString& windowId);
 
+    /// The opening window @p windowId took the place of the closed window
+    /// @p closedWindowId. Its claim moves to the record of that window, so that
+    /// the record it had claimed is free for another window of the app. Without
+    /// such a record the claim goes. A window that an engine captured keeps the
+    /// claim on its own record.
+    void moveOpenClaim(const QString& windowId, const QString& closedWindowId);
+
     /// The reopen-contract claim: claimForOpen restricted to what the opening
     /// screen can restore.
     std::optional<WindowPlacement> claimForOpen(const QString& windowId, const QString& appId,

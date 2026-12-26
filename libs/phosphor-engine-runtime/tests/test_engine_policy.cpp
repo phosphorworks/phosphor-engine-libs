@@ -1588,6 +1588,86 @@ private Q_SLOTS:
         QVERIFY(!tracker->service()->isManagedFrame(id, freeFrame));
     }
 
+    /// Of two windows of one app, one floats. After a restart one of them floats
+    /// again, also when a save before the float makes the float the newest record.
+    void floatBesideATile_staysOverRestarts_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<int>("floated");
+        QTest::addColumn<bool>("isSavedBefore");
+        for (const bool scrolls : {false, true}) {
+            for (const int floated : {0, 1}) {
+                for (const bool isSavedBefore : {false, true}) {
+                    QTest::addRow("%s, the %s window floats%s", scrolls ? "scrolls" : "tiles",
+                                  floated == 0 ? "first" : "second", isSavedBefore ? ", saved before" : "")
+                        << scrolls << floated << isSavedBefore;
+                }
+            }
+        }
+    }
+    void floatBesideATile_staysOverRestarts()
+    {
+        QFETCH(const bool, scrolls);
+        QFETCH(const int, floated);
+        QFETCH(const bool, isSavedBefore);
+        const QString app = QStringLiteral("org.example.pair%1%2%3").arg(scrolls).arg(floated).arg(isSavedBefore);
+        const QRect own(300, 200, 640, 480);
+        for (int start = 0; start < 3; ++start) {
+            auto runtime = createHeadlessRuntime();
+            QVERIFY(runtime->init());
+            runtime->start();
+            const auto stopGuard = qScopeGuard([&runtime]() {
+                runtime->stop();
+            });
+            QVERIFY(resetRules(*runtime));
+            PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+            tracker->seedScreenDesktop(kScreenA, 1);
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = scrolls ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+            entry.tilingAlgorithm = scrolls ? QString() : QStringLiteral("bsp");
+            runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+            QCoreApplication::processEvents();
+            runtime->settings()->setAutotileRestoreFloatedWindowsOnLogin(true);
+            runtime->settings()->setScrollingRestoreFloatedWindowsOnLogin(true);
+            // The compositor puts a window where the engine asks.
+            QObject receiver;
+            QObject::connect(
+                tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested, &receiver,
+                [tracker](const QString& windowId, int x, int y, int width, int height, const QString&, const QString&,
+                          bool isSizeOnly) {
+                    if (!isSizeOnly) {
+                        tracker->setFrameGeometry(windowId, x, y, width, height);
+                    }
+                },
+                Qt::QueuedConnection);
+            std::array<QString, 2> ids;
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                const QString instance = QStringLiteral("start%1-%2").arg(start).arg(i);
+                ids[i] = app + QLatin1Char('|') + instance;
+                pushWindow(*runtime, instance, app, instance, QRect(100, 100, 800, 600), 1, WindowType::Normal, kShown);
+                runtime->tilingService()->windowOpened(ids[i], kScreenA, 0, 0);
+                QCoreApplication::processEvents();
+            }
+            const auto isFloating = [tracker](const QString& id) {
+                return tracker->service()->isWindowFloating(id);
+            };
+            if (start == 0) {
+                const QString& chosen = ids[static_cast<std::size_t>(floated)];
+                if (isSavedBefore) {
+                    tracker->saveStateNow();
+                }
+                tracker->setWindowFloatingForScreen(chosen, kScreenA, true);
+                tracker->setFrameGeometry(chosen, own.x(), own.y(), own.width(), own.height());
+            }
+            QCOMPARE(int(isFloating(ids[0])) + int(isFloating(ids[1])), 1);
+            tracker->refreshOpenWindowPlacements();
+            const QString& floats = isFloating(ids[0]) ? ids[0] : ids[1];
+            const auto record = std::as_const(*tracker->service()).placementStore().peekExact(floats);
+            QVERIFY(record);
+            QCOMPARE(record->freeGeometryFor(kScreenA), own);
+        }
+    }
+
     /// A window floats on its zone, and has no free position. The engine stops
     /// and starts again with other gaps, as after a preview of them. The zone is
     /// elsewhere then, but the window did not move, so it still has none.

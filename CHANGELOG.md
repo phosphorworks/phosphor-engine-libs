@@ -337,6 +337,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine`, `phosphor-scroll-engine`: of two windows of one app on a scrolling screen, the one that floats also
+  floats after a restart. Before, both could be tiles, when the state was saved before the window floated.
 - `phosphor-scroll-engine`: a strip that moves from a lost output to a desktop with no settings of its own now uses the
   global settings to decide if it keeps its scroll position. It used the settings of the desktop in view.
 - `phosphor-engine-runtime`: a switch to a desktop with tiling or scrolling that is off for all screens gives a message
