@@ -351,6 +351,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-tile-engine`: a window that its host announces again, or hands over again, with a new minimum size gets a new
+  layout on each desktop that holds it. Before, the desktop in view kept the old layout until its next change.
+- `phosphor-tile-engine`: a maximize to the edges that comes back after a float ends with one toggle also while the
+  desktop is not in view. Before, the window stayed maximized. `AutotileEngine::isMaximizedToEdges()` is true for it, and
+  a saved tile keeps the maximize.
 - `phosphor-engine`, `phosphor-scroll-engine`: of two windows of one app on a scrolling screen, the one that floats also
   floats after a restart. Before, both could be tiles, when the state was saved before the window floated.
 - `phosphor-scroll-engine`: a strip that moves from a lost output to a desktop with no settings of its own now uses the

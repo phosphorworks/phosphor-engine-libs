@@ -857,7 +857,8 @@ public:
      */
     bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId);
 
-    /// Whether the window is maximized to the edges (see toggleMaximizeToEdges).
+    /// Whether the window is maximized to the edges (see toggleMaximizeToEdges). Also true for a tile whose maximize
+    /// comes back with the next layout in view, after a float that ended out of view.
     bool isMaximizedToEdges(const QString& windowId) const;
 
     /// Take @p windowId maximized to the edges when a tiling state of this
@@ -1623,8 +1624,8 @@ private:
     /// retiles it, and placementChanged tells of the change now, because a rule
     /// can depend on the number of tiles there.
     void noteBackgroundChange(const PhosphorEngine::TilingStateKey& key);
-    /// The minimum size of @p windowId changed: each desktop out of view that holds it needs a new layout.
-    void noteMinSizeOutOfView(const QString& windowId);
+    /// The minimum size of @p windowId changed: each desktop that holds it needs a new layout, also one out of view.
+    void layOutAfterNewMinSize(const QString& windowId);
     void queueHiddenLayout(const PhosphorEngine::TilingStateKey& key);
     void sendHiddenLayouts();
     /// Lay out a copy of the state of @p key without the windows of @p leftOut,

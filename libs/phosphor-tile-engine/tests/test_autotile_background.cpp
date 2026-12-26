@@ -692,6 +692,90 @@ private Q_SLOTS:
         QCOMPARE(world.framesInView(), sent);
     }
 
+    // The toggle ends a maximize that came back with the tile, before the desktop shows.
+    void toggleOfAMaximizeThatCameBackOutOfView()
+    {
+        HiddenWorld world;
+        world.show(2);
+        const QRect tile = world.engine.lastManagedRect(kWindow);
+        QVERIFY(world.engine.toggleMaximizeToEdges(kScreen, kWindow));
+        world.engine.setWindowFloat(kWindow, true);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.engine.isMaximizedToEdges(kWindow));
+        world.show(1);
+        world.engine.setWindowFloat(kWindow, false);
+        QCoreApplication::processEvents();
+        QVERIFY(world.engine.isMaximizedToEdges(kWindow));
+        world.hidden.clear();
+        QVERIFY(world.engine.toggleMaximizeToEdges(kScreen, kWindow));
+        QVERIFY(!world.engine.isMaximizedToEdges(kWindow));
+        QCoreApplication::processEvents();
+        QCOMPARE(world.hidden.count(), 1);
+        QCOMPARE(framesOf(world.hidden.at(0)).value(kWindow).size(), tile.size());
+        QCOMPARE(world.framesInView(), framesOf(world.hidden.at(0)));
+    }
+
+    // The other desktop gives up its place, so desktop 2 alone chooses the frame.
+    void hiddenLayoutAfterAWindowLeavesTheDesktopInView()
+    {
+        HiddenWorld world;
+        const auto stayOn = [&world](const QSet<int>& desktops) {
+            world.engine.reconcileWindowMemberships(kOther, [&desktops](const QString&) {
+                PhosphorEngine::DesktopSpan span;
+                span.known = true;
+                span.desktops = desktops;
+                return span;
+            });
+            QCoreApplication::processEvents();
+        };
+        stayOn({1, 2});
+        QCOMPARE(world.tiles(1), 1);
+        world.hidden.clear();
+        stayOn({2});
+        QCOMPARE(world.tiles(1), 0);
+        QCOMPARE(world.hidden.count(), 1);
+        const Frames sent = framesOf(world.hidden.at(0));
+        QVERIFY(sent.contains(kOther));
+        QCOMPARE(world.framesInView(), sent);
+    }
+
+    void newMinimumSizeOfAWindowThatIsAnnouncedAgain()
+    {
+        HiddenWorld world;
+        world.show(2);
+        QSignalSpy tiled(&world.engine, &AutotileEngine::windowsTiled);
+        world.engine.windowOpened(kWindow, kScreen, 1200, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(!tiled.isEmpty());
+        QVERIFY(framesOf(tiled.constLast()).value(kWindow).width() >= 1200);
+    }
+
+    // The desktop in view has a place for the window too.
+    void newMinimumSizeOfAHandoffToAnotherDesktop()
+    {
+        HiddenWorld world;
+        world.engine.windowOpened(QStringLiteral("org.example.app|4"), kScreen, 0, 0);
+        world.engine.reconcileWindowMemberships(kWindow, [](const QString&) {
+            PhosphorEngine::DesktopSpan span;
+            span.known = true;
+            span.desktops = {1, 2};
+            return span;
+        });
+        QCoreApplication::processEvents();
+        QCOMPARE(world.tiles(1), 2);
+        PhosphorEngine::IPlacementEngine::HandoffContext handoff;
+        handoff.windowId = kWindow;
+        handoff.fromEngineId = QStringLiteral("snap");
+        handoff.toScreenId = kScreen;
+        handoff.toDesktop = 2;
+        handoff.minSize = QSize(1200, 0);
+        QSignalSpy tiled(&world.engine, &AutotileEngine::windowsTiled);
+        world.engine.handoffReceive(handoff);
+        QCoreApplication::processEvents();
+        QVERIFY(!tiled.isEmpty());
+        QVERIFY(framesOf(tiled.constLast()).value(kWindow).width() >= 1200);
+    }
+
     // A client answers its new size with a larger minimum.
     void hiddenLayoutAfterANewMinimumSize()
     {
