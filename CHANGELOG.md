@@ -13,7 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Added
 
 - `phosphor-engine-runtime`: `EngineRuntime::settingsFileMistake()` gives the text of a message for each faulty save
-  of `config.json`, and for a `rules.json` that cannot be read. The text has the file and the reason, and the host shows
+  of `config.json` and `rules.json`. A wrong rule keeps its version from before, or does not count when it has none, and
+  stays in the file. All other rules count. The text has the file and the reason, and the host shows
   it. `setFileMessagesHeld()` lets it wait, for example while the session is locked. `configMistakes()` finds the wrong
   entries of the declared keys in a settings file, and `withoutConfigMistakes()` corrects them for the migration of an
   old version.

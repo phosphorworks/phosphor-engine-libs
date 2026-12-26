@@ -59,7 +59,6 @@
 
 #include <PhosphorContext/ContextResolver.h>
 #include <PhosphorEngineRuntime/Utils.h>
-#include <PhosphorEngineRuntime/RuntimeI18n.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/SettingsConfigStore.h>
 #include <PhosphorScreens/Swapper.h>
@@ -127,16 +126,36 @@ static_assert(::PhosphorZones::ZoneDefaults::BorderWidthMax == 10
 
 namespace {
 
-/// The store refuses a file of another version and keeps its rules. It reads the rules one by one, and a rule that it
-/// drops is not a part of this.
-QStringList rulesFileMistakes(const QJsonObject& content)
+using FileMistake = SettingsFileNotice::Mistake;
+
+QList<FileMistake> settingsFileMistakes(const QStringList& reasons)
 {
-    const QString name = QStringLiteral("_version");
-    const QJsonValue version = content.value(name);
-    if (version.isDouble() && version.toInt() == PhosphorRules::RuleSet::SchemaVersion) {
-        return {};
+    QList<FileMistake> mistakes;
+    for (const QString& reason : reasons) {
+        mistakes.append({.reason = reason});
     }
-    return {RuntimeI18n::tr("%1 must be %2").arg(name).arg(PhosphorRules::RuleSet::SchemaVersion)};
+    return mistakes;
+}
+
+QList<FileMistake> rulesFileMistakes(const QJsonObject& content, const PhosphorRules::RuleStore& store)
+{
+    const auto found = store.mistakesIn(content);
+    if (!found) {
+        return {{.reason = found.error(), .remedy = FileMistake::Remedy::RefuseFile}};
+    }
+    QList<FileMistake> mistakes;
+    for (const PhosphorRules::RuleMistake& mistake : *found) {
+        mistakes.append({.reason = mistake.reason,
+                         .remedy = mistake.keepsRule ? FileMistake::Remedy::LastVersion : FileMistake::Remedy::LeaveOut,
+                         .entry = mistake.source});
+    }
+    return mistakes;
+}
+
+/// @p written is what the program wrote since the last look at the file. It is empty when it wrote nothing.
+bool isOwnWrite(const QJsonObject& content, const QJsonObject& written)
+{
+    return !written.isEmpty() && content == written;
 }
 
 // Debounce interval (ms): coalesce rapid geometry changes (multi-screen, panel editor) into one update.
@@ -157,7 +176,7 @@ public:
     QStringList performScan(const QStringList& /*directoriesInScanOrder*/) override
     {
         if (m_runtime.m_fileReloadEnabled) {
-            m_runtime.m_ruleStore->load();
+            m_runtime.loadRules();
         }
         // Without the file, the watch of the directory reports its creation.
         const QString path = m_runtime.m_ruleStore->filePath();
@@ -280,22 +299,32 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
         m_settings->configFilePath(),
         SettingsFileNotice::Checks{.mistakes =
                                        [this](const QJsonObject& content) {
-                                           return m_settings->fileMistakes(content);
+                                           return settingsFileMistakes(m_settings->fileMistakes(content));
                                        },
                                    .takeOwnWrite =
                                        [this](const QJsonObject& content) {
-                                           return content == m_settings->takeOwnFileContent();
+                                           return isOwnWrite(content, m_settings->takeOwnFileContent());
                                        }});
-    m_rulesNotice =
-        std::make_unique<SettingsFileNotice>(m_ruleStore->filePath(),
-                                             SettingsFileNotice::Checks{.mistakes =
-                                                                            [](const QJsonObject& content) {
-                                                                                return rulesFileMistakes(content);
-                                                                            },
-                                                                        .takeOwnWrite = {}});
+    m_rulesNotice = std::make_unique<SettingsFileNotice>(
+        m_ruleStore->filePath(),
+        SettingsFileNotice::Checks{.mistakes =
+                                       [this](const QJsonObject& content) {
+                                           return rulesFileMistakes(content, *m_ruleStore);
+                                       },
+                                   .takeOwnWrite =
+                                       [this](const QJsonObject& content) {
+                                           return isOwnWrite(content, m_ruleStore->takeWrittenDocument());
+                                       }});
     for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get()}) {
         connect(notice, &SettingsFileNotice::mistakeFound, this, &EngineRuntime::settingsFileMistake);
     }
+
+    connect(m_settings.get(), &Settings::configFileRead, this, [this] {
+        const Settings::ReadFile& read = m_settings->lastReadFile();
+        if (m_configNotice && !read.isUnreadable && m_settings->fileMistakes(read.content).isEmpty()) {
+            m_configNotice->setHasCurrentValues();
+        }
+    });
 
     // Configure geometry update debounce timer
     // This prevents cascading recalculations when multiple geometry changes occur rapidly.
@@ -498,6 +527,14 @@ void EngineRuntime::setFileMessagesHeld(bool held)
     });
 }
 
+void EngineRuntime::loadRules()
+{
+    m_ruleStore->load();
+    if (m_rulesNotice && !m_ruleStore->loadFailed()) {
+        m_rulesNotice->setHasCurrentValues();
+    }
+}
+
 void EngineRuntime::forEachFileNotice(const std::function<void(SettingsFileNotice&)>& change)
 {
     // stop() ends them.
@@ -544,7 +581,7 @@ void EngineRuntime::readChangedFiles(bool onlyWhileEnabled)
         reloadConfigFile();
     }
     if (goesOn()) {
-        m_ruleStore->load();
+        loadRules();
     }
 }
 

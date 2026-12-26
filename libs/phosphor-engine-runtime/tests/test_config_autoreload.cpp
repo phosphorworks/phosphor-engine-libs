@@ -60,6 +60,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -962,6 +963,156 @@ private Q_SLOTS:
         QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), R"({"_version": 1, "rules": []})"));
         QTRY_COMPARE(told.count(), 10);
         QVERIFY2(text().startsWith(QStringLiteral("rules.json: _version must be ")), qPrintable(text()));
+        QVERIFY(writeAtomicBytes(
+            ConfigDefaults::rulesFilePath(),
+            QJsonDocument(QJsonObject{{QStringLiteral("_version"), PhosphorRules::RuleSet::SchemaVersion},
+                                      {QStringLiteral("rules"), QJsonObject()}})
+                .toJson()));
+        QTRY_COMPARE(told.count(), 11);
+        QCOMPARE(text(), QStringLiteral("rules.json: rules must be a list. Keeping the current settings."));
+        // The runtime wrote nothing, so an empty object is not its own save.
+        for (int count = 12; count <= 13; ++count) {
+            QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), "{}"));
+            QTRY_COMPARE(told.count(), count);
+            QVERIFY2(text().startsWith(QStringLiteral("rules.json: _version must be ")), qPrintable(text()));
+        }
+    }
+
+    /// A wrong rule keeps its version from before, and one without that is left out. All other rules count.
+    void aWrongRuleIsTold()
+    {
+        LayoutChangeFixture f;
+        QVERIFY(f.start());
+        QVERIFY(f.writeRule(f.second));
+        QTRY_COMPARE(f.current(), f.second);
+        const QString path = ConfigDefaults::rulesFilePath();
+        QSignalSpy told(f.runtime.get(), &EngineRuntime::settingsFileMistake);
+        const auto texts = [&told] {
+            QStringList all;
+            for (const QList<QVariant>& call : std::as_const(told)) {
+                all.append(call.constFirst().toString());
+            }
+            told.clear();
+            return all;
+        };
+        const auto content = [&path] {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+        };
+        QJsonObject root = content();
+        QJsonArray rules = root.value(QStringLiteral("rules")).toArray();
+        QVERIFY(!rules.isEmpty());
+        QJsonObject known = rules.first().toObject();
+        known.insert(QStringLiteral("actions"), QJsonArray());
+        QJsonObject added = known;
+        added.insert(QStringLiteral("id"), QUuid::createUuid().toString());
+        // Its message has the number of the entry in place of a name.
+        added.remove(QStringLiteral("name"));
+        rules.replace(0, known);
+        rules.append(added);
+        root.insert(QStringLiteral("rules"), rules);
+
+        QVERIFY(writeAtomicBytes(path, QJsonDocument(root).toJson()));
+        QTRY_COMPARE(told.count(), 2);
+        const QStringList both = texts();
+        QVERIFY2(both.at(0).startsWith(QStringLiteral("rules.json: "))
+                     && both.at(0).endsWith(QStringLiteral(". Keeping the current value.")),
+                 qPrintable(both.at(0)));
+        QVERIFY2(both.at(1).startsWith(QStringLiteral("rules.json: "))
+                     && both.at(1).endsWith(QStringLiteral(". Leaving it out.")),
+                 qPrintable(both.at(1)));
+        const QString name = known.value(QStringLiteral("name")).toString();
+        QVERIFY(!name.isEmpty());
+        QVERIFY2(both.at(0).contains(QStringLiteral("\"%1\"").arg(name)), qPrintable(both.at(0)));
+        QVERIFY2(both.at(1).contains(QStringLiteral("in rule %1, ").arg(rules.size())), qPrintable(both.at(1)));
+        // The watcher of the rules reads the file too.
+        QTest::qWait(300);
+        QCOMPARE(f.current(), f.second);
+
+        // The runtime leaves both in the file when it saves another rule, and tells nothing.
+        QList<PhosphorRules::Rule> edited = f.runtime->ruleService()->rulesForEdit();
+        edited.append(PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Another"), QStringLiteral("another-screen"), 0, QString(), QStringLiteral("snapping"),
+            f.second, QString(), 80, QString()));
+        QVERIFY(f.runtime->ruleService()->commitRules(edited));
+        QTest::qWait(300);
+        QCOMPARE(texts(), QStringList());
+        // With a new rule before it, the wrong entry has another number.
+        const auto numberOfAdded = [&content, &added] {
+            const QJsonArray entries = content().value(QStringLiteral("rules")).toArray();
+            return std::ranges::find(entries, QJsonValue(added)) - entries.begin();
+        };
+        const auto before = numberOfAdded();
+        edited.removeLast();
+        edited.prepend(PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Third"), QStringLiteral("third-screen"), 0, QString(), QStringLiteral("snapping"), f.second,
+            QString(), 90, QString()));
+        QVERIFY(f.runtime->ruleService()->commitRules(edited));
+        QTest::qWait(300);
+        QCOMPARE(texts(), QStringList());
+        QVERIFY(numberOfAdded() != before);
+        const QJsonArray saved = content().value(QStringLiteral("rules")).toArray();
+        QVERIFY(saved.contains(known));
+        QVERIFY(saved.contains(added));
+        // The user saves the same content again.
+        const auto saveAgain = [&path, &content] {
+            return writeAtomicBytes(path, QJsonDocument(content()).toJson());
+        };
+        QVERIFY(saveAgain());
+        QTRY_COMPARE(told.count(), 2);
+        QString withNewNumber = both.at(1);
+        withNewNumber.replace(QStringLiteral("in rule %1, ").arg(before + 1),
+                              QStringLiteral("in rule %1, ").arg(numberOfAdded() + 1));
+        QCOMPARE(texts(), (QStringList{both.first(), withNewNumber}));
+
+        // A hold also stops the messages that are ready. After it, both come.
+        EngineRuntime* const runtime = f.runtime.get();
+        const auto hold = connect(runtime, &EngineRuntime::settingsFileMistake, runtime, [runtime] {
+            runtime->setFileMessagesHeld(true);
+        });
+        QVERIFY(saveAgain());
+        QTRY_COMPARE(told.count(), 1);
+        QTest::qWait(300);
+        QCOMPARE(texts(), QStringList{both.first()});
+        disconnect(hold);
+        runtime->setFileMessagesHeld(false);
+        QCOMPARE(told.count(), 0);
+        runtime->setFileMessagesHeld(true);
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 0);
+        // A save of the runtime in the hold does not hide them.
+        edited.removeFirst();
+        QVERIFY(runtime->ruleService()->commitRules(edited));
+        QTest::qWait(300);
+        runtime->setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 2);
+        QCOMPARE(texts().first(), both.first());
+
+        // The same when the reload stops during the hold.
+        told.clear();
+        const auto pause = connect(runtime, &EngineRuntime::settingsFileMistake, runtime, [runtime] {
+            runtime->setFileMessagesHeld(true);
+            runtime->setFileReloadEnabled(false);
+        });
+        QVERIFY(saveAgain());
+        QTRY_COMPARE(told.count(), 1);
+        disconnect(pause);
+        told.clear();
+        runtime->setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 2);
+        runtime->setFileReloadEnabled(true);
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 2);
+        told.clear();
+
+        // No message comes after stop().
+        connect(runtime, &EngineRuntime::settingsFileMistake, runtime, [runtime] {
+            runtime->stop();
+        });
+        QVERIFY(saveAgain());
+        QTRY_COMPARE(told.count(), 1);
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 1);
     }
 
     /// At the start there are no settings from before.
@@ -979,6 +1130,123 @@ private Q_SLOTS:
         });
         QTRY_COMPARE(told.count(), 1);
         QVERIFY(told.constFirst().constFirst().toString().endsWith(QStringLiteral(". Using the defaults.")));
+    }
+
+    /// A wrong rule at the start has no version from before.
+    void aWrongRuleAtTheStartIsTold()
+    {
+        IsolatedXdgGuard xdg;
+        const PhosphorRules::Rule good = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Good"), QStringLiteral("a-screen"), 0, QString(), QStringLiteral("snapping"),
+            QUuid::createUuid().toString(), QString(), 80, QString());
+        QJsonObject wrong = good.toJson();
+        wrong.insert(QStringLiteral("id"), QUuid::createUuid().toString());
+        wrong.insert(QStringLiteral("name"), QStringLiteral("Wrong"));
+        wrong.insert(QStringLiteral("actions"), QJsonArray());
+        const QJsonObject root{{QStringLiteral("_version"), PhosphorRules::RuleSet::SchemaVersion},
+                               {QStringLiteral("rules"), QJsonArray{wrong, good.toJson()}}};
+        QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), QJsonDocument(root).toJson()));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        QTRY_COMPARE(told.count(), 1);
+        const QString text = told.constFirst().constFirst().toString();
+        QVERIFY2(text.startsWith(QStringLiteral("rules.json: in the rule \"Wrong\", "))
+                     && text.endsWith(QStringLiteral(". Leaving it out.")),
+                 qPrintable(text));
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 1);
+        const QList<PhosphorRules::Rule> rules = runtime.ruleService()->rulesForEdit();
+        QVERIFY(std::ranges::any_of(rules, [&good](const PhosphorRules::Rule& rule) {
+            return rule.id == good.id;
+        }));
+    }
+
+    /// The runtime takes a correct save during a hold. A mistake after that leaves the values of that save in use.
+    void aMessageAfterAHoldNamesTheValuesInUse()
+    {
+        IsolatedXdgGuard xdg;
+        const auto config = [](int threshold) {
+            const QJsonObject gaps{{ConfigDefaults::adjacentThresholdKey(), threshold}};
+            return QJsonDocument(QJsonObject{{QStringLiteral("Snapping"), QJsonObject{{QStringLiteral("Gaps"), gaps}}}})
+                .toJson();
+        };
+        const auto rules = [](int version) {
+            return QJsonDocument(
+                       QJsonObject{{QStringLiteral("_version"), version}, {QStringLiteral("rules"), QJsonArray()}})
+                .toJson();
+        };
+        const QString configPath = ConfigDefaults::configFilePath();
+        const QString rulesPath = ConfigDefaults::rulesFilePath();
+        QVERIFY(writeAtomicBytes(configPath, config(100000)));
+        QVERIFY(writeAtomicBytes(rulesPath, rules(1)));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        runtime.setFileMessagesHeld(true);
+        const int threshold = runtime.settings()->adjacentThreshold() + 5;
+        QVERIFY(writeAtomicBytes(configPath, config(threshold)));
+        QVERIFY(writeAtomicBytes(rulesPath, rules(PhosphorRules::RuleSet::SchemaVersion)));
+        QTRY_COMPARE(runtime.settings()->adjacentThreshold(), threshold);
+        QTest::qWait(300);
+        QVERIFY(writeAtomicBytes(configPath, config(100000)));
+        QVERIFY(writeAtomicBytes(rulesPath, rules(1)));
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 0);
+        runtime.setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 2);
+        for (const QList<QVariant>& arguments : std::as_const(told)) {
+            const QString text = arguments.constFirst().toString();
+            QVERIFY2(text.contains(QStringLiteral(". Keeping the current ")), qPrintable(text));
+        }
+        QCOMPARE(runtime.settings()->adjacentThreshold(), threshold);
+    }
+
+    /// No message comes during a call of the host, so a host can end the runtime when it gets one.
+    void aMessageCanEndTheRuntime_data()
+    {
+        QTest::addColumn<bool>("isHeldBefore");
+        QTest::addColumn<bool>("isHeldAfter");
+        QTest::newRow("no hold") << false << false;
+        QTest::newRow("a hold before the start") << true << true;
+        QTest::newRow("a hold right after the start") << false << true;
+    }
+
+    void aMessageCanEndTheRuntime()
+    {
+        QFETCH(const bool, isHeldBefore);
+        QFETCH(const bool, isHeldAfter);
+        IsolatedXdgGuard xdg;
+        QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), R"({"_version": 1, "rules": []})"));
+        EngineRuntime runtime(makePlatform({}));
+        QStringList told;
+        connect(&runtime, &EngineRuntime::settingsFileMistake, &runtime, [&runtime, &told](const QString& message) {
+            told.append(message);
+            runtime.stop();
+        });
+        QVERIFY(runtime.init());
+        runtime.setFileMessagesHeld(isHeldBefore);
+        runtime.start();
+        QCOMPARE(told, QStringList());
+        if (isHeldAfter) {
+            runtime.setFileMessagesHeld(true);
+            QTest::qWait(300);
+            QCOMPARE(told, QStringList());
+            runtime.setFileMessagesHeld(false);
+            QCOMPARE(told, QStringList());
+        }
+        QTRY_COMPARE(told.size(), 1);
+        QVERIFY2(told.first().startsWith(QStringLiteral("rules.json: _version must be "))
+                     && told.first().endsWith(QStringLiteral(". Using the defaults.")),
+                 qPrintable(told.first()));
     }
 
     /// While a host holds the reload, no file from outside changes the runtime. Then the runtime reads them all.

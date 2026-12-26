@@ -14,7 +14,7 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 - `Settings`, the store-backed model that the runtime reads and writes. It has a NOTIFY for each key, and announces
   changes on reload, discard and reset.
 - The mistakes in the settings file. A wrong entry keeps the value from before, stays in the file, and gives a message
-  (`configMistakes()`, `EngineRuntime::settingsFileMistake()`).
+  (`configMistakes()`, `EngineRuntime::settingsFileMistake()`). The same signal tells the wrong rules in `rules.json`.
 - The host settings extension. Through it, a host adds its own keys to the same file, names the keys that belong to
   one machine, and labels its token keys.
 - The name of the host's config directory. Every config and data path is composed from it.
@@ -108,8 +108,9 @@ To start the runtime, a host follows these steps:
 6. Call `start()`.
 
 The title of that message is `PhosphorFsLoader::settingsFileMessageTitle()`, so the host links `PhosphorFsLoader`. A
-translated host adds `src/settingsfile.cpp` of that library to the sources of its own catalog. The reasons are in the
-catalog of the runtime.
+translated host adds `src/settingsfile.cpp` of that library to the sources of its own catalog. The reasons for
+`config.json` are in the catalog of the runtime. The reasons for `rules.json` come from `phosphor-rules`, and its README
+lists the files that the host adds for them.
 
 ### Compositor hosts (in-process screens and panels)
 
