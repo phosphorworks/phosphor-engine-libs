@@ -853,6 +853,10 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
             m_service->clearSuspensionFloat(windowId);
         }
     }
+    if (!floating && isMinimized && cause == FloatCause::User) {
+        // The window has its place back, and gives the space away until it is shown.
+        commitMinimizeFloat(windowId, effectiveScreenId);
+    }
     if (recaptureAfterFloatWrite) {
         // Snap-dest unfloat: re-anchor the live placement record after the
         // float write. When unfloatToZone above re-snapped the window this is

@@ -131,6 +131,9 @@ void EngineRuntime::applyScreenDesktopSeed(const QString& screenId, int desktop)
     updateEngineScreens();
     if (m_screenManager) {
         reconcileMembershipsForScreens(m_tilingService, m_screenManager->virtualScreenIdsFor(screenId));
+        if (m_windowTracker) {
+            m_windowTracker->suspendMinimizedInView(m_screenManager->virtualScreenIdsFor(screenId));
+        }
     }
 }
 
