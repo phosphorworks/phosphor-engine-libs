@@ -21,7 +21,7 @@ runs the engine. The program makes the routers, opens their sockets, and knows w
 
 | Type | Role |
 | --- | --- |
-| `Names.h` | The role socket (`roleSocketPath()`), the version of the interface, and the names of the targets, the events, the errors, the capabilities, the window states, the modes, the kinds of layout and the sources of an assignment. |
+| `Names.h` | The role socket (`roleSocketPath()`), the interface version, and the target, event, error, and capability names. It also defines the window states, modes, layout kinds, assignment sources, and strip axes. |
 | `PlacementStatus` | The answer of `placement.status()`: the host, its capabilities, the lock state, and the screens of each engine. |
 | `ScreenInfo`, `ScreenPart` | A monitor, and the parts that the user split it into. |
 | `DesktopInfo`, `ActivityList` | The virtual desktops and the activities. |
@@ -115,7 +115,7 @@ transport.start();
 | `placement.snapAll(screen)`, `placement.resnap(screen)`, `placement.retile(screen)` | Place the windows of a screen. |
 | `placement.toggleTiling(screen)` | Changes between `snapping` and `tiling`, and gives the new `mode`. A screen that scrolls changes to `tiling`. A desktop that is off comes on. `REFUSED` has the `reason` `screen_off` or `activity_off` where the user turned one of the two modes off, `mode_disabled` when the other mode is off for all screens, `mode_rule` when a rule of the user sets the mode, or `no_layout`. `WRITE_FAILED` has `not_saved`. |
 | `placement.setDropProxy(screen, proxy)`, `placement.clearDropProxy(screen)` | Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. `screen` is the ID of a monitor. The proxy ends when its connection closes. |
-| `screens.list()` | One `ScreenInfo` for each monitor, with its parts and device-pixel size (`pixelSize`, `pixelSizeKnown`). |
+| `screens.list()` | One `ScreenInfo` for each monitor, with its parts, device-pixel size (`pixelSize`, `pixelSizeKnown`), and configured strip axis (`stripAxis`). `stripAxis` uses scrolling settings and geometry, without per-desktop or per-activity rules. |
 | `screens.get(screen)` | One `ScreenInfo`, also for a part, which has a `monitor`. An empty `screen` is the screen with the focus. |
 | `screens.setVirtual(screen, parts)` | Splits the monitor and saves it, or removes the split with an empty list. The position of a part in the list is the number in its ID. A part without a `name` gets a default one. The result is the monitor. |
 | `screens.changed(change)` | `revision`, and the IDs of the monitors in `changed` and `removed`. |

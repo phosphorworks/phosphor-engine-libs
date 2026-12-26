@@ -26,7 +26,7 @@ inline constexpr QLatin1StringView SocketRole("phosphor-placement");
 /// The version of the functions and events. A break raises the major number,
 /// and a new function or field raises the minor number.
 inline constexpr int ApiMajor = 1;
-inline constexpr int ApiMinor = 3;
+inline constexpr int ApiMinor = 4;
 
 /// The longest request line of the bridge, with a picture of a window or the list of
 /// all windows in it. IpcPlacementTransport and the host set it.
@@ -119,6 +119,12 @@ inline constexpr QLatin1StringView Scrolling("scrolling");
 /// The user turned the placement off. Only a live state has it, and never an assignment.
 inline constexpr QLatin1StringView Off("off");
 } // namespace Mode
+
+/// The effective strip axis of a screen.
+namespace StripAxis {
+inline constexpr QLatin1StringView Horizontal("horizontal");
+inline constexpr QLatin1StringView Vertical("vertical");
+} // namespace StripAxis
 
 /// The member `kind` of a layout.
 namespace LayoutKind {

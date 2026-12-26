@@ -310,7 +310,7 @@ bool SettingsService::setSetting(const QString& key, const QVariant& value)
         auto getterIt = m_getters.constFind(key);
         if (getterIt != m_getters.constEnd()) {
             const QVariant current = getterIt.value()();
-            if (current.isValid() && current == converted) {
+            if (current.isValid() && current.metaType() == converted.metaType() && current == converted) {
                 // Already current — nothing to do. Return true because the
                 // post-condition ("the setting now equals the supplied value")
                 // holds, which is what D-Bus callers rely on.
