@@ -193,7 +193,10 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
     // Not on an externally canceled drag: KWin is putting the window back
     // where it started, so it never left its monitor (F1041), as the pending
     // arm in endDrag skips dragEndedOnScreen on a cancel.
+    std::optional<QSize> tileSize;
     if (!releaseScreenId.isEmpty() && m_windowTracking && !capturedExternallyCancelled) {
+        tileSize = m_windowTracking->sizeOfLeavingTile(windowId, releaseScreenId);
+        m_windowTracking->forgetSnapFromBeforeTiling(windowId, releaseScreenId);
         auto* snapEngine = m_windowTracking->snapEngine();
         const QString snapScreen = snapEngine ? snapEngine->screenForTrackedWindow(windowId) : QString();
         const QString autotileScreen =
@@ -590,6 +593,12 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
                 qCInfo(lcDbusWindow) << "Drag-out unsnap: no valid pre-tile geometry for" << windowId;
             }
         }
+    }
+
+    // A tile that gets no zone here leaves the layout, so it gets its size from before the tile. On the screen of an
+    // engine, that engine or the compositor gives the size.
+    if (!shouldApplyGeometry && tileSize && !dragInsertEngineFor(releaseScreenId)) {
+        m_windowTracking->restoreDroppedSize(windowId, releaseScreenId, *tileSize);
     }
 
     // Snap Assist: only when we actually SNAPPED to a zone (not when restoring size on unsnap).

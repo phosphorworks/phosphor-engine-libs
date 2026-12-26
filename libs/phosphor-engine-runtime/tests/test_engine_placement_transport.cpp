@@ -12,6 +12,7 @@
 #include <PhosphorEngineRuntime/ScrollingService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
@@ -1128,7 +1129,10 @@ private Q_SLOTS:
         if (zone >= 0) {
             QCOMPARE(outcome.zoneId, ids.at(zone));
         } else if (isFromTiling) {
-            QCOMPARE(outcome.action, PhosphorProtocol::DragOutcome::ApplyFloat);
+            // A click stays on the tiling screen.
+            QCOMPARE(outcome.action,
+                     reported.isNull() ? PhosphorProtocol::DragOutcome::ApplyFloat
+                                       : PhosphorProtocol::DragOutcome::NoOp);
         }
     }
 
@@ -1433,6 +1437,461 @@ private Q_SLOTS:
             QCOMPARE(quick->isFloating, slow->isFloating);
             QCOMPARE(quick->zone, slow->zone);
         }
+    }
+
+    /// A quick drag to another screen ends before a report comes from there. The end is the same as after a slow drag,
+    /// which gives a report there, also where the target tiles nothing.
+    void quickDropEndsAsASlowOne_data()
+    {
+        QTest::addColumn<int>("from"); ///< The mode of the screen where the drag starts
+        QTest::addColumn<QString>("drag"); ///< "trigger": zones and drag insert have one, "reorder": the tiling setting
+        QTest::addColumn<QString>("state"); ///< "zone", "floating", and "old zone" or "old float" from before
+        QTest::addColumn<QString>("target");
+        QTest::addColumn<QString>("before"); ///< What the screen of the start reports
+        const auto rows = [](const QByteArray& name, int from, const char* drag, const char* state) {
+            for (const char* const target : {"tiling off", "snapping off", "no snapping", "no layout", "snapping"}) {
+                if (from == 0 && qstrcmp(target, "no snapping") == 0) {
+                    continue; // A drag cannot start on a snapping screen then.
+                }
+                for (const char* const before : {"report", "nothing", "Escape", "Escape and the key up"}) {
+                    QTest::newRow(QByteArray(name + " to " + target + ", " + before).constData())
+                        << from << QString::fromLatin1(drag) << QString::fromLatin1(state)
+                        << QString::fromLatin1(target) << QString::fromLatin1(before);
+                }
+            }
+        };
+        rows("tiling", 1, "", "");
+        rows("tiling, trigger", 1, "trigger", "");
+        rows("tiling, reorder", 1, "reorder", "");
+        rows("tiling, floating", 1, "", "floating");
+        rows("tiling, old zone", 1, "", "old zone");
+        rows("tiling, floating, old zone", 1, "", "floating, old zone");
+        rows("tiling, old float", 1, "", "old float");
+        rows("tiling, floating, old float", 1, "", "floating, old float");
+        rows("scrolling", 2, "", "");
+        rows("scrolling, trigger", 2, "trigger", "");
+        rows("scrolling, floating", 2, "", "floating");
+        rows("scrolling, old zone", 2, "", "old zone");
+        rows("scrolling, floating, old zone", 2, "", "floating, old zone");
+        rows("scrolling, old float", 2, "", "old float");
+        rows("scrolling, floating, old float", 2, "", "floating, old float");
+        rows("snapping, free", 0, "", "");
+        rows("snapping, free, trigger", 0, "trigger", "");
+        rows("snapping, zone", 0, "", "zone");
+        rows("snapping, zone, trigger", 0, "trigger", "zone");
+    }
+
+    void quickDropEndsAsASlowOne()
+    {
+        QFETCH(const int, from);
+        QFETCH(const QString, drag);
+        QFETCH(const QString, state);
+        QFETCH(const QString, target);
+        QFETCH(const QString, before);
+        const bool hasTrigger = drag == QStringLiteral("trigger");
+        const bool isOldZone = state.contains(QStringLiteral("old zone"));
+        const bool isOldFloat = state.contains(QStringLiteral("old float"));
+        const bool isFloatingAtStart = state.contains(QStringLiteral("floating"));
+
+        struct Result
+        {
+            QStringList order; ///< The tiles that stay on the first screen
+            int action = -1;
+            bool isFloating = false;
+            bool isAnnouncedFloating = false; ///< What a compositor heard last
+            int zone = -1;
+            QSize restoredSize;
+            int sizeRequests = 0;
+            bool isZoneEndTold = false; ///< Both messages: the rules hear one, and a shell the other
+            bool isToldFloating = false; ///< The float state in the message for the shell
+            bool isSizeAfterAnswer = false; ///< The compositor first ends its own state of the tile.
+        };
+        QString problem; ///< In the setup. Qt Test drops the messages of a long run.
+        const auto run = [&](bool isSlow) -> std::optional<Result> {
+            auto fixture = createHeadlessRuntime();
+            if (!fixture.runtime->init()) {
+                return std::nullopt;
+            }
+            fixture.runtime->start();
+            const auto stopGuard = qScopeGuard([&fixture]() {
+                fixture.runtime->stop();
+            });
+            EnginePlacementTransport transport(fixture.runtime.get());
+            bool isOk = true;
+            bool isAnswered = false;
+            const auto call = [&](const QString& iface, const QString& method, const QVariantList& args) {
+                TransportReply reply;
+                transport.callAsync(this, iface, method, args, [&](const TransportReply& r) {
+                    reply = r;
+                });
+                QCoreApplication::processEvents();
+                if (!reply.ok) {
+                    problem = method + u' ' + reply.errorName;
+                    isOk = false;
+                }
+                return reply;
+            };
+            using Mode = PhosphorZones::AssignmentEntry::Mode;
+            using Reason = PhosphorProtocol::DragBypassReason;
+            const QString start = QStringLiteral("Acme:DisplayA:1001");
+            const QString other = QStringLiteral("Acme:DisplayB:2002");
+            const bool isEscape = before.startsWith(QStringLiteral("Escape"));
+            const auto modifier = isEscape ? PhosphorEngineRuntime::DragModifier::Shift
+                                           : PhosphorEngineRuntime::DragModifier::AlwaysActive;
+            QVariantList triggers;
+            if (hasTrigger) {
+                triggers.append(
+                    QVariantMap{{QStringLiteral("modifier"), int(modifier)}, {QStringLiteral("mouseButton"), 0}});
+            }
+            auto* const settings = fixture.runtime->settings();
+            settings->setDragActivationTriggers(triggers);
+            settings->setAutotileDragInsertTriggers(triggers);
+            settings->setScrollingDragInsertTriggers(triggers);
+            settings->setAutotileDragBehavior(drag == QStringLiteral("reorder")
+                                                  ? PhosphorTiles::AutotileDragBehavior::Reorder
+                                                  : PhosphorTiles::AutotileDragBehavior::Float);
+            auto* const layouts = fixture.runtime->layoutService();
+            const QString layout = layouts->createLayout(QStringLiteral("SameEnd"), QStringLiteral("columns"));
+            // The layout of the first run is still there in the second one.
+            settings->setDefaultLayoutId(layout);
+            const QString algorithm = QStringLiteral("master-stack");
+            const auto assignStart = [&](int mode) {
+                layouts->setAssignmentEntry(start, 1, QString(), mode, mode == 0 ? layout : QString(),
+                                            mode == 1 ? algorithm : QString());
+            };
+            assignStart(isOldZone || isOldFloat ? 0 : from);
+            Reason reason = Reason::None;
+            if (target == QStringLiteral("tiling off")) {
+                layouts->setAssignmentEntry(other, 1, QString(), 1, QString(), algorithm);
+                // The engine snaps there, because the mode of the screen cannot run.
+                settings->setDisabledMonitors(Mode::Autotile, {other});
+            } else if (target == QStringLiteral("no layout")) {
+                settings->setSuppressDefaultLayoutAssignment(true);
+                reason = Reason::LayoutSuppressed;
+            } else {
+                layouts->setAssignmentEntry(other, 1, QString(), 0, layout, QString());
+                if (target == QStringLiteral("snapping off")) {
+                    settings->setDisabledMonitors(Mode::Snapping, {other});
+                    reason = Reason::ContextDisabled;
+                }
+            }
+            layouts->applyAssignmentChanges();
+            QCoreApplication::processEvents();
+
+            const QString prefix =
+                QStringLiteral("win-same-%1-").arg(QUuid::createUuid().toString(QUuid::Id128).left(8));
+            const QString window = prefix + QStringLiteral("w");
+            const QJsonArray zones = QJsonDocument::fromJson(layouts->getLayout(layout).toUtf8())
+                                         .object()
+                                         .value(QStringLiteral("zones"))
+                                         .toArray();
+            const auto zoneOf = [&]() {
+                const QString id =
+                    call(QString(Interface::WindowTracking), QStringLiteral("getZoneForWindow"), {window})
+                        .argAt<QString>(0);
+                for (int i = 0; i < zones.size(); ++i) {
+                    if (zones.at(i).toObject().value(QStringLiteral("id")).toString() == id) {
+                        return i;
+                    }
+                }
+                return -1;
+            };
+            Result result;
+            connect(fixture.runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::windowFloatingChanged,
+                    this, [&result, window](const QString& id, bool isFloating) {
+                        // A window with metadata has the name of its app before the ID.
+                        if (id.endsWith(window)) {
+                            result.isAnnouncedFloating = isFloating;
+                        }
+                    });
+            const QSize ownSize(640, 480);
+            const auto storeOwnSize = [&]() {
+                (void)call(QString(Interface::WindowTracking), QStringLiteral("setWindowMetadata"),
+                           {window, QStringLiteral("app"), QStringLiteral("app"), QStringLiteral("App"), QString(), 0,
+                            1, QString(), 0, QVariantMap()});
+                fixture.runtime->windowTracker()->service()->recordFreeGeometry(window, start,
+                                                                                QRect(QPoint(300, 300), ownSize), true);
+            };
+            const auto snapToFirstZone = [&]() {
+                (void)call(QString(Interface::Snap), QStringLiteral("windowSnapped"),
+                           {window, zones.at(0).toObject().value(QStringLiteral("id")).toString(), start});
+            };
+            if (from != 0) {
+                storeOwnSize();
+                if (isOldZone || isOldFloat) {
+                    if (isOldZone) {
+                        snapToFirstZone();
+                    } else {
+                        (void)call(QString(Interface::WindowTracking), QStringLiteral("setWindowFloatingForScreen"),
+                                   {window, start, true});
+                    }
+                    assignStart(from);
+                    layouts->applyAssignmentChanges();
+                    QCoreApplication::processEvents();
+                }
+                for (const QString& name : {QStringLiteral("a"), QStringLiteral("w"), QStringLiteral("b")}) {
+                    (void)call(QString(Interface::Tiling), QStringLiteral("windowOpened"),
+                               {QString(prefix + name), start, 0, 0});
+                }
+                if (isFloatingAtStart) {
+                    (void)call(QString(Interface::WindowTracking), QStringLiteral("setWindowFloatingForScreen"),
+                               {window, start, true});
+                    if (!result.isAnnouncedFloating) {
+                        problem = QStringLiteral("the window does not float before the drag");
+                        return std::nullopt;
+                    }
+                }
+            } else if (state == QStringLiteral("zone")) {
+                storeOwnSize();
+                snapToFirstZone();
+                if (zoneOf() != 0) {
+                    problem = QStringLiteral("the window has no zone before the drag");
+                    return std::nullopt;
+                }
+            }
+            if (target == QStringLiteral("no snapping")) {
+                // Without snapping, a tiling mode can take the screen, so these are off there.
+                settings->setDisabledMonitors(Mode::Autotile, {other});
+                settings->setDisabledMonitors(Mode::Scrolling, {other});
+                settings->setSnappingEnabled(false);
+                reason = Reason::SnappingDisabled;
+                QCoreApplication::processEvents();
+            }
+            if (isOldZone && zoneOf() != 0) {
+                problem = QStringLiteral("the window has no zone from before the tiling");
+                return std::nullopt;
+            }
+            if (isOldFloat
+                && !PhosphorEngineRuntime::WindowTrackingInternal::snapHoldsOffScreen(
+                    fixture.runtime->windowTracker()->snapEngine(), window, other)) {
+                problem = QStringLiteral("snapping has no float from before the tiling");
+                return std::nullopt;
+            }
+            const auto order = [&] {
+                QStringList ids;
+                const auto append = [&](const QJsonArray& tiles) {
+                    for (const QJsonValue& value : tiles) {
+                        const QJsonObject tile = value.toObject();
+                        if (!tile.value(QStringLiteral("floating")).toBool()) {
+                            ids.append(tile.value(QStringLiteral("windowId")).toString().section(prefix, -1));
+                        }
+                    }
+                };
+                if (from == 1) {
+                    append(QJsonDocument::fromJson(
+                               call(QString(Interface::Tiling), QStringLiteral("currentTilesJson"), {start})
+                                   .argAt<QString>(0)
+                                   .toUtf8())
+                               .array());
+                } else if (from == 2) {
+                    const QJsonArray columns =
+                        QJsonDocument::fromJson(fixture.runtime->scrollingService()->stripModelJson(start).toUtf8())
+                            .object()
+                            .value(QStringLiteral("columns"))
+                            .toArray();
+                    for (const QJsonValue& column : columns) {
+                        append(column.toObject().value(QStringLiteral("tiles")).toArray());
+                    }
+                }
+                ids.sort();
+                return ids;
+            };
+            const int count = from == 0 ? 0 : isFloatingAtStart ? 2 : 3;
+            if (order().size() != count) {
+                problem = QStringLiteral("the tiles before the drag: ") + order().join(u' ');
+                return std::nullopt;
+            }
+
+            const int button = int(Qt::LeftButton);
+            const int shift = int(Qt::ShiftModifier);
+            const auto dragCall = [&](const QString& method, const QVariantList& args) {
+                return call(QString(Interface::WindowDrag), method, args);
+            };
+            // The setup gives the target the wanted reason.
+            const QString probe = prefix + QStringLiteral("probe");
+            const auto policy = dragCall(QStringLiteral("beginDrag"), {probe, 2700, 100, 300, 300, other, button})
+                                    .argAt<PhosphorProtocol::DragPolicy>(0);
+            (void)dragCall(QStringLiteral("endDrag"), {probe, 2800, 200, 0, 0, true});
+            if (policy.bypassReason != reason) {
+                problem = QStringLiteral("the reason of the target: %1").arg(int(policy.bypassReason));
+                return std::nullopt;
+            }
+
+            const auto report = [&](int x, int y, int keys) {
+                (void)dragCall(QStringLiteral("updateDragCursor"), {window, x, y, keys, button});
+            };
+            (void)dragCall(QStringLiteral("beginDrag"), {window, 400, 400, 900, 700, start, button});
+            int keys = 0;
+            if (before == QStringLiteral("report")) {
+                report(1200, 700, 0);
+            } else if (isEscape) {
+                report(1200, 700, shift);
+                (void)dragCall(QStringLiteral("cancelSnap"), {});
+                keys = before == QStringLiteral("Escape") ? shift : 0;
+                report(1200, 700, keys);
+            }
+            if (isSlow) {
+                report(2800, 450, keys);
+            }
+            connect(fixture.runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested,
+                    this,
+                    [&result, &isAnswered, window, other](const QString& id, int, int, int width, int height,
+                                                          const QString&, const QString& on, bool sizeOnly) {
+                        if (id.endsWith(window) && sizeOnly && on == other) {
+                            ++result.sizeRequests;
+                            result.isSizeAfterAnswer = isAnswered;
+                            result.restoredSize = QSize(width, height);
+                        }
+                    });
+            bool isZoneGone = false;
+            connect(fixture.runtime->windowTracker()->service(),
+                    &PhosphorPlacement::WindowTrackingService::windowZoneChanged, this,
+                    [&isZoneGone, window](const QString& id, const QString& zone) {
+                        isZoneGone = isZoneGone || (id.endsWith(window) && zone.isEmpty());
+                    });
+            connect(fixture.runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::windowStateChanged, this,
+                    [&](const QString& id, const PhosphorProtocol::WindowStateEntry& entry) {
+                        if (id.endsWith(window) && entry.zoneId.isEmpty() && entry.screenId == other) {
+                            result.isZoneEndTold = isZoneGone;
+                            result.isToldFloating = entry.isFloating;
+                        }
+                    });
+            // A server for another process sends the answer when this returns.
+            const PhosphorProtocol::DragOutcome outcome =
+                fixture.runtime->dragResolver()->endDrag(window, 2800, 450, 0, 0, false);
+            isAnswered = true;
+            QCoreApplication::processEvents();
+            // The compositor does these.
+            if (outcome.action == PhosphorProtocol::DragOutcome::ApplyFloat) {
+                (void)call(QString(Interface::WindowTracking), QStringLiteral("setWindowFloatingForScreen"),
+                           {window, other, true});
+            } else if (outcome.action == PhosphorProtocol::DragOutcome::ApplySnap) {
+                (void)call(QString(Interface::Snap), QStringLiteral("windowSnapped"), {window, outcome.zoneId, other});
+            } else if (outcome.action == PhosphorProtocol::DragOutcome::RestoreSize) {
+                result.restoredSize = QSize(outcome.width, outcome.height);
+            }
+            QCoreApplication::processEvents();
+            result.order = order();
+            result.action = int(outcome.action);
+            result.isFloating =
+                call(QString(Interface::WindowTracking), QStringLiteral("isWindowFloating"), {window}).argAt<bool>(0);
+            result.zone = zoneOf();
+            return isOk ? std::optional(result) : std::nullopt;
+        };
+
+        const auto quick = run(false);
+        const auto slow = run(true);
+        QVERIFY2(quick, qPrintable(problem));
+        QVERIFY2(slow, qPrintable(problem));
+        QCOMPARE(quick->action, slow->action);
+        QCOMPARE(quick->order, slow->order);
+        QCOMPARE(quick->isFloating, slow->isFloating);
+        QCOMPARE(quick->isAnnouncedFloating, slow->isAnnouncedFloating);
+        QCOMPARE(quick->zone, slow->zone);
+        QCOMPARE(quick->restoredSize, slow->restoredSize);
+        QVERIFY(quick->sizeRequests <= 1);
+        QVERIFY(slow->sizeRequests <= 1);
+        const bool isZone = quick->action == int(PhosphorProtocol::DragOutcome::ApplySnap);
+        QVERIFY(isZone || quick->zone == -1);
+        if (isOldZone && !isZone) {
+            QVERIFY(quick->isZoneEndTold && slow->isZoneEndTold);
+            QCOMPARE(quick->isToldFloating, quick->isFloating);
+            QCOMPARE(slow->isToldFloating, slow->isFloating);
+        }
+        if (state == QStringLiteral("zone") && !isZone) {
+            QCOMPARE(quick->restoredSize, QSize(640, 480));
+        }
+        if (target == QStringLiteral("snapping")) {
+            QCOMPARE(isZone, hasTrigger && !before.startsWith(QStringLiteral("Escape")));
+            QCOMPARE(quick->zone, isZone ? 0 : -1);
+        }
+        if (from != 0) {
+            // The window leaves its screen. On the other one, only a window that floated goes on floating, where the
+            // zones run.
+            QCOMPARE(quick->order, QStringList({QStringLiteral("a"), QStringLiteral("b")}));
+            const bool isSnapping = target == QStringLiteral("snapping") || target == QStringLiteral("tiling off");
+            QCOMPARE(quick->isFloating, isFloatingAtStart && isSnapping);
+            QCOMPARE(quick->isAnnouncedFloating, quick->isFloating);
+            // A tile without a zone gets its own size again. A window that floats has it already.
+            QCOMPARE(quick->restoredSize, isZone || isFloatingAtStart ? QSize() : QSize(640, 480));
+            QCOMPARE(quick->isSizeAfterAnswer, !isZone && !isFloatingAtStart);
+            QCOMPARE(slow->isSizeAfterAnswer, quick->isSizeAfterAnswer);
+        }
+    }
+
+    /// The messages of a drop that wait for its return do not come for a window that closed before.
+    void noMessageOfADropAfterTheClose_data()
+    {
+        QTest::addColumn<bool>("closes");
+        QTest::newRow("the window stays") << false;
+        QTest::newRow("the window closes") << true;
+    }
+
+    void noMessageOfADropAfterTheClose()
+    {
+        QFETCH(const bool, closes);
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        const QString start = QStringLiteral("Acme:DisplayA:1001");
+        const QString other = QStringLiteral("Acme:DisplayB:2002");
+        const QString window = QStringLiteral("win-closes-") + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        EnginePlacementTransport transport(fixture.runtime.get());
+        const auto call = [&](const QString& iface, const QString& method, const QVariantList& args) {
+            bool isOk = false;
+            transport.callAsync(this, iface, method, args, [&isOk](const TransportReply& reply) {
+                isOk = reply.ok;
+            });
+            QCoreApplication::processEvents();
+            return isOk;
+        };
+        fixture.runtime->settings()->setDragActivationTriggers({});
+        auto* const layouts = fixture.runtime->layoutService();
+        const QString layout = layouts->createLayout(QStringLiteral("Closes"), QStringLiteral("columns"));
+        layouts->setAssignmentEntry(start, 1, QString(), 0, layout, QString());
+        layouts->setAssignmentEntry(other, 1, QString(), 0, layout, QString());
+        layouts->applyAssignmentChanges();
+        const QString zone = QJsonDocument::fromJson(layouts->getLayout(layout).toUtf8())
+                                 .object()
+                                 .value(QStringLiteral("zones"))
+                                 .toArray()
+                                 .at(0)
+                                 .toObject()
+                                 .value(QStringLiteral("id"))
+                                 .toString();
+        QVERIFY(call(QString(Interface::WindowTracking), QStringLiteral("setWindowMetadata"),
+                     {window, QStringLiteral("app"), QStringLiteral("app"), QStringLiteral("App"), QString(), 0, 1,
+                      QString(), 0, QVariantMap()}));
+        auto* const tracker = fixture.runtime->windowTracker();
+        tracker->service()->recordFreeGeometry(window, start, QRect(300, 300, 640, 480), true);
+        QVERIFY(call(QString(Interface::Snap), QStringLiteral("windowSnapped"), {window, zone, start}));
+        layouts->setAssignmentEntry(start, 1, QString(), 1, QString(), QStringLiteral("master-stack"));
+        layouts->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+        QVERIFY(call(QString(Interface::Tiling), QStringLiteral("windowOpened"), {window, start, 0, 0}));
+        QVERIFY(call(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                     {window, 400, 400, 900, 700, start, int(Qt::LeftButton)}));
+
+        (void)fixture.runtime->dragResolver()->endDrag(window, 2800, 450, 0, 0, false);
+        if (closes) {
+            tracker->windowClosed(window, other);
+        }
+        int sizes = 0;
+        int states = 0;
+        connect(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested, this,
+                [&sizes, window](const QString& id) {
+                    sizes += id.endsWith(window) ? 1 : 0;
+                });
+        connect(tracker, &PhosphorEngineRuntime::WindowTracker::windowStateChanged, this,
+                [&states, window](const QString& id, const PhosphorProtocol::WindowStateEntry& entry) {
+                    states += id.endsWith(window) && entry.changeType == QLatin1String("screen_changed") ? 1 : 0;
+                });
+        QCoreApplication::processEvents();
+        QCOMPARE(sizes, closes ? 0 : 1);
+        QCOMPARE(states, closes ? 0 : 1);
     }
 
     void dropProxyAcrossSnappingTilingScrollingAndShiftTab()

@@ -367,6 +367,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   Where the settings insert a dragged window, it gets the slot at the release. Before, it floated when the drag ended
   before a report came from that screen. A window that the settings do not insert floats. Before, it could be tiled when
   the drag showed the zones of a snapping screen.
+- `phosphor-engine-runtime`: a quick drag also ends as a slow one on a screen that does not tile. The answer to a tile
+  that gets no zone there is `NoOp`, where a quick drag got `ApplyFloat` before. On a screen where nothing places
+  windows, the engine of the old screen lets the window go at the drop.
+- `phosphor-engine-runtime`: a tile that is dropped on a screen that does not tile, and gets no zone there, gets its
+  size from before the tile. The engine asks for it with `applyGeometryRequested()` after the drop returns.
+- `phosphor-engine-runtime`: a window on a tiling screen forgets its zone or float from before the tiling when the user
+  drops it on another screen. Before, the drop treated it as a window of the snapping mode, and could end a float. The
+  end of the zone is announced with `windowZoneChanged()`, and then with `windowStateChanged()` (`screen_changed`).
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.
