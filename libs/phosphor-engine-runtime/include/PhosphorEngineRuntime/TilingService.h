@@ -42,9 +42,8 @@ class WindowTracker;
  * @brief The shared tiling-family transport: the service behind
  *        org.phosphor_works.Placement.Tiling
  *
- * Bound to D-Bus by TilingAdaptor (dbus/tilingadaptor.h), which also admits
- * the compositor-only reports. "The adaptor" in the comments below is this
- * service, which held the D-Bus surface itself until the split.
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls. The transport layer admits compositor-only reports.
  *
  * The engine-NEUTRAL wire surface shared by every tiling-family placement
  * engine (autotile, scrolling): the effect keeps ONE engine-managed screen
@@ -448,8 +447,8 @@ public Q_SLOTS:
      * startup/restart and mode toggle-on to avoid per-window D-Bus
      * round-trips.
      *
-     * Compositor-only (TilingAdaptor runs DbusHelpers::admitCompositorReport, #1155): any bus
-     * caller but the registered bridge is answered with AccessDenied. The
+     * Compositor-only. The transport layer admits only the registered
+     * compositor bridge and rejects every other caller with AccessDenied. The
      * bridge is trusted on size: batch size is deliberately unbounded on the
      * panel-ready path (the deferral queue's kMaxPendingOpens is a depth
      * valve that processes on overflow, never a drop cap), and the numeric

@@ -26,9 +26,8 @@ class ISettings;
  * @brief Overlay control: the service behind org.phosphor_works.Placement.Overlay
  *
  * PhosphorZones::Zone overlay visibility, highlighting and Snap Assist.
- * Bound to D-Bus by OverlayAdaptor (dbus/overlayadaptor.h), which also
- * carries the KWin effect's thumbnail ingest and the compositor peer check
- * that guards it.
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls. The transport layer guards compositor-only calls.
  *
  * Note: PhosphorZones::Zone detection and window tracking are handled by separate services
  * (ZoneQueryService and WindowTracker).
@@ -62,8 +61,8 @@ public Q_SLOTS:
     int getMinimumZoneSizePx();
     int getMinimumZoneDisplaySizePx();
 
-    // Snap Assist overlay (window picker after snapping). Compositor-only on
-    // the bus: OverlayAdaptor admits only the registered bridge (#1155).
+    // Snap Assist overlay (window picker after snapping). Compositor-only.
+    // The transport layer admits only the registered compositor bridge.
     bool showSnapAssist(const QString& screenId, const PhosphorProtocol::EmptyZoneList& emptyZones,
                         const PhosphorProtocol::SnapAssistCandidateList& candidates);
     void hideSnapAssist();

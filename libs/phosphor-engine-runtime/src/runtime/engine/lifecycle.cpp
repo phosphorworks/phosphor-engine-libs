@@ -50,7 +50,6 @@
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorContext/ContextResolver.h>
-#include <PhosphorScreens/DBusScreenAdaptor.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>

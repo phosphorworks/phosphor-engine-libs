@@ -55,11 +55,10 @@ bool isSnapReadyOrWarn(PhosphorPlacement::WindowTrackingService* service, const 
 }
 } // namespace
 
-// The snap-restore slots answer a window's open and commit the snap they
-// answer (applySnapResult), spending the window's placement record on the
-// way, so they are the compositor's to call: only the registered bridge may
-// (SnapAdaptor runs DbusHelpers::admitCompositorReport, #1155). Any other caller is answered
-// with AccessDenied and nothing runs.
+// The snap-restore slots answer a window open and commit the resulting snap
+// through applySnapResult, consuming the placement record. The transport
+// layer admits only the registered compositor bridge and rejects every
+// other caller with AccessDenied.
 
 void SnapService::snapToLastZone(const QString& busId, const QString& windowScreenId, bool sticky, int& snapX,
                                  int& snapY, int& snapWidth, int& snapHeight, bool& shouldSnap)

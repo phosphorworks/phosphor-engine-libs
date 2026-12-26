@@ -128,7 +128,7 @@ were split out of phosphor-libs, with their history, in November 2026.
 
 ## Where things are
 
-[README.md](README.md#libraries) lists all 15 libraries under `libs/` and links each library's own `README.md`.
+[README.md](README.md#libraries) lists all 14 libraries under `libs/` and links each library's own `README.md`.
 Subproject, pin and firewall CMake details live in `.claude/rules/cmake.md`.
 
 | Area | Path |

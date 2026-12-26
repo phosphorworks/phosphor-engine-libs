@@ -36,9 +36,9 @@ namespace PhosphorEngineRuntime {
  * - PhosphorZones::Zone lookup with proper error handling
  * - Screen ID and geometry resolution
  *
- * Nothing here touches a transport; the bus-context helpers are DbusHelpers
- * (dbus/dbushelpers.h). The helpers use template logging categories so each
- * caller logs under its own category while sharing the validation logic.
+ * Nothing here touches a transport. The helpers use template logging
+ * categories so each caller logs under its own category while sharing the
+ * validation logic.
  */
 namespace Lookups {
 

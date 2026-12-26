@@ -14,12 +14,10 @@
 namespace PhosphorEngineRuntime {
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Snap confirmations from the compositor: only the registered bridge may make
-// them (SnapAdaptor runs DbusHelpers::admitCompositorReport, #1155), and each is checked by
-// validBusSnapTarget (busgate.cpp), then committed through the engine, which
-// owns the orchestration (clear floating and the auto-snapped flag, assign,
-// last-used tracking, the state-change signal). They confirm placements already
-// applied, so no policy gate.
+// Snap confirmations from the compositor. The transport layer admits only
+// the registered compositor bridge. validBusSnapTarget (busgate.cpp) checks
+// each confirmation, and the engine commits the state change. They confirm
+// placements already applied, so no policy gate runs.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 void SnapService::windowSnapped(const QString& busId, const QString& zoneId, const QString& screenId)

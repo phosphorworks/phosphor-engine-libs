@@ -30,7 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   version of the interface is 3. `placement.toggleTiling` turns a desktop on that is off. Its error now has
   the `reason` `screen_off`, `activity_off`, `mode_rule` or `not_saved` for these cases, and `mode_disabled` only when
   the other mode is off for all screens. ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
-- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `chooseMode()` gives one desktop the mode that the user picks
+- `phosphor-engine-runtime`: `chooseMode()` gives one desktop the mode that the user picks
   in a shell, and turns the placement on there. It removes the entries of this desktop from the "off" lists of all
   modes. An entry for the whole screen or the activity stays, and the result then names it (`screen_off` or
   `activity_off`). It is `mode_off` for a mode that is off for all screens, and `mode_rule` when a rule of the user with
@@ -162,7 +162,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   answers true, and a renumber then leaves the window rules as they are. It is false by default.
 - `phosphor-placement`: `WindowTrackingService::resizeFreeGeometry` gives each free geometry on a window's record a new
   size and keeps its top-left corner.
-- `phosphor-engine-runtime`, `phosphor-placement-dbus`: the compositor-only Snap verb `windowResizedItselfInZone`. The
+- `phosphor-engine-runtime`: the compositor-only Snap verb `windowResizedItselfInZone`. The
   compositor reports the size that the client of a window in a zone gave itself, and that size becomes the free size
   of the window.
 - `phosphor-scroll-engine`: `ScrollEngine::columnCount` gives the number of columns that take a place on the strip of a
@@ -178,7 +178,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   linked group.
 - `phosphor-engine-runtime`: `getScreenStates` gives `activeScrollingTemplateId`, the template that the strip of each
   screen runs, with the default template in force when the screen names none.
-- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `DmabufThumbnailResult`, the answer to a dma-buf thumbnail:
+- `phosphor-engine-runtime`: `DmabufThumbnailResult`, the answer to a dma-buf thumbnail:
   `Accepted`, `Refused` or `NotReady`. The overlay service answers `NotReady` while
   `ISurfacePresentationHost::thumbnailImportReady` is false, which is when the host does not know yet whether it can
   import. That function is true by default. The Overlay verb `setWindowThumbnailDmabuf` gives `NotReady` as a second
@@ -221,16 +221,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   assignment, so a shell showed the wrong mode. `getScreenStates` gives that one as `assignedMode`.
 - `phosphor-placement-ipc`: the `mode` of `assignments.states()` is `off` (`Mode::Off`) in that case, and
   `ScreenStateInfo::assignedMode` is the mode of the assignment.
-- **Breaking.** `phosphor-placement-dbus`: `OverlayAdaptor::isKwinWaylandWrapper()` is now
-  `PhosphorPlacementIpc::isKwinWaylandWrapper()`, and `OverlayAdaptor::Compositor` is
-  `PhosphorPlacementIpc::CompositorProcess`, with a 64-bit `pid`. The library links `phosphor-placement-ipc`, which
-  tells the process of the compositor.
-  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
-- `phosphor-placement-dbus`: the wrapper of KWin is still known when an update replaced its program.
-  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
-- `phosphor-placement-dbus`: `LayoutAdaptor::deleteLayout()` returns whether the layout is deleted. A host with an
-  interface file adds `<arg name="deleted" type="b" direction="out"/>` to the method.
-  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: `compositorAt()` still recognizes the KWin wrapper when an update replaces its
+  program. ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - The build needs CMake 3.24 or later. Before, it needed 3.23. The tests build `phosphor-design`, which asks for it.
 - `phosphor-engine-runtime`: the zones in a preview of an algorithm keep their IDs from one
   `LayoutService::getLayout()` to the next.
@@ -740,6 +732,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking.** `phosphor-placement-dbus`: remove the library (`PlacementDBusHost`, the `org.phosphor_works.Placement`
+  D-Bus adaptors, `DbusHelpers`, and `DBusVariantUtils`). Hosts expose the placement engine through
+  `phosphor-placement-ipc`. ([workspace#209](https://github.com/phosphorworks/workspace/issues/209))
 - `phosphor-engine-runtime`: `Lookups::getZoneFromActiveLayout()`, for which `findZoneInAnyLayout()` is the replacement,
   and `Lookups::getActiveLayoutOrWarn()`. Call `activeLayout()` of the registry for it.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))

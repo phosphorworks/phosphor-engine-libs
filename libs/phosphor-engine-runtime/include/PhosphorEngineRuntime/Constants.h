@@ -250,11 +250,8 @@ namespace JsonKeys {
 // editor and the settings app.  It does not cover the whole reply — the
 // connector name and the geometry sub-keys come from ZoneJsonKeys.
 //
-// Only the fields with a caller are kept. Dropping the unread ones is safe
-// because the producer does not consume these: PhosphorScreens deliberately
-// keeps its own private copy of the key strings
-// (libs/phosphor-screens/src/dbusscreenadaptor.cpp) so the library stays
-// self-contained.
+// This namespace keeps only fields with a caller. Dropping unread fields is
+// safe because the screen-info producer keeps its own copy of the key strings.
 inline constexpr QLatin1String ScreenId{"screenId"};
 inline constexpr QLatin1String Geometry{"geometry"};
 inline constexpr QLatin1String Manufacturer{"manufacturer"};

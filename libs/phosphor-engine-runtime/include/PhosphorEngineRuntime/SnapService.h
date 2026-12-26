@@ -37,8 +37,8 @@ class ISettings;
  * @brief Snap-mode window placement: the service behind
  *        org.phosphor_works.Placement.Snap
  *
- * Bound to D-Bus by SnapAdaptor (dbus/snapadaptor.h), which also admits the
- * compositor-only members.
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls. The transport layer admits compositor-only members.
  *
  * Owns the snap-specific D-Bus surface: commit/uncommit, snap-restore
  * (placement rule / emptyZone / lastZone / resolveWindowRestore),
@@ -157,10 +157,9 @@ public Q_SLOTS:
 
     // The confirmations, recordSnapIntent, the snap-restore slots,
     // calculateSnapAllWindows, windowUnsnappedForFloat and
-    // windowResizedItselfInZone are compositor-only
-    // (SnapAdaptor runs DbusHelpers::admitCompositorReport, #1155): any bus
-    // caller but the registered bridge is answered with AccessDenied and
-    // nothing runs.
+    // windowResizedItselfInZone are compositor-only. The transport layer
+    // admits only the registered compositor bridge and rejects every other
+    // caller with AccessDenied.
     //
     // Every slot that takes a window id resolves it through busWindowId first,
     // so a bare instance id names the same window as its composite id.
