@@ -176,6 +176,7 @@ struct HiddenWorld
         config.outerGap = 0;
         config.maxWindows = maxWindows;
         config.respectMinimumSize = true;
+        config.smartGaps = false;
         engine.setAlgorithm(config.algorithmId);
         *engine.config() = config;
         engine.setHiddenLeftOutProvider([this]() {
@@ -630,8 +631,8 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         world.hidden.clear();
         QRect atLastSignal;
-        connect(&world.engine, &AutotileEngine::placementChanged, &world.engine, [&]() {
-            atLastSignal = world.engine.lastManagedRect(kThird);
+        connect(&world.engine, &AutotileEngine::placementChanged, this, [&atLastSignal, &engine = world.engine]() {
+            atLastSignal = engine.lastManagedRect(kThird);
         });
         world.engine.windowClosed(kWindow);
         QCoreApplication::processEvents();
@@ -643,8 +644,8 @@ private Q_SLOTS:
     void hostThatAsksAtEachSignal()
     {
         HiddenWorld world;
-        connect(&world.engine, &AutotileEngine::placementChanged, &world.engine, [&]() {
-            world.engine.queueHiddenLayout(kScreen, 2);
+        connect(&world.engine, &AutotileEngine::placementChanged, this, [&engine = world.engine]() {
+            engine.queueHiddenLayout(kScreen, 2);
         });
         world.engine.windowClosed(kWindow);
         QTest::qWait(50);
