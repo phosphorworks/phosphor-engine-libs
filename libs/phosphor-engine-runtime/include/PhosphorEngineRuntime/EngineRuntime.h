@@ -265,6 +265,8 @@ public:
     void reloadChangedFiles();
     /// Override the config.json watcher debounce interval in tests.
     void setConfigWatchDebounceForTest(int ms);
+    /// Whether the zone geometry of each layout is computed. A test waits for this and not for a time.
+    [[nodiscard]] bool isLayoutComputeIdle() const;
     /// The compositor bridge (re)registered: any drag state held from the
     /// previous bridge is stale, and the session-idle state is pushed again,
     /// since a new bridge starts from its own defaults.

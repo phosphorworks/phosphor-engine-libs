@@ -39,6 +39,8 @@ public:
     bool requestRecalculate(Layout* layout, const QString& screenId, const QRectF& screenGeometry,
                             qreal screenScale = 0.0);
     uint64_t currentGeneration(const QString& screenId) const;
+    /// Whether each request has its result. A test waits for this and not for a time.
+    bool isIdle() const;
 
     /// Recalculate @p layout in place, on the calling (GUI) thread. Refuses an
     /// invalid @p screenGeometry, as requestRecalculate does: an empty rect

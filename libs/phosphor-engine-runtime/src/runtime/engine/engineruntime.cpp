@@ -388,6 +388,11 @@ void EngineRuntime::prepareForSleep(bool goingToSleep)
     }
 }
 
+bool EngineRuntime::isLayoutComputeIdle() const
+{
+    return !m_layoutComputeService || m_layoutComputeService->isIdle();
+}
+
 void EngineRuntime::setConfigWatchDebounceForTest(int ms)
 {
     if (m_configWatcher) {

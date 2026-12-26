@@ -120,6 +120,11 @@ bool LayoutComputeService::requestRecalculate(Layout* layout, const QString& scr
     return true;
 }
 
+bool LayoutComputeService::isIdle() const
+{
+    return m_inFlight.isEmpty();
+}
+
 uint64_t LayoutComputeService::currentGeneration(const QString& screenId) const
 {
     return m_screenGeneration.value(screenId);
