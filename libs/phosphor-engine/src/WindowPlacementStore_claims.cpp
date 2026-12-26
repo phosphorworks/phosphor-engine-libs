@@ -122,6 +122,26 @@ void WindowPlacementStore::releaseOpenClaim(const QString& windowId)
     removeClaimDense(static_cast<std::size_t>(claimDense));
 }
 
+void WindowPlacementStore::moveOpenClaim(const QString& windowId, const QString& closedWindowId)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    // The own record of a window is final (claimForOpenImpl()).
+    for (uint32_t own = findFirstMatchingSlot(QStringView(windowId)); own != InvalidSlot;
+         own = m_nextSameKeySlot[own]) {
+        if ((m_flags[static_cast<std::size_t>(m_slotToDense[own])] & FlagHasEngines) != 0) {
+            return;
+        }
+    }
+    const uint32_t slot = closedWindowId.isEmpty() ? InvalidSlot : findFirstMatchingSlot(QStringView(closedWindowId));
+    if (slot == InvalidSlot || (m_flags[static_cast<std::size_t>(m_slotToDense[slot])] & FlagHasRestorable) == 0) {
+        releaseOpenClaim(windowId);
+        return;
+    }
+    setOpenClaim(Detail::extractInstanceView(QStringView(windowId)).toString(), slot);
+}
+
 int WindowPlacementStore::releaseOpenClaimsExcept(const QSet<QString>& aliveInstanceIds)
 {
     int released = 0;

@@ -176,6 +176,51 @@ private Q_SLOTS:
         QVERIFY(!store.contains(QStringLiteral("bare-token"), QString()));
     }
 
+    /// A window that takes the place of a closed one takes its record too, also
+    /// from another window that waits to open.
+    void moveOpenClaim_freesTheOtherRecord()
+    {
+        const QString app = QStringLiteral("org.example.term");
+        const QString screen = QStringLiteral("DP-1");
+        const QString engine = QStringLiteral("scrolling");
+        const QString first = QStringLiteral("org.example.term|open1");
+        const QString second = QStringLiteral("org.example.term|open2");
+        for (const bool isSecondWaiting : {false, true}) {
+            WindowPlacementStore store;
+            const WindowPlacement tile = makeSnapped(app, QStringLiteral("u-tile"), screen, QStringLiteral("z1"));
+            const WindowPlacement floating =
+                makeFloating(app, QStringLiteral("u-float"), screen, engine, QRect(10, 10, 500, 400));
+            store.record(tile);
+            store.record(floating);
+            const auto claimed = store.claimForOpen(first, app);
+            QVERIFY(claimed);
+            QCOMPARE(claimed->windowId, floating.windowId);
+            if (isSecondWaiting) {
+                QCOMPARE(store.claimForOpen(second, app)->windowId, tile.windowId);
+            }
+            store.moveOpenClaim(first, tile.windowId);
+            QCOMPARE(store.claimForOpen(first, app)->windowId, tile.windowId);
+            const auto reopened = store.takeForReopen(engine, second, app, screen);
+            QVERIFY(reopened);
+            QCOMPARE(reopened->windowId, second);
+        }
+        // No record to move to: the claim goes, and the float is free again.
+        WindowPlacementStore store;
+        store.record(makeFloating(app, QStringLiteral("u-float"), screen, engine, QRect(10, 10, 500, 400)));
+        QVERIFY(store.claimForOpen(first, app));
+        store.moveOpenClaim(first, QStringLiteral("org.example.term|unknown"));
+        QVERIFY(store.takeForReopen(engine, second, app, screen));
+        // A window with a record of its own does not float at the place of the closed one.
+        WindowPlacementStore live;
+        live.record(makeFloating(app, QStringLiteral("u-float"), screen, engine, QRect(10, 10, 500, 400)));
+        live.record(makeSnapped(app, QStringLiteral("open1"), screen, QStringLiteral("z1")));
+        QCOMPARE(live.claimForOpen(first, app)->windowId, first);
+        live.moveOpenClaim(first, QStringLiteral("org.example.term|u-float"));
+        QCOMPARE(live.claimForOpen(first, app)->windowId, first);
+        QVERIFY(!live.takeForReopen(engine, first, app, screen));
+        QCOMPARE(live.peekExact(first)->slotFor(QStringLiteral("snap")).zoneIds, QStringList{QStringLiteral("z1")});
+    }
+
     void takeTakeForReopenClaimsAndCollapse()
     {
         WindowPlacementStore store;

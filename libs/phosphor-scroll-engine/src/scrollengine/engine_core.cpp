@@ -855,6 +855,11 @@ bool ScrollEngine::restoreFromStripStash(ScrollState* state, const PhosphorEngin
         if (stash[colIdx].heightOwnerId == claimedCandidate) {
             stash[colIdx].heightOwnerId = windowId;
         }
+        // The open claimed the newest record of the app, which can be the float
+        // of another window. That window still has to open and needs it.
+        if (m_windowTracker) {
+            m_windowTracker->placementStore().moveOpenClaim(windowId, claimedCandidate);
+        }
     };
     // Captured BEFORE the insert, for the view re-assert below: whether the
     // stashed focus has already been claimed (so the restore has landed once
