@@ -445,6 +445,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.
+- `phosphor-snap-engine`: a window that goes to a hidden activity takes its zone along at once. Before, the zone waited in
+  memory until the activity was shown, so a restart lost it. A place in a hidden activity also goes along when the window
+  goes to another desktop. A desktop where the window had no place gets none from another desktop.
+- `phosphor-engine`: a window whose last place was in a removed activity has no zone and no float after a restart.
+  Before, it got the zone of the removed activity in another one.
+- `phosphor-engine-runtime`: a window does not get the zone of a removed desktop that tiled. Before, a restart could give
+  the window this zone on the desktop that took the number.
+- `phosphor-engine-runtime`, `phosphor-workspaces`: the activity of the last session counts until the activity service
+  names one (`ActivityManager::setLastKnownActivity()`). An empty report of the service changes nothing. Before, a zone
+  that the user left in that time came back, a save lost the zones of the other activities, and a float of one activity
+  could count in another one.
 - `phosphor-engine-runtime`: the key for the next mode goes past a mode that is off for the screen or the activity only.
   When no other mode is left, it shows for example "Tiling is off for this screen". Before, it saved that mode, and the
   mode started later, when the user turned it on again. It also shows a text when each other mode is off in the
