@@ -455,8 +455,7 @@ private Q_SLOTS:
         others.record(record);
         QCOMPARE(others.forgetUserFloatsOfOtherActivities({atWork.activity}), 1);
         QCOMPARE(slotOf(others).zonesByDesktop.value(2), workZone);
-        // The last place of a closed window goes, and the zones by desktop stay for the app's next window. An open
-        // window loses them too.
+        // A closed window keeps its last place, which no activity shows. An open window loses it.
         WindowPlacementStore open;
         open.setLiveInstanceProbe([](const QString&) {
             return true;
@@ -464,14 +463,27 @@ private Q_SLOTS:
         open.record(record);
         QCOMPARE(open.forgetUserFloatsOfOtherActivities({QStringLiteral("play")}), 1);
         QVERIFY(slotOf(open).zonesByDesktop.isEmpty());
-        QCOMPARE(others.forgetUserFloatsOfOtherActivities({QStringLiteral("play")}), 1);
-        QVERIFY(slotOf(others).placeByContext.isEmpty());
+        QCOMPARE(others.forgetUserFloatsOfOtherActivities({QStringLiteral("play")}), 0);
+        QCOMPARE(slotOf(others).placeByContext.keys(), QList{atWork});
         QCOMPARE(slotOf(others).zonesByDesktop.value(2), workZone);
         QVERIFY(others.record(record));
         QVERIFY(others.forgetUserFloats(record.windowId, snap, [](const DesktopContext& context) {
             return context.desktop == 2;
         }));
         QVERIFY(slotOf(others).zonesByDesktop.isEmpty());
+
+        // A place where no engine can capture the window. The zones of an old file become places first.
+        WindowPlacement old = record;
+        old.engines[snap].placeByContext.clear();
+        old.activity = atHome.activity;
+        WindowPlacementStore written;
+        written.record(old);
+        const PhosphorEngine::DesktopPlace place{false, workZone};
+        QVERIFY(!written.recordPlace(record.windowId, snap, QStringLiteral("DP-2"), atWork, place));
+        QVERIFY(written.recordPlace(record.windowId, snap, record.screenId, atWork, place));
+        QVERIFY(!written.recordPlace(record.windowId, snap, record.screenId, atWork, place));
+        QCOMPARE(slotOf(written).zonesIn(atHome), homeZone);
+        QCOMPARE(slotOf(written).zonesIn(atWork), workZone);
 
         // The zones of a screen stay behind when the record goes to another one.
         record.moveToScreen(QStringLiteral("DP-2"));

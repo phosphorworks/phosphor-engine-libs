@@ -1228,6 +1228,37 @@ bool WindowPlacementStore::forgetDesktopZones(const QString& windowId, const QSt
     return changed;
 }
 
+bool WindowPlacementStore::recordPlace(const QString& windowId, const QString& engineId, const QString& screenId,
+                                       const DesktopContext& context, const DesktopPlace& place)
+{
+    bool changed = false;
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        WindowPlacement& p = m_records[dense];
+        const auto slotIt = p.engines.find(engineId);
+        if (p.screenId != screenId || slotIt == p.engines.end()) {
+            continue;
+        }
+        // An older program told no activity. Its zones are places of the activity of the record.
+        if (slotIt->placeByContext.isEmpty()) {
+            for (auto it = slotIt->zonesByDesktop.cbegin(); it != slotIt->zonesByDesktop.cend(); ++it) {
+                slotIt->placeByContext.insert({it.key(), p.activity}, {false, it.value()});
+            }
+        }
+        if (const auto held = slotIt->placeByContext.constFind(context);
+            held != slotIt->placeByContext.cend() && *held == place) {
+            continue;
+        }
+        slotIt->placeByContext.insert(context, place);
+        p.sequence = ++m_sequence;
+        m_sequences[dense] = p.sequence;
+        refreshDerivedFlags(dense);
+        changed = true;
+    }
+    return changed;
+}
+
 bool WindowPlacementStore::forgetUserFloats(const QString& windowId, const QString& engineId,
                                             const std::function<bool(const DesktopContext&)>& pred)
 {
@@ -1264,14 +1295,14 @@ int WindowPlacementStore::forgetUserFloatsOfOtherActivities(const QStringList& a
             };
             if (!isLiveInstance(m_windowIds[dense])
                 && std::all_of(slot.placeByContext.keyBegin(), slot.placeByContext.keyEnd(), isGone)) {
-                // The window is closed. The zones by desktop stay for the app's
-                // next window, as they do in a record of an older program.
-                removed |= !slot.placeByContext.isEmpty();
-                slot.keepChoiceOfPlaces({m_records[dense].virtualDesktop, m_records[dense].activity});
-                slot.placeByContext.clear();
-            } else if (dropPlaces(m_records[dense], slot, [&isGone](const auto& entry) {
-                           return isGone(entry.key());
-                       })) {
+                // The window is closed, or the host starts and does not know it
+                // yet. Without its places, a restore would give it the zone in
+                // each activity.
+                continue;
+            }
+            if (dropPlaces(m_records[dense], slot, [&isGone](const auto& entry) {
+                    return isGone(entry.key());
+                })) {
                 removed = true;
                 // Without places, a restore reads the state for each activity.
                 if (slot.placeByContext.isEmpty()) {
