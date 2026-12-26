@@ -1035,6 +1035,14 @@ void EngineRuntime::showOsdForScreens(const QStringList& screenIds, const QStrin
             // other resolution site (the open-coded form fell back to the
             // global current desktop while the helper reports 0/unknown).
             const int desktop = currentDesktopForScreen(screenId);
+            // The mode of this desktop is off for all screens. This goes first,
+            // because the probe below is about the snapping that then runs.
+            using Mode = PhosphorZones::AssignmentEntry::Mode;
+            const Mode assigned = m_layoutManager->modeForScreen(screenId, desktop, activity);
+            if (assigned != Mode::Snapping && currentModeFor(screenId) != assigned && !modeEnabled(assigned)) {
+                showModeOffOsd(screenId, assigned);
+                continue;
+            }
             // Route the disabled-context probe through the resolver so this
             // OSD pass uses the same single snapshot façade as every other
             // call site — the prior hand-stitched (modeFor → settings →
