@@ -89,10 +89,6 @@ void SnapEngine::commitSnapImpl(const QString& windowId, const QStringList& zone
     const QString& primaryZoneId = zoneIds.first();
 
     const QString canonical = canonicalWindowId(windowId);
-    // A commit places the window, so a carry waiting for an activity is over.
-    if (m_pendingCarries) {
-        m_pendingCarries->byWindow.remove(canonical);
-    }
     // Pinned (>= 1) is kept as-is: RouteToDesktop placements pin their
     // destination desktop and resnap batch entries pin each window's recorded
     // desktop, so a cross-desktop batch never re-stamps an off-desktop window.

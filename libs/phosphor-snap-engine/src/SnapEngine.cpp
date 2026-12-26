@@ -320,7 +320,6 @@ void SnapEngine::forgetWindow(const QString& windowId)
     }
     m_states.removeWindow(canonical);
     if (m_pendingCarries) {
-        m_pendingCarries->byWindow.remove(canonical);
         m_pendingCarries->owedFloatBacks.remove(canonical);
         m_pendingCarries->ownWorkspaceHolds.remove(canonical);
         m_pendingCarries->untold.remove(canonical);
@@ -475,11 +474,6 @@ QSet<int> SnapEngine::desktopsWithActiveState() const
         }
     }
     if (m_pendingCarries) {
-        for (const PendingActivityCarry& carry : std::as_const(m_pendingCarries->byWindow)) {
-            for (auto it = carry.zonesByDesktop.cbegin(); it != carry.zonesByDesktop.cend(); ++it) {
-                out.insert(it.key());
-            }
-        }
         for (const OwedFloatBack& owed : std::as_const(m_pendingCarries->owedFloatBacks)) {
             out.insert(owed.key.desktop);
         }
@@ -596,17 +590,8 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
         return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, physicalScreenId);
     });
     cancelPendingOverflowMovesForRemovedScreen(physicalScreenId);
-    // A carry waiting for an activity on this output has nowhere to land, nor
-    // has a float-back owed to one of its desktops.
+    // A float-back owed to a desktop of this output has nowhere to land.
     if (m_pendingCarries) {
-        auto& carries = m_pendingCarries->byWindow;
-        for (auto it = carries.begin(); it != carries.end();) {
-            if (PhosphorIdentity::VirtualScreenId::samePhysical(it->screenId, physicalScreenId)) {
-                it = carries.erase(it);
-            } else {
-                ++it;
-            }
-        }
         auto& owed = m_pendingCarries->owedFloatBacks;
         for (auto it = owed.begin(); it != owed.end();) {
             if (PhosphorIdentity::VirtualScreenId::samePhysical(it->key.screenId, physicalScreenId)) {

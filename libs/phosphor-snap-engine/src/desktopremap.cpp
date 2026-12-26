@@ -72,11 +72,6 @@ void SnapEngine::renumberDesktopsAfterRemoval(int removedDesktop)
         }
     }
     if (m_pendingCarries) {
-        for (const PendingActivityCarry& carry : std::as_const(m_pendingCarries->byWindow)) {
-            for (auto it = carry.zonesByDesktop.cbegin(); it != carry.zonesByDesktop.cend(); ++it) {
-                highest = std::max(highest, it.key());
-            }
-        }
         for (const OwedFloatBack& owed : std::as_const(m_pendingCarries->owedFloatBacks)) {
             highest = std::max(highest, owed.key.desktop);
         }
@@ -190,20 +185,9 @@ void SnapEngine::applyDesktopRemap(const DesktopRemap& remap)
             outIt = outIt->isEmpty() ? m_evacueePark->byOutput.erase(outIt) : std::next(outIt);
         }
     }
-    // So does a carry waiting for an activity: its zones are per desktop of
-    // the activity it left. Rebuilt into a fresh map so a moving entry cannot
-    // land on one not yet visited. A float-back owed to a desktop follows it,
-    // and one owed to a removed desktop goes.
+    // A float-back owed to a desktop follows it, and one owed to a removed
+    // desktop goes.
     if (m_pendingCarries) {
-        for (PendingActivityCarry& carry : m_pendingCarries->byWindow) {
-            QHash<int, QStringList> remapped;
-            for (auto it = carry.zonesByDesktop.cbegin(); it != carry.zonesByDesktop.cend(); ++it) {
-                if (const int to = remap.map(it.key()); to > 0) {
-                    remapped.insert(to, it.value());
-                }
-            }
-            carry.zonesByDesktop = std::move(remapped);
-        }
         for (auto it = m_pendingCarries->owedFloatBacks.begin(); it != m_pendingCarries->owedFloatBacks.end();) {
             it->key.desktop = remap.map(it->key.desktop);
             it = it->key.desktop == 0 ? m_pendingCarries->owedFloatBacks.erase(it) : std::next(it);

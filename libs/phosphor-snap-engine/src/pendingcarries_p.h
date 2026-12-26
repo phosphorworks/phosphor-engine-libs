@@ -15,17 +15,6 @@
 
 namespace PhosphorSnapEngine {
 
-/// A snap waiting for the activity it was moved to (F550): the zones the
-/// window held on each desktop of the activity it left, put into the matching
-/// zones of the destination's layout the first time its desktop shows there.
-struct PendingActivityCarry
-{
-    QString screenId;
-    QHash<int, QStringList> zonesByDesktop;
-    QString fromActivity;
-    QString toActivity;
-};
-
 /// A float a snapped window kept on a desktop out of view when it moved there
 /// (F780). No apply goes now: the client is suspended there and drops the
 /// grow. Its frame still stands on the zone it left, so the float-back is
@@ -56,7 +45,6 @@ using OwnWorkspaceHolds = QHash<QString, OwnWorkspaceZoneHold>;
 /// (ownWorkspaceHoldJson).
 struct SnapPendingCarries
 {
-    QHash<QString, PendingActivityCarry> byWindow;
     QHash<QString, OwedFloatBack> owedFloatBacks;
     OwnWorkspaceHolds ownWorkspaceHolds;
     /// The windows that got a place back from the record while it did not show.

@@ -88,7 +88,7 @@ void SnapEngine::pruneStatesForDesktop(int removedDesktop)
     });
     m_context.pruneDesktop(removedDesktop);
     cancelPendingOverflowMovesForDesktop(removedDesktop);
-    // A parked context, a waiting carry's zones and an owed float-back on the
+    // A parked context and an owed float-back on the
     // desktop have nowhere left to land. The renumber drops them too, but the
     // prune of a shrunk desktop count runs without one (F1020).
     if (m_evacueePark) {
@@ -97,11 +97,6 @@ void SnapEngine::pruneStatesForDesktop(int removedDesktop)
         });
     }
     if (m_pendingCarries) {
-        auto& carries = m_pendingCarries->byWindow;
-        for (auto it = carries.begin(); it != carries.end();) {
-            it->zonesByDesktop.remove(removedDesktop);
-            it = it->zonesByDesktop.isEmpty() ? carries.erase(it) : std::next(it);
-        }
         auto& owed = m_pendingCarries->owedFloatBacks;
         for (auto it = owed.begin(); it != owed.end();) {
             it = it->key.desktop == removedDesktop ? owed.erase(it) : std::next(it);
@@ -159,20 +154,9 @@ void SnapEngine::pruneStatesForActivities(const QStringList& validActivities)
     m_states.removeWindowsIf([&](const QString&, const PhosphorEngine::PlacementStateKey& key) {
         return matches(key);
     });
-    // A carry waiting for an activity that is gone, or leaving one, has
-    // nowhere to land, nor has a float-back owed there or a context parked
-    // there (F1020, F1024).
+    // A float-back owed in an activity that is gone, or a context parked
+    // there, has nowhere to land (F1020, F1024).
     if (m_pendingCarries) {
-        auto& carries = m_pendingCarries->byWindow;
-        for (auto it = carries.begin(); it != carries.end();) {
-            const bool gone = (!it->toActivity.isEmpty() && !valid.contains(it->toActivity))
-                || (!it->fromActivity.isEmpty() && !valid.contains(it->fromActivity));
-            if (gone) {
-                it = carries.erase(it);
-            } else {
-                ++it;
-            }
-        }
         auto& owed = m_pendingCarries->owedFloatBacks;
         for (auto it = owed.begin(); it != owed.end();) {
             it = matches(it->key) ? owed.erase(it) : std::next(it);
