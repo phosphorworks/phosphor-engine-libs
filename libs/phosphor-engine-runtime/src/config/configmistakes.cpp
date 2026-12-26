@@ -205,7 +205,7 @@ QString reasonFor(const PhosphorConfig::KeyDef& def, const QString& name, bool i
     case QMetaType::Double:
         return RuntimeI18n::tr("%1 must be a number").arg(name);
     case QMetaType::QString:
-        return RuntimeI18n::tr("%1 must be a text").arg(name);
+        return RuntimeI18n::tr("%1 must be text").arg(name);
     case QMetaType::QVariantList:
         return RuntimeI18n::tr("%1 must be a list").arg(name);
     default:

@@ -6,11 +6,14 @@
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 
 #include <QFileInfo>
+#include <QPointer>
+#include <QTimer>
 
 #include <algorithm>
 
 namespace PhosphorEngineRuntime {
 
+using PhosphorFsLoader::SettingsFallback;
 using PhosphorFsLoader::settingsFileMessage;
 using PhosphorFsLoader::SettingsFileMistake;
 using PhosphorFsLoader::SettingsFileWatcher;
@@ -21,18 +24,39 @@ SettingsFileNotice::SettingsFileNotice(const QString& path, Checks checks, QObje
     , m_checks(std::move(checks))
 {
     connect(&m_watcher, &SettingsFileWatcher::settingsRead, this, [this](const QJsonObject& content) {
-        const QStringList reasons = m_checks.mistakes ? m_checks.mistakes(content) : QStringList();
+        const QList<Mistake> mistakes = m_checks.mistakes ? m_checks.mistakes(content) : QList<Mistake>();
         const bool isOwn = m_checks.takeOwnWrite && m_checks.takeOwnWrite(content);
+        const QList<Mistake> known = std::exchange(m_known, mistakes);
         // The program can have corrected some of them.
-        const bool isKnown = isOwn && std::ranges::all_of(reasons, [this](const QString& reason) {
-                                 return m_known.contains(reason);
-                             });
-        m_known = reasons;
-        tell(isKnown ? QString() : settingsFileMessage(m_watcher.path(), reasons, m_fallback));
+        if (isOwn && std::ranges::all_of(mistakes, [&known](const Mistake& mistake) {
+                return std::ranges::any_of(known, [&mistake](const Mistake& other) {
+                    return mistake.isSame(other);
+                });
+            })) {
+            tell({});
+            return;
+        }
+        const auto message = [this, &mistakes](Mistake::Remedy remedy, SettingsFallback fallback) {
+            QStringList reasons;
+            for (const Mistake& mistake : mistakes) {
+                if (mistake.remedy == remedy) {
+                    reasons.append(mistake.reason);
+                }
+            }
+            return settingsFileMessage(m_watcher.path(), reasons, fallback);
+        };
+        const auto refusal = std::ranges::find(mistakes, Mistake::Remedy::RefuseFile, &Mistake::remedy);
+        if (refusal != mistakes.end()) {
+            tell({settingsFileMessage(m_watcher.path(), SettingsFileMistake{.reason = refusal->reason}, m_fallback)});
+            return;
+        }
+        tell({message(Mistake::Remedy::LastValue, m_fallback),
+              message(Mistake::Remedy::LastVersion, SettingsFallback::Current),
+              message(Mistake::Remedy::LeaveOut, SettingsFallback::LeftOut)});
     });
     connect(&m_watcher, &SettingsFileWatcher::mistakeFound, this, [this](const SettingsFileMistake& mistake) {
         m_known.clear();
-        tell(settingsFileMessage(m_watcher.path(), mistake, m_fallback));
+        tell({settingsFileMessage(m_watcher.path(), mistake, m_fallback)});
     });
     // The user removed it, which means the defaults.
     connect(&m_watcher, &SettingsFileWatcher::fileRemoved, this, [this] {
@@ -59,7 +83,23 @@ void SettingsFileNotice::start()
 void SettingsFileNotice::setHeld(bool held)
 {
     m_isHeld = held;
+    if (held && !m_pending.isEmpty()) {
+        // The end of the hold reads the file again, as if nobody told these mistakes.
+        m_pending.clear();
+        m_known.clear();
+        m_fallback = m_pendingFallback;
+        // Also when the program stops following its files during the hold.
+        m_isChecking = true;
+        updateHold();
+        m_watcher.recheck();
+        return;
+    }
     updateHold();
+}
+
+void SettingsFileNotice::setHasCurrentValues()
+{
+    m_fallback = SettingsFallback::Current;
 }
 
 void SettingsFileNotice::setFollowing(bool follows)
@@ -89,13 +129,30 @@ void SettingsFileNotice::updateHold()
     m_watcher.setHeld(m_isHeld || !(m_isFollowing || m_isChecking));
 }
 
-void SettingsFileNotice::tell(const QString& message)
+void SettingsFileNotice::tell(const QStringList& messages)
 {
-    m_fallback = PhosphorFsLoader::SettingsFallback::Current;
+    const SettingsFallback fallback = std::exchange(m_fallback, SettingsFallback::Current);
     if (std::exchange(m_isChecking, false)) {
         updateHold();
     }
-    if (!message.isEmpty()) {
+    const bool isWaiting = !m_pending.isEmpty();
+    for (const QString& message : messages) {
+        if (!message.isEmpty()) {
+            m_pending.append(message);
+        }
+    }
+    if (!isWaiting && !m_pending.isEmpty()) {
+        m_pendingFallback = fallback;
+        QTimer::singleShot(0, this, &SettingsFileNotice::sendPending);
+    }
+}
+
+void SettingsFileNotice::sendPending()
+{
+    // A slot can start a hold or delete this object.
+    const QPointer<SettingsFileNotice> guard(this);
+    while (guard && !m_pending.isEmpty()) {
+        const QString message = m_pending.takeFirst();
         qCWarning(lcConfig) << m_watcher.path() << message;
         Q_EMIT mistakeFound(message);
     }

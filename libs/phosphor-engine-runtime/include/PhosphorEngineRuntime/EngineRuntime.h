@@ -455,9 +455,12 @@ public:
     void onCheatsheetDismissed();
 
 Q_SIGNALS:
-    /// The user saved config.json with a mistake or a rules.json that cannot be read, or start() found one. @p message
-    /// is ready to show, below the title PhosphorFsLoader::settingsFileMessageTitle(). It comes one time for each
-    /// faulty save. A save of another program that leaves the mistake in the file is one.
+    /// The user saved config.json or rules.json with a mistake, or start() found one. @p message is ready to show,
+    /// below the title PhosphorFsLoader::settingsFileMessageTitle(). It comes one time for each faulty save. Only a
+    /// save of rules.json can give two: one for the rules that keep their version from before, and one for the rules
+    /// that do not count. A save of another program that leaves the mistake in the file is one too.
+    /// When a hold starts between the two, both come after the hold.
+    /// It never comes during a call of the runtime, during a hold or after stop(). A slot can call stop().
     void settingsFileMistake(const QString& message);
     /// Emitted by stop() once the shortcut grabs and the dynamic workspaces are
     /// released and before any service is detached or reset. The host withdraws
@@ -1628,6 +1631,8 @@ private:
     std::unique_ptr<SettingsFileNotice> m_configNotice;
     std::unique_ptr<SettingsFileNotice> m_rulesNotice;
     void forEachFileNotice(const std::function<void(SettingsFileNotice&)>& change);
+    /// Reads rules.json again.
+    void loadRules();
     bool m_pendingConfigReload = false;
     bool m_releaseAfterRename = false; ///< setFileReloadEnabled(true) came during a rename
     bool m_readAfterRename = false; ///< reloadChangedFiles() came during a rename
