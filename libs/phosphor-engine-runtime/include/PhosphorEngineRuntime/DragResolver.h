@@ -240,11 +240,12 @@ public Q_SLOTS:
      *     uncanceled drop on its own screen to notifyDragOutUnsnap
      *   - engine-owned screen bypass → NoOp when a drag-insert preview on the
      *     release screen commits, else ApplyFloat at the release cursor
-     *   - any bypass whose last report was on another screen, and the release
-     *     gives a zone on a snapping screen → ApplySnap
+     *   - a release on another screen than the last report acts as one more
+     *     report first, so the bypass of the release screen decides
      *   - snapping_disabled / context_disabled / layout_suppressed bypass →
      *     NoOp, or NotifyDragOutUnsnap for a snapped window dropped on another
-     *     screen
+     *     screen. A tile that leaves its screen gets NoOp, and its size from
+     *     before the tile follows on applyGeometryRequested
      *   - snap path → delegates to legacy dragStopped and packages its
      *     out-params into the outcome (ApplySnap / RestoreSize / NoOp), with
      *     snap assist requested when asked; the empty zones follow on
@@ -745,7 +746,7 @@ private:
     /// The zone at the position of the release. The last report before it can be missing or from another place.
     void aimAtRelease(int x, int y);
     /// A release on another screen than the one of the last report acts as one more report, with the keys of the last
-    /// one. The policy of a screen without an engine applies only when the release gives a zone.
+    /// one. So a quick drag ends as a slow one, which gave that report.
     /// Returns true for an active drag from a snapping screen that gets no slot on the screen of an engine. The window
     /// is not a tile of another screen.
     bool aimAcrossScreens(const QString& windowId, int x, int y, int modifiers, int mouseButtons);

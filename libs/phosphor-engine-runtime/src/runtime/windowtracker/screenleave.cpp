@@ -28,6 +28,8 @@
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
+#include <QTimer>
+
 namespace PhosphorEngineRuntime {
 
 namespace WindowTrackingInternal {
@@ -373,6 +375,81 @@ std::optional<QSize> WindowTracker::preSnapSizeOn(const QString& windowId, const
         size = size.boundedTo(available.size());
     }
     return size;
+}
+
+std::optional<QSize> WindowTracker::sizeOfLeavingTile(const QString& windowId, const QString& screenId) const
+{
+    if (!m_service || screenId.isEmpty() || m_service->isWindowFloating(windowId)) {
+        return std::nullopt;
+    }
+    for (const PhosphorEngine::PlacementEngineBase* engine : {m_autotileEngine.data(), m_scrollEngine.data()}) {
+        const QString held = engine ? engine->heldScreenForWindow(windowId) : QString();
+        if (!held.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(held, screenId)) {
+            return preSnapSizeOn(windowId, screenId);
+        }
+    }
+    return std::nullopt;
+}
+
+void WindowTracker::forgetSnapFromBeforeTiling(const QString& windowId, const QString& releaseScreenId)
+{
+    PhosphorSnapEngine::SnapEngine* const snap = snapEngine();
+    if (!m_service || !snap || releaseScreenId.isEmpty()) {
+        return;
+    }
+    const auto holdsElsewhere = [&](const PhosphorEngine::PlacementEngineBase* engine) {
+        const QString held = engine ? engine->heldScreenForWindow(windowId) : QString();
+        return !held.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(held, releaseScreenId);
+    };
+    if (!holdsElsewhere(m_autotileEngine.data()) && !holdsElsewhere(m_scrollEngine.data())) {
+        return;
+    }
+    if (!WindowTrackingInternal::snapHoldsOffScreen(snap, windowId, releaseScreenId)) {
+        return;
+    }
+    const bool hadZone = !WindowTrackingInternal::snapZoneScreen(snap, windowId, releaseScreenId).isEmpty();
+    if (hadZone && !m_service->zoneForWindow(windowId).isEmpty()) {
+        // This tells of the end of the zone. The release below is silent.
+        m_service->unassignWindow(windowId);
+    }
+    snap->releaseWindowOffScreen(windowId, releaseScreenId);
+    // The record has the zone too, and a restore would read it from there.
+    m_service->releaseEngineSlot(windowId, PhosphorEngine::WindowPlacement::snapEngineId());
+    if (!hadZone) {
+        return;
+    }
+    // After the drop, which decides whether the window goes on floating. The window can close before that.
+    QTimer::singleShot(0, this, [this, windowId, releaseScreenId, wasOpen = isRegistryTracked(windowId)]() {
+        if (wasOpen && !isRegistryTracked(windowId)) {
+            return;
+        }
+        if (m_service && getZoneForWindow(windowId).isEmpty()) {
+            Q_EMIT windowStateChanged(windowId,
+                                      PhosphorProtocol::WindowStateEntry{
+                                          windowId, QString(), releaseScreenId, m_service->isWindowFloating(windowId),
+                                          QStringLiteral("screen_changed"), QStringList{}, false});
+        }
+    });
+}
+
+void WindowTracker::restoreDroppedSize(const QString& windowId, const QString& screenId, const QSize& size)
+{
+    if (!m_service || size.isEmpty()) {
+        return;
+    }
+    // The window is free there now, so the size is used up on this screen.
+    m_service->clearFreeGeometry(windowId, screenId);
+    // After the return of the drop, which is the answer to a compositor in another process. It first ends its own state
+    // of the tile, and a request before that can stop it, or be dropped by it. The window can close before that too.
+    QTimer::singleShot(0, this, [this, windowId, screenId, size, wasOpen = isRegistryTracked(windowId)]() {
+        if (wasOpen && !isRegistryTracked(windowId)) {
+            return;
+        }
+        if (m_service && !m_service->isWindowEngineTiled(windowId) && getZoneForWindow(windowId).isEmpty()) {
+            Q_EMIT applyGeometryRequested(windowId, 0, 0, size.width(), size.height(), QString(), screenId, true,
+                                          static_cast<int>(PhosphorProtocol::PlacementPurpose::UserVerb));
+        }
+    });
 }
 
 bool WindowTracker::dragEndedOnScreen(const QString& windowId, const QString& releaseScreenId, bool floatIfSnapped)

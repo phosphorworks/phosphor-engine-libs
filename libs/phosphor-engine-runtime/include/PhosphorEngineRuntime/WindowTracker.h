@@ -900,6 +900,15 @@ public:
     /// Every drag-out path reads it, the activated drop and the pending and
     /// tiling-screen drops alike, so one drag lands one size.
     std::optional<QSize> preSnapSizeOn(const QString& windowId, const QString& screenId) const;
+    /// The same size for a tile that is dropped on @p screenId and leaves the tiling or scrolling engine of another
+    /// screen. Without a value for a window that is no such tile in view. Read it before the engine lets the tile go.
+    std::optional<QSize> sizeOfLeavingTile(const QString& windowId, const QString& screenId) const;
+    /// Forgets the zone or the float that a window of a tiling or scrolling engine had in snapping, before its screen
+    /// got that mode. For a drop on @p releaseScreenId, another screen: the window then leaves its screen as one that
+    /// snapping never had. The end of a zone is announced, and the new state of the window after the drop returns.
+    void forgetSnapFromBeforeTiling(const QString& windowId, const QString& releaseScreenId);
+    /// Gives a dropped window @p size at the place of the drop, after the drop returns.
+    void restoreDroppedSize(const QString& windowId, const QString& screenId, const QSize& size);
 
     /// Internal: the QRect itself, without the D-Bus ZoneGeometryRect wrapper, for daemon-internal callers.
     QRect zoneGeometryRect(const QString& zoneId, const QString& screenId);

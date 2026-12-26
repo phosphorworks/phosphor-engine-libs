@@ -984,11 +984,30 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // Read here, not from the drag start: a dead drag never ran the
         // snap path's setup that records it.
         {
+            const QString releaseScreenId = resolveScreenAt(QPointF(cursorX, cursorY)).screenId;
+            // Before dragEndedOnScreen(), because that can release the tile.
+            const std::optional<QSize> tileSize =
+                m_windowTracking ? m_windowTracking->sizeOfLeavingTile(windowId, releaseScreenId) : std::nullopt;
+            if (m_windowTracking) {
+                m_windowTracking->forgetSnapFromBeforeTiling(windowId, releaseScreenId);
+            }
             const bool wasSnapped = m_windowTracking && !m_windowTracking->getZoneForWindow(windowId).isEmpty();
             // No canceled test: a canceled drag returned above the switch.
             const bool left = m_windowTracking
-                && m_windowTracking->dragEndedOnScreen(windowId, resolveScreenAt(QPointF(cursorX, cursorY)).screenId,
+                && m_windowTracking->dragEndedOnScreen(windowId, releaseScreenId,
                                                        /*floatIfSnapped=*/false);
+            // A window of a tiling engine leaves its screen too, as in dragStopped(). Without this, it keeps its slot
+            // there until the compositor reports the new screen, and not each compositor does that after a drag.
+            const auto isHeldElsewhere = [&](const PhosphorEngine::IPlacementEngine* engine) {
+                const QString held = engine ? engine->screenForTrackedWindow(windowId) : QString();
+                return !held.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(held, releaseScreenId);
+            };
+            if (m_windowTracking && (isHeldElsewhere(m_autotileEngine) || isHeldElsewhere(m_scrollEngine))) {
+                m_windowTracking->releaseLeftScreens(windowId, releaseScreenId, nullptr);
+            }
+            if (tileSize) {
+                m_windowTracking->restoreDroppedSize(windowId, releaseScreenId, *tileSize);
+            }
             outcome.action = left && wasSnapped ? PhosphorProtocol::DragOutcome::NotifyDragOutUnsnap
                                                 : PhosphorProtocol::DragOutcome::NoOp;
         }
