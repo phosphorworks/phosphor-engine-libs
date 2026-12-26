@@ -119,7 +119,7 @@ private Q_SLOTS:
         status.screens = {QStringLiteral("a"), QStringLiteral("b")};
         status.focusedWindow = QStringLiteral("app|1");
         const QJsonObject object = status.toJson();
-        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 3},
+        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 4},
                            "host": {"name": "host", "version": "1.2"}, "inProcess": true,
                            "capabilities": ["virtualScreens"], "revision": 7, "tilingEnabled": true,
                            "managedScreens": ["a"],
@@ -241,6 +241,39 @@ private Q_SLOTS:
         QVERIFY(noPixel);
         QVERIFY(noPixel->pixelSize.isEmpty());
         QVERIFY(!noPixel->pixelSizeKnown);
+    }
+
+    void screenStripAxis()
+    {
+        ScreenInfo info = splitMonitor();
+        info.stripAxis = QString(StripAxis::Horizontal);
+        info.parts[0].stripAxis = QString(StripAxis::Vertical);
+        const QJsonObject object = info.toJson();
+        QCOMPARE(object.value(QLatin1StringView("stripAxis")).toString(), QString(StripAxis::Horizontal));
+        const QJsonObject partObj = object.value(QLatin1StringView("parts")).toArray().at(0).toObject();
+        QCOMPARE(partObj.value(QLatin1StringView("stripAxis")).toString(), QString(StripAxis::Vertical));
+        QCOMPARE(ScreenInfo::fromJson(object), info);
+
+        // Missing stripAxis decodes as empty for backward compatibility, and empty omits the field.
+        const ScreenInfo unset = splitMonitor();
+        QVERIFY(!unset.toJson().contains(QLatin1StringView("stripAxis")));
+        const QJsonObject unsetPartObj = unset.toJson().value(QLatin1StringView("parts")).toArray().at(0).toObject();
+        QVERIFY(!unsetPartObj.contains(QLatin1StringView("stripAxis")));
+        const auto decoded = ScreenInfo::fromJson(parse(R"({"screen": "a"})"));
+        QVERIFY(decoded);
+        QVERIFY(decoded->stripAxis.isEmpty());
+
+        // Unknown or non-string stripAxis values normalize to empty.
+        for (const char* json :
+             {R"({"screen": "a", "stripAxis": "auto"})", R"({"screen": "a", "stripAxis": "diagonal"})",
+              R"({"screen": "a", "stripAxis": 123})"}) {
+            const auto badInfo = ScreenInfo::fromJson(parse(json));
+            QVERIFY(badInfo);
+            QVERIFY(badInfo->stripAxis.isEmpty());
+            const auto badPart = ScreenPart::fromJson(parse(json));
+            QVERIFY(badPart);
+            QVERIFY(badPart->stripAxis.isEmpty());
+        }
     }
 
     void screenStates()

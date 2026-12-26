@@ -13,6 +13,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
+#include <QPair>
 
 using namespace PlacementIpcTest;
 
@@ -167,6 +168,138 @@ private Q_SLOTS:
         QCOMPARE(other.animationDuration(), 321);
         QCOMPARE(other.disabledMonitors(PhosphorZones::AssignmentEntry::Snapping), QStringList{kScreenB});
         QCOMPARE(settings("set", {QJsonObject()}).result.toObject(), QJsonObject());
+    }
+
+    /// All 12 Editor.* settings round-trip over settings.get/set, reject invalid
+    /// values without mutating prior state, and emit settings.changed only on change.
+    void editorSettings()
+    {
+        const QJsonArray editorKeys{
+            QStringLiteral("editorGridSnappingEnabled"),
+            QStringLiteral("editorEdgeSnappingEnabled"),
+            QStringLiteral("editorSnapIntervalX"),
+            QStringLiteral("editorSnapIntervalY"),
+            QStringLiteral("editorSnapOverrideModifier"),
+            QStringLiteral("editorDuplicateShortcut"),
+            QStringLiteral("editorSplitHorizontalShortcut"),
+            QStringLiteral("editorSplitVerticalShortcut"),
+            QStringLiteral("editorFillShortcut"),
+            QStringLiteral("editorFillOnDropEnabled"),
+            QStringLiteral("editorFillOnDropModifier"),
+            QStringLiteral("editorBackgroundOpacity"),
+        };
+
+        // Defaults match ConfigDefaults via settings.get.
+        const IpcReply initialReply = settings("get", {QJsonValue(editorKeys)});
+        QCOMPARE(faultOf(initialReply), kNoFault);
+        const QJsonObject initial = initialReply.result.toObject();
+        QCOMPARE(initial.size(), 12);
+        QCOMPARE(initial.value(QLatin1StringView("editorGridSnappingEnabled")).toBool(),
+                 CD::editorGridSnappingEnabled());
+        QCOMPARE(initial.value(QLatin1StringView("editorEdgeSnappingEnabled")).toBool(),
+                 CD::editorEdgeSnappingEnabled());
+        QCOMPARE(initial.value(QLatin1StringView("editorSnapIntervalX")).toDouble(), CD::editorSnapIntervalX());
+        QCOMPARE(initial.value(QLatin1StringView("editorSnapIntervalY")).toDouble(), CD::editorSnapIntervalY());
+        QCOMPARE(initial.value(QLatin1StringView("editorSnapOverrideModifier")).toInt(),
+                 CD::editorSnapOverrideModifier());
+        QCOMPARE(initial.value(QLatin1StringView("editorDuplicateShortcut")).toString(), CD::editorDuplicateShortcut());
+        QCOMPARE(initial.value(QLatin1StringView("editorSplitHorizontalShortcut")).toString(),
+                 CD::editorSplitHorizontalShortcut());
+        QCOMPARE(initial.value(QLatin1StringView("editorSplitVerticalShortcut")).toString(),
+                 CD::editorSplitVerticalShortcut());
+        QCOMPARE(initial.value(QLatin1StringView("editorFillShortcut")).toString(), CD::editorFillShortcut());
+        QCOMPARE(initial.value(QLatin1StringView("editorFillOnDropEnabled")).toBool(), CD::fillOnDropEnabled());
+        QCOMPARE(initial.value(QLatin1StringView("editorFillOnDropModifier")).toInt(), CD::fillOnDropModifier());
+        QCOMPARE(initial.value(QLatin1StringView("editorBackgroundOpacity")).toDouble(), CD::editorBackgroundOpacity());
+
+        // Round-trip all 12 keys and confirm settings.changed fires with every changed key.
+        subscribe(Target::Settings, Event::Changed);
+        const QJsonObject updated{
+            {QStringLiteral("editorGridSnappingEnabled"), false},
+            {QStringLiteral("editorEdgeSnappingEnabled"), false},
+            {QStringLiteral("editorSnapIntervalX"), 0.25},
+            {QStringLiteral("editorSnapIntervalY"), 0.05},
+            {QStringLiteral("editorSnapOverrideModifier"), static_cast<int>(Qt::AltModifier | Qt::ControlModifier)},
+            {QStringLiteral("editorDuplicateShortcut"), QStringLiteral("Ctrl+Shift+D")},
+            {QStringLiteral("editorSplitHorizontalShortcut"), QStringLiteral("Ctrl+Alt+H")},
+            {QStringLiteral("editorSplitVerticalShortcut"), QStringLiteral("Ctrl+Shift+V")},
+            {QStringLiteral("editorFillShortcut"), QStringLiteral("Ctrl+Alt+F")},
+            {QStringLiteral("editorFillOnDropEnabled"), false},
+            {QStringLiteral("editorFillOnDropModifier"), static_cast<int>(Qt::NoModifier)},
+            {QStringLiteral("editorBackgroundOpacity"), 0.35},
+        };
+        const IpcReply setReply = settings("set", {updated});
+        QCOMPARE(faultOf(setReply), kNoFault);
+        QCOMPARE(setReply.result.toObject(), updated);
+        QCOMPARE(settings("get", {QJsonValue(editorKeys)}).result.toObject(), updated);
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(changedKeys(0), updated.keys());
+
+        // Persisted to disk.
+        const Settings persisted;
+        QCOMPARE(persisted.editorGridSnappingEnabled(), false);
+        QCOMPARE(persisted.editorEdgeSnappingEnabled(), false);
+        QCOMPARE(persisted.editorSnapIntervalX(), 0.25);
+        QCOMPARE(persisted.editorSnapIntervalY(), 0.05);
+        QCOMPARE(persisted.editorSnapOverrideModifier(), static_cast<int>(Qt::AltModifier | Qt::ControlModifier));
+        QCOMPARE(persisted.editorDuplicateShortcut(), QStringLiteral("Ctrl+Shift+D"));
+        QCOMPARE(persisted.editorSplitHorizontalShortcut(), QStringLiteral("Ctrl+Alt+H"));
+        QCOMPARE(persisted.editorSplitVerticalShortcut(), QStringLiteral("Ctrl+Shift+V"));
+        QCOMPARE(persisted.editorFillShortcut(), QStringLiteral("Ctrl+Alt+F"));
+        QCOMPARE(persisted.fillOnDropEnabled(), false);
+        QCOMPARE(persisted.fillOnDropModifier(), static_cast<int>(Qt::NoModifier));
+        QCOMPARE(persisted.editorBackgroundOpacity(), 0.35);
+
+        // No-op set emits no settings.changed notification.
+        m_events.clear();
+        QCOMPARE(faultOf(settings("set", {updated})), kNoFault);
+        QTest::qWait(20);
+        QCOMPARE(m_events.size(), 0);
+
+        // Invalid types and out-of-range values are rejected without mutating prior state or emitting changed.
+        const QByteArray fileBefore = content();
+        const QList<QPair<QString, QJsonValue>> badValues{
+            {QStringLiteral("editorGridSnappingEnabled"), QStringLiteral("true")},
+            {QStringLiteral("editorEdgeSnappingEnabled"), 1},
+            {QStringLiteral("editorFillOnDropEnabled"), QJsonValue()},
+            {QStringLiteral("editorSnapIntervalX"), 0.005},
+            {QStringLiteral("editorSnapIntervalX"), 0.75},
+            {QStringLiteral("editorSnapIntervalY"), -0.1},
+            {QStringLiteral("editorSnapIntervalY"), QStringLiteral("0.2")},
+            {QStringLiteral("editorBackgroundOpacity"), -0.01},
+            {QStringLiteral("editorBackgroundOpacity"), 1.05},
+            {QStringLiteral("editorBackgroundOpacity"), true},
+            {QStringLiteral("editorSnapOverrideModifier"), -1},
+            {QStringLiteral("editorSnapOverrideModifier"), 1},
+            {QStringLiteral("editorSnapOverrideModifier"), 0x100},
+            {QStringLiteral("editorSnapOverrideModifier"), static_cast<int>(Qt::KeypadModifier)},
+            {QStringLiteral("editorSnapOverrideModifier"), static_cast<int>(Qt::GroupSwitchModifier)},
+            {QStringLiteral("editorSnapOverrideModifier"), static_cast<int>(Qt::ShiftModifier | Qt::KeypadModifier)},
+            {QStringLiteral("editorFillOnDropModifier"), static_cast<int>(Qt::AltModifier | 1)},
+            {QStringLiteral("editorFillOnDropModifier"), 42},
+            {QStringLiteral("editorFillOnDropModifier"), QStringLiteral("Shift")},
+            {QStringLiteral("editorDuplicateShortcut"), QString()},
+            {QStringLiteral("editorDuplicateShortcut"), QStringLiteral(" ")},
+            {QStringLiteral("editorDuplicateShortcut"), QStringLiteral("   ")},
+            {QStringLiteral("editorDuplicateShortcut"), QStringLiteral("\t")},
+            {QStringLiteral("editorDuplicateShortcut"), QStringLiteral("\n")},
+            {QStringLiteral("editorDuplicateShortcut"), QStringLiteral("NotAKey")},
+            {QStringLiteral("editorSplitHorizontalShortcut"), QString()},
+            {QStringLiteral("editorSplitHorizontalShortcut"), QStringLiteral("Ctrl+D, ")},
+            {QStringLiteral("editorSplitVerticalShortcut"), QStringLiteral("Bogus+Key")},
+            {QStringLiteral("editorSplitVerticalShortcut"), QStringLiteral("Ctrl+A, Ctrl+B, Ctrl+C, Ctrl+D, Ctrl+E")},
+            {QStringLiteral("editorFillShortcut"), 123},
+        };
+        for (const auto& [key, bad] : badValues) {
+            QJsonObject attempt{{QStringLiteral("editorBackgroundOpacity"), 0.9},
+                                {QStringLiteral("editorGridSnappingEnabled"), true}};
+            attempt.insert(key, bad);
+            QCOMPARE(faultOf(settings("set", {attempt})), QStringLiteral("INVALID_ARG values ") + key);
+        }
+        QCOMPARE(settings("get", {QJsonValue(editorKeys)}).result.toObject(), updated);
+        QCOMPARE(content(), fileBefore);
+        QTest::qWait(20);
+        QCOMPARE(m_events.size(), 0);
     }
 
     void wrongValue_data()

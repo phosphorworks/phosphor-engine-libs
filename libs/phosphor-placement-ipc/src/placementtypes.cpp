@@ -24,6 +24,7 @@ constexpr QLatin1StringView kAvailableGeometry("availableGeometry");
 constexpr QLatin1StringView kPrimary("primary");
 constexpr QLatin1StringView kPixelSize("pixelSize");
 constexpr QLatin1StringView kPixelSizeKnown("pixelSizeKnown");
+constexpr QLatin1StringView kStripAxis("stripAxis");
 constexpr QLatin1StringView kParts("parts");
 constexpr QLatin1StringView kMonitor("monitor");
 constexpr QLatin1StringView kNumber("number");
@@ -118,6 +119,18 @@ QSize pixelSizeFromJson(const QJsonValue& value)
     return (w > 0 && h > 0) ? QSize(w, h) : QSize();
 }
 
+QString stripAxisFromJson(const QJsonValue& value)
+{
+    if (!value.isString()) {
+        return {};
+    }
+    const QString axis = value.toString();
+    if (axis == StripAxis::Horizontal || axis == StripAxis::Vertical) {
+        return axis;
+    }
+    return {};
+}
+
 QStringList stringList(const QJsonValue& value)
 {
     QStringList list;
@@ -174,6 +187,9 @@ QJsonObject ScreenPart::toJson() const
         object.insert(kPixelSize, sizeToJson(pixelSize));
         object.insert(kPixelSizeKnown, pixelSizeKnown);
     }
+    if (!stripAxis.isEmpty()) {
+        object.insert(kStripAxis, stripAxis);
+    }
     return object;
 }
 
@@ -192,6 +208,7 @@ std::optional<ScreenPart> ScreenPart::fromJson(const QJsonObject& object)
     part.primary = object.value(kPrimary).toBool();
     part.pixelSize = pixelSizeFromJson(object.value(kPixelSize));
     part.pixelSizeKnown = !part.pixelSize.isEmpty() && object.value(kPixelSizeKnown).toBool();
+    part.stripAxis = stripAxisFromJson(object.value(kStripAxis));
     return part;
 }
 
@@ -206,6 +223,9 @@ QJsonObject ScreenInfo::toJson() const
     if (!pixelSize.isEmpty()) {
         object.insert(kPixelSize, sizeToJson(pixelSize));
         object.insert(kPixelSizeKnown, pixelSizeKnown);
+    }
+    if (!stripAxis.isEmpty()) {
+        object.insert(kStripAxis, stripAxis);
     }
     if (monitor.isEmpty()) {
         object.insert(kParts, listToJson(parts));
@@ -231,6 +251,7 @@ std::optional<ScreenInfo> ScreenInfo::fromJson(const QJsonObject& object)
     info.primary = object.value(kPrimary).toBool();
     info.pixelSize = pixelSizeFromJson(object.value(kPixelSize));
     info.pixelSizeKnown = !info.pixelSize.isEmpty() && object.value(kPixelSizeKnown).toBool();
+    info.stripAxis = stripAxisFromJson(object.value(kStripAxis));
     info.parts = listFromJson<ScreenPart>(object.value(kParts).toArray());
     info.monitor = object.value(kMonitor).toString();
     info.index = object.value(kIndex).toInt();

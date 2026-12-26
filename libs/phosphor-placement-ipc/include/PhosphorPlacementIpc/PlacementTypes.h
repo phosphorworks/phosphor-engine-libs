@@ -34,6 +34,9 @@ struct ScreenPart
     bool primary = false;
     QSize pixelSize; ///< Device pixels when known or estimated. Empty when unknown.
     bool pixelSizeKnown = false; ///< True when from an accepted report or seed.
+    /// Configured strip axis (StripAxis::Horizontal or StripAxis::Vertical) from scrolling settings and geometry.
+    /// Excludes per-desktop and per-activity rules, and stays empty when unknown.
+    QString stripAxis = {};
 
     bool operator==(const ScreenPart&) const = default;
 
@@ -53,6 +56,9 @@ struct ScreenInfo
     bool primary = false;
     QSize pixelSize; ///< Device pixels when known or estimated. Empty when unknown.
     bool pixelSizeKnown = false; ///< True when from an accepted report or seed.
+    /// Configured strip axis (StripAxis::Horizontal or StripAxis::Vertical) from scrolling settings and geometry.
+    /// Excludes per-desktop and per-activity rules, and stays empty when unknown.
+    QString stripAxis = {};
     QList<ScreenPart> parts;
     // Only for a part
     QString monitor; ///< The ID of its monitor, and empty for a monitor

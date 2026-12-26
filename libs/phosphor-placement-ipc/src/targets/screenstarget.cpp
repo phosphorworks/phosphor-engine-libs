@@ -7,16 +7,22 @@
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/SettingsInterfaces.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorProtocol/ScrollAxisEnum.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/PhysicalScreen.h>
 #include <PhosphorScreens/VirtualScreen.h>
 
 #include <QGuiApplication>
+#include <QLatin1String>
+#include <QMetaType>
 #include <QScreen>
+#include <QVariantMap>
 
 #include <algorithm>
 #include <optional>
@@ -47,6 +53,55 @@ QString screenName(const PhysicalScreen& screen)
     return name.isEmpty() ? screen.name : name;
 }
 
+/// Resolves the configured strip axis ("horizontal" or "vertical") for a screen.
+/// It checks per-screen overrides and global scrollingStripAxis, then resolves
+/// Auto from work-area geometry via PhosphorProtocol::autoScrollAxisFor.
+QString resolveStripAxis(const PhosphorEngineRuntime::Settings* settings, const QString& id,
+                         const QString& fallbackMonitorId, const QString& outputName, std::optional<int> partIndex,
+                         const QRect& availableGeometry, const QRect& geometry)
+{
+    using CD = PhosphorEngineRuntime::ConfigDefaults;
+    int intent = settings ? settings->scrollingStripAxis() : CD::scrollingStripAxis();
+    if (settings) {
+        const auto loadOverrides = [settings](const QString& candidate) -> QVariantMap {
+            return candidate.isEmpty() ? QVariantMap() : settings->getPerScreenScrollingSettings(candidate);
+        };
+        QVariantMap overrides = loadOverrides(id);
+        if (overrides.isEmpty() && !fallbackMonitorId.isEmpty() && partIndex && !outputName.isEmpty()
+            && outputName != fallbackMonitorId) {
+            overrides = loadOverrides(PhosphorIdentity::VirtualScreenId::make(outputName, *partIndex));
+        }
+        if (overrides.isEmpty() && !fallbackMonitorId.isEmpty()) {
+            overrides = loadOverrides(fallbackMonitorId);
+        }
+        if (overrides.isEmpty() && !outputName.isEmpty() && outputName != id && outputName != fallbackMonitorId) {
+            overrides = loadOverrides(outputName);
+        }
+        const QString axisKey = QLatin1String(PhosphorEngineRuntime::PerScreenScrollingKey::StripAxis);
+        const auto it = overrides.constFind(axisKey);
+        if (it != overrides.constEnd() && it->typeId() != QMetaType::Bool) {
+            bool ok = false;
+            const int parsed = it->toInt(&ok);
+            if (ok && CD::isValidScrollingStripAxis(parsed)) {
+                intent = parsed;
+            }
+        }
+    }
+    if (intent == CD::scrollingStripAxisHorizontal()) {
+        return QString(StripAxis::Horizontal);
+    }
+    if (intent == CD::scrollingStripAxisVertical()) {
+        return QString(StripAxis::Vertical);
+    }
+    const QRect area = availableGeometry.isEmpty() ? geometry : availableGeometry;
+    if (area.isEmpty()) {
+        return {};
+    }
+    return PhosphorProtocol::autoScrollAxisFor(area.width(), area.height()) == PhosphorProtocol::ScrollAxis::Vertical
+        ? QString(StripAxis::Vertical)
+        : QString(StripAxis::Horizontal);
+}
+
 } // namespace
 
 ScreensTarget::ScreensTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
@@ -66,6 +121,10 @@ ScreensTarget::ScreensTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
     watch(manager, &ScreenManager::logicalScaleChanged);
     watch(manager, &ScreenManager::logicalScaleSensorMapped);
     watch(qGuiApp, &QGuiApplication::primaryScreenChanged);
+    if (PhosphorEngineRuntime::Settings* const settings = engine()->settings()) {
+        watch(settings, &PhosphorEngineRuntime::ISettings::scrollingStripAxisChanged);
+        watch(settings, &PhosphorEngineRuntime::ISettings::perScreenScrollingSettingsChanged);
+    }
 }
 
 QList<ScreenInfo> ScreensTarget::screens() const
@@ -75,6 +134,7 @@ QList<ScreenInfo> ScreensTarget::screens() const
         return result;
     }
     ScreenManager* const manager = engine()->screenManager();
+    const PhosphorEngineRuntime::Settings* const settings = engine()->settings();
     const QString primary = PhosphorEngineRuntime::Utils::primaryScreenId(manager);
     const QVector<PhysicalScreen> monitors = manager->screens();
     result.reserve(monitors.size());
@@ -94,20 +154,25 @@ QList<ScreenInfo> ScreensTarget::screens() const
         info.availableGeometry = manager->screenAvailableGeometry(info.screen);
         info.primary = info.screen == primary;
         std::tie(info.pixelSize, info.pixelSizeKnown) = resolvePixelSize(info.screen, info.geometry);
+        info.stripAxis = resolveStripAxis(settings, info.screen, QString(), info.output, std::nullopt,
+                                          info.availableGeometry, info.geometry);
         if (manager->hasVirtualScreens(info.screen)) {
             const VirtualScreenConfig config = manager->virtualScreenConfig(info.screen);
             for (const VirtualScreenDef& def : config.screens) {
                 const QRect partGeom = manager->screenGeometry(def.id);
+                const QRect partAvailable = manager->screenAvailableGeometry(def.id);
                 const auto [partPixelSize, partPixelKnown] = resolvePixelSize(def.id, partGeom);
                 info.parts.append(ScreenPart{.screen = def.id,
                                              .index = def.index,
                                              .name = def.displayName,
                                              .region = def.region,
                                              .geometry = partGeom,
-                                             .availableGeometry = manager->screenAvailableGeometry(def.id),
+                                             .availableGeometry = partAvailable,
                                              .primary = info.primary && info.parts.isEmpty(),
                                              .pixelSize = partPixelSize,
-                                             .pixelSizeKnown = partPixelKnown});
+                                             .pixelSizeKnown = partPixelKnown,
+                                             .stripAxis = resolveStripAxis(settings, def.id, info.screen, info.output,
+                                                                           def.index, partAvailable, partGeom)});
             }
         }
         result.append(info);
@@ -140,6 +205,7 @@ QJsonObject ScreensTarget::get(const QString& screen)
                                   .primary = part.primary,
                                   .pixelSize = part.pixelSize,
                                   .pixelSizeKnown = part.pixelSizeKnown,
+                                  .stripAxis = part.stripAxis,
                                   .parts = {},
                                   .monitor = monitor.screen,
                                   .index = part.index,
@@ -274,10 +340,15 @@ QList<PhosphorIpc::IpcFunctionInfo> ScreensTarget::functionInfo()
         {.name = QStringLiteral("pixelSizeKnown"),
          .description = QStringLiteral("Whether `pixelSize` comes from an accepted report or seed."),
          .type = QStringLiteral("boolean")},
+        {.name = QStringLiteral("stripAxis"),
+         .description = QStringLiteral(
+             "The configured scrolling strip axis (`horizontal` or `vertical`) from settings and geometry. "
+             "Excludes per-desktop and per-activity rules. The reply omits it when geometry is empty under Auto."),
+         .type = QStringLiteral("string")},
         {.name = QStringLiteral("parts"),
          .description = QStringLiteral("The parts of a split monitor, each with its ID, index, name, region "
-                                       "from 0 to 1, geometry, availableGeometry, primary, pixelSize and "
-                                       "pixelSizeKnown."),
+                                       "from 0 to 1, geometry, availableGeometry, primary, pixelSize, "
+                                       "pixelSizeKnown and stripAxis."),
          .type = QStringLiteral("array")},
     };
     QList<IpcResultField> oneScreen = fields;

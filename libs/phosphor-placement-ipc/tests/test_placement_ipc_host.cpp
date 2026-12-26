@@ -6,6 +6,8 @@
 
 #include "placementipcfixture.h"
 
+#include <PhosphorEngineRuntime/SettingsInterfaces.h>
+
 using namespace PlacementIpcTest;
 
 namespace {
@@ -1453,6 +1455,127 @@ private Q_SLOTS:
         QCOMPARE(seeded.size(), 1);
         QCOMPARE(seeded.at(0).pixelSize, QSize(3840, 2160));
         QVERIFY(seeded.at(0).pixelSizeKnown);
+    }
+
+    void screenStripAxisResolution()
+    {
+        using CD = PhosphorEngineRuntime::ConfigDefaults;
+        const QString axisKey = QLatin1String(PhosphorEngineRuntime::PerScreenScrollingKey::StripAxis);
+
+        // Default is Auto: landscape monitor -> horizontal, portrait monitor -> vertical.
+        m_screens->resizeScreen(QStringLiteral("DP-2"), QRect(2560, 0, 1080, 1920));
+        QList<ScreenInfo> list = listScreens();
+        QCOMPARE(list.size(), 2);
+        QCOMPARE(list.at(0).stripAxis, QString(StripAxis::Horizontal));
+        QCOMPARE(list.at(1).stripAxis, QString(StripAxis::Vertical));
+
+        // Global scrollingStripAxis fallback overrides Auto geometry for screens without an explicit override.
+        subscribe(Target::Screens, Event::Changed);
+        m_runtime->settings()->setScrollingStripAxis(CD::scrollingStripAxisVertical());
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("changed")).toArray(), QJsonArray{kScreenA});
+        list = listScreens();
+        QCOMPARE(list.at(0).stripAxis, QString(StripAxis::Vertical));
+        QCOMPARE(list.at(1).stripAxis, QString(StripAxis::Vertical));
+
+        m_events.clear();
+        m_runtime->settings()->setScrollingStripAxis(CD::scrollingStripAxisHorizontal());
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("changed")).toArray(), QJsonArray({kScreenA, kScreenB}));
+        list = listScreens();
+        QCOMPARE(list.at(0).stripAxis, QString(StripAxis::Horizontal));
+        QCOMPARE(list.at(1).stripAxis, QString(StripAxis::Horizontal));
+
+        // Explicit per-screen override wins over global setting.
+        m_events.clear();
+        m_runtime->settings()->setPerScreenScrollingSetting(kScreenA, axisKey, CD::scrollingStripAxisVertical());
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("changed")).toArray(), QJsonArray{kScreenA});
+        list = listScreens();
+        QCOMPARE(list.at(0).stripAxis, QString(StripAxis::Vertical));
+        QCOMPARE(list.at(1).stripAxis, QString(StripAxis::Horizontal));
+
+        // Explicit per-screen Auto override resolves from screen geometry even when global is Horizontal.
+        m_runtime->settings()->setPerScreenScrollingSetting(kScreenB, axisKey, CD::scrollingStripAxisAuto());
+        list = listScreens();
+        QCOMPARE(list.at(1).stripAxis, QString(StripAxis::Vertical));
+
+        // Virtual screen parts resolve from their own geometry under Auto, and inherit/override cleanly.
+        m_runtime->settings()->clearPerScreenScrollingSettings(kScreenA);
+        m_runtime->settings()->setScrollingStripAxis(CD::scrollingStripAxisAuto());
+        QVERIFY(!setVirtual(kScreenA, halves()).isError());
+        list = listScreens();
+        QCOMPARE(list.at(0).stripAxis, QString(StripAxis::Horizontal));
+        QCOMPARE(list.at(0).parts.size(), 2);
+        // Each half of 2560x1440 is 1280x1440 -> portrait -> vertical in Auto.
+        QCOMPARE(list.at(0).parts.at(0).stripAxis, QString(StripAxis::Vertical));
+        QCOMPARE(list.at(0).parts.at(1).stripAxis, QString(StripAxis::Vertical));
+        const auto partInfo = ScreenInfo::fromJson(
+            call(Target::Screens, QStringLiteral("get"), {list.at(0).parts.at(0).screen}).result.toObject());
+        QVERIFY(partInfo);
+        QCOMPARE(partInfo->stripAxis, QString(StripAxis::Vertical));
+
+        // Per-part override wins over physical monitor override, while sibling inherits physical override.
+        // Changing only a virtual part's stripAxis reports [kScreenA] in screens.changed.
+        m_runtime->settings()->setPerScreenScrollingSetting(kScreenA, axisKey, CD::scrollingStripAxisHorizontal());
+        list = listScreens();
+        QCOMPARE(list.at(0).parts.at(0).stripAxis, QString(StripAxis::Horizontal));
+        QCOMPARE(list.at(0).parts.at(1).stripAxis, QString(StripAxis::Horizontal));
+
+        m_events.clear();
+        const QString part0Id = list.at(0).parts.at(0).screen;
+        m_runtime->settings()->setPerScreenScrollingSetting(part0Id, axisKey, CD::scrollingStripAxisVertical());
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("changed")).toArray(), QJsonArray{kScreenA});
+        list = listScreens();
+        QCOMPARE(list.at(0).parts.at(0).stripAxis, QString(StripAxis::Vertical));
+        QCOMPARE(list.at(0).parts.at(1).stripAxis, QString(StripAxis::Horizontal));
+
+        // A non-empty sizing-only virtual part override does NOT inherit physical StripAxis.
+        // It falls back to global scrollingStripAxis (Auto -> portrait -> vertical), matching ScrollEngine.
+        const QString widthKey = QLatin1String(PhosphorEngineRuntime::PerScreenScrollingKey::DefaultColumnWidthValue);
+        m_runtime->settings()->clearPerScreenScrollingSettings(part0Id);
+        m_runtime->settings()->setPerScreenScrollingSetting(part0Id, widthKey, 0.5);
+        list = listScreens();
+        QCOMPARE(list.at(0).parts.at(0).stripAxis, QString(StripAxis::Vertical));
+        QCOMPARE(list.at(0).parts.at(1).stripAxis, QString(StripAxis::Horizontal));
+
+        // Connector-keyed virtual part override ("DP-1/vs:0") applies when id-keyed map is empty.
+        m_runtime->settings()->clearPerScreenScrollingSettings(part0Id);
+        const QString connectorPart0 = QStringLiteral("DP-1/vs:0");
+        m_runtime->settings()->setPerScreenScrollingSetting(connectorPart0, axisKey, CD::scrollingStripAxisVertical());
+        list = listScreens();
+        QCOMPARE(list.at(0).parts.at(0).stripAxis, QString(StripAxis::Vertical));
+        QCOMPARE(list.at(0).parts.at(1).stripAxis, QString(StripAxis::Horizontal));
+        m_runtime->settings()->clearPerScreenScrollingSettings(connectorPart0);
+
+        // Connector-name ("DP-1") fallback applies to the monitor and parts without their own overrides.
+        m_runtime->settings()->clearPerScreenScrollingSettings(kScreenA);
+        m_runtime->settings()->setPerScreenScrollingSetting(QStringLiteral("DP-1"), axisKey,
+                                                            CD::scrollingStripAxisVertical());
+        list = listScreens();
+        QCOMPARE(list.at(0).stripAxis, QString(StripAxis::Vertical));
+        m_runtime->settings()->setPerScreenScrollingSetting(QStringLiteral("DP-1"), axisKey,
+                                                            CD::scrollingStripAxisHorizontal());
+        list = listScreens();
+        QCOMPARE(list.at(0).stripAxis, QString(StripAxis::Horizontal));
+        QCOMPARE(list.at(0).parts.at(0).stripAxis, QString(StripAxis::Horizontal));
+        QCOMPARE(list.at(0).parts.at(1).stripAxis, QString(StripAxis::Horizontal));
+        m_runtime->settings()->clearPerScreenScrollingSettings(QStringLiteral("DP-1"));
+
+        // Under Auto, an empty screen rect produces an empty stripAxis (omitted in JSON).
+        // An explicit setting still returns its configured axis.
+        m_runtime->settings()->clearPerScreenScrollingSettings(kScreenB);
+        m_runtime->settings()->setScrollingStripAxis(CD::scrollingStripAxisAuto());
+        m_screens->resizeScreen(QStringLiteral("DP-2"), QRect(0, 0, 0, 0));
+        list = listScreens();
+        QVERIFY(list.at(1).stripAxis.isEmpty());
+        QVERIFY(!call(Target::Screens, QStringLiteral("get"), {kScreenB})
+                     .result.toObject()
+                     .contains(QLatin1StringView("stripAxis")));
+        m_runtime->settings()->setScrollingStripAxis(CD::scrollingStripAxisHorizontal());
+        list = listScreens();
+        QCOMPARE(list.at(1).stripAxis, QString(StripAxis::Horizontal));
     }
 
     void splitAMonitor()

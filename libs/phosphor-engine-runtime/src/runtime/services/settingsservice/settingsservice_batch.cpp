@@ -16,6 +16,7 @@
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <QMetaMethod>
 #include <QMetaProperty>
+#include <QSet>
 
 namespace PhosphorEngineRuntime {
 
@@ -78,8 +79,7 @@ bool SettingsService::setSettings(const QVariantMap& settings)
     // Adopt any external write before the blocker goes up, so its
     // announcement is not swallowed: a composite setter in the batch refreshes
     // a clean backend from disk, and anything it adopted under the blocker
-    // would never be announced (the re-emit below covers only m_getters,
-    // which holds no Editor.* key).
+    // would never be announced.
     m_settings->reloadPreservingLocalEdits();
 
     // Snapshot every registered getter first so the post-batch re-emit can fire
@@ -156,13 +156,46 @@ bool SettingsService::setSettings(const QVariantMap& settings)
     // NOTIFY signal via the metaobject. Parameterless signals only — every
     // Q_PROPERTY NOTIFY on Settings is parameterless; keys without a matching
     // property (compound registry-only keys) are covered by the aggregate.
+    // Editor.* settings have no Q_PROPERTY on Settings and announce on
+    // editorSettingsChanged instead of settingsChanged, so replay their
+    // individual signals separately below.
+    struct EditorReplay
+    {
+        QString key;
+        void (ISettings::*signal)();
+    };
+    static const EditorReplay editorReplays[] = {
+        {QStringLiteral("editorDuplicateShortcut"), &ISettings::editorDuplicateShortcutChanged},
+        {QStringLiteral("editorSplitHorizontalShortcut"), &ISettings::editorSplitHorizontalShortcutChanged},
+        {QStringLiteral("editorSplitVerticalShortcut"), &ISettings::editorSplitVerticalShortcutChanged},
+        {QStringLiteral("editorFillShortcut"), &ISettings::editorFillShortcutChanged},
+        {QStringLiteral("editorGridSnappingEnabled"), &ISettings::editorGridSnappingEnabledChanged},
+        {QStringLiteral("editorEdgeSnappingEnabled"), &ISettings::editorEdgeSnappingEnabledChanged},
+        {QStringLiteral("editorSnapIntervalX"), &ISettings::editorSnapIntervalXChanged},
+        {QStringLiteral("editorSnapIntervalY"), &ISettings::editorSnapIntervalYChanged},
+        {QStringLiteral("editorSnapOverrideModifier"), &ISettings::editorSnapOverrideModifierChanged},
+        {QStringLiteral("editorFillOnDropEnabled"), &ISettings::fillOnDropEnabledChanged},
+        {QStringLiteral("editorFillOnDropModifier"), &ISettings::fillOnDropModifierChanged},
+        {QStringLiteral("editorBackgroundOpacity"), &ISettings::editorBackgroundOpacityChanged},
+    };
+    static const QSet<QString> editorReplayKeys = [] {
+        QSet<QString> keys;
+        for (const auto& replay : editorReplays) {
+            keys.insert(replay.key);
+        }
+        return keys;
+    }();
+
     const QMetaObject* metaObject = m_settings->metaObject();
-    bool anyChanged = false;
+    bool anyNonEditorChanged = false;
     for (auto it = m_getters.constBegin(); it != m_getters.constEnd(); ++it) {
+        if (editorReplayKeys.contains(it.key())) {
+            continue;
+        }
         if (it.value()() == beforeValues.value(it.key())) {
             continue;
         }
-        anyChanged = true;
+        anyNonEditorChanged = true;
         // A host's setting has no Settings property: its owner listens for
         // hostValueChanged, which the blocker swallowed.
         if (const auto host = m_hostSettingKeys.constFind(it.key()); host != m_hostSettingKeys.constEnd()) {
@@ -253,20 +286,34 @@ bool SettingsService::setSettings(const QVariantMap& settings)
             continue;
         }
         if (getter.value()() != beforeValues.value(replay.key)) {
-            anyChanged = true;
+            anyNonEditorChanged = true;
             Q_EMIT(m_settings->*replay.signal)(replay.mode);
         }
     }
-    // One committed settingsChanged for the whole batch. Emitting on m_settings
-    // (not on the adaptor) reaches BOTH in-process listeners and the D-Bus bus:
-    // the constructor relays ISettings::settingsChanged to the adaptor's own
-    // D-Bus settingsChanged signal.
-    if (anyChanged || hadPendingSave) {
+    bool anyEditorChanged = false;
+    for (const auto& replay : editorReplays) {
+        const auto getter = m_getters.constFind(replay.key);
+        if (getter == m_getters.constEnd()) {
+            continue;
+        }
+        if (getter.value()() != beforeValues.value(replay.key)) {
+            anyEditorChanged = true;
+            Q_EMIT(m_settings->*replay.signal)();
+        }
+    }
+    // One committed aggregate signal for the whole batch: editorSettingsChanged
+    // for Editor.* keys, settingsChanged for all other keys. Emitting on
+    // m_settings (not on the adaptor) reaches BOTH in-process listeners and the
+    // D-Bus bus: the constructor relays both signals to the adaptor.
+    if (anyNonEditorChanged || anyEditorChanged || hadPendingSave) {
         // Save once with all values applied (also flushes the canceled
         // debounced save from earlier single-key writes).
         m_settings->save();
     }
-    if (anyChanged) {
+    if (anyEditorChanged) {
+        QMetaObject::invokeMethod(m_settings, &ISettings::editorSettingsChanged);
+    }
+    if (anyNonEditorChanged) {
         QMetaObject::invokeMethod(m_settings, &ISettings::settingsChanged);
     }
     qCInfo(lcDbusSettings) << "setSettings: batch applied" << settings.size() << "keys, allOk:" << allOk;

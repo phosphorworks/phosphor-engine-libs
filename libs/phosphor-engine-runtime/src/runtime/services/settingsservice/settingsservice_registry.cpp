@@ -41,11 +41,20 @@
 #include <PhosphorCompositor/DecorationDefaults.h>
 #include <PhosphorSurface/DecorationProfileTree.h>
 #include <PhosphorProtocol/ServiceConstants.h>
+#include <QChar>
 #include <QColor>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeySequence>
+#include <QLatin1Char>
+#include <QMetaType>
 #include <QStandardPaths>
+#include <QStringList>
+#include <Qt>
+
+#include <cmath>
+#include <optional>
 
 namespace PhosphorEngineRuntime {
 
@@ -79,6 +88,104 @@ bool validProfileTreeBlob(const QVariant& v, QJsonDocument* outDoc)
         return false;
     *outDoc = std::move(doc);
     return true;
+}
+
+/// Editor shortcuts cannot be cleared to empty, contain control characters,
+/// have surrounding whitespace, exceed 4 chords, or parse with Qt::Key_unknown.
+bool isValidEditorShortcut(const QString& value)
+{
+    const QString trimmed = value.trimmed();
+    if (trimmed.isEmpty() || value != trimmed) {
+        return false;
+    }
+    for (const QChar ch : value) {
+        if (ch.category() == QChar::Other_Control) {
+            return false;
+        }
+    }
+    // Split on chord-separating commas matching Qt's PortableText grammar: a
+    // comma at the start of a chord or immediately following '+' is the comma
+    // key itself, not a separator.
+    QStringList chords;
+    QString current;
+    bool hasNonSpace = false;
+    QChar lastNonSpace;
+    for (const QChar ch : value) {
+        if (ch == QLatin1Char(',') && hasNonSpace && lastNonSpace != QLatin1Char('+')) {
+            chords.append(current);
+            current.clear();
+            hasNonSpace = false;
+            lastNonSpace = QChar();
+            continue;
+        }
+        current.append(ch);
+        if (!ch.isSpace()) {
+            hasNonSpace = true;
+            lastNonSpace = ch;
+        }
+    }
+    chords.append(current);
+    if (chords.isEmpty() || chords.size() > 4) {
+        return false;
+    }
+    for (const QString& chord : chords) {
+        if (chord.trimmed().isEmpty()) {
+            return false;
+        }
+    }
+    const QKeySequence parsed = QKeySequence::fromString(value, QKeySequence::PortableText);
+    if (parsed.isEmpty() || parsed.count() != chords.size()) {
+        return false;
+    }
+    for (int i = 0; i < parsed.count(); ++i) {
+        if (parsed[i].key() == Qt::Key_unknown) {
+            return false;
+        }
+    }
+    return true;
+}
+
+constexpr int kValidEditorModifierMask = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+
+/// Matches the Editor.* modifier schema validator: Qt::NoModifier or any
+/// combination of Shift, Control, Alt and Meta.
+bool isValidEditorModifierMask(int value)
+{
+    return value == Qt::NoModifier || (value & kValidEditorModifierMask) == value;
+}
+
+bool isNumericVariantType(int typeId)
+{
+    return typeId == QMetaType::Double || typeId == QMetaType::Float || typeId == QMetaType::Int
+        || typeId == QMetaType::UInt || typeId == QMetaType::LongLong || typeId == QMetaType::ULongLong;
+}
+
+std::optional<int> parseEditorModifierMask(const QVariant& v)
+{
+    switch (v.typeId()) {
+    case QMetaType::Int:
+    case QMetaType::LongLong: {
+        bool ok = false;
+        const qlonglong val = v.toLongLong(&ok);
+        if (!ok || val < 0 || val > kValidEditorModifierMask) {
+            return std::nullopt;
+        }
+        const int mask = static_cast<int>(val);
+        return isValidEditorModifierMask(mask) ? std::optional<int>(mask) : std::nullopt;
+    }
+    case QMetaType::UInt:
+    case QMetaType::ULongLong: {
+        bool ok = false;
+        const qulonglong val = v.toULongLong(&ok);
+        if (!ok || val > static_cast<qulonglong>(kValidEditorModifierMask)) {
+            return std::nullopt;
+        }
+        const int mask = static_cast<int>(val);
+        return isValidEditorModifierMask(mask) ? std::optional<int>(mask) : std::nullopt;
+    }
+    default:
+        return std::nullopt;
+    }
 }
 }
 
@@ -915,6 +1022,121 @@ void SettingsService::initializeRegistry()
         return true;
     };
     m_schemas[QStringLiteral("gesturesBindings")] = QStringLiteral("maplist");
+
+    // Layout editor settings (Editor.Snapping, Editor.Shortcuts,
+    // Editor.FillOnDrop, Editor.Background). All 12 are on ISettings.
+    const auto registerEditorBool = [this](const char* name, bool (ISettings::*getter)() const,
+                                           void (ISettings::*setter)(bool)) {
+        const QString key = QString::fromLatin1(name);
+        m_getters[key] = [this, getter]() {
+            return QVariant((m_settings->*getter)());
+        };
+        m_setters[key] = [this, getter, setter](const QVariant& v) {
+            if (v.typeId() != QMetaType::Bool) {
+                return false;
+            }
+            const bool before = (m_settings->*getter)();
+            (m_settings->*setter)(v.toBool());
+            if ((m_settings->*getter)() != before) {
+                Q_EMIT m_settings->editorSettingsChanged();
+            }
+            return true;
+        };
+        m_schemas[key] = QStringLiteral("bool");
+    };
+    const auto registerEditorBoundedDouble = [this](const char* name, qreal (ISettings::*getter)() const,
+                                                    void (ISettings::*setter)(qreal), double min, double max) {
+        const QString key = QString::fromLatin1(name);
+        m_getters[key] = [this, getter]() {
+            return QVariant((m_settings->*getter)());
+        };
+        m_setters[key] = [this, getter, setter, min, max](const QVariant& v) {
+            if (!isNumericVariantType(v.typeId())) {
+                return false;
+            }
+            bool ok = false;
+            const double val = v.toDouble(&ok);
+            if (!ok || !std::isfinite(val) || val < min || val > max) {
+                return false;
+            }
+            const qreal before = (m_settings->*getter)();
+            (m_settings->*setter)(val);
+            if (!qFuzzyCompare(1.0 + before, 1.0 + (m_settings->*getter)())) {
+                Q_EMIT m_settings->editorSettingsChanged();
+            }
+            return true;
+        };
+        m_schemas[key] = QStringLiteral("double");
+    };
+    const auto registerEditorModifier = [this](const char* name, int (ISettings::*getter)() const,
+                                               void (ISettings::*setter)(int)) {
+        const QString key = QString::fromLatin1(name);
+        m_getters[key] = [this, getter]() {
+            return QVariant((m_settings->*getter)());
+        };
+        m_setters[key] = [this, getter, setter](const QVariant& v) {
+            const std::optional<int> parsed = parseEditorModifierMask(v);
+            if (!parsed) {
+                return false;
+            }
+            const int before = (m_settings->*getter)();
+            (m_settings->*setter)(*parsed);
+            if ((m_settings->*getter)() != before) {
+                Q_EMIT m_settings->editorSettingsChanged();
+            }
+            return true;
+        };
+        m_schemas[key] = QStringLiteral("int");
+    };
+    const auto registerEditorShortcut = [this](const char* name, QString (ISettings::*getter)() const,
+                                               void (ISettings::*setter)(const QString&)) {
+        const QString key = QString::fromLatin1(name);
+        m_getters[key] = [this, getter]() {
+            return QVariant((m_settings->*getter)());
+        };
+        m_setters[key] = [this, getter, setter](const QVariant& v) {
+            if (v.typeId() != QMetaType::QString && v.typeId() != QMetaType::QByteArray) {
+                return false;
+            }
+            const QString s = v.toString();
+            if (!isValidEditorShortcut(s)) {
+                return false;
+            }
+            const QString before = (m_settings->*getter)();
+            (m_settings->*setter)(s);
+            if ((m_settings->*getter)() != before) {
+                Q_EMIT m_settings->editorSettingsChanged();
+            }
+            return true;
+        };
+        m_schemas[key] = QStringLiteral("string");
+    };
+
+    registerEditorBool("editorGridSnappingEnabled", &ISettings::editorGridSnappingEnabled,
+                       &ISettings::setEditorGridSnappingEnabled);
+    registerEditorBool("editorEdgeSnappingEnabled", &ISettings::editorEdgeSnappingEnabled,
+                       &ISettings::setEditorEdgeSnappingEnabled);
+    registerEditorBoundedDouble("editorSnapIntervalX", &ISettings::editorSnapIntervalX,
+                                &ISettings::setEditorSnapIntervalX, ConfigDefaults::editorSnapIntervalMin(),
+                                ConfigDefaults::editorSnapIntervalMax());
+    registerEditorBoundedDouble("editorSnapIntervalY", &ISettings::editorSnapIntervalY,
+                                &ISettings::setEditorSnapIntervalY, ConfigDefaults::editorSnapIntervalMin(),
+                                ConfigDefaults::editorSnapIntervalMax());
+    registerEditorModifier("editorSnapOverrideModifier", &ISettings::editorSnapOverrideModifier,
+                           &ISettings::setEditorSnapOverrideModifier);
+    registerEditorShortcut("editorDuplicateShortcut", &ISettings::editorDuplicateShortcut,
+                           &ISettings::setEditorDuplicateShortcut);
+    registerEditorShortcut("editorSplitHorizontalShortcut", &ISettings::editorSplitHorizontalShortcut,
+                           &ISettings::setEditorSplitHorizontalShortcut);
+    registerEditorShortcut("editorSplitVerticalShortcut", &ISettings::editorSplitVerticalShortcut,
+                           &ISettings::setEditorSplitVerticalShortcut);
+    registerEditorShortcut("editorFillShortcut", &ISettings::editorFillShortcut, &ISettings::setEditorFillShortcut);
+    registerEditorBool("editorFillOnDropEnabled", &ISettings::fillOnDropEnabled, &ISettings::setFillOnDropEnabled);
+    registerEditorModifier("editorFillOnDropModifier", &ISettings::fillOnDropModifier,
+                           &ISettings::setFillOnDropModifier);
+    registerEditorBoundedDouble("editorBackgroundOpacity", &ISettings::editorBackgroundOpacity,
+                                &ISettings::setEditorBackgroundOpacity, ConfigDefaults::editorBackgroundOpacityMin(),
+                                ConfigDefaults::editorBackgroundOpacityMax());
 
 // Clean up macros (local scope)
 #undef REGISTER_STRING_SETTING
