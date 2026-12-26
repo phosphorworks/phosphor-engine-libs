@@ -940,12 +940,6 @@ private:
         }
         m_announced.clear();
         announce();
-        m_tiledAtStart.clear();
-        for (const int desktop : std::as_const(m_desktops)) {
-            if (!snaps(desktop)) {
-                m_tiledAtStart.insert(desktop);
-            }
-        }
         return true;
     }
 
@@ -1455,7 +1449,6 @@ private:
     std::unique_ptr<World> m_world;
     QList<Window> m_windows;
     QList<int> m_desktops{1, 2, 3}; ///< the ids, in the order of the desktops
-    QSet<int> m_tiledAtStart; ///< the desktops that did not snap at the last start
     QHash<int, QString> m_modes; ///< empty for snapping
     int m_shown = 1;
     QStringList m_activities{QStringLiteral("home"), QStringLiteral("work")};
@@ -5891,6 +5884,20 @@ private Q_SLOTS:
                                       {Model::Show, 0, 2},   {Model::Restart},       {Model::Move, 0, 1},
                                       {Model::Reopen, 0, 2}, {Model::Mode, 0, mode}};
         }
+        QTest::newRow("after a reopen, a zone does not outlive its desktop that tiles")
+            << QList<Model::Step>{{Model::Reopen, 0, 53},
+                                  {Model::Mode, 0, 46},
+                                  {Model::Show, 0, 22},
+                                  {Model::Remove, 1, 45}};
+        QTest::newRow("after a restart, a zone does not outlive its desktop that tiles")
+            << QList<Model::Step>{{Model::Reopen, 0, 53},
+                                  {Model::Mode, 0, 46},
+                                  {Model::Restart, 0, 6},
+                                  {Model::Show, 0, 22},
+                                  {Model::Remove, 1, 45}};
+        QTest::newRow("a zone does not outlive a desktop that tiled when the window left it")
+            << QList<Model::Step>{{Model::Reopen, 0, 53}, {Model::Mode, 0, 46}, {Model::Restart, 0, 6},
+                                  {Model::Move, 0, 55},   {Model::Show, 0, 22}, {Model::Remove, 1, 45}};
     }
     void chosenSteps_keepTheChoicesOfTheUser()
     {
