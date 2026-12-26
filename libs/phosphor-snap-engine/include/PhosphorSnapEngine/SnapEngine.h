@@ -108,11 +108,13 @@ public:
     /// Resolve the zone on @p screenId's @p targetDesktop layout that is
     /// positionally equivalent to @p currentZoneId (1-based index of zones sorted
     /// by number), plus its pixel geometry. Returns an empty pair when the target
-    /// desktop has no layout, no matching slot, or invalid geometry. Public (like
+    /// desktop has no layout, no matching slot, or invalid geometry. The layout is
+    /// that of @p targetActivity, or of the current activity without one. Public (like
     /// the desktop/activity accessors) so cross-surface handoff logic and tests
     /// can map a window's slot onto another desktop's layout.
-    std::pair<QString, QRect> resolveCrossDesktopZone(const QString& currentZoneId, const QString& screenId,
-                                                      int targetDesktop) const;
+    std::pair<QString, QRect>
+    resolveCrossDesktopZone(const QString& currentZoneId, const QString& screenId, int targetDesktop,
+                            const std::optional<QString>& targetActivity = std::nullopt) const;
 
     /// The zone a window ENTERS crossing onto @p neighbourScreen in @p direction: the edge zone facing back
     /// toward the source (crossing "right" enters the left-edge zone), on @p desktop's layout (<= 0: the one

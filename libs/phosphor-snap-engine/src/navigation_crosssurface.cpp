@@ -34,10 +34,12 @@
 namespace PhosphorSnapEngine {
 
 std::pair<QString, QRect> SnapEngine::resolveCrossDesktopZone(const QString& currentZoneId, const QString& screenId,
-                                                              int targetDesktop) const
+                                                              int targetDesktop,
+                                                              const std::optional<QString>& targetActivity) const
 {
-    PhosphorZones::Layout* targetLayout =
-        m_layoutManager ? m_layoutManager->layoutForScreen(screenId, targetDesktop, currentActivity()) : nullptr;
+    PhosphorZones::Layout* targetLayout = m_layoutManager
+        ? m_layoutManager->layoutForScreen(screenId, targetDesktop, targetActivity.value_or(currentActivity()))
+        : nullptr;
     if (!targetLayout || targetLayout->zones().isEmpty()) {
         return {};
     }

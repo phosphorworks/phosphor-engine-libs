@@ -87,10 +87,6 @@ void SnapEngine::toggleWindowFloat(const QString& windowId, const QString& scree
         setFloatingWithResidence(windowId, screenId);
         setUserFloat(windowId, !m_windowTracker->isSuspensionFloat(windowId));
         m_windowTracker->setWindowFloating(windowId, true);
-        // A float ends a carry waiting for an activity (F550).
-        if (m_pendingCarries) {
-            m_pendingCarries->byWindow.remove(canonicalWindowId(windowId));
-        }
         Q_EMIT windowFloatingChanged(windowId, true, screenId);
         applyFloatGeometryUnlessMinimized(windowId, screenId);
         Q_EMIT navigationFeedback(true, QStringLiteral("float"), QStringLiteral("floated"), QString(), QString(),
@@ -169,9 +165,6 @@ void SnapEngine::setWindowFloat(const QString& windowId, bool shouldFloat, const
         setFloatingWithResidence(windowId, screenId);
         setUserFloat(windowId, !m_windowTracker->isSuspensionFloat(windowId));
         m_windowTracker->setWindowFloating(windowId, true);
-        if (m_pendingCarries) {
-            m_pendingCarries->byWindow.remove(canonicalWindowId(windowId));
-        }
         Q_EMIT windowFloatingChanged(windowId, true, screenId);
         // Guarded: the minimize path reaches here via setWindowFloatingForScreen
         // and must not teleport the hidden frame (see the helper's comment).
@@ -862,10 +855,6 @@ void SnapEngine::handoffRelease(const QString& windowId)
     // context goes, and so does any membership whose own context has left
     // snapping.
     const QString canonical = canonicalWindowId(windowId);
-    // Another engine took the window, so a carry waiting for an activity is over.
-    if (m_pendingCarries) {
-        m_pendingCarries->byWindow.remove(canonical);
-    }
     QList<PhosphorEngine::PlacementStateKey> kept;
     for (const PhosphorEngine::PlacementStateKey& key : m_states.membershipsForWindow(canonical)) {
         const bool handedOff = (key == currentKeyForScreen(key.screenId));

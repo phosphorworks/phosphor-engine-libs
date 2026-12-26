@@ -1111,15 +1111,10 @@ private:
                     if (place.floats) {
                         place.zone = -1;
                     }
-                    // A zone waits in memory for an activity out of view.
-                    place.isKnownFault |= target.activity != m_activity && !(place.floats && to == from.desktop);
-                    window.hasKnownFault |= place.isKnownFault;
                     window.places.insert(target, place);
                 }
             }
         }
-        // To another activity, a place also goes to the desktops where the window had none.
-        window.hasKnownFault |= activity != window.activity && desktops.size() > 1;
         window.desktops = desktops;
         window.activity = activity;
         window.openedAt.removeIf([&isIn](const Context& context) {
@@ -5846,6 +5841,18 @@ private Q_SLOTS:
         QTest::addColumn<QList<Model::Step>>("steps");
         QTest::newRow("a float goes to an activity out of view")
             << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Float, 0, 0}, {Model::MoveActivity, 0, 2}};
+        QTest::newRow("a zone goes to an activity out of view") << QList<Model::Step>{{Model::Snap, 0, 0},
+                                                                                      {Model::MoveActivity, 0, 2},
+                                                                                      {Model::Restart},
+                                                                                      {Model::Enter, 0, 1}};
+        QTest::newRow("a zone goes to another desktop in an activity out of view")
+            << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Enter, 0, 1}, {Model::Move, 0, 1}, {Model::Show, 0, 1}};
+        QTest::newRow("only the desktop with a zone gives it to the other activity")
+            << QList<Model::Step>{{Model::Span, 0, 1},
+                                  {Model::Snap, 0, 0},
+                                  {Model::MoveActivity, 0, 2},
+                                  {Model::Enter, 0, 1},
+                                  {Model::Show, 0, 1}};
         QTest::newRow("after a restart, a zone does not leave a desktop that tiles")
             << QList<Model::Step>{{Model::Snap, 0, 0},
                                   {Model::Mode, 0, 2},
