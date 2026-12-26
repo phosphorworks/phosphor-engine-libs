@@ -131,25 +131,25 @@ QHash<PlacementStateKey, bool> PlacementEngineBase::recordedUserFloats(const Win
     return result;
 }
 
-bool PlacementEngineBase::hadPlaceOfAnotherEngine(const WindowPlacementStore& store, const QString& windowId,
+bool PlacementEngineBase::startsAsFloatOfSnapping(const WindowPlacementStore& store, const QString& windowId,
                                                   const QString& engineId, const PlacementStateKey& key)
 {
-    const auto own = store.peekExact(windowId);
-    if (!own || own->screenId != key.screenId) {
+    const auto record = store.peekExact(windowId);
+    if (!record || record->screenId != key.screenId) {
         return false;
     }
-    const QHash<DesktopContext, DesktopPlace> told = own->slotFor(engineId).placeByContext;
-    for (auto it = own->engines.constBegin(); it != own->engines.constEnd(); ++it) {
-        if (it.key() == engineId) {
-            continue;
-        }
-        for (auto place = it->placeByContext.constBegin(); place != it->placeByContext.constEnd(); ++place) {
-            if (!place->isFloat && !told.contains(place.key())) {
-                return true;
-            }
-        }
+    // While no activity is known, the last one counts. A place from that time counts for each activity.
+    const DesktopContext context{key.desktop, key.activity.isEmpty() ? record->activity : key.activity};
+    const bool isLast = record->virtualDesktop == context.desktop
+        && (record->activity.isEmpty() || record->activity == context.activity);
+    const EngineSlot own = record->slotFor(engineId);
+    const bool hasOwnState = !own.state.isEmpty() && own.state != WindowPlacement::stateReleased();
+    // A float that the engine made tells nothing about another context.
+    if (!own.placeByContext.isEmpty() || (hasOwnState && (isLast || !own.engineDecided))) {
+        return false;
     }
-    return false;
+    const EngineSlot snapping = record->slotFor(WindowPlacement::snapEngineId());
+    return (isLast || !snapping.placeByContext.isEmpty()) && snapping.isSnapFloatOfUser(context);
 }
 
 void PlacementEngineBase::forgetRecordedUserFloats(IWindowTrackingService* tracker, const QString& windowId,

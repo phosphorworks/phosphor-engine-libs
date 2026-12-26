@@ -627,6 +627,7 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
         return state && state->isFloating(shadowWindowId(windowId));
     };
     const bool floatedBefore = snap ? snap->isFloating(windowId) : isHeldFloating();
+    const bool wasUserFloat = snap && snap->isUserFloat(windowId);
     if (cause == FloatCause::MinimizeEnd) {
         if (!isMinimized && isWindowOffView(windowId, effectiveScreenId)) {
             endMinimizeOffView(windowId, effectiveScreenId);
@@ -821,6 +822,14 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
         snap->setMinimizeFloat(windowId, false);
     } else if (snap && isMinimizeCall && !floatedBefore) {
         snap->setMinimizeFloat(windowId, isPlacedBefore || isCrossingFloatOfEngine.value_or(isMinimizeFloat()));
+    }
+    if (snap && isMinimizeCall && floatedBefore) {
+        // The minimize does not change who made the float.
+        snap->setUserFloat(windowId, wasUserFloat);
+    } else if (snap && floating) {
+        // The KWin effect reports a drag in the same way as a command, but without a name.
+        snap->setUserFloat(windowId,
+                           cause == FloatCause::User || wasUserFloat || !isCrossingFloatOfEngine.value_or(true));
     }
     if (!floating && !isMinimized) {
         // The desktop can change between the restore of the window and this call.

@@ -1179,6 +1179,9 @@ void WindowTrackingService::clearPreFloatZoneExceptHiddenContexts(const QString&
                 && (key->desktop != shownKey->desktop || key->activity != shownKey->activity)) {
                 continue;
             }
+        } else if (shownKey && state->isFloating(windowId)) {
+            // The float of snapping has its own state, and it goes back to this zone when it ends.
+            continue;
         }
         removed = state->clearPreFloatZone(windowId) || removed;
     }

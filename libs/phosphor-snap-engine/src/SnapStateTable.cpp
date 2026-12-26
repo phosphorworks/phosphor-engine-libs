@@ -165,9 +165,9 @@ SnapWindowHandle SnapStateTable::findHandle(QStringView windowId) const noexcept
 
 // ── Handle-based O(1) queries ────────────────────────────────────────────────
 
-uint8_t SnapStateTable::flags(SnapWindowHandle handle) const noexcept
+uint16_t SnapStateTable::flags(SnapWindowHandle handle) const noexcept
 {
-    return isValidHandle(handle) ? m_flags[handle.index] : static_cast<uint8_t>(FlagNone);
+    return isValidHandle(handle) ? m_flags[handle.index] : static_cast<uint16_t>(FlagNone);
 }
 
 bool SnapStateTable::containsWindow(SnapWindowHandle handle) const noexcept
@@ -309,7 +309,7 @@ QString SnapStateTable::placementIdForWindow(QStringView windowId) const
     if (slot == SnapWindowHandle::InvalidIndex) {
         return {};
     }
-    const uint8_t f = m_flags[slot];
+    const uint16_t f = m_flags[slot];
     if ((f & FlagFloating) != 0 || (f & FlagHasZones) == 0 || m_zones[slot].isEmpty()) {
         return {};
     }
@@ -416,7 +416,7 @@ void SnapStateTable::windowsOnScreenAndDesktopInto(QStringView screenId, int vir
         return;
     }
     for (const uint32_t slot : m_activeSlots) {
-        const uint8_t f = m_flags[slot];
+        const uint16_t f = m_flags[slot];
         if ((f & FlagHasDesktop) == 0 || m_desktops[slot] != virtualDesktop) {
             continue;
         }
@@ -438,7 +438,7 @@ void SnapStateTable::collectOccupiedZonesInto(QStringView screenFilter, int desk
     const bool filterScreen = !screenFilter.isEmpty();
     const bool filterDesktop = desktopFilter > 0;
     for (const uint32_t slot : m_activeSlots) {
-        const uint8_t f = m_flags[slot];
+        const uint16_t f = m_flags[slot];
         if ((f & FlagHasZones) == 0) {
             continue;
         }
@@ -470,7 +470,7 @@ SnapStateTable::AssignResult SnapStateTable::assignSingleZone(const QString& win
     }
     const size_t hash = qHash(QStringView(windowId));
     const uint32_t slot = findOrCreateSlot(windowId, hash);
-    const uint8_t oldFlags = m_flags[slot];
+    const uint16_t oldFlags = m_flags[slot];
 
     res.zoneChanged =
         (oldFlags & FlagHasZones) == 0 || m_zones[slot].size() != 1 || m_zones[slot].constFirst() != zoneId;
@@ -491,8 +491,8 @@ SnapStateTable::AssignResult SnapStateTable::assignSingleZone(const QString& win
     m_screens[slot] = screenId;
     m_desktops[slot] = virtualDesktop;
 
-    const uint8_t newFlags =
-        static_cast<uint8_t>((oldFlags & ~FlagFloating) | FlagHasZones | FlagHasScreen | FlagHasDesktop);
+    const uint16_t newFlags =
+        static_cast<uint16_t>((oldFlags & ~FlagFloating) | FlagHasZones | FlagHasScreen | FlagHasDesktop);
     setSlotFlags(slot, newFlags);
 
     if (res.wasFloating && m_lastFloatingFocus.index == slot) {
@@ -510,7 +510,7 @@ SnapStateTable::AssignResult SnapStateTable::assignZones(const QString& windowId
     }
     const size_t hash = qHash(QStringView(windowId));
     const uint32_t slot = findOrCreateSlot(windowId, hash);
-    const uint8_t oldFlags = m_flags[slot];
+    const uint16_t oldFlags = m_flags[slot];
 
     res.zoneChanged = (oldFlags & FlagHasZones) == 0 || m_zones[slot] != validZoneIds;
     res.screenChanged =
@@ -525,8 +525,8 @@ SnapStateTable::AssignResult SnapStateTable::assignZones(const QString& windowId
     m_screens[slot] = screenId;
     m_desktops[slot] = virtualDesktop;
 
-    const uint8_t newFlags =
-        static_cast<uint8_t>((oldFlags & ~FlagFloating) | FlagHasZones | FlagHasScreen | FlagHasDesktop);
+    const uint16_t newFlags =
+        static_cast<uint16_t>((oldFlags & ~FlagFloating) | FlagHasZones | FlagHasScreen | FlagHasDesktop);
     setSlotFlags(slot, newFlags);
 
     if (res.wasFloating && m_lastFloatingFocus.index == slot) {
@@ -553,12 +553,12 @@ SnapStateTable::ClearZoneResult SnapStateTable::clearZoneAssignment(QStringView 
         m_lastSnappedFocus = {};
     }
 
-    uint8_t newFlags = static_cast<uint8_t>(m_flags[slot] & ~FlagHasZones);
+    uint16_t newFlags = static_cast<uint16_t>(m_flags[slot] & ~FlagHasZones);
     m_zones[slot].clear();
     m_primaryZoneHashes[slot] = 0;
 
     if (!preserveScreenAndDesktop) {
-        newFlags = static_cast<uint8_t>(newFlags & ~(FlagHasScreen | FlagHasDesktop));
+        newFlags = static_cast<uint16_t>(newFlags & ~(FlagHasScreen | FlagHasDesktop));
         m_screens[slot].clear();
         m_desktops[slot] = 0;
     }
@@ -580,13 +580,13 @@ SnapStateTable::ClearZoneResult SnapStateTable::unsnapForFloat(QStringView windo
             containsZone(m_zones[slot], m_primaryZoneHashes[slot], lastUsedZoneId, qHash(lastUsedZoneId));
     }
 
-    uint8_t newFlags = static_cast<uint8_t>(m_flags[slot] & ~FlagHasZones);
+    uint16_t newFlags = static_cast<uint16_t>(m_flags[slot] & ~FlagHasZones);
     if (!m_zones[slot].isEmpty()) {
         m_preFloatZones[slot] = std::move(m_zones[slot]);
-        newFlags = static_cast<uint8_t>(newFlags | FlagHasPreFloatZones);
+        newFlags = static_cast<uint16_t>(newFlags | FlagHasPreFloatZones);
         if ((newFlags & FlagHasScreen) != 0 && !m_screens[slot].isEmpty()) {
             m_preFloatScreens[slot] = m_screens[slot];
-            newFlags = static_cast<uint8_t>(newFlags | FlagHasPreFloatScreen);
+            newFlags = static_cast<uint16_t>(newFlags | FlagHasPreFloatScreen);
         }
     }
     m_zones[slot].clear();
@@ -606,13 +606,13 @@ bool SnapStateTable::clearScreenAndDesktop(QStringView windowId)
     if (slot == SnapWindowHandle::InvalidIndex) {
         return false;
     }
-    const uint8_t oldFlags = m_flags[slot];
+    const uint16_t oldFlags = m_flags[slot];
     if ((oldFlags & (FlagHasScreen | FlagHasDesktop)) == 0) {
         return false;
     }
     m_screens[slot].clear();
     m_desktops[slot] = 0;
-    setSlotFlags(slot, static_cast<uint8_t>(oldFlags & ~(FlagHasScreen | FlagHasDesktop)));
+    setSlotFlags(slot, static_cast<uint16_t>(oldFlags & ~(FlagHasScreen | FlagHasDesktop)));
     return true;
 }
 
@@ -625,17 +625,17 @@ SnapStateTable::ResidenceResult SnapStateTable::recordResidence(const QString& w
     }
     const size_t hash = qHash(QStringView(windowId));
     const uint32_t slot = findOrCreateSlot(windowId, hash);
-    const uint8_t oldFlags = m_flags[slot];
-    uint8_t newFlags = oldFlags;
+    const uint16_t oldFlags = m_flags[slot];
+    uint16_t newFlags = oldFlags;
 
     if ((oldFlags & FlagHasScreen) == 0 || m_screens[slot] != screenId) {
         m_screens[slot] = screenId;
-        newFlags = static_cast<uint8_t>(newFlags | FlagHasScreen);
+        newFlags = static_cast<uint16_t>(newFlags | FlagHasScreen);
         res.screenChanged = true;
     }
     if ((oldFlags & FlagHasDesktop) == 0 || m_desktops[slot] != virtualDesktop) {
         m_desktops[slot] = virtualDesktop;
-        newFlags = static_cast<uint8_t>(newFlags | FlagHasDesktop);
+        newFlags = static_cast<uint16_t>(newFlags | FlagHasDesktop);
         res.desktopChanged = true;
     }
     if (newFlags != oldFlags) {
@@ -650,7 +650,7 @@ bool SnapStateTable::reassignDesktop(QStringView windowId, int virtualDesktop)
     if (slot == SnapWindowHandle::InvalidIndex) {
         return false;
     }
-    const uint8_t oldFlags = m_flags[slot];
+    const uint16_t oldFlags = m_flags[slot];
     if ((oldFlags & FlagHasZones) == 0) {
         return false;
     }
@@ -659,7 +659,7 @@ bool SnapStateTable::reassignDesktop(QStringView windowId, int virtualDesktop)
         return false;
     }
     m_desktops[slot] = virtualDesktop;
-    setSlotFlags(slot, static_cast<uint8_t>(oldFlags | FlagHasDesktop));
+    setSlotFlags(slot, static_cast<uint16_t>(oldFlags | FlagHasDesktop));
     return true;
 }
 
@@ -684,14 +684,14 @@ bool SnapStateTable::setFloating(const QString& windowId, bool floating)
     if (floating) {
         const size_t hash = qHash(QStringView(windowId));
         const uint32_t slot = findOrCreateSlot(windowId, hash);
-        const uint8_t oldFlags = m_flags[slot];
+        const uint16_t oldFlags = m_flags[slot];
         if ((oldFlags & FlagFloating) != 0) {
             return false;
         }
         if (m_lastSnappedFocus.index == slot) {
             m_lastSnappedFocus = {};
         }
-        setSlotFlags(slot, static_cast<uint8_t>(oldFlags | FlagFloating));
+        setSlotFlags(slot, static_cast<uint16_t>(oldFlags | FlagFloating));
         return true;
     }
 
@@ -702,7 +702,7 @@ bool SnapStateTable::setFloating(const QString& windowId, bool floating)
     if (m_lastFloatingFocus.index == slot) {
         m_lastFloatingFocus = {};
     }
-    setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] & ~FlagFloating));
+    setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] & ~FlagFloating));
     return true;
 }
 
@@ -715,11 +715,11 @@ SnapStateTable::setFloatingOnScreen(const QString& windowId, const QString& scre
     }
     const size_t hash = qHash(QStringView(windowId));
     const uint32_t slot = findOrCreateSlot(windowId, hash);
-    const uint8_t oldFlags = m_flags[slot];
-    uint8_t newFlags = oldFlags;
+    const uint16_t oldFlags = m_flags[slot];
+    uint16_t newFlags = oldFlags;
 
     if ((oldFlags & FlagFloating) == 0) {
-        newFlags = static_cast<uint8_t>(newFlags | FlagFloating);
+        newFlags = static_cast<uint16_t>(newFlags | FlagFloating);
         if (m_lastSnappedFocus.index == slot) {
             m_lastSnappedFocus = {};
         }
@@ -728,13 +728,13 @@ SnapStateTable::setFloatingOnScreen(const QString& windowId, const QString& scre
     }
     if ((oldFlags & FlagHasScreen) == 0 || m_screens[slot] != screenId) {
         m_screens[slot] = screenId;
-        newFlags = static_cast<uint8_t>(newFlags | FlagHasScreen);
+        newFlags = static_cast<uint16_t>(newFlags | FlagHasScreen);
         res.screenChanged = true;
         res.changed = true;
     }
     if ((oldFlags & FlagHasDesktop) == 0 || m_desktops[slot] != virtualDesktop) {
         m_desktops[slot] = virtualDesktop;
-        newFlags = static_cast<uint8_t>(newFlags | FlagHasDesktop);
+        newFlags = static_cast<uint16_t>(newFlags | FlagHasDesktop);
         res.desktopChanged = true;
         res.changed = true;
     }
@@ -756,8 +756,25 @@ void SnapStateTable::setMinimizeFloat(QStringView windowId, bool isMinimizeFloat
     if (slot == SnapWindowHandle::InvalidIndex) {
         return;
     }
-    const uint8_t cleared = static_cast<uint8_t>(m_flags[slot] & ~FlagMinimizeFloat);
-    setSlotFlags(slot, isMinimizeFloat ? static_cast<uint8_t>(cleared | FlagMinimizeFloat) : cleared);
+    const uint16_t cleared = static_cast<uint16_t>(m_flags[slot] & ~FlagMinimizeFloat);
+    setSlotFlags(slot, isMinimizeFloat ? static_cast<uint16_t>(cleared | FlagMinimizeFloat) : cleared);
+}
+
+bool SnapStateTable::isUserFloat(QStringView windowId) const noexcept
+{
+    const uint32_t slot = findSlot(windowId);
+    return slot != SnapWindowHandle::InvalidIndex && (m_flags[slot] & FlagUserFloat) != 0;
+}
+
+bool SnapStateTable::setUserFloat(QStringView windowId, bool isUserFloat)
+{
+    const uint32_t slot = findSlot(windowId);
+    if (slot == SnapWindowHandle::InvalidIndex || (m_flags[slot] & FlagFloating) == 0
+        || ((m_flags[slot] & FlagUserFloat) != 0) == isUserFloat) {
+        return false;
+    }
+    setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] ^ FlagUserFloat));
+    return true;
 }
 
 bool SnapStateTable::clearPreFloatZone(QStringView windowId)
@@ -766,13 +783,13 @@ bool SnapStateTable::clearPreFloatZone(QStringView windowId)
     if (slot == SnapWindowHandle::InvalidIndex) {
         return false;
     }
-    const uint8_t oldFlags = m_flags[slot];
+    const uint16_t oldFlags = m_flags[slot];
     if ((oldFlags & (FlagHasPreFloatZones | FlagHasPreFloatScreen)) == 0) {
         return false;
     }
     m_preFloatZones[slot].clear();
     m_preFloatScreens[slot].clear();
-    setSlotFlags(slot, static_cast<uint8_t>(oldFlags & ~(FlagHasPreFloatZones | FlagHasPreFloatScreen)));
+    setSlotFlags(slot, static_cast<uint16_t>(oldFlags & ~(FlagHasPreFloatZones | FlagHasPreFloatScreen)));
     return true;
 }
 
@@ -786,16 +803,16 @@ bool SnapStateTable::addPreFloatZone(const QString& windowId, const QStringList&
         }
         const uint32_t slot = findOrCreateSlot(windowId, hash);
         m_preFloatZones[slot] = zoneIds;
-        setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] | FlagHasPreFloatZones));
+        setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] | FlagHasPreFloatZones));
         return true;
     }
-    const uint8_t oldFlags = m_flags[existing];
+    const uint16_t oldFlags = m_flags[existing];
     const QStringList& current = (oldFlags & FlagHasPreFloatZones) != 0 ? m_preFloatZones[existing] : emptyStringList();
     if (current == zoneIds) {
         return false;
     }
     m_preFloatZones[existing] = zoneIds;
-    setSlotFlags(existing, static_cast<uint8_t>(oldFlags | FlagHasPreFloatZones));
+    setSlotFlags(existing, static_cast<uint16_t>(oldFlags | FlagHasPreFloatZones));
     return true;
 }
 
@@ -809,17 +826,17 @@ bool SnapStateTable::addPreFloatScreen(const QString& windowId, const QString& s
         }
         const uint32_t slot = findOrCreateSlot(windowId, hash);
         m_preFloatScreens[slot] = screenId;
-        setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] | FlagHasPreFloatScreen));
+        setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] | FlagHasPreFloatScreen));
         return true;
     }
-    const uint8_t oldFlags = m_flags[existing];
+    const uint16_t oldFlags = m_flags[existing];
     const QStringView current =
         (oldFlags & FlagHasPreFloatScreen) != 0 ? QStringView(m_preFloatScreens[existing]) : QStringView{};
     if (current == QStringView(screenId)) {
         return false;
     }
     m_preFloatScreens[existing] = screenId;
-    setSlotFlags(existing, static_cast<uint8_t>(oldFlags | FlagHasPreFloatScreen));
+    setSlotFlags(existing, static_cast<uint16_t>(oldFlags | FlagHasPreFloatScreen));
     return true;
 }
 
@@ -827,11 +844,11 @@ bool SnapStateTable::markAsAutoSnapped(const QString& windowId)
 {
     const size_t hash = qHash(QStringView(windowId));
     const uint32_t slot = findOrCreateSlot(windowId, hash);
-    const uint8_t oldFlags = m_flags[slot];
+    const uint16_t oldFlags = m_flags[slot];
     if ((oldFlags & FlagAutoSnapped) != 0) {
         return false;
     }
-    setSlotFlags(slot, static_cast<uint8_t>(oldFlags | FlagAutoSnapped));
+    setSlotFlags(slot, static_cast<uint16_t>(oldFlags | FlagAutoSnapped));
     return true;
 }
 
@@ -841,7 +858,7 @@ bool SnapStateTable::clearAutoSnapped(QStringView windowId)
     if (slot == SnapWindowHandle::InvalidIndex || (m_flags[slot] & FlagAutoSnapped) == 0) {
         return false;
     }
-    setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] & ~FlagAutoSnapped));
+    setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] & ~FlagAutoSnapped));
     return true;
 }
 
@@ -868,14 +885,14 @@ SnapStateTable::MigrateResult SnapStateTable::migrateWindowTo(SnapStateTable& ta
     if (srcSlot == SnapWindowHandle::InvalidIndex) {
         return res;
     }
-    const uint8_t srcFlags = m_flags[srcSlot];
+    const uint16_t srcFlags = m_flags[srcSlot];
     if (srcFlags == FlagNone) {
         return res;
     }
 
     const uint32_t dstSlot = target.findOrCreateSlot(m_windowIds[srcSlot], hash);
-    const uint8_t dstOldFlags = target.m_flags[dstSlot];
-    uint8_t dstNewFlags = dstOldFlags;
+    const uint16_t dstOldFlags = target.m_flags[dstSlot];
+    uint16_t dstNewFlags = dstOldFlags;
 
     if ((srcFlags & FlagHasZones) != 0) {
         // Keep the target's existing zone when present because multi-desktop
@@ -883,50 +900,51 @@ SnapStateTable::MigrateResult SnapStateTable::migrateWindowTo(SnapStateTable& ta
         if ((dstOldFlags & FlagHasZones) == 0) {
             target.m_zones[dstSlot] = std::move(m_zones[srcSlot]);
             target.m_primaryZoneHashes[dstSlot] = m_primaryZoneHashes[srcSlot];
-            dstNewFlags = static_cast<uint8_t>(dstNewFlags | FlagHasZones);
-            res.dstAffectedFlags = static_cast<uint8_t>(res.dstAffectedFlags | FlagHasZones);
+            dstNewFlags = static_cast<uint16_t>(dstNewFlags | FlagHasZones);
+            res.dstAffectedFlags = static_cast<uint16_t>(res.dstAffectedFlags | FlagHasZones);
         }
-        res.srcAffectedFlags = static_cast<uint8_t>(res.srcAffectedFlags | FlagHasZones);
+        res.srcAffectedFlags = static_cast<uint16_t>(res.srcAffectedFlags | FlagHasZones);
         res.moved = true;
     }
     if ((srcFlags & FlagHasScreen) != 0) {
         target.m_screens[dstSlot] = newScreenId.isEmpty() ? targetFallbackScreen : newScreenId;
-        dstNewFlags = static_cast<uint8_t>(dstNewFlags | FlagHasScreen);
-        res.srcAffectedFlags = static_cast<uint8_t>(res.srcAffectedFlags | FlagHasScreen);
-        res.dstAffectedFlags = static_cast<uint8_t>(res.dstAffectedFlags | FlagHasScreen);
+        dstNewFlags = static_cast<uint16_t>(dstNewFlags | FlagHasScreen);
+        res.srcAffectedFlags = static_cast<uint16_t>(res.srcAffectedFlags | FlagHasScreen);
+        res.dstAffectedFlags = static_cast<uint16_t>(res.dstAffectedFlags | FlagHasScreen);
         res.moved = true;
     }
     if ((srcFlags & FlagHasDesktop) != 0) {
         target.m_desktops[dstSlot] = m_desktops[srcSlot];
-        dstNewFlags = static_cast<uint8_t>(dstNewFlags | FlagHasDesktop);
-        res.srcAffectedFlags = static_cast<uint8_t>(res.srcAffectedFlags | FlagHasDesktop);
-        res.dstAffectedFlags = static_cast<uint8_t>(res.dstAffectedFlags | FlagHasDesktop);
+        dstNewFlags = static_cast<uint16_t>(dstNewFlags | FlagHasDesktop);
+        res.srcAffectedFlags = static_cast<uint16_t>(res.srcAffectedFlags | FlagHasDesktop);
+        res.dstAffectedFlags = static_cast<uint16_t>(res.dstAffectedFlags | FlagHasDesktop);
         res.moved = true;
     }
     if ((srcFlags & FlagFloating) != 0) {
         // A float of the user on either side stays one.
         const bool isMinimizeFloat = (srcFlags & FlagMinimizeFloat) != 0
             && ((dstOldFlags & FlagFloating) == 0 || (dstOldFlags & FlagMinimizeFloat) != 0);
-        dstNewFlags = static_cast<uint8_t>((dstNewFlags & ~FlagMinimizeFloat) | FlagFloating
-                                           | (isMinimizeFloat ? FlagMinimizeFloat : FlagNone));
+        dstNewFlags =
+            static_cast<uint16_t>((dstNewFlags & ~FlagMinimizeFloat) | FlagFloating
+                                  | (isMinimizeFloat ? FlagMinimizeFloat : FlagNone) | (srcFlags & FlagUserFloat));
         res.moved = true;
     }
     if ((srcFlags & FlagHasPreFloatZones) != 0) {
         target.m_preFloatZones[dstSlot] = std::move(m_preFloatZones[srcSlot]);
-        dstNewFlags = static_cast<uint8_t>(dstNewFlags | FlagHasPreFloatZones);
-        res.srcAffectedFlags = static_cast<uint8_t>(res.srcAffectedFlags | FlagHasPreFloatZones);
-        res.dstAffectedFlags = static_cast<uint8_t>(res.dstAffectedFlags | FlagHasPreFloatZones);
+        dstNewFlags = static_cast<uint16_t>(dstNewFlags | FlagHasPreFloatZones);
+        res.srcAffectedFlags = static_cast<uint16_t>(res.srcAffectedFlags | FlagHasPreFloatZones);
+        res.dstAffectedFlags = static_cast<uint16_t>(res.dstAffectedFlags | FlagHasPreFloatZones);
         res.moved = true;
     }
     if ((srcFlags & FlagHasPreFloatScreen) != 0) {
         target.m_preFloatScreens[dstSlot] = std::move(m_preFloatScreens[srcSlot]);
-        dstNewFlags = static_cast<uint8_t>(dstNewFlags | FlagHasPreFloatScreen);
-        res.srcAffectedFlags = static_cast<uint8_t>(res.srcAffectedFlags | FlagHasPreFloatScreen);
-        res.dstAffectedFlags = static_cast<uint8_t>(res.dstAffectedFlags | FlagHasPreFloatScreen);
+        dstNewFlags = static_cast<uint16_t>(dstNewFlags | FlagHasPreFloatScreen);
+        res.srcAffectedFlags = static_cast<uint16_t>(res.srcAffectedFlags | FlagHasPreFloatScreen);
+        res.dstAffectedFlags = static_cast<uint16_t>(res.dstAffectedFlags | FlagHasPreFloatScreen);
         res.moved = true;
     }
     if ((srcFlags & FlagAutoSnapped) != 0) {
-        dstNewFlags = static_cast<uint8_t>(dstNewFlags | FlagAutoSnapped);
+        dstNewFlags = static_cast<uint16_t>(dstNewFlags | FlagAutoSnapped);
         res.moved = true;
     }
 
@@ -996,7 +1014,7 @@ void SnapStateTable::noteFocused(QStringView windowId)
     if (slot == SnapWindowHandle::InvalidIndex) {
         return;
     }
-    const uint8_t f = m_flags[slot];
+    const uint16_t f = m_flags[slot];
     if ((f & FlagFloating) != 0) {
         m_lastFloatingFocus = SnapWindowHandle{slot, m_generations[slot]};
     } else if ((f & FlagHasZones) != 0) {
@@ -1103,14 +1121,14 @@ bool SnapStateTable::replaceScreenAssignments(const QHash<QString, QString>& scr
         }
         if (!screens.contains(m_windowIds[slot])) {
             m_screens[slot].clear();
-            setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] & ~FlagHasScreen));
+            setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] & ~FlagHasScreen));
         }
     }
     for (auto it = screens.constBegin(); it != screens.constEnd(); ++it) {
         const size_t hash = qHash(QStringView(it.key()));
         const uint32_t slot = findOrCreateSlot(it.key(), hash);
         m_screens[slot] = it.value();
-        setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] | FlagHasScreen));
+        setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] | FlagHasScreen));
     }
     return true;
 }
@@ -1141,14 +1159,14 @@ bool SnapStateTable::replacePreFloatScreenAssignments(const QHash<QString, QStri
         }
         if (!screens.contains(m_windowIds[slot])) {
             m_preFloatScreens[slot].clear();
-            setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] & ~FlagHasPreFloatScreen));
+            setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] & ~FlagHasPreFloatScreen));
         }
     }
     for (auto it = screens.constBegin(); it != screens.constEnd(); ++it) {
         const size_t hash = qHash(QStringView(it.key()));
         const uint32_t slot = findOrCreateSlot(it.key(), hash);
         m_preFloatScreens[slot] = it.value();
-        setSlotFlags(slot, static_cast<uint8_t>(m_flags[slot] | FlagHasPreFloatScreen));
+        setSlotFlags(slot, static_cast<uint16_t>(m_flags[slot] | FlagHasPreFloatScreen));
     }
     return true;
 }
@@ -1224,12 +1242,12 @@ uint32_t SnapStateTable::findOrCreateSlot(const QString& windowId, size_t hash)
     return slot;
 }
 
-void SnapStateTable::setSlotFlags(uint32_t slot, uint8_t newFlags)
+void SnapStateTable::setSlotFlags(uint32_t slot, uint16_t newFlags)
 {
     if ((newFlags & FlagFloating) == 0) {
-        newFlags = static_cast<uint8_t>(newFlags & ~FlagMinimizeFloat);
+        newFlags = static_cast<uint16_t>(newFlags & ~(FlagMinimizeFloat | FlagUserFloat));
     }
-    const uint8_t oldFlags = m_flags[slot];
+    const uint16_t oldFlags = m_flags[slot];
     if (oldFlags == newFlags) {
         if (newFlags == FlagNone) {
             releaseSlot(slot);
@@ -1243,7 +1261,7 @@ void SnapStateTable::setSlotFlags(uint32_t slot, uint8_t newFlags)
         m_managedCount = newManaged ? (m_managedCount + 1u) : (m_managedCount - 1u);
     }
 
-    const uint8_t diff = static_cast<uint8_t>(oldFlags ^ newFlags);
+    const uint16_t diff = static_cast<uint16_t>(oldFlags ^ newFlags);
     if ((diff & FlagHasZones) != 0) {
         m_snappedCount = (newFlags & FlagHasZones) != 0 ? (m_snappedCount + 1u) : (m_snappedCount - 1u);
     }

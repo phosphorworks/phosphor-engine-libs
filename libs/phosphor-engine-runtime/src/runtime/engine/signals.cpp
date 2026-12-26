@@ -691,7 +691,8 @@ void EngineRuntime::syncAutotileFloatState(const QString& windowId, bool floatin
             m_windowTracker->syncWindowFloating(windowId, true);
             m_autotileEngine->markModeSpecificFloated(windowId);
             // The snap-mode pre-float home goes, on the desktop this screen
-            // shows and on every other screen. Here it is stale. On another
+            // shows and on every other screen. Here it is stale, unless the
+            // window floats in snapping too (each mode has its state). On another
             // screen the window has moved away from it, and a window that moves
             // forgets the zone it floated from: keeping it threw the window back
             // across on the next unfloat there. This screen's other desktops

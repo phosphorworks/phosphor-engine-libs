@@ -608,13 +608,15 @@ ScrollEngine::userFloatsForRecord(const QString& windowId, const QString& screen
 std::optional<bool> ScrollEngine::takeUserFloat(const QString& windowId, const PlacementStateKey& key,
                                                 PhosphorEngine::PerScreenStates<ScrollState>::Arrival arrival)
 {
-    const bool hadOtherPlace =
-        m_windowTracker && hadPlaceOfAnotherEngine(m_windowTracker->placementStore(), windowId, engineId(), key);
     const bool isRemembered = m_states.remembersUserFloat(windowId, key);
-    std::optional<bool> floats =
-        m_states.arrive(windowId, key, arrival, hadOtherPlace, [&](const PlacementStateKey& held) {
-            return userFloatIn(windowId, held);
-        });
+    const bool isNew = m_windowTracker && arrival != PhosphorEngine::PerScreenStates<ScrollState>::Arrival::Migration
+        && !m_states.tellsOfUserFloat(windowId, key);
+    std::optional<bool> floats = m_states.arrive(windowId, key, arrival, [&](const PlacementStateKey& held) {
+        return userFloatIn(windowId, held);
+    });
+    if (isNew && !floats && startsAsFloatOfSnapping(m_windowTracker->placementStore(), windowId, engineId(), key)) {
+        floats = true;
+    }
     // The other desktops do not tell about a float that the engine made here.
     if (floats && (!*floats || !isRemembered) && m_windowTracker
         && recordsEngineFloat(m_windowTracker->placementStore(), windowId, engineId(), key)) {

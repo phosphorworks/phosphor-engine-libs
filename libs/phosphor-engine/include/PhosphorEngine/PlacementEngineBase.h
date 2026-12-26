@@ -321,10 +321,11 @@ protected:
     static QHash<PlacementStateKey, bool> recordedUserFloats(const WindowPlacementStore& store, const QString& windowId,
                                                              const QString& engineId, const QString& activityNow);
 
-    /// Whether the record tells that another engine than @p engineId had a place
-    /// for the window that was no float, on a desktop of the screen of @p key.
-    /// A desktop that @p engineId tells of itself does not count.
-    static bool hadPlaceOfAnotherEngine(const WindowPlacementStore& store, const QString& windowId,
+    /// The start from snapping. Each mode keeps its own state of a window. An
+    /// engine whose record tells nothing of the window on any desktop starts
+    /// from the state in snapping in the context @p key: a window that the user
+    /// floated there starts as a float, and any other one as a tile.
+    static bool startsAsFloatOfSnapping(const WindowPlacementStore& store, const QString& windowId,
                                         const QString& engineId, const PlacementStateKey& key);
 
     /// Drop the entries of @p windowId's record that @p pred names. @p tracker

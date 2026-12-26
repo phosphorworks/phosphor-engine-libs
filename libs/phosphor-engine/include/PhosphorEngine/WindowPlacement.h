@@ -44,21 +44,29 @@ inline size_t qHash(const DesktopContext& context, size_t seed = 0)
     return qHashMulti(seed, context.desktop, context.activity);
 }
 
-/// What a window has on one desktop. It floats there by the user's word, or it
-/// has a tile, a column or a zone.
+/// What a window has on one desktop: a float, a tile, a column or a zone.
 struct DesktopPlace
 {
     bool isFloat = false;
     /// Snapping only: the zones of the window, or the ones that it had before
     /// the float. Empty when they are not valid any more.
     QStringList zoneIds;
+    /// Snapping only, and only with isFloat: no command of the user made the
+    /// float. The window opened without a zone, the user dragged it out of one,
+    /// or a rule floats it. For a tiling engine it is no float.
+    bool isUnchosen = false;
 
     DesktopPlace() = default;
     /// Implicit: the tiling engines tell only whether the window floats.
-    DesktopPlace(bool floats, const QStringList& zones = {})
+    DesktopPlace(bool floats, const QStringList& zones = {}, bool unchosen = false)
         : isFloat(floats)
         , zoneIds(zones)
+        , isUnchosen(floats && unchosen)
     {
+    }
+    bool isFloatOfUser() const
+    {
+        return isFloat && !isUnchosen;
     }
     bool operator==(const DesktopPlace& other) const = default;
 };
@@ -122,10 +130,11 @@ struct EngineSlot
     /// `state` and `zoneIds` tell of one desktop only. A desktop without an
     /// entry is one that the window has not been on in this mode. For snapping,
     /// a window without a zone that the user did not float has no entry. The tiling engines read their own entries
-    /// back. An entry of another engine that is no float tells them that the window does
-    /// not float everywhere. The entries end when the window leaves the desktop
-    /// or the screen.
+    /// back. The entries end when the window leaves the desktop or the screen.
     QHash<DesktopContext, DesktopPlace> placeByContext;
+    /// Snapping only: whether the float in `state` is not of the user. It has a
+    /// value when places ended, and tells nothing while the state has a place.
+    std::optional<bool> isUnchosen;
     /// The writer gives all entries, also when there are none. Not saved, and
     /// no part of the comparison.
     bool hasAllUserFloats = false;
@@ -153,6 +162,31 @@ struct EngineSlot
         return place.isFloat ? QStringList{} : place.zoneIds;
     }
 
+    /// Whether the user floated the window in @p context of snapping, by key,
+    /// menu or command. A record from before the places tells it only by the
+    /// zone that it kept: there, the user can float only a window with a zone.
+    bool isSnapFloatOfUser(const DesktopContext& context) const
+    {
+        if (placeByContext.isEmpty()) {
+            return state == QLatin1String("floating") && !zoneIds.isEmpty() && !isUnchosen.value_or(false);
+        }
+        return placeIn(context).value_or(DesktopPlace{}).isFloatOfUser();
+    }
+
+    /// Call it before places end. The float in `state` stays, for the next
+    /// window of the app too, and so must the one who made it. The state is that
+    /// of @p context, the desktop and activity of the record. When its place
+    /// ended before, the choice stays. Without any, the floats of all desktops
+    /// tell.
+    void keepChoiceOfPlaces(const DesktopContext& context)
+    {
+        if (const auto place = placeIn(context)) {
+            isUnchosen = !place->isFloatOfUser();
+        } else if (!isUnchosen && !placeByContext.isEmpty()) {
+            isUnchosen = std::ranges::none_of(placeByContext, &DesktopPlace::isFloatOfUser);
+        }
+    }
+
     bool isUserFloat() const
     {
         return userFloat && !engineDecided && state == QLatin1String("floating");
@@ -162,7 +196,7 @@ struct EngineSlot
     {
         return state == o.state && zoneIds == o.zoneIds && order == o.order && zonesByDesktop == o.zonesByDesktop
             && maximizedToEdges == o.maximizedToEdges && engineDecided == o.engineDecided && userFloat == o.userFloat
-            && placeByContext == o.placeByContext;
+            && placeByContext == o.placeByContext && isUnchosen == o.isUnchosen;
     }
     bool operator!=(const EngineSlot& o) const
     {
@@ -252,6 +286,7 @@ struct WindowPlacement
     void forgetUserFloats()
     {
         for (EngineSlot& slot : engines) {
+            slot.keepChoiceOfPlaces({virtualDesktop, activity});
             slot.placeByContext.clear();
         }
     }
@@ -497,6 +532,9 @@ struct WindowPlacement
             if (s.engineDecided) {
                 so[QLatin1String("engineDecided")] = true;
             }
+            if (s.isUnchosen && it.key() == snapEngineId() && s.state == stateFloating()) {
+                so[QLatin1String("unchosen")] = *s.isUnchosen;
+            }
             if (s.userFloat) {
                 so[QLatin1String("userFloat")] = true;
             }
@@ -536,6 +574,12 @@ struct WindowPlacement
                     }
                     if (!c.activity.isEmpty()) {
                         context[QLatin1String("activity")] = c.activity;
+                    }
+                    // A float without the key and without zones is one of an
+                    // older program, see the reader.
+                    if (const DesktopPlace place = s.placeByContext.value(c);
+                        place.isUnchosen || (place.isFloat && place.zoneIds.isEmpty() && it.key() == snapEngineId())) {
+                        context[QLatin1String("unchosen")] = place.isUnchosen;
                     }
                     contexts.append(context);
                 }
@@ -599,6 +643,9 @@ struct WindowPlacement
             s.maximizedToEdges = so.value(QLatin1String("maximizedToEdges")).toBool(false);
             s.engineDecided = so.value(QLatin1String("engineDecided")).toBool(false);
             s.userFloat = so.value(QLatin1String("userFloat")).toBool(false);
+            if (const QJsonValue unchosen = so.value(QLatin1String("unchosen")); unchosen.isBool()) {
+                s.isUnchosen = unchosen.toBool();
+            }
             const QJsonObject byDesktop = so.value(QLatin1String("zonesByDesktop")).toObject();
             for (auto d = byDesktop.constBegin(); d != byDesktop.constEnd(); ++d) {
                 bool ok = false;
@@ -634,8 +681,12 @@ struct WindowPlacement
                             zones.append(id);
                         }
                     }
+                    // An older program does not tell who made a float of
+                    // snapping. The user can float only a window with a zone.
+                    const bool isUnchosen =
+                        context.value(QLatin1String("unchosen")).toBool(it.key() == snapEngineId() && zones.isEmpty());
                     s.placeByContext.insert({desktop, context.value(QLatin1String("activity")).toString()},
-                                            {context.value(QLatin1String("floats")).toBool(), zones});
+                                            {context.value(QLatin1String("floats")).toBool(), zones, isUnchosen});
                 }
             }
             if (!s.isEmpty()) {

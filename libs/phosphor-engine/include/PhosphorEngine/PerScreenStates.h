@@ -494,21 +494,13 @@ public:
     }
 
     /// userFloatOnArrival() for a window that arrives now. Its entry is gone
-    /// after the call. A migration asks only for the entry. When the window had
-    /// a place in another mode that was no float (`hadOtherPlace`), it does not
-    /// float everywhere, so it gets a tile.
+    /// after the call. A migration asks only for the entry.
     std::optional<bool> arrive(const QString& windowId, const PlacementStateKey& key, Arrival arrival,
-                               bool hadOtherPlace, const HeldUserFloat& held)
+                               const HeldUserFloat& held)
     {
         const std::optional<bool> floats = userFloatOnArrival(windowId, key, held);
-        if (takeUserFloat(windowId, key)) {
-            return floats;
-        }
-        if (arrival == Arrival::Migration) {
-            return std::nullopt;
-        }
-        return floats.value_or(false) && hadOtherPlace && !tellsOfUserFloat(windowId, key) ? std::optional(false)
-                                                                                           : floats;
+        const bool isRemembered = takeUserFloat(windowId, key).has_value();
+        return isRemembered || arrival == Arrival::NewPlace ? floats : std::nullopt;
     }
 
     /// The desktops of all entries, for the prune of a desktop.

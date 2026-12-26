@@ -81,6 +81,7 @@ QStringList SnapEngine::parkOutput(const QString& physicalScreenId)
             ctx.zoneIds = state->zonesForWindow(windowId);
             ctx.floating = state->isFloating(windowId);
             ctx.isMinimizeFloat = state->isMinimizeFloat(windowId);
+            ctx.isUserFloat = state->isUserFloat(windowId);
             ctx.preFloatZones = state->preFloatZones(windowId);
             ctx.preFloatScreen = state->preFloatScreen(windowId);
             ctx.autoSnapped = state->isAutoSnapped(windowId);
@@ -190,6 +191,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
             SnapState* state = seat(key);
             state->setFloatingOnScreen(windowId, screen, desktop);
             state->setMinimizeFloat(windowId, ctx.isMinimizeFloat);
+            state->setUserFloat(windowId, ctx.isUserFloat);
             // The home only when it was on this same output and its zones are
             // in the layout the context runs now.
             if (!ctx.preFloatZones.isEmpty() && VirtualScreenId::samePhysical(ctx.preFloatScreen, parkedPhysicalId)

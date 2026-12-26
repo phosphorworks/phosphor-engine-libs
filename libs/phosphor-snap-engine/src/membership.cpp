@@ -191,6 +191,7 @@ void SnapEngine::restorePlace(const QString& windowId, const PlacementStateKey& 
     }
     if (place.isFloat) {
         state->setFloatingOnScreen(windowId, key.screenId, key.desktop);
+        state->setUserFloat(windowId, !place.isUnchosen);
         if (!place.zoneIds.isEmpty()) {
             state->addPreFloatZone(windowId, place.zoneIds);
             state->addPreFloatScreen(windowId, key.screenId);
@@ -268,6 +269,7 @@ struct CarryPlan
     QList<std::pair<int, QStringList>> silentZones; // pinned per-key writes, no apply
     QList<int> floats; // float bit and residence
     QSet<int> minimizeFloats; // the floats that a minimize made
+    QSet<int> userFloats; // the floats that the user made with a command
     QHash<int, QStringList> preFloats; // a suspension float's pre-float slot
     QSet<int> wrote; // desktops given state
     bool zoneAfter = false; // a zone remains on this screen
@@ -276,7 +278,7 @@ struct CarryPlan
     bool statedFloating = false;
     bool statedZoned = false;
     std::optional<PendingActivityCarry> pending; // a move to an activity not in view
-    QList<PlacementStateKey> hiddenFloats; // the floats of such a move
+    QHash<PlacementStateKey, bool> hiddenFloats; // the floats of such a move, and whether no user made them
 };
 
 /// What a carried window needs once the batch has run.
@@ -378,6 +380,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         PlacementStateKey source;
         bool found = false;
         bool activityMove = false;
+        bool isUserFloat = false;
         bool isMinimizeFloat = false;
         const bool intoView = entry.span.coversActivity(currentActivity());
         for (const PlacementStateKey& stale : entry.stale) {
@@ -413,7 +416,8 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                     const QStringList activities =
                         entry.span.activities.isEmpty() ? QStringList{entry.span.activity} : entry.span.activities;
                     for (const QString& activity : activities) {
-                        plan.hiddenFloats.append({screenId, stale.desktop, activity});
+                        plan.hiddenFloats.insert({screenId, stale.desktop, activity},
+                                                 !state->isUserFloat(entry.windowId));
                     }
                 }
                 const QStringList held = state->zonesForWindow(entry.windowId);
@@ -429,6 +433,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 plan.sourceFloating = true;
                 preFloat = state->preFloatZones(entry.windowId);
                 isMinimizeFloat = state->isMinimizeFloat(entry.windowId);
+                isUserFloat = state->isUserFloat(entry.windowId);
             } else {
                 zones = state->zonesForWindow(entry.windowId);
                 if (zones.isEmpty()) {
@@ -454,8 +459,10 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             QStringList zones;
             QStringList preFloat;
             bool isMinimizeFloat = false;
+            bool isUserFloat = false;
         };
-        const CarrySource firstFound{source.desktop, plan.sourceFloating, zones, preFloat, isMinimizeFloat};
+        const CarrySource firstFound{source.desktop, plan.sourceFloating, zones,
+                                     preFloat,       isMinimizeFloat,     isUserFloat};
         // An activity move plans each desktop from the store the window held
         // on that desktop of the activity it left: its own zone there, or its
         // float. The store found first above would otherwise decide for every
@@ -478,7 +485,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 if (state->isFloating(entry.windowId)) {
                     ownSources.insert(stale.desktop,
                                       {stale.desktop, true, QStringList{}, state->preFloatZones(entry.windowId),
-                                       state->isMinimizeFloat(entry.windowId)});
+                                       state->isMinimizeFloat(entry.windowId), state->isUserFloat(entry.windowId)});
                     plan.sourceFloating = true;
                 } else if (const QStringList held = state->zonesForWindow(entry.windowId); !held.isEmpty()) {
                     ownSources.insert(stale.desktop, {stale.desktop, false, held, QStringList{}, false});
@@ -528,6 +535,9 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             if (from.floating) {
                 plan.floats.append(desktop);
                 plan.wrote.insert(desktop);
+                if (from.isUserFloat) {
+                    plan.userFloats.insert(desktop);
+                }
                 if (from.isMinimizeFloat) {
                     plan.minimizeFloats.insert(desktop);
                     if (const QStringList mapped = slotFor(from.preFloat, from.desktop, source.activity, desktop).first;
@@ -725,13 +735,14 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 SnapState* state = stateForWindowOnScreen(entry.windowId, screenId, desktop);
                 state->setFloatingOnScreen(entry.windowId, screenId, desktop);
                 state->setMinimizeFloat(entry.windowId, plan->minimizeFloats.contains(desktop));
+                state->setUserFloat(entry.windowId, plan->userFloats.contains(desktop));
                 if (const QStringList slot = plan->preFloats.value(desktop); !slot.isEmpty()) {
                     state->addPreFloatZone(entry.windowId, slot);
                     state->addPreFloatScreen(entry.windowId, screenId);
                 }
             }
-            for (const PlacementStateKey& key : std::as_const(plan->hiddenFloats)) {
-                const PhosphorEngine::DesktopPlace place{true};
+            for (const auto& [key, isUnchosen] : std::as_const(plan->hiddenFloats).asKeyValueRange()) {
+                const PhosphorEngine::DesktopPlace place{true, {}, isUnchosen};
                 const SnapState* const there = m_states.stateForKey(key);
                 if ((!there || !holdsWindowInState(entry.windowId, there))
                     && canHoldPlace(entry.windowId, key, place)) {

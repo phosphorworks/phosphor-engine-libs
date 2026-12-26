@@ -141,7 +141,7 @@ void SnapEngine::applyDesktopRemap(const DesktopRemap& remap)
                 << "applyDesktopRemap: merging a store found at" << newKey.screenId << newKey.desktop;
             QVarLengthArray<QString, 32> windows;
             const SnapStateTable& existingTable = existing->table();
-            constexpr uint8_t kMigrateMask =
+            constexpr uint16_t kMigrateMask =
                 SnapStateTable::FlagHasScreen | SnapStateTable::FlagHasZones | SnapStateTable::FlagFloating;
             for (const uint32_t slot : existingTable.activeSlots()) {
                 if ((existingTable.slotFlags(slot) & kMigrateMask) != 0) {

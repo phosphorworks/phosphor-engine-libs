@@ -457,10 +457,9 @@ std::optional<bool> AutotileEngine::userFloatOnArrival(const QString& windowId, 
     const std::optional<bool> floats = m_states.userFloatOnArrival(windowId, key, [&](const TilingStateKey& held) {
         return userFloatIn(windowId, held);
     });
-    // As PerScreenStates::arrive() answers for a new desktop. The insert after this call takes the entry.
-    if (floats.value_or(false) && !m_states.tellsOfUserFloat(windowId, key) && m_windowTracker
-        && hadPlaceOfAnotherEngine(m_windowTracker->placementStore(), windowId, engineId(), key)) {
-        return false;
+    if (!floats && m_windowTracker && !m_states.tellsOfUserFloat(windowId, key)
+        && startsAsFloatOfSnapping(m_windowTracker->placementStore(), windowId, engineId(), key)) {
+        return true;
     }
     return floats;
 }
@@ -501,13 +500,16 @@ std::optional<bool>
 AutotileEngine::takeUserFloat(const QString& windowId, const TilingStateKey& key,
                               PhosphorEngine::PerScreenStates<PhosphorTiles::TilingState>::Arrival arrival)
 {
-    const bool hadOtherPlace =
-        m_windowTracker && hadPlaceOfAnotherEngine(m_windowTracker->placementStore(), windowId, engineId(), key);
     const bool isRemembered = m_states.remembersUserFloat(windowId, key);
-    std::optional<bool> floats =
-        m_states.arrive(windowId, key, arrival, hadOtherPlace, [&](const TilingStateKey& held) {
-            return userFloatIn(windowId, held);
-        });
+    const bool isNew = m_windowTracker
+        && arrival != PhosphorEngine::PerScreenStates<PhosphorTiles::TilingState>::Arrival::Migration
+        && !m_states.tellsOfUserFloat(windowId, key);
+    std::optional<bool> floats = m_states.arrive(windowId, key, arrival, [&](const TilingStateKey& held) {
+        return userFloatIn(windowId, held);
+    });
+    if (isNew && !floats && startsAsFloatOfSnapping(m_windowTracker->placementStore(), windowId, engineId(), key)) {
+        floats = true;
+    }
     // The other desktops do not tell about a float that the engine made here.
     if (floats && (!*floats || !isRemembered) && m_windowTracker
         && recordsEngineFloat(m_windowTracker->placementStore(), windowId, engineId(), key)) {

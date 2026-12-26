@@ -390,9 +390,26 @@ void SnapEngine::setFloating(const QString& windowId, bool floating)
     // (setFloatingWithResidence's untracked arm): isFloating reads it as a
     // fallback, and nothing else would ever clear it (F331).
     SnapState* owner = stateForWindow(windowId);
+    const bool isNew = floating && !owner->isFloating(windowId);
     owner->setFloating(windowId, floating);
+    if (isNew) {
+        const auto held = heldKeyForWindow(windowId);
+        const QString screen = held ? held->screenId : owner->screenForWindow(windowId);
+        takeRecordedChoice(owner, windowId, held.value_or(currentKeyForScreen(screen)));
+    }
     if (!floating && owner != m_globals) {
         m_globals->setFloating(windowId, false);
+    }
+}
+
+void SnapEngine::takeRecordedChoice(SnapState* state, const QString& windowId,
+                                    const PhosphorEngine::PlacementStateKey& key)
+{
+    const auto record = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
+    if (record && (key.screenId.isEmpty() || record->screenId == key.screenId)
+        && record->slotFor(engineId())
+               .isSnapFloatOfUser({key.desktop, key.activity.isEmpty() ? record->activity : key.activity})) {
+        state->setUserFloat(windowId, true);
     }
 }
 
@@ -515,7 +532,7 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
     QStringList unsnapped;
     QList<QPair<QString, QString>> floated;
     QSet<QString> floatedSeen;
-    QSet<QString> keptFloating;
+    QHash<QString, bool> keptFloating; // whether the user made the float
     QHash<QString, QString> stateScreenOf;
     QStringList removed;
     bool lastUsedCleared = false;
@@ -531,7 +548,7 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
         if (const SnapState* state = it.value(); state && m_evacueePark) {
             for (const QString& windowId : state->floatingWindows()) {
                 if (m_evacueePark->suppressFloatFalse.contains(windowId) && isFloating(windowId)) {
-                    keptFloating.insert(windowId);
+                    keptFloating.insert(windowId, isUserFloat(windowId));
                 }
             }
         }
@@ -571,8 +588,9 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
     m_states.removeWindowsIf([&](const QString&, const PhosphorEngine::PlacementStateKey& key) {
         return matches(key);
     });
-    for (const QString& windowId : std::as_const(keptFloating)) {
-        m_globals->setFloating(windowId, true);
+    for (auto it = keptFloating.cbegin(); it != keptFloating.cend(); ++it) {
+        m_globals->setFloating(it.key(), true);
+        m_globals->setUserFloat(it.key(), it.value());
     }
     m_context.removeScreensIf([&physicalScreenId](const QString& screenId) {
         return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, physicalScreenId);
@@ -1021,7 +1039,7 @@ void SnapEngine::reapplyManagedWindowAppearance()
         }
         const SnapStateTable& tbl = state->table();
         for (const uint32_t slot : tbl.activeSlots()) {
-            const uint8_t flags = tbl.slotFlags(slot);
+            const uint16_t flags = tbl.slotFlags(slot);
             if ((flags & SnapStateTable::FlagHasZones) == 0 || (flags & SnapStateTable::FlagFloating) != 0
                 || (flags & SnapStateTable::FlagHasScreen) == 0) {
                 continue;
@@ -1098,6 +1116,21 @@ bool SnapEngine::isMinimizeFloat(const QString& windowId) const
 void SnapEngine::setMinimizeFloat(const QString& windowId, bool isMinimizeFloat)
 {
     stateForWindow(windowId)->setMinimizeFloat(windowId, isMinimizeFloat);
+}
+
+bool SnapEngine::isUserFloat(const QString& windowId) const
+{
+    return stateForWindow(windowId)->isUserFloat(windowId);
+}
+
+void SnapEngine::setUserFloat(const QString& windowId, bool isUserFloat)
+{
+    if (!stateForWindow(windowId)->setUserFloat(windowId, isUserFloat) || !m_windowTracker) {
+        return;
+    }
+    if (auto placement = capturePlacement(windowId)) {
+        m_windowTracker->placementStore().record(std::move(*placement));
+    }
 }
 
 bool SnapEngine::endMinimizeFloatsOutOfView(const QString& rawWindowId)

@@ -222,6 +222,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: on a desktop that is new to a window, only its
+  state in the same mode counts. A window that floats on each of its desktops in tiling floats there too. Before, a zone
+  or a tile in another mode gave it a tile.
+- `phosphor-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
+  `phosphor-engine-runtime`: tiling and scrolling start from the state in snapping when they have no state of the
+  window on any desktop yet. A window that the user floated with a key, a menu or a command starts as a float. A window
+  that was only dragged out of a zone, or that opened without one, starts as a tile. After that, each mode keeps its own
+  state. Before, each window that floated in snapping started as a tile.
+  - The record of a window has the optional key `unchosen` in `placeByDesktop`, and in the snapping slot when places
+    ended. An older program ignores it.
+  - An older record does not tell who made a float. A float of snapping with a saved zone counts as one of the user, and
+    one without a saved zone starts as a tile.
+  - A float in tiling or scrolling no longer takes the zone to which a float of snapping on that desktop goes back.
+  - `SnapEngine::isUserFloat()` and `WindowTracker::isUnchosenFloat()` tell who made a float.
 - `phosphor-engine-runtime`: a wrong value in `config.json` keeps the value from before, or the default at the start.
   Before, it took the default or the nearest limit, and the next save removed it from the file. Now the entry stays in
   the file until the user corrects it or changes that setting in a program. The settings of one screen and the splits

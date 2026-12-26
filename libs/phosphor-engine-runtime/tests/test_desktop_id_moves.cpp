@@ -30,6 +30,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorProtocol/WindowMarshalling.h>
 #include <PhosphorProtocol/WindowTypeEnum.h>
 #include <PhosphorRules/FieldRegistry.h>
 #include <PhosphorRules/MatchExpression.h>
@@ -705,12 +706,55 @@ struct World
     }
 };
 
+/// Drops what an older program does not write from each placement record below @p value.
+QJsonValue asOlderProgram(const QJsonValue& value)
+{
+    if (value.isArray()) {
+        QJsonArray result;
+        const QJsonArray all = value.toArray();
+        for (const QJsonValue& each : all) {
+            result.append(asOlderProgram(each));
+        }
+        return result;
+    }
+    if (!value.isObject()) {
+        return value;
+    }
+    QJsonObject result;
+    const QJsonObject all = value.toObject();
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        if (it.key() != QLatin1String("placeByDesktop") && it.key() != QLatin1String("userFloat")) {
+            result.insert(it.key(), asOlderProgram(it.value()));
+        }
+    }
+    return result;
+}
+
+/// Gives the saved session the form of an older program.
+bool makeSessionFileOlder()
+{
+    QFile file(PhosphorEngineRuntime::ConfigDefaults::sessionFilePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray before = file.readAll();
+    file.close();
+    const QByteArray after =
+        QJsonDocument(asOlderProgram(QJsonDocument::fromJson(before).object()).toObject()).toJson();
+    return before.contains("placeByDesktop") && !after.contains("placeByDesktop")
+        && file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(after) == after.size();
+}
+
 /// Random steps of a user, and a small model of what the user must find afterwards. The model has these rules:
 /// - A window has one place for each desktop, activity and mode: a zone or none, and whether the user made it float.
 /// - A snap sets the zone and ends the float. An unsnap clears the zone. The end of a float leaves the zone.
 /// - A change of the mode of a desktop, a switch of the desktop or activity, and a restart change no place.
-/// - A tiling desktop that is new to a window has it as a float when it floats wherever it has a place. One step
-///   differs for now, see floatsOnlyInOtherModes().
+/// - Each mode keeps its own place. A float or its end in one mode changes no other mode.
+/// - A float of the user in snapping stays one when its desktop gets a tiling mode that is new to the window. A window
+/// that the
+///   user only dragged out of a zone gets a tile there. A window without a zone tells nothing.
+/// - Another tiling desktop that is new to a window has it as a float only when the user floats it wherever it has a
+///   place, and in that mode at least once.
 /// - A window that opened without a zone stays free on that desktop, and takes no zone of another desktop there.
 /// - A float goes along without the zone that the window had before it.
 /// - The place in an activity that a window leaves goes to the other activity on that desktop, if it has none there.
@@ -725,6 +769,7 @@ public:
         Snap,
         Unsnap,
         Float,
+        Drag,
         EndFloat,
         Move,
         Span,
@@ -754,10 +799,10 @@ public:
         const int count = 6 + random.bounded(12);
         for (int i = 0; i < count; ++i) {
             // Most steps are the choices of the user and the restart.
-            static constexpr std::array kinds{Snap,   Snap,   Snap,    Float,   Float,        EndFloat,      Unsnap,
-                                              Move,   Move,   Span,    Span,    MoveActivity, Mode,          Mode,
-                                              Show,   Show,   Show,    Show,    Enter,        Enter,         Add,
-                                              Remove, Reopen, Restart, Restart, AddActivity,  RemoveActivity};
+            static constexpr std::array kinds{
+                Snap,  Snap,  Snap, Float,        Float,  EndFloat, Unsnap,  Drag,        Drag,          Move,
+                Move,  Span,  Span, MoveActivity, Mode,   Mode,     Show,    Show,        Show,          Show,
+                Enter, Enter, Add,  Remove,       Reopen, Restart,  Restart, AddActivity, RemoveActivity};
             steps.append({kinds.at(random.bounded(int(kinds.size()))), random.bounded(2), random.bounded(60)});
         }
         return steps;
@@ -766,8 +811,9 @@ public:
     static QString text(const QList<Step>& steps)
     {
         static constexpr std::array<const char*, KindCount> names{
-            "snap",   "unsnap", "float", "end float", "move",   "span",         "move activity",
-            "mode",   "show",   "enter", "add",       "remove", "add activity", "remove activity",
+            "snap",   "unsnap", "float",         "drag out",     "end float",
+            "move",   "span",   "move activity", "mode",         "show",
+            "enter",  "add",    "remove",        "add activity", "remove activity",
             "reopen", "restart"};
         QStringList lines;
         for (const Step& step : steps) {
@@ -826,6 +872,7 @@ private:
         /// The engine can lose a place that goes along in, or to, an activity out of view. The place is not compared
         /// until the user chooses a new one. Remove this mark with that fault.
         bool isKnownFault = false;
+        bool isDragged = false; ///< With a float: the user dragged the window out of its zone.
     };
     /// The desktop by its id, the activity, and the mode, which is empty for snapping.
     struct Context
@@ -847,6 +894,8 @@ private:
         QHash<Context, Place> places{};
         /// Where the window opened without a zone. No place of another desktop goes there.
         QSet<Context> openedAt{};
+        /// The tiling modes where the window floated on the last desktop that it left. A tile that it left is gone.
+        QSet<QString> floatedIn{};
         /// A place had the known fault. What the window has where the model knows no place is not compared.
         bool hasKnownFault = false;
     };
@@ -1004,7 +1053,9 @@ private:
                 const PhosphorEngine::DesktopPlace found = saved.value(context);
                 const int zone = found.zoneIds.isEmpty() ? -1 : int(m_zones.indexOf(found.zoneIds.first()));
                 // Without a zone, snapping can call a window floating. Nothing in sight differs.
-                if (zone != expected.zone || ((zone >= 0 || expected.floats) && found.isFloat != expected.floats)) {
+                if (zone != expected.zone
+                    || ((zone >= 0 || expected.floats)
+                        && (found.isFloat != expected.floats || found.isUnchosen != expected.isDragged))) {
                     return QStringLiteral(
                                "%1 on desktop %2 in %3: expected zone %4 float %5, the file has zone %6 float %7")
                         .arg(window.instance)
@@ -1050,6 +1101,11 @@ private:
                 continue;
             }
             window.places.remove(from);
+            if (it->floats && !from.mode.isEmpty()) {
+                window.floatedIn.insert(from.mode);
+            } else {
+                window.floatedIn.remove(from.mode);
+            }
             for (const int to : desktops) {
                 Context target{to, from.activity, m_modes.value(to)};
                 if (to == from.desktop) {
@@ -1078,35 +1134,26 @@ private:
         push(window);
     }
 
-    /// Whether the window floats in each context where it has a place. A place in the mode in view counts before one in
-    /// another mode on the same desktop.
-    bool floatsEverywhere(const Window& window) const
+    /// Whether a window without a place in the context in view floats there. The places in the same mode tell first:
+    /// the window floats when it floats in each of them. Only a mode without any starts from snapping on that desktop,
+    /// where a float of the user stays a float.
+    bool floatsOnArrival(const Window& window) const
     {
-        return std::ranges::all_of(window.places.keys(), [&](Context context) {
-            const bool floats = window.places.value(context).floats;
-            context.mode = m_modes.value(m_shown);
-            return window.places.value(context, {-1, floats, false}).floats;
-        });
-    }
-
-    /// Until the float rule goes from snapping to tiling: a window without a place in the mode in view is a tile there,
-    /// also when it floats in all others. Remove this step with that change.
-    bool floatsOnlyInOtherModes(const Window& window) const
-    {
-        return std::ranges::none_of(window.places.keys(), [this](const Context& context) {
-            return context.mode == m_modes.value(m_shown);
-        });
-    }
-
-    /// Until the float rule goes from snapping to tiling: a window that never had a zone here can get a float when the
-    /// desktop goes from one tiling mode to the other. Remove this step with that change.
-    bool comesFromOtherTiling(const Window& window) const
-    {
-        return !window.places.contains({m_shown, m_activity, QString()})
-            && std::ranges::any_of(window.places.keys(), [this](const Context& context) {
-                   return context.desktop == m_shown && context.activity == m_activity
-                       && context.mode != m_modes.value(m_shown);
-               });
+        const QString mode = m_modes.value(m_shown);
+        QList<bool> floats;
+        for (auto it = window.places.cbegin(); it != window.places.cend(); ++it) {
+            if (it.key().mode == mode) {
+                floats.append(it->floats);
+            }
+        }
+        if (floats.isEmpty() && window.floatedIn.contains(mode)) {
+            return true;
+        }
+        if (!floats.isEmpty()) {
+            return !floats.contains(false);
+        }
+        const Place snapping = window.places.value({m_shown, m_activity, QString()});
+        return snapping.floats && !snapping.isDragged;
     }
 
     /// The compositor tells a tiling engine of the windows that it shows first. They get a place there.
@@ -1121,9 +1168,7 @@ private:
                 continue;
             }
             if (!window.places.contains(inView())) {
-                window.places.insert(inView(),
-                                     {-1, !floatsOnlyInOtherModes(window) && floatsEverywhere(window),
-                                      window.hasKnownFault || comesFromOtherTiling(window)});
+                window.places.insert(inView(), {-1, floatsOnArrival(window), window.hasKnownFault});
             }
             if (!m_announced.contains(window.instance)) {
                 m_announced.insert(window.instance);
@@ -1162,18 +1207,32 @@ private:
                 did(QStringLiteral("unsnap"));
             }
             break;
+        case Drag:
+            if (isShown(window) && snaps(m_shown) && place.zone >= 0 && !place.floats && !place.isKnownFault) {
+                place.floats = true;
+                place.isDragged = true;
+                window.places.insert(here, place);
+                m_world->tracker()->notifyDragOutUnsnap(id);
+                did(QStringLiteral("drag out of the zone"));
+            }
+            break;
         case Float:
+            if (isShown(window) && place.isDragged && !place.isKnownFault) {
+                // The command says that the float is one of the user.
+                place.isDragged = false;
+                window.places.insert(here, place);
+                m_world->tracker()->setWindowFloating(id, true);
+                did(QStringLiteral("float after the drag"));
+                break;
+            }
+            [[fallthrough]];
         case EndFloat:
             // A float without a zone has no zone to go back to in snapping.
             if (isShown(window) && !place.isKnownFault && place.floats == (step.kind == EndFloat)
                 && (!snaps(m_shown) || place.zone >= 0)) {
                 place.floats = !place.floats;
+                place.isDragged = false;
                 window.places.insert(here, place);
-                // A float in a tiling mode takes the zone to which the snapping float of this desktop goes back.
-                const auto snapping = window.places.find({m_shown, m_activity, QString()});
-                if (place.floats && !snaps(m_shown) && snapping != window.places.end() && snapping->floats) {
-                    snapping->zone = -1;
-                }
                 m_world->tracker()->setWindowFloating(id, place.floats);
                 did(place.floats ? QStringLiteral("float") : QStringLiteral("end of the float"));
             }
@@ -1207,6 +1266,8 @@ private:
             break;
         }
         case Mode:
+            // The compositor tells the engine of the new mode of each window again.
+            m_announced.clear();
             m_modes.insert(m_shown,
                            QStringList{QString(), QStringLiteral("autotile:bsp"), QStringLiteral("scrolling:")}.at(
                                step.value % 3));
@@ -1673,6 +1734,649 @@ private Q_SLOTS:
         settle();
         QCOMPARE(batches.count(), scrolls ? 0 : 1);
         QCOMPARE(zone(), scrolls ? zoneBefore : after->zones().constFirst()->id().toString());
+    }
+
+    // A mode goes off and on again in the settings. Snapping floats a window without a zone, and that float is none of
+    // the user. A compositor that names all windows of the screen again gets the tile back. A float that the user makes
+    // in the mode comes back with it, and the state in the mode counts before a float in snapping.
+    void modeOffAndOn_givesTheTileBack_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<QString>("floats");
+        for (const bool scrolls : {false, true}) {
+            const char* const mode = scrolls ? "scrolling" : "tiling";
+            QTest::addRow("%s", mode) << scrolls << QString();
+            QTest::addRow("%s, the user floats it while the mode is off", mode) << scrolls << QStringLiteral("between");
+            QTest::addRow("%s, the user floats it in the mode", mode) << scrolls << QStringLiteral("before");
+        }
+    }
+
+    void modeOffAndOn_givesTheTileBack()
+    {
+        QFETCH(bool, scrolls);
+        QFETCH(QString, floats);
+        World world;
+        QVERIFY(world.start());
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(world.addColumns(2));
+        world.runtime->layoutManager()->assignLayoutById(
+            kScreen, 1, QString(), scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
+        settle();
+        world.pushWindow();
+        world.tracker()->storePreTileGeometry(kWindowId, 100, 100, 800, 600, kScreen, /*overwrite=*/true);
+        const auto announce = [&world] {
+            // The call of the KWin effect for each window of a screen that begins to tile.
+            PhosphorProtocol::WindowOpenedList windows;
+            windows.append(PhosphorProtocol::WindowOpenedEntry{.windowId = kWindowId, .screenId = kScreen});
+            world.runtime->tilingService()->windowsOpenedBatch(windows);
+            settle();
+        };
+        announce();
+        const auto tiles = [&] {
+            const PhosphorEngine::PlacementEngineBase* engine = world.runtime->autotileEngine();
+            if (scrolls) {
+                engine = world.runtime->scrollEngine();
+            }
+            const auto* const state = engine->stateForContext(kScreen, 1, QString());
+            return state ? state->tiledWindowCount() : 0;
+        };
+        QCOMPARE(tiles(), 1);
+        if (floats == QStringLiteral("before")) {
+            world.tracker()->setWindowFloating(kWindowId, true);
+            settle();
+            QCOMPARE(tiles(), 0);
+        }
+        const auto turn = [&](bool on) {
+            if (scrolls) {
+                settings->setScrollingEnabled(on);
+            } else {
+                settings->setAutotileEnabled(on);
+            }
+            settle();
+        };
+        turn(false);
+        QVERIFY(world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
+        if (floats.isEmpty()) {
+            QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        } else if (floats == QStringLiteral("between")) {
+            world.tracker()->setWindowFloating(kWindowId, false);
+            settle();
+            world.tracker()->setWindowFloating(kWindowId, true);
+            settle();
+            QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        }
+        turn(true);
+        announce();
+        const bool floatsAgain = floats == QStringLiteral("before");
+        QCOMPARE(world.tracker()->isWindowFloating(kWindowId), floatsAgain);
+        QCOMPARE(tiles(), floatsAgain ? 0 : 1);
+    }
+
+    // A window that the user floats in snapping stays a float when tiling starts, also after a restart. A window that
+    // the user only dragged out of a zone, or that never had a zone, becomes a tile. A tile that the user makes stays
+    // one. A float rule counts in each mode.
+    void floatOfSnapping_whenTilingStarts_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<QString>("how");
+        QTest::addColumn<QString>("restart");
+        QTest::addColumn<bool>("floats");
+        for (const bool scrolls : {false, true}) {
+            const char* const mode = scrolls ? "scrolling" : "tiling";
+            for (const char* const restart :
+                 {"", ", after a restart", ", tiling starts with a restart", ", after an update"}) {
+                const auto row = [&](const char* how, bool floats) {
+                    // An older file does not tell a drag from a command. A float of the user must not get lost.
+                    const bool isDrag = QByteArrayView(how) == "by a drag" || QByteArrayView(how) == "by the bridge";
+                    const bool isUpdate = QByteArrayView(restart).endsWith("update");
+                    QTest::addRow("%s, %s%s", mode, how, restart)
+                        << scrolls << QString::fromLatin1(how) << QString::fromLatin1(restart)
+                        << (floats || (isUpdate && isDrag));
+                };
+                row("by key", true);
+                row("by toggle", true);
+                row("by a drag", false);
+                row("by a drag, then by key", true);
+                row("by the bridge", false);
+                row("without a zone", false);
+                row("back to its free place", false);
+                row("when the other tiling mode ends", false);
+                row("by a rule", true);
+            }
+        }
+    }
+
+    void floatOfSnapping_whenTilingStarts()
+    {
+        QFETCH(bool, scrolls);
+        QFETCH(QString, how);
+        QFETCH(QString, restart);
+        QFETCH(bool, floats);
+        const QString tilingLayout = scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp");
+        std::optional<World> world;
+        world.emplace();
+        QVERIFY(world->start());
+        const PhosphorZones::Layout* const columns = world->addColumns(2);
+        const QString layoutId = columns->id().toString();
+        const QString zone = columns->zones().constFirst()->id().toString();
+        const auto open = [&] {
+            world->pushWindow();
+            world->tracker()->setFrameGeometry(kWindowId, 100, 100, 800, 600);
+            int x = 0;
+            int y = 0;
+            int width = 0;
+            int height = 0;
+            bool isSnapped = false;
+            world->runtime->snapService()->resolveWindowRestore(kWindowId, kScreen, false, 0, x, y, width, height,
+                                                                isSnapped);
+            settle();
+        };
+        const auto addRule = [&] {
+            PhosphorRules::Rule rule;
+            rule.id = QUuid::createUuid();
+            rule.name = QStringLiteral("Float");
+            rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::AppId,
+                                                                  PhosphorRules::Operator::Equals, QString(kAppId));
+            rule.actions = {PhosphorRules::RuleAction{QString(PhosphorEngineRules::ActionType::Float), {}}};
+            return world->runtime->ruleService()->addRule(
+                QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact)));
+        };
+        const auto choose = [&](const QString& layout) {
+            world->runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), layout);
+            settle();
+        };
+        const auto announce = [&] {
+            PhosphorProtocol::WindowOpenedList windows;
+            windows.append(PhosphorProtocol::WindowOpenedEntry{.windowId = kWindowId, .screenId = kScreen});
+            world->runtime->tilingService()->windowsOpenedBatch(windows);
+            settle();
+        };
+        const auto tiles = [&] {
+            const PhosphorEngine::PlacementEngineBase* tiling = world->runtime->autotileEngine();
+            if (scrolls) {
+                tiling = world->runtime->scrollEngine();
+            }
+            const auto* const state = tiling->stateForContext(kScreen, 1, QString());
+            return state ? state->tiledWindowCount() : -1;
+        };
+        const auto startAgain = [&] {
+            world.reset();
+            if (restart.endsWith(QStringLiteral("update")) && !makeSessionFileOlder()) {
+                return false;
+            }
+            world.emplace();
+            if (!world->start()) {
+                return false;
+            }
+            world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(layoutId)));
+            settle();
+            if (restart.contains(QStringLiteral("with"))) {
+                // The test world begins without rules, so also without this choice.
+                choose(tilingLayout);
+            }
+            return how != QStringLiteral("by a rule") || addRule();
+        };
+        world->useAllModes(columns);
+        settle();
+        if (how == QStringLiteral("by a rule")) {
+            QVERIFY(addRule());
+        }
+        const bool isEndOfTiling = how == QStringLiteral("when the other tiling mode ends");
+        if (isEndOfTiling) {
+            choose(scrolls ? QStringLiteral("autotile:bsp") : QStringLiteral("scrolling:"));
+        }
+        open();
+        world->tracker()->storePreTileGeometry(kWindowId, 100, 100, 800, 600, kScreen, /*overwrite=*/true);
+        if (isEndOfTiling) {
+            announce();
+            QVERIFY(!world->tracker()->isWindowFloating(kWindowId));
+            choose(layoutId);
+        } else if (how != QStringLiteral("without a zone") && how != QStringLiteral("by a rule")) {
+            world->runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+            settle();
+            QVERIFY(!world->tracker()->isWindowFloating(kWindowId));
+        }
+        if (how.startsWith(QStringLiteral("by a drag"))) {
+            world->tracker()->notifyDragOutUnsnap(kWindowId);
+        } else if (how == QStringLiteral("by toggle")) {
+            world->tracker()->snapEngine()->toggleWindowFloat(kWindowId, kScreen);
+        } else if (how == QStringLiteral("by the bridge")) {
+            // The KWin effect reports a drag so.
+            world->tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        } else if (how == QStringLiteral("back to its free place")) {
+            PhosphorEngine::NavigationContext context;
+            context.windowId = kWindowId;
+            context.screenId = kScreen;
+            world->tracker()->snapEngine()->restoreFocusedWindow(context);
+        }
+        settle();
+        if (how.endsWith(QStringLiteral("by key"))) {
+            world->tracker()->setWindowFloating(kWindowId, true);
+            settle();
+        }
+        // Tiling can also leave the window free, which is no float.
+        QVERIFY(isEndOfTiling || world->tracker()->isWindowFloating(kWindowId));
+        if (restart.contains(QStringLiteral("after"))) {
+            QVERIFY(startAgain());
+            open();
+            QVERIFY(isEndOfTiling || world->tracker()->isWindowFloating(kWindowId));
+        }
+        const auto record = world->tracker()->service()->placementStore().peekExact(kWindowId);
+        QVERIFY(record);
+        QCOMPARE(record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).isSnapFloatOfUser({1, QString()}),
+                 floats && how != QStringLiteral("by a rule"));
+        if (restart.contains(QStringLiteral("with"))) {
+            choose(tilingLayout);
+            QVERIFY(startAgain());
+            open();
+        } else {
+            choose(tilingLayout);
+        }
+        announce();
+        QCOMPARE(tiles(), floats ? 0 : 1);
+        QCOMPARE(world->tracker()->isWindowFloating(kWindowId), floats);
+        if (how == QStringLiteral("by a rule")) {
+            return;
+        }
+        // The user makes a tile. It stays one after a visit to snapping, where the window floats as before.
+        world->tracker()->setWindowFloating(kWindowId, false);
+        settle();
+        QCOMPARE(tiles(), 1);
+        choose(layoutId);
+        QVERIFY(isEndOfTiling || world->tracker()->isWindowFloating(kWindowId));
+        choose(tilingLayout);
+        announce();
+        QCOMPARE(tiles(), 1);
+        QVERIFY(!world->tracker()->isWindowFloating(kWindowId));
+    }
+
+    // A window that finds each zone taken stays without one. The user did not choose that, so tiling takes it.
+    void windowWithoutAFreeZone_whenTilingStarts_data()
+    {
+        QTest::addColumn<QString>("tilingLayout");
+        QTest::newRow("tiling") << QStringLiteral("autotile:bsp");
+        QTest::newRow("scrolling") << QStringLiteral("scrolling:");
+    }
+    void windowWithoutAFreeZone_whenTilingStarts()
+    {
+        QFETCH(QString, tilingLayout);
+        const QString other = QStringLiteral("org.test.other|other-1");
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(1);
+        const QString zone = columns->zones().constFirst()->id().toString();
+        world.useAllModes(columns)->setAutoAssignAllLayouts(true);
+        settle();
+        world.tracker()->setWindowMetadata(QStringLiteral("other-1"), QStringLiteral("org.test.other"),
+                                           QStringLiteral("org.test.other"), QStringLiteral("Other"), QString(), 101, 1,
+                                           QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+        world.runtime->snapService()->windowSnapped(other, zone, kScreen);
+        settle();
+        QCOMPARE(world.tracker()->service()->zonesForWindow(other), QStringList{zone});
+        world.pushWindow();
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+        bool isSnapped = false;
+        world.runtime->snapService()->resolveWindowRestore(kWindowId, kScreen, false,
+                                                           static_cast<int>(PhosphorEngine::RestoreReason::Open), x, y,
+                                                           width, height, isSnapped);
+        settle();
+        QVERIFY(!isSnapped);
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), tilingLayout);
+        settle();
+        world.openWindow();
+        QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
+    }
+
+    // The user drags the window to another screen. A float of the user stays one there. A window that had a zone is
+    // only free, so tiling takes it.
+    void floatOnAnotherScreen_whenTilingStarts_data()
+    {
+        QTest::addColumn<QString>("tilingLayout");
+        QTest::addColumn<bool>("floats");
+        QTest::newRow("tiling, from a zone") << QStringLiteral("autotile:bsp") << false;
+        QTest::newRow("tiling, a float") << QStringLiteral("autotile:bsp") << true;
+        QTest::newRow("scrolling, from a zone") << QStringLiteral("scrolling:") << false;
+        QTest::newRow("scrolling, a float") << QStringLiteral("scrolling:") << true;
+    }
+    void floatOnAnotherScreen_whenTilingStarts()
+    {
+        QFETCH(QString, tilingLayout);
+        QFETCH(bool, floats);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(2);
+        const QString zone = columns->zones().constFirst()->id().toString();
+        world.useAllModes(columns);
+        settle();
+        const QString first = world.screens->connectSameModel();
+        const QString second = kScreen + QStringLiteral("/DP-2");
+        settle();
+        world.tracker()->seedScreenDesktop(first, 1);
+        world.tracker()->seedScreenDesktop(second, 1);
+        world.pushWindow();
+        world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+        settle();
+        if (floats) {
+            world.tracker()->setWindowFloating(kWindowId, true);
+            settle();
+        }
+        QCOMPARE(world.tracker()->isWindowFloating(kWindowId), floats);
+        if (!floats) {
+            world.tracker()->setWindowFloatingForScreen(kWindowId, first, true);
+        }
+        world.tracker()->setFrameGeometry(kWindowId, 2660, 100, 800, 600);
+        world.tracker()->reportWindowScreenCrossing(kWindowId, first, second);
+        settle();
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        world.runtime->layoutManager()->assignLayoutById(second, 1, QString(), tilingLayout);
+        settle();
+        world.runtime->tilingService()->windowOpened(kWindowId, second, 0, 0);
+        settle();
+        QCOMPARE(world.tracker()->isWindowFloating(kWindowId), floats);
+    }
+
+    // The file of an older program tells one state for each mode. A float that the user made in a tiling mode has no
+    // zone, and it stays one. A tile stays a tile, also when the user floats the window in snapping.
+    void stateInTiling_afterAnUpdate_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<bool>("floats");
+        QTest::newRow("tiling, a float") << false << true;
+        QTest::newRow("tiling, a tile") << false << false;
+        QTest::newRow("scrolling, a float") << true << true;
+        QTest::newRow("scrolling, a tile") << true << false;
+    }
+    void stateInTiling_afterAnUpdate()
+    {
+        QFETCH(bool, scrolls);
+        QFETCH(bool, floats);
+        const QString tilingLayout = scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp");
+        std::optional<World> world;
+        world.emplace();
+        QVERIFY(world->start());
+        const PhosphorZones::Layout* const columns = world->addColumns(2);
+        const QString layoutId = columns->id().toString();
+        const QString zone = columns->zones().constFirst()->id().toString();
+        world->useAllModes(columns);
+        settle();
+        const auto tile = [&] {
+            world->runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), tilingLayout);
+            settle();
+            world->runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+            settle();
+        };
+        world->pushWindow();
+        if (!floats) {
+            world->runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+            settle();
+            world->tracker()->setWindowFloating(kWindowId, true);
+            settle();
+        }
+        tile();
+        world->tracker()->setWindowFloating(kWindowId, floats);
+        settle();
+        QCOMPARE(world->tracker()->isWindowFloating(kWindowId), floats);
+        world.reset();
+        QVERIFY(makeSessionFileOlder());
+        world.emplace();
+        QVERIFY(world->start());
+        world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(layoutId)));
+        settle();
+        world->pushWindow();
+        tile();
+        QCOMPARE(world->tracker()->isWindowFloating(kWindowId), floats);
+    }
+
+    // Each step goes to a mode or changes the float there. Each mode keeps its own state of the window. A mode without
+    // one starts from the state in snapping.
+    void eachMode_keepsItsOwnState_data()
+    {
+        QTest::addColumn<QStringList>("steps");
+        QTest::addColumn<bool>("floats");
+        const QString zones;
+        const QStringList both{QStringLiteral("autotile:bsp"), QStringLiteral("scrolling:")};
+        const QString floatIt = QStringLiteral("float");
+        const QString endIt = QStringLiteral("end");
+        const QString toggle = QStringLiteral("toggle");
+        const QString drag = QStringLiteral("drag");
+        for (const QString& mode : both) {
+            const QString other = both.at(mode == both.constFirst() ? 1 : 0);
+            const char* const name = mode == both.constFirst() ? "tiling" : "scrolling";
+            const auto row = [&](const char* what, const QStringList& steps, bool floats) {
+                QTest::addRow("%s, %s", name, what) << steps << floats;
+            };
+            row("a tile, then a float of snapping", {mode, zones, floatIt, mode}, false);
+            row("a tile, then a float of snapping by toggle", {mode, zones, toggle, mode}, false);
+            row("a tile, then a drag in snapping", {mode, zones, drag, mode}, false);
+            row("a tile in the other mode, then a float of snapping", {other, zones, floatIt, mode}, true);
+            row("a float of snapping, then both modes", {zones, floatIt, other, mode}, true);
+            row("a float of snapping, then the other mode and back", {zones, floatIt, other, zones, mode}, true);
+            row("a float of snapping that ends in the other mode", {zones, floatIt, other, endIt, mode}, true);
+            row("a float of snapping that ends in snapping", {zones, floatIt, mode, zones, endIt, mode}, true);
+            row("the same by toggle", {zones, toggle, mode, zones, toggle, mode}, true);
+            row("a float of snapping that ends here", {zones, floatIt, mode, endIt, zones, mode}, false);
+            row("a float of snapping that ends here, in snapping", {zones, floatIt, mode, endIt, zones}, true);
+            row("a float in both, which ends in snapping", {zones, floatIt, mode, endIt, floatIt, zones, endIt}, false);
+            row("a float, then snapping with a zone", {mode, floatIt, zones}, false);
+            row("a float, then the zone in snapping, and back", {mode, floatIt, zones, mode}, true);
+            row("a tile in both, then a float in the other mode", {mode, other, floatIt, mode}, false);
+            row("a float in the other mode, first time here", {other, floatIt, mode}, false);
+            row("a float, then a tile in the other mode", {mode, floatIt, other, mode}, true);
+        }
+    }
+    void eachMode_keepsItsOwnState()
+    {
+        QFETCH(QStringList, steps);
+        QFETCH(bool, floats);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(2);
+        const QString zone = columns->zones().constFirst()->id().toString();
+        world.useAllModes(columns);
+        settle();
+        world.pushWindow();
+        world.runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+        settle();
+        QString mode;
+        for (const QString& step : std::as_const(steps)) {
+            const bool isFloating = world.tracker()->isWindowFloating(kWindowId);
+            if (step == QStringLiteral("float") || step == QStringLiteral("end")) {
+                QCOMPARE(isFloating, step == QStringLiteral("end"));
+                world.tracker()->setWindowFloating(kWindowId, !isFloating);
+                settle();
+                QCOMPARE(world.tracker()->isWindowFloating(kWindowId), !isFloating);
+            } else if (step == QStringLiteral("toggle")) {
+                PhosphorEngine::NavigationContext context;
+                context.windowId = kWindowId;
+                context.screenId = kScreen;
+                PhosphorEngine::PlacementEngineBase* engine = world.tracker()->snapEngine();
+                if (mode.startsWith(QStringLiteral("autotile"))) {
+                    engine = world.runtime->autotileEngine();
+                } else if (!mode.isEmpty()) {
+                    engine = world.runtime->scrollEngine();
+                }
+                engine->toggleFocusedFloat(context);
+                settle();
+                QCOMPARE(world.tracker()->isWindowFloating(kWindowId), !isFloating);
+            } else if (step == QStringLiteral("drag")) {
+                world.tracker()->notifyDragOutUnsnap(kWindowId);
+                settle();
+            } else {
+                mode = step;
+                world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(),
+                                                                 mode.isEmpty() ? columns->id().toString() : mode);
+                settle();
+                if (!mode.isEmpty()) {
+                    world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+                    settle();
+                }
+            }
+        }
+        QCOMPARE(world.tracker()->isWindowFloating(kWindowId), floats);
+    }
+
+    // The window floats on desktop 2, which has the other tiling mode. It is a tile on desktop 1. When desktop 1 gets
+    // the mode of desktop 2, only the float there is a state of that mode.
+    void floatOnAnotherDesktop_inTheOtherTilingMode_data()
+    {
+        QTest::addColumn<bool>("scrollsFirst");
+        QTest::newRow("tiling, then scrolling") << false;
+        QTest::newRow("scrolling, then tiling") << true;
+    }
+    void floatOnAnotherDesktop_inTheOtherTilingMode()
+    {
+        QFETCH(bool, scrollsFirst);
+        const QString first = scrollsFirst ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp");
+        const QString second = scrollsFirst ? QStringLiteral("autotile:bsp") : QStringLiteral("scrolling:");
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        layouts->assignLayoutById(kScreen, 1, QString(), first);
+        layouts->assignLayoutById(kScreen, 2, QString(), second);
+        settle();
+        world.pushWindow(1, false, {1, 2});
+        world.openWindow();
+        world.showDesktop(2);
+        world.openWindow();
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        world.showDesktop(1);
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        world.tracker()->setWindowFloating(kWindowId, false);
+        settle();
+        QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
+        layouts->assignLayoutById(kScreen, 1, QString(), second);
+        settle();
+        world.openWindow();
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        world.showDesktop(2);
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+    }
+
+    // Desktop 1 tiles, and desktop 2 snaps. Then desktop 2 tiles too. The state of that mode on desktop 1 counts there
+    // before the state of snapping on desktop 2.
+    void stateOfTiling_onANewDesktop_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<bool>("moves");
+        QTest::addColumn<bool>("floats");
+        QTest::addColumn<QString>("inSnapping");
+        QTest::addColumn<bool>("expected");
+        for (const bool scrolls : {false, true}) {
+            for (const bool moves : {false, true}) {
+                const auto row = [&](const char* what, bool floats, const char* inSnapping, bool expected) {
+                    QTest::addRow("%s, %s, %s", scrolls ? "scrolling" : "tiling",
+                                  moves ? "the window moves" : "the window is on both", what)
+                        << scrolls << moves << floats << QString::fromLatin1(inSnapping) << expected;
+                };
+                row("a float", true, "", true);
+                row("a float, then a zone in snapping", true, "zone", true);
+                row("a tile", false, "", false);
+                // A tile that the window left is gone, so the mode starts from snapping.
+                row("a tile, then a float in snapping", false, "float", moves);
+            }
+        }
+    }
+    void stateOfTiling_onANewDesktop()
+    {
+        QFETCH(bool, scrolls);
+        QFETCH(bool, moves);
+        QFETCH(bool, floats);
+        QFETCH(QString, inSnapping);
+        QFETCH(bool, expected);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(2);
+        world.useAllModes(columns);
+        const auto tile = [&](int desktop) {
+            world.runtime->layoutManager()->assignLayoutById(
+                kScreen, desktop, QString(), scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
+            settle();
+        };
+        tile(1);
+        world.pushWindow(1, false, moves ? QList<int>{} : QList<int>{1, 2});
+        world.openWindow();
+        if (floats) {
+            world.tracker()->setWindowFloating(kWindowId, true);
+            settle();
+        }
+        QCOMPARE(world.tracker()->isWindowFloating(kWindowId), floats);
+        if (moves) {
+            world.pushWindow(2);
+        }
+        world.showDesktop(2);
+        if (inSnapping == QStringLiteral("zone")) {
+            world.runtime->snapService()->windowSnapped(kWindowId, columns->zones().constFirst()->id().toString(),
+                                                        kScreen);
+            settle();
+            QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
+        } else if (inSnapping == QStringLiteral("float")) {
+            world.tracker()->setWindowFloating(kWindowId, true);
+            settle();
+            QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        }
+        tile(2);
+        world.openWindow();
+        QCOMPARE(world.tracker()->isWindowFloating(kWindowId), expected);
+    }
+
+    // A window that never had a zone floats in one tiling mode. It is a tile when the other mode starts, and
+    // each of them then keeps its own state.
+    void floatOfTiling_inTheOtherTilingMode_data()
+    {
+        QTest::addColumn<bool>("scrollsFirst");
+        QTest::newRow("tiling first") << false;
+        QTest::newRow("scrolling first") << true;
+    }
+    void floatOfTiling_inTheOtherTilingMode()
+    {
+        QFETCH(bool, scrollsFirst);
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        settle();
+        world.pushWindow();
+        const auto run = [&](bool scrolls) {
+            world.runtime->layoutManager()->assignLayoutById(
+                kScreen, 1, QString(), scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
+            settle();
+            world.openWindow();
+        };
+        run(scrollsFirst);
+        QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        run(!scrollsFirst);
+        QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
+        run(scrollsFirst);
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        run(!scrollsFirst);
+        QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
+    }
+
+    // A window without a zone is minimized, and the compositor floats it for the minimize. The user made no float.
+    void minimizeOfAFreeWindow_isNoFloatOfTheUser()
+    {
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(2);
+        world.useAllModes(columns);
+        settle();
+        world.pushWindow();
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        settle();
+        QVERIFY(!world.tracker()->snapEngine()->isUserFloat(kWindowId));
+        world.pushWindow(1, /*minimized=*/true);
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        settle();
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        QVERIFY(!world.tracker()->snapEngine()->isUserFloat(kWindowId));
     }
 
     // The screen shows desktop 1, which keeps its mode. Only a desktop out of
@@ -3358,8 +4062,8 @@ private Q_SLOTS:
         QCOMPARE(record->slotFor(engine).placeByContext, onlyFirst);
     }
 
-    // The user floats the window on desktop 1. Desktop 2 snaps, and gets the mode of desktop 1 later. The window gets a
-    // tile there when it had a zone, and follows desktop 1 when it was never there. A restart changes nothing.
+    // The user floats the window on desktop 1. Desktop 2 snaps, and gets the mode of desktop 1 later. The window
+    // follows desktop 1 there, also when it had a zone, because each mode has its own state. A restart changes nothing.
     void modeOfASecondDesktop_isTheSameAfterARestart_data()
     {
         QTest::addColumn<QString>("mode");
@@ -3423,17 +4127,18 @@ private Q_SLOTS:
         assign(2, mode);
         world->showDesktop(2);
         world->openWindow();
-        QCOMPARE(world->floatsOn(mode, 2), std::optional(!hadZone));
+        QCOMPARE(world->floatsOn(mode, 2), std::optional(true));
         world->showDesktop(1);
         assign(1, mode);
         world->openWindow();
         QCOMPARE(world->floatsOn(mode, 1), std::optional(true));
     }
 
-    // Desktop 1 tiles, and the user floats the window there. Desktops 2 and 3 snap. What the window has on desktop 3
-    // tells how it starts there when that desktop gets the mode of desktop 1, also when only desktop 2 was shown since.
+    // Desktop 1 tiles, and the user floats the window there. Desktops 2 and 3 snap. When desktop 3 gets the mode of
+    // desktop 1, the window starts there as on desktop 1, whatever it had in snapping, also when only desktop 2 was
+    // shown since.
     // When its float on desktop 3 ended there, the window is a tile on desktop 1 too, and gets one on desktop 3.
-    void modeOfAThirdDesktop_asksWhatTheWindowHadThere_data()
+    void modeOfAThirdDesktop_asksTheSameMode_data()
     {
         QTest::addColumn<QString>("mode");
         QTest::addColumn<QString>("had");
@@ -3449,7 +4154,7 @@ private Q_SLOTS:
         }
     }
 
-    void modeOfAThirdDesktop_asksWhatTheWindowHadThere()
+    void modeOfAThirdDesktop_asksTheSameMode()
     {
         QFETCH(QString, mode);
         QFETCH(QString, had);
@@ -3501,12 +4206,12 @@ private Q_SLOTS:
         settle();
         world->showDesktop(3);
         world->openWindow();
-        QCOMPARE(world->floatsOn(mode, 3), std::optional(had != QLatin1String("zone") && !hasEnded));
+        QCOMPARE(world->floatsOn(mode, 3), std::optional(!hasEnded));
     }
 
-    // The user floats the window on desktop 1. It had a zone on another desktop. That zone tells whether the window
-    // gets a tile on a desktop that is new to it, but only while the window still has it.
-    void modeOfANewDesktop_asksTheZonesThatAreLeft_data()
+    // The user floats the window on desktop 1. It had a zone on another desktop. That zone is one of snapping, so
+    // the window floats on a desktop that is new to it in the mode of desktop 1.
+    void modeOfANewDesktop_asksNoZone_data()
     {
         QTest::addColumn<QString>("mode");
         QTest::addColumn<QString>("zone");
@@ -3525,7 +4230,7 @@ private Q_SLOTS:
         }
     }
 
-    void modeOfANewDesktop_asksTheZonesThatAreLeft()
+    void modeOfANewDesktop_asksNoZone()
     {
         QFETCH(QString, mode);
         QFETCH(QString, zone);
@@ -3591,8 +4296,7 @@ private Q_SLOTS:
         assign(4, mode);
         world->showDesktop(4);
         world->openWindow();
-        QCOMPARE(world->floatsOn(mode, 4),
-                 std::optional(zone != QLatin1String("stays") && zone != QLatin1String("goes along")));
+        QCOMPARE(world->floatsOn(mode, 4), std::optional(true));
     }
 
     // Snapping has the window in another zone on each desktop, or floats it on desktop 2. Both desktops get another
@@ -4805,6 +5509,231 @@ private Q_SLOTS:
         QVERIFY(x >= 1280);
     }
 
+    // A window closes as a float of snapping. The next window of the app starts in a tiling mode as the closed one
+    // would.
+    void nextWindow_startsTilingLikeTheClosedOne_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("isDrag");
+        for (const char* const mode : {"autotile:bsp", "scrolling:"}) {
+            QTest::addRow("%s, a drag out of a zone", mode) << QString::fromLatin1(mode) << true;
+            QTest::addRow("%s, a float by key", mode) << QString::fromLatin1(mode) << false;
+        }
+    }
+    void nextWindow_startsTilingLikeTheClosedOne()
+    {
+        QFETCH(QString, mode);
+        QFETCH(bool, isDrag);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(2);
+        world.useAllModes(columns);
+        settle();
+        world.pushWindow();
+        world.runtime->snapService()->windowSnapped(kWindowId, columns->zones().constFirst()->id().toString(), kScreen);
+        settle();
+        if (isDrag) {
+            world.tracker()->notifyDragOutUnsnap(kWindowId);
+        } else {
+            world.tracker()->setWindowFloating(kWindowId, true);
+        }
+        settle();
+        world.tracker()->windowClosed(kWindowId, kScreen);
+        settle();
+        const QString next = kAppId + QStringLiteral("|next");
+        world.tracker()->setWindowMetadata(QStringLiteral("next"), kAppId, kAppId, QStringLiteral("Mover"), QString(),
+                                           100, 1, QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal),
+                                           {});
+        world.tracker()->setFrameGeometry(next, 100, 100, 800, 600);
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+        bool isSnapped = false;
+        world.runtime->snapService()->resolveWindowRestore(next, kScreen, false, 0, x, y, width, height, isSnapped);
+        settle();
+        QVERIFY(world.tracker()->isWindowFloating(next));
+        world.assignFirst(mode);
+        world.runtime->tilingService()->windowOpened(next, kScreen, 0, 0);
+        settle();
+        QCOMPARE(world.tracker()->isWindowFloating(next), !isDrag);
+    }
+
+    // The user floats a window on one desktop and drags it out of its zone on the other. One of the two tiles, and the
+    // user floats the window there too. The window closes, and the next one of the app has the choice of the desktop.
+    void nextWindow_hasTheChoiceOfItsDesktop_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<int>("dragged");
+        QTest::addColumn<int>("tiled");
+        QTest::addColumn<int>("closed");
+        for (const char* const mode : {"autotile:bsp", "scrolling:"}) {
+            for (const int dragged : {1, 2}) {
+                for (const int tiled : {1, 2}) {
+                    for (const int closed : {1, 2}) {
+                        QTest::addRow("%s, a drag on %d, tiles on %d, closed on %d", mode, dragged, tiled, closed)
+                            << QString::fromLatin1(mode) << dragged << tiled << closed;
+                    }
+                }
+            }
+        }
+    }
+    void nextWindow_hasTheChoiceOfItsDesktop()
+    {
+        QFETCH(QString, mode);
+        QFETCH(int, dragged);
+        QFETCH(int, tiled);
+        QFETCH(int, closed);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(2);
+        world.useAllModes(columns);
+        world.assignModes(columns->id().toString());
+        world.pushWindow(1, false, {1, 2});
+        const QString zone = columns->zones().constFirst()->id().toString();
+        for (const int desktop : {1, 2}) {
+            world.showDesktop(desktop);
+            world.runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+            settle();
+            if (desktop == dragged) {
+                world.tracker()->notifyDragOutUnsnap(kWindowId);
+            } else {
+                world.tracker()->setWindowFloating(kWindowId, true);
+            }
+            settle();
+        }
+        const auto assign = [&](int desktop, const QString& id) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), id);
+            settle();
+        };
+        world.showDesktop(tiled);
+        assign(tiled, mode);
+        world.openWindow();
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        world.showDesktop(closed);
+        world.tracker()->windowClosed(kWindowId, kScreen);
+        settle();
+        assign(tiled, columns->id().toString());
+
+        const QString next = kAppId + QStringLiteral("|next");
+        world.tracker()->setWindowMetadata(QStringLiteral("next"), kAppId, kAppId, QStringLiteral("Mover"), QString(),
+                                           100, closed, QString(),
+                                           static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+        world.tracker()->setFrameGeometry(next, 100, 100, 800, 600);
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+        bool isSnapped = false;
+        world.runtime->snapService()->resolveWindowRestore(next, kScreen, false, 0, x, y, width, height, isSnapped);
+        settle();
+        QVERIFY(world.tracker()->isWindowFloating(next));
+        // The other tiling mode knows nothing of the window.
+        assign(closed,
+               mode == QStringLiteral("scrolling:") ? QStringLiteral("autotile:bsp") : QStringLiteral("scrolling:"));
+        world.runtime->tilingService()->windowOpened(next, kScreen, 0, 0);
+        settle();
+        QCOMPARE(world.tracker()->isWindowFloating(next), closed != dragged);
+    }
+
+    // The user floats a window in snapping before the activity is known. The desktop tiles later, out of view.
+    void floatOfSnappingBeforeTheActivity_startsAsAFloat_data()
+    {
+        floatBeforeTheActivity_stays_data();
+    }
+    void floatOfSnappingBeforeTheActivity_startsAsAFloat()
+    {
+        QFETCH(QString, mode);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const columns = world.addColumns(2);
+        world.useAllModes(columns);
+        world.assignModes(columns->id().toString());
+        world.pushWindow(1, false, {1, 2});
+        world.showDesktop(2);
+        world.runtime->snapService()->windowSnapped(kWindowId, columns->zones().constFirst()->id().toString(), kScreen);
+        settle();
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        world.showDesktop(1);
+        world.enterActivity(QStringLiteral("home"));
+        world.runtime->layoutManager()->assignLayoutById(kScreen, 2, QString(), mode);
+        settle();
+        world.showDesktop(2);
+        world.openWindow();
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+    }
+
+    // The user floats a window in snapping while the activity is known. No activity is known after a restart, and the
+    // window still starts in a tiling mode as a float.
+    void floatOfSnappingWithoutTheActivity_startsAsAFloat_data()
+    {
+        floatBeforeTheActivity_stays_data();
+    }
+    void floatOfSnappingWithoutTheActivity_startsAsAFloat()
+    {
+        QFETCH(QString, mode);
+        auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->enterActivity(QStringLiteral("home"));
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString snapping = layout->id().toString();
+        world->useAllModes(layout);
+        world->assignModes(snapping);
+        world->pushWindow();
+        world->runtime->snapService()->windowSnapped(kWindowId, layout->zones().constFirst()->id().toString(), kScreen);
+        settle();
+        world->tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        world.reset();
+        world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping)));
+        world->assignModes(snapping);
+        world->pushWindow();
+        world->restoreWindow();
+        QVERIFY(world->tracker()->isWindowFloating(kWindowId));
+        QVERIFY(world->tracker()->snapEngine()->isUserFloat(kWindowId));
+        world->assignFirst(mode);
+        world->openWindow();
+        QVERIFY(world->tracker()->isWindowFloating(kWindowId));
+    }
+
+    // The user floats a window on a screen that tiles, and minimizes it. It goes to a screen that snaps, and the float
+    // is still one of the user.
+    void minimizedFloatOfTiling_onAScreenThatSnaps_data()
+    {
+        floatBeforeTheActivity_stays_data();
+    }
+    void minimizedFloatOfTiling_onAScreenThatSnaps()
+    {
+        QFETCH(QString, mode);
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        settle();
+        const QString first = world.screens->connectSameModel();
+        const QString second = kScreen + QStringLiteral("/DP-2");
+        settle();
+        world.tracker()->seedScreenDesktop(first, 1);
+        world.tracker()->seedScreenDesktop(second, 1);
+        world.runtime->layoutManager()->assignLayoutById(first, 1, QString(), mode);
+        settle();
+        world.pushWindow();
+        world.runtime->tilingService()->windowOpened(kWindowId, first, 0, 0);
+        settle();
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        world.pushWindow(1, /*minimized=*/true);
+        world.tracker()->setFrameGeometry(kWindowId, 2660, 100, 800, 600);
+        world.tracker()->setWindowFloatingForScreen(kWindowId, second, true);
+        settle();
+        QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+        QVERIFY(world.tracker()->snapEngine()->isUserFloat(kWindowId));
+    }
+
     // A new window that floats on one desktop before the activity is known.
     void floatBeforeTheActivity_stays_data()
     {
@@ -5135,7 +6064,7 @@ private Q_SLOTS:
         }
         settle();
         QVERIFY(world->snappingPlaces().contains(atWork));
-        QVERIFY(!world->snappingPlaces().contains(atHome));
+        QCOMPARE(world->snappingPlaces().contains(atHome), isFloat);
 
         // The zone of the other activity does not count here, also after one more restart.
         world.reset();
@@ -5543,7 +6472,8 @@ private Q_SLOTS:
         // The compositor announces the windows of a screen again after such a change.
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
         settle();
-        QCOMPARE(floatsOn(2), std::optional(false));
+        // The zone is one of snapping, so only desktop 1 tells.
+        QCOMPARE(floatsOn(2), std::optional(isFloat));
         QCOMPARE(floatsOn(1), std::optional(isFloat));
         show(1);
         QCOMPARE(floatsOn(1), std::optional(isFloat));

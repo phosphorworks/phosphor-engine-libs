@@ -650,6 +650,8 @@ public:
     /// with the float (setFloatingOnScreen), so the capture and the cross-desktop focus walk can place it; every
     /// other float is the bare bit, as before.
     void setFloatingWithResidence(const QString& windowId, const QString& screenId);
+    /// A float that comes back is one of the user when the record says so for the desktop of @p key.
+    void takeRecordedChoice(SnapState* state, const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
     /// Re-seed a restored record's other desktops' zones into their stores under
     /// currentActivity(), never the record's activity: the restore's commit lands there.
     void seedPersistedDesktopZones(const QString& windowId, const PhosphorEngine::WindowPlacement& record,
@@ -966,6 +968,9 @@ public:
     /// SnapState::isMinimizeFloat() of the float that isFloating() answers for.
     bool isMinimizeFloat(const QString& windowId) const;
     void setMinimizeFloat(const QString& windowId, bool isMinimizeFloat);
+    /// Tells whether the float comes from a key, a menu or a command of the user, and saves it.
+    void setUserFloat(const QString& windowId, bool isUserFloat);
+    bool isUserFloat(const QString& windowId) const;
     /// Ends the floats that a minimize made in contexts out of view. The window gets back the zones that the float took
     /// it from. When the layout there does not have them any more, the window stays a normal float.
     /// Returns whether there was such a float.

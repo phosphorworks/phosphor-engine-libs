@@ -436,6 +436,12 @@ std::optional<bool> WindowTracker::isHeldFloatOfEngine(const QString& windowId) 
     return !holdsUserFloat(engine, windowId);
 }
 
+bool WindowTracker::isUnchosenFloat(const QString& windowId) const
+{
+    const std::optional<bool> isOfEngine = isHeldFloatOfEngine(windowId);
+    return isOfEngine ? *isOfEngine : m_cachedSnapEngine && !m_cachedSnapEngine->isUserFloat(windowId);
+}
+
 void WindowTracker::noteEngineFloatOnRelease(const QString& windowId)
 {
     if (const std::optional<bool> isEngineFloat = isHeldFloatOfEngine(windowId)) {
@@ -535,6 +541,7 @@ void WindowTracker::floatEvacuee(const OutputSettleRow& row, bool snapFloating, 
         ctx.toScreenId = screen;
         ctx.toDesktop = *ownDesktop;
         ctx.wasFloating = true;
+        ctx.isEngineFloat = isUnchosenFloat(windowId);
         m_snapEngine->handoffReceive(ctx);
     }
 }

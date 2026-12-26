@@ -5,6 +5,7 @@
 #include <PhosphorEngine/WindowPlacement.h>
 #include <PhosphorEngine/WindowPlacementStore.h>
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QPoint>
 #include <QRect>
@@ -12,6 +13,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTest>
+#include <QVariant>
 
 #include <optional>
 #include <utility>
@@ -854,6 +856,179 @@ private Q_SLOTS:
         slot[QStringLiteral("placeByDesktop")] = contexts;
         QCOMPARE(slotFrom(slot).placeByContext,
                  (QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace>{{{2, QString()}, true}}));
+    }
+
+    /// The record of an older program has one state for all desktops and does not tell who made a float. There, the
+    /// user can float only a window that has a zone. A float in a tiling mode has no zone, and it is one of the user.
+    void floatOfAnOlderProgram_data()
+    {
+        QTest::addColumn<QString>("engine");
+        QTest::addColumn<bool>("hasZone");
+        QTest::addColumn<bool>("hasPlaces");
+        QTest::addColumn<bool>("isOfUser");
+        for (const bool hasPlaces : {false, true}) {
+            const char* const form = hasPlaces ? "with places" : "of an older program";
+            QTest::addRow("%s, snapping with a zone", form) << QStringLiteral("snap") << true << hasPlaces << true;
+            QTest::addRow("%s, snapping without a zone", form) << QStringLiteral("snap") << false << hasPlaces << false;
+        }
+        QTest::addRow("with places, tiling") << QStringLiteral("autotile") << false << true << true;
+        QTest::addRow("with places, scrolling") << QStringLiteral("scrolling") << false << true << true;
+    }
+    void floatOfAnOlderProgram()
+    {
+        QFETCH(QString, engine);
+        QFETCH(bool, hasZone);
+        QFETCH(bool, hasPlaces);
+        QFETCH(bool, isOfUser);
+        const QJsonArray zones{QStringLiteral("{zone-1}")};
+        QJsonObject slot{{QStringLiteral("state"), QStringLiteral("floating")}};
+        QJsonObject place{{QStringLiteral("desktop"), 1}, {QStringLiteral("floats"), true}};
+        if (hasZone) {
+            slot[QStringLiteral("zoneIds")] = zones;
+            place[QStringLiteral("zones")] = zones;
+        }
+        if (hasPlaces) {
+            slot[QStringLiteral("placeByDesktop")] = QJsonArray{place};
+        }
+        const QJsonObject record{{QStringLiteral("windowId"), QStringLiteral("org.example.editor|u1")},
+                                 {QStringLiteral("screen"), QStringLiteral("DP-1")},
+                                 {QStringLiteral("desktop"), 1},
+                                 {QStringLiteral("engines"), QJsonObject{{engine, slot}}}};
+        const DesktopContext context{1, QString()};
+        const WindowPlacement read = WindowPlacement::fromJson(QStringLiteral("org.example.editor"), record);
+        QCOMPARE(read.slotFor(engine).isSnapFloatOfUser(context), isOfUser);
+        // The next file says the same.
+        const WindowPlacement again = WindowPlacement::fromJson(read.appId, read.toJson());
+        QCOMPARE(again.slotFor(engine).isSnapFloatOfUser(context), isOfUser);
+    }
+
+    /// The file tells who made a float of snapping. Without a zone it always does, because an older file does not.
+    void unchosenFloatIsSaved()
+    {
+        WindowPlacement p;
+        p.appId = QStringLiteral("org.example.editor");
+        p.windowId = QStringLiteral("org.example.editor|u1");
+        p.screenId = QStringLiteral("DP-1");
+        p.virtualDesktop = 1;
+        const QString engine = QString(WindowPlacement::snapEngineId());
+        const QStringList zones{QStringLiteral("{zone-1}")};
+        EngineSlot slot;
+        slot.state = QString(WindowPlacement::stateFloating());
+        slot.placeByContext = {{{1, QString()}, {true, zones}},
+                               {{2, QString()}, {true, zones, true}},
+                               {{3, QString()}, {true, {}}},
+                               {{4, QString()}, {true, {}, true}},
+                               {{5, QString()}, {false, zones}}};
+        p.engines.insert(engine, slot);
+        const QJsonObject json = p.toJson();
+        QCOMPARE(WindowPlacement::fromJson(p.appId, json).slotFor(engine).placeByContext, slot.placeByContext);
+        QStringList keys;
+        const QJsonArray places = json.value(QStringLiteral("engines"))
+                                      .toObject()
+                                      .value(engine)
+                                      .toObject()
+                                      .value(QStringLiteral("placeByDesktop"))
+                                      .toArray();
+        for (const QJsonValue& place : places) {
+            const QJsonValue key = place.toObject().value(QStringLiteral("unchosen"));
+            keys.append(key.isUndefined() ? QStringLiteral("none") : QVariant(key.toBool()).toString());
+        }
+        QCOMPARE(keys.join(QLatin1Char(' ')), QStringLiteral("none true false true none"));
+    }
+
+    /// The next window of the app takes the record of the closed one without its places. The float still tells whether
+    /// the user made it, also in the file.
+    void unchosenFloatOfAClosedWindow_data()
+    {
+        QTest::addColumn<bool>("isUnchosen");
+        QTest::addColumn<bool>("isOnOther");
+        QTest::addColumn<bool>("isRemoved");
+        for (const bool isRemoved : {false, true}) {
+            const char* const end = isRemoved ? "the desktops go" : "another window";
+            QTest::addRow("a drag, %s", end) << true << false << isRemoved;
+            QTest::addRow("a float of the user, %s", end) << false << false << isRemoved;
+            // The state of the record is that of its own desktop.
+            QTest::addRow("a drag, and a float of the user on another desktop, %s", end) << true << true << isRemoved;
+            QTest::addRow("a float of the user, and a drag on another desktop, %s", end) << false << true << isRemoved;
+        }
+    }
+    void unchosenFloatOfAClosedWindow()
+    {
+        QFETCH(bool, isUnchosen);
+        QFETCH(bool, isOnOther);
+        QFETCH(bool, isRemoved);
+        WindowPlacement p;
+        p.appId = QStringLiteral("org.example.editor");
+        p.windowId = QStringLiteral("org.example.editor|u1");
+        p.screenId = QStringLiteral("DP-1");
+        p.virtualDesktop = 1;
+        const QString engine = QString(WindowPlacement::snapEngineId());
+        const QStringList zones{QStringLiteral("{zone-1}")};
+        const DesktopContext context{1, QString()};
+        EngineSlot slot;
+        slot.state = QString(WindowPlacement::stateFloating());
+        slot.zoneIds = zones;
+        slot.placeByContext = {{context, {true, zones, isUnchosen}}};
+        if (isOnOther) {
+            slot.placeByContext.insert({2, QString()}, {true, zones, !isUnchosen});
+        }
+        p.engines.insert(engine, slot);
+        if (isRemoved) {
+            WindowPlacementStore store;
+            store.record(p);
+            for (const int desktop : {2, 1}) {
+                store.renumberDesktopZones(desktop);
+            }
+            p = store.peekExact(p.windowId).value_or(WindowPlacement{});
+        } else {
+            p.forgetUserFloats();
+        }
+        QVERIFY(p.slotFor(engine).placeByContext.isEmpty());
+        QCOMPARE(p.slotFor(engine).isSnapFloatOfUser(context), !isUnchosen);
+        const WindowPlacement read = WindowPlacement::fromJson(p.appId, p.toJson());
+        QCOMPARE(read.slotFor(engine).isSnapFloatOfUser(context), !isUnchosen);
+    }
+
+    /// The activity of a closed window goes, and its place in another activity stays. The float is still that of the
+    /// first activity when the other place ends too.
+    void unchosenFloatOfARemovedActivity_data()
+    {
+        QTest::addColumn<bool>("isUnchosen");
+        QTest::addColumn<bool>("isRestart");
+        for (const bool isRestart : {false, true}) {
+            const char* const when = isRestart ? ", with a restart" : "";
+            QTest::addRow("a drag%s", when) << true << isRestart;
+            QTest::addRow("a float of the user%s", when) << false << isRestart;
+        }
+    }
+    void unchosenFloatOfARemovedActivity()
+    {
+        QFETCH(bool, isUnchosen);
+        QFETCH(bool, isRestart);
+        WindowPlacement p;
+        p.appId = QStringLiteral("org.example.editor");
+        p.windowId = QStringLiteral("org.example.editor|u1");
+        p.screenId = QStringLiteral("DP-1");
+        p.virtualDesktop = 1;
+        p.activity = QStringLiteral("home");
+        const QString engine = QString(WindowPlacement::snapEngineId());
+        const QStringList zones{QStringLiteral("{zone-1}")};
+        EngineSlot slot;
+        slot.state = QString(WindowPlacement::stateFloating());
+        slot.zoneIds = zones;
+        slot.placeByContext = {{{1, p.activity}, {true, zones, isUnchosen}},
+                               {{1, QStringLiteral("work")}, {true, zones, !isUnchosen}}};
+        p.engines.insert(engine, slot);
+        WindowPlacementStore store;
+        store.record(p);
+        QCOMPARE(store.forgetUserFloatsOfOtherActivities({QStringLiteral("work")}), 1);
+        p = store.peekExact(p.windowId).value_or(WindowPlacement{});
+        QCOMPARE(p.slotFor(engine).placeByContext.size(), 1);
+        if (isRestart) {
+            p = WindowPlacement::fromJson(p.appId, p.toJson());
+        }
+        p.forgetUserFloats();
+        QCOMPARE(p.slotFor(engine).isSnapFloatOfUser({1, QString()}), !isUnchosen);
     }
 
     void copyAndMovePreserveStoreInvariants()

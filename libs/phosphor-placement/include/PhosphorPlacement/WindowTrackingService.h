@@ -561,12 +561,13 @@ public:
     /// Clear the window's pre-float zone in every snap store except the hidden contexts of @p screenId: a store
     /// filed under that same screen for a desktop or activity it does not show now keeps its entry. That entry
     /// is the window's snap home on that desktop (a window on several desktops, or a sticky one, holds one per
-    /// desktop), so a float on the desktop in view must not take it. The store @p screenId shows now clears, and
-    /// so does every store on another screen, because a window that moves forgets the zone it floated from
-    /// there. Screens compare by id (ScreenIdentity::screensMatch), so another virtual screen of the same
-    /// monitor counts as another screen: virtual screens are not per desktop, and a window present on several
-    /// desktops sits on the same one on each. An empty @p screenId, or a resolver that cannot name a store's
-    /// key (the single-store convenience), hides nothing and clears like clearPreFloatZone.
+    /// desktop), so a float on the desktop in view must not take it. The store @p screenId shows now clears,
+    /// unless the window floats in it: that float of snapping ends in this zone. Every store on another screen
+    /// clears too, because a window that moves forgets the zone it floated from there. Screens compare by id
+    /// (ScreenIdentity::screensMatch), so another virtual screen of the same monitor counts as another screen: virtual
+    /// screens are not per desktop, and a window present on several desktops sits on the same one on each. An empty @p
+    /// screenId, or a resolver that cannot name a store's key (the single-store convenience), hides nothing and clears
+    /// like clearPreFloatZone.
     void clearPreFloatZoneExceptHiddenContexts(const QString& windowId, const QString& screenId);
 
     /// True while the resolver's globals store resolves: wired, and (for the engine
