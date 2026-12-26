@@ -369,7 +369,7 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
             if (destInView) {
                 scheduleRetileForScreen(ctx.toScreenId);
             } else {
-                m_dirtyBackgroundContexts.insert(destKey);
+                noteBackgroundChange(destKey);
             }
         }
         return;

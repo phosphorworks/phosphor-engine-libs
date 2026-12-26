@@ -121,6 +121,9 @@ public:
     SplitTree(const SplitTree&) = delete;
     SplitTree& operator=(const SplitTree&) = delete;
 
+    /// A tree with the same nodes, ratios and windows. A handle of this tree is valid in it too.
+    SplitTree clone() const;
+
     // ═══════════════════════════════════════════════════════════════════════
     // Capacity
     // ═══════════════════════════════════════════════════════════════════════

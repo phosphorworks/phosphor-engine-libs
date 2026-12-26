@@ -101,4 +101,31 @@ inline bool isMonocleLayout(const QVector<QRect>& zones, int tileCount)
            });
 }
 
+/// One tile of a windowsTiled or hiddenWindowsTiled batch.
+inline QJsonObject tileEntry(const QString& windowId, const QString& screenId, const QRect& rect, bool monocle,
+                             bool maximizedToEdges, const QString& stacking)
+{
+    QJsonObject entry;
+    entry[QLatin1String("windowId")] = windowId;
+    entry[QLatin1String("screenId")] = screenId;
+    entry[QLatin1String("x")] = rect.x();
+    entry[QLatin1String("y")] = rect.y();
+    entry[QLatin1String("width")] = rect.width();
+    entry[QLatin1String("height")] = rect.height();
+    // Flag monocle entries so the effect can set KWin maximize state,
+    // which makes Plasma panels recognize the window and unfloat.
+    if (monocle) {
+        entry[QLatin1String("monocle")] = true;
+    }
+    // Declared state, never measured from the rect: the compositor
+    // mirrors it onto the window's maximize bit.
+    if (maximizedToEdges) {
+        entry[QLatin1String("maximizedToEdges")] = true;
+    }
+    if (!stacking.isEmpty()) {
+        entry[QLatin1String("stacking")] = stacking;
+    }
+    return entry;
+}
+
 } // namespace PhosphorTileEngine

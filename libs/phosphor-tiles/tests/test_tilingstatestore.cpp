@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <PhosphorTiles/SplitTree.h>
 #include <PhosphorTiles/TilingParams.h>
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorTiles/TilingStateStore.h>
@@ -13,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdlib>
+#include <memory>
 #include <memory_resource>
 #include <new>
 #include <vector>
@@ -210,6 +212,56 @@ private Q_SLOTS:
         QCOMPARE(state.windowOrder(),
                  (QStringList{QStringLiteral("d"), QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
         QCOMPARE(state.splitTree()->leafOrder(), state.tiledWindows());
+    }
+
+    void cloneHasTheSameContentAndAStateOfItsOwn()
+    {
+        TilingState state(QStringLiteral("S1"));
+        for (int i = 0; i < 4; ++i) {
+            state.addWindow(QStringLiteral("app|%1").arg(i));
+        }
+        state.removeWindow(QStringLiteral("app|1"));
+        state.setFloating(QStringLiteral("app|3"), true);
+        state.setSplitRatio(0.7);
+        state.setMasterCount(2);
+        state.setFocusedWindow(QStringLiteral("app|2"));
+        state.setScriptState({{QStringLiteral("key"), 1}});
+        TuningSource source;
+        source.algorithmId = QStringLiteral("bsp");
+        state.setTuningSource(source);
+        state.setCalculatedZones({QRect(0, 0, 70, 100), QRect(70, 0, 30, 100)});
+        state.setSplitTree(std::make_unique<SplitTree>());
+        state.splitTree()->rebuildFromOrder(state.tiledWindows(), 0.7);
+        LayoutSettings settings;
+        settings.algorithmId = QStringLiteral("bsp");
+        settings.innerGap = 9;
+        state.setLayoutSettings(settings);
+
+        const std::unique_ptr<TilingState> copy = state.clone();
+        QCOMPARE(copy->screenId(), state.screenId());
+        QCOMPARE(copy->windowOrder(), state.windowOrder());
+        QCOMPARE(copy->tiledWindows(), state.tiledWindows());
+        QVERIFY(copy->isFloating(QStringLiteral("app|3")));
+        QCOMPARE(copy->splitRatio(), state.splitRatio());
+        QCOMPARE(copy->masterCount(), 2);
+        QCOMPARE(copy->focusedWindow(), QStringLiteral("app|2"));
+        QCOMPARE(copy->scriptState(), state.scriptState());
+        QCOMPARE(copy->tuningSource().algorithmId, QStringLiteral("bsp"));
+        QCOMPARE(copy->calculatedZones(), state.calculatedZones());
+        QVERIFY(copy->layoutSettings());
+        QCOMPARE(copy->layoutSettings()->innerGap, 9);
+        const QRect area(0, 0, 1000, 500);
+        QVERIFY(copy->splitTree());
+        QVERIFY(copy->splitTree() != state.splitTree());
+        const QVector<QRect> before = state.splitTree()->applyGeometry(area, 0);
+        QCOMPARE(copy->splitTree()->applyGeometry(area, 0), before);
+
+        copy->setFloating(QStringLiteral("app|0"), true);
+        copy->splitTree()->rebuildFromOrder(copy->tiledWindows(), 0.5);
+        QCOMPARE(copy->splitTree()->leafCount(), 1);
+        QVERIFY(!state.isFloating(QStringLiteral("app|0")));
+        QCOMPARE(state.tiledWindowCount(), 2);
+        QCOMPARE(state.splitTree()->applyGeometry(area, 0), before);
     }
 
     void noOpMutationsEmitNoSignals()

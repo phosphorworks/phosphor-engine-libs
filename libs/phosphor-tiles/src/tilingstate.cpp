@@ -13,6 +13,15 @@ TilingState::TilingState(const QString& screenId, QObject* parent)
 
 TilingState::~TilingState() = default;
 
+std::unique_ptr<TilingState> TilingState::clone() const
+{
+    auto copy = std::make_unique<TilingState>(m_store.screenId());
+    copy->m_store = m_store.clone();
+    copy->m_tuningSource = m_tuningSource;
+    copy->m_layoutSettings = m_layoutSettings;
+    return copy;
+}
+
 const TilingStateStore& TilingState::store() const noexcept
 {
     return m_store;

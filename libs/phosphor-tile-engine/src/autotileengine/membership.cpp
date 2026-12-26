@@ -533,6 +533,7 @@ bool AutotileEngine::floatsOnOtherContext(const QString& windowId, const TilingS
 void AutotileEngine::noteBackgroundChange(const TilingStateKey& key)
 {
     m_dirtyBackgroundContexts.insert(key);
+    queueHiddenLayout(key);
     queuePlacementChanged(key.screenId);
 }
 

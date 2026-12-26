@@ -247,8 +247,8 @@ public:
     /// While a coalesced screens announce is queued the batch is HELD and
     /// goes out right behind it (m_tileBatchesHeldForAnnounce documents why).
     void relayTileRequestsJson(const QString& tileRequestsJson);
-    /// The layout of a context that is not on screen yet (an engine's
-    /// hiddenWindowsTiled, PlacementEngineBase::prepareReveal), parsed like an
+    /// The layout of a context that is not on screen (an engine's
+    /// hiddenWindowsTiled, before a switch or after a change there), parsed like an
     /// ordinary batch and re-emitted as hiddenWindowsTileRequested at once,
     /// never held behind a screens announce and never recorded for the
     /// replay.
@@ -673,8 +673,9 @@ Q_SIGNALS:
      */
     void windowsTileRequested(const PhosphorProtocol::TileRequestList& tileRequests);
     /**
-     * @brief The layout of a desktop that is not on screen yet, which the
-     *        daemon is about to show (relayHiddenTileRequestsJson)
+     * @brief The layout of a desktop that is not on screen
+     *        (relayHiddenTileRequestsJson): the daemon is about to show it, or
+     *        it changed there (PlacementEngineBase::setHiddenLeftOutProvider)
      *
      * Same wire shape as windowsTileRequested, with only the window, the
      * screen and the rect set. The compositor commits these frames at once,

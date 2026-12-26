@@ -57,6 +57,30 @@ TilingStateStore::TilingStateStore(TilingStateStore&& other) noexcept
 {
 }
 
+TilingStateStore TilingStateStore::clone() const
+{
+    TilingStateStore copy(m_screenId);
+    copy.m_idHashes = m_idHashes;
+    copy.m_flags = m_flags;
+    copy.m_orderPos = m_orderPos;
+    copy.m_generations = m_generations;
+    copy.m_freeSlots = m_freeSlots;
+    copy.m_order = m_order;
+    copy.m_windowIds = m_windowIds;
+    copy.m_calculatedZones = m_calculatedZones;
+    copy.m_splitTree = m_splitTree ? std::make_unique<SplitTree>(m_splitTree->clone()) : nullptr;
+    copy.m_scriptState = m_scriptState;
+    copy.m_tiledCount = m_tiledCount;
+    copy.m_floatingCount = m_floatingCount;
+    copy.m_masterCount = m_masterCount;
+    copy.m_splitRatio = m_splitRatio;
+    copy.m_screenPortrait = m_screenPortrait;
+    copy.m_focusedHandle = m_focusedHandle;
+    copy.m_lastTiledFocusHandle = m_lastTiledFocusHandle;
+    copy.m_lastFloatingFocusHandle = m_lastFloatingFocusHandle;
+    return copy;
+}
+
 TilingStateStore& TilingStateStore::operator=(TilingStateStore&& other) noexcept
 {
     if (this != &other) {

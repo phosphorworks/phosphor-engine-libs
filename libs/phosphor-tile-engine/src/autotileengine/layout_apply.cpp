@@ -93,18 +93,10 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     const int tiledCount = state->tiledWindowCount();
     if (tiledCount == 0) {
         state->setCalculatedZones({}); // Clear zones when no windows
+        // A window can come while the desktop is out of view.
+        state->setLayoutSettings(layoutSettingsFor(screenId));
         return true; // Successfully computed (empty) layout
     }
-
-    // Cap to user's max windows setting — excess windows are not tiled.
-    // Also cap at MaxZones: every scripted-algorithm zone path caps its output
-    // there, so the engine and algorithm must agree on that ceiling (relevant
-    // under Unlimited overflow, where effectiveMaxWindows returns a huge
-    // sentinel). Without it, >MaxZones tiled windows would fail the
-    // zones.size() == windowCount check below on every retile.
-    // The minimum sizes can lower it further (the min-aware loop below).
-    const int maxWindowsSetting = effectiveMaxWindows(screenId);
-    int windowCount = std::min({tiledCount, maxWindowsSetting, PhosphorTiles::AutotileDefaults::MaxZones});
 
     const QRect screen = screenGeometry(screenId);
     if (!screen.isValid()) {
@@ -113,11 +105,90 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
         return false;
     }
 
-    const QString algoId = effectiveAlgorithmId(screenId);
+    const PhosphorTiles::LayoutSettings settings = layoutSettingsFor(screenId);
+
+    // Before the algorithm gets a chance to build a fresh tree: a toggle-off
+    // rescued the old one, and prepareTilingState would otherwise replace the
+    // user's manual splits with uniform defaults. Runs here rather than at state
+    // creation because it needs the re-added windows to check against, and no-ops
+    // unless the tree still matches them.
+    const TilingStateKey key = currentKeyForScreen(screenId);
+    restoreStashedSplitTree(key, state, algo);
+
+    // Cap to user's max windows setting — excess windows are not tiled.
+    // Also cap at MaxZones: every scripted-algorithm zone path caps its output
+    // there, so the engine and algorithm must agree on that ceiling (relevant
+    // under Unlimited overflow, where effectiveMaxWindows returns a huge
+    // sentinel). Without it, >MaxZones tiled windows would fail the
+    // zones.size() == windowCount check on every retile.
+    // The minimum sizes can lower it further (the min-aware loop of calculateLayout).
+    const int cappedCount = std::min({tiledCount, settings.maxWindows, PhosphorTiles::AutotileDefaults::MaxZones});
+    const std::optional<int> windowCount =
+        calculateLayout(*state, screen, settings, cappedCount, dragHeldWindow(screenId));
+    if (!windowCount) {
+        return false;
+    }
+    state->setLayoutSettings(settings);
+
+    // Remember the count the minimums allow, so overflow recovery does not
+    // return a window that cannot fit (see m_minFitCaps).
+    // A recalc after the overflow tiles every window the state still holds
+    // tiled, so it keeps the cap while the inputs stay the same.
+    const auto capIt = m_minFitCaps.find(key);
+    const MinFitSettings fit = minFitSettings(screen, settings);
+    const bool overflowed = fit.enforcesMinSizes && *windowCount < cappedCount;
+    if (overflowed || (capIt != m_minFitCaps.end() && fit.enforcesMinSizes)) {
+        QByteArray inputs = minFitInputs(key, *state, fit);
+        if (overflowed) {
+            m_minFitCaps.insert(key, MinFitCap{*windowCount, std::move(inputs)});
+        } else if (capIt->inputs != inputs) {
+            m_minFitCaps.erase(capIt);
+        }
+    } else if (capIt != m_minFitCaps.end()) {
+        // The min-size pass is off: nothing overflows for the minimums.
+        m_minFitCaps.erase(capIt);
+    }
+    return true;
+}
+
+PhosphorTiles::LayoutSettings AutotileEngine::layoutSettingsFor(const QString& screenId) const
+{
+    PhosphorTiles::LayoutSettings settings;
+    settings.algorithmId = effectiveAlgorithmId(screenId);
+    // Resolve custom params for this algorithm from saved settings and rule
+    // overrides, filtering out stale params that the algorithm no longer declares.
+    settings.customParams = resolveAlgorithmCustomParams(screenId, settings.algorithmId, effectiveAlgorithm(screenId),
+                                                         m_config.get(), m_configResolver.get());
+    // One resolve for both keys: the two single-key accessors each run a full
+    // LayoutRegistry::resolveContextGaps through the provider, so calling them
+    // in sequence cost two per screen per retile.
+    const PerScreenConfigResolver::EffectiveGaps gaps = m_configResolver->effectiveGaps(screenId);
+    settings.innerGap = gaps.inner;
+    settings.outerGaps = gaps.outer;
+    settings.smartGaps = effectiveSmartGaps(screenId);
+    settings.respectMinimumSize = effectiveRespectMinimumSize(screenId);
+    settings.singleWindowAspect = effectiveSingleWindowAspect(screenId);
+    settings.maxWindows = effectiveMaxWindows(screenId);
+    return settings;
+}
+
+std::optional<int> AutotileEngine::calculateLayout(PhosphorTiles::TilingState& tilingState, const QRect& screen,
+                                                   const PhosphorTiles::LayoutSettings& settings, int cappedCount,
+                                                   const QString& held)
+{
+    auto* const registry = algorithmRegistry();
+    PhosphorTiles::TilingAlgorithm* const algo = registry ? registry->algorithm(settings.algorithmId) : nullptr;
+    if (!algo || cappedCount < 1) {
+        return std::nullopt;
+    }
+    PhosphorTiles::TilingState* const state = &tilingState;
+    const QString screenId = state->screenId();
+    const int tiledCount = state->tiledWindowCount();
+    int windowCount = cappedCount;
 
     qCDebug(PhosphorTileEngine::lcTileEngine)
-        << "recalculateLayout: screen=" << screenId << "geometry=" << screen << "windows=" << windowCount
-        << "algo=" << algoId << "splitRatio=" << state->splitRatio();
+        << "calculateLayout: screen=" << screenId << "geometry=" << screen << "windows=" << windowCount
+        << "algo=" << settings.algorithmId << "splitRatio=" << state->splitRatio();
 
     // Canonical per-window minimum sizes (logical pixels — same units as zone/
     // screen geometry; do not divide by devicePixelRatio or we under-report).
@@ -129,8 +200,7 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // A lambda, because the drag-held window can move in the order below,
     // and the minimums follow the order.
     const PhosphorTiles::TilingStateStore& store = state->store();
-    const int cappedCount = windowCount;
-    const bool respectMin = effectiveRespectMinimumSize(screenId);
+    const bool respectMin = settings.respectMinimumSize;
     QVector<QSize> windowMinSizes;
     QVector<QSize> minSizes;
     const auto collectMinSizes = [&]() {
@@ -175,18 +245,6 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // Build screen metadata for orientation-aware algorithms
     const PhosphorTiles::TilingScreenInfo screenInfo = buildTilingScreenInfo(screenId, m_screenManager);
 
-    // Resolve custom params for this algorithm from saved settings and rule
-    // overrides, filtering out stale params that the algorithm no longer declares.
-    const QVariantMap customParams =
-        resolveAlgorithmCustomParams(screenId, algoId, algo, m_config.get(), m_configResolver.get());
-
-    // Before the algorithm gets a chance to build a fresh tree: a toggle-off
-    // rescued the old one, and prepareTilingState would otherwise replace the
-    // user's manual splits with uniform defaults. Runs here rather than at state
-    // creation because it needs the re-added windows to check against, and no-ops
-    // unless the tree still matches them.
-    restoreStashedSplitTree(currentKeyForScreen(screenId), state, algo);
-
     // The orientation the split tree takes its root axis from, and that
     // ctx.portrait and the hooks' HookState.portrait report. From the same
     // screen rect the layout fills, before any tree is built below.
@@ -202,13 +260,8 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     const QVector<QRect> currentGeometries = state->calculatedZones();
 
     const bool debugEnabled = Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled());
-    const bool smartGaps = effectiveSmartGaps(screenId);
     const bool enforcesMinSizes = respectMin && algo->supportsMinSizes() && !algo->producesOverlappingZones();
-    // One resolve for both keys: the two single-key accessors each run a full
-    // LayoutRegistry::resolveContextGaps through the provider, so calling them
-    // in sequence cost two per screen per retile. Once per recalc: only the
-    // smart-gaps choice below depends on the window count.
-    const PerScreenConfigResolver::EffectiveGaps resolvedGaps = m_configResolver->effectiveGaps(screenId);
+    const PerScreenConfigResolver::EffectiveGaps resolvedGaps{settings.innerGap, settings.outerGaps};
 
     // One layout of the first @p count tiled windows: the algorithm's zones,
     // then the min-size pass. False when the algorithm returns a wrong zone
@@ -224,7 +277,7 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
         // the fragile post-processing step that previously guessed adjacency.
         // Per count: smart gaps drop the gaps of a lone window, which the
         // min-aware loop below can reach.
-        const bool skipGaps = smartGaps && count == 1;
+        const bool skipGaps = settings.smartGaps && count == 1;
         const auto gaps =
             skipGaps ? PerScreenConfigResolver::EffectiveGaps{0, ::PhosphorLayout::EdgeGaps::uniform(0)} : resolvedGaps;
         const int innerGap = gaps.inner;
@@ -255,7 +308,7 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
         tilingParams.windowInfos = windowInfos;
         tilingParams.focusedIndex = focusedIndex;
         tilingParams.screenInfo = screenInfo;
-        tilingParams.customParams = customParams;
+        tilingParams.customParams = settings.customParams;
         tilingParams.currentGeometries = currentGeometries;
         zones = algo->calculateZones(tilingParams);
 
@@ -287,7 +340,7 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
         // lone window keeps its rect. Ahead of the min-size pass, so a window whose
         // minimum is wider than the shape still grows to it.
         if (count == 1 && !algo->supportsSingleWindow()) {
-            zones[0] = PhosphorTiles::fitSingleWindow(zones[0], effectiveSingleWindowAspect(screenId));
+            zones[0] = PhosphorTiles::fitSingleWindow(zones[0], settings.singleWindowAspect);
         }
 
         // Lightweight safety net: the algorithm handles min sizes directly, but
@@ -437,7 +490,7 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
         return true;
     };
     if (!settle()) {
-        return false;
+        return std::nullopt;
     }
 
     // The window in the user's hand never overflows: a drag-insert preview
@@ -446,7 +499,7 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // It moves to the last tiled slot, so the window ahead of it gives way,
     // as the preview's maxWindows eviction does. Each pass lowers the count
     // or ends the loop, so it stops by one window at the latest.
-    if (const QString held = dragHeldWindow(screenId); !held.isEmpty() && enforcesMinSizes) {
+    if (!held.isEmpty() && enforcesMinSizes) {
         while (windowCount < cappedCount) {
             const int heldIndex = state->tiledWindowIndex(held);
             if (heldIndex < windowCount || heldIndex >= cappedCount
@@ -459,42 +512,11 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
             algo->prepareTilingState(state);
             collectMinSizes();
             if (!settle()) {
-                return false;
+                return std::nullopt;
             }
         }
     }
 
-    // Remember the count the minimums allow, so overflow recovery does not
-    // return a window that cannot fit (see m_minFitCaps). The settings come
-    // from the values this recalc resolved, not a second resolve.
-    // A recalc after the overflow tiles every window the state still holds
-    // tiled, so it keeps the cap while the inputs stay the same.
-    const TilingStateKey capKey = currentKeyForScreen(screenId);
-    const auto capIt = m_minFitCaps.find(capKey);
-    const bool overflowed = enforcesMinSizes && windowCount < cappedCount;
-    if (overflowed || (capIt != m_minFitCaps.end() && enforcesMinSizes)) {
-        MinFitSettings settings;
-        settings.screen = screen;
-        settings.algorithmId = algoId;
-        settings.customParams = customParams;
-        settings.innerGap = resolvedGaps.inner;
-        settings.outerTop = resolvedGaps.outer.top;
-        settings.outerBottom = resolvedGaps.outer.bottom;
-        settings.outerLeft = resolvedGaps.outer.left;
-        settings.outerRight = resolvedGaps.outer.right;
-        settings.smartGaps = smartGaps;
-        settings.enforcesMinSizes = enforcesMinSizes;
-        settings.maxWindows = maxWindowsSetting;
-        QByteArray inputs = minFitInputs(capKey, *state, settings);
-        if (overflowed) {
-            m_minFitCaps.insert(capKey, MinFitCap{windowCount, std::move(inputs)});
-        } else if (capIt->inputs != inputs) {
-            m_minFitCaps.erase(capIt);
-        }
-    } else if (capIt != m_minFitCaps.end()) {
-        // The min-size pass is off: nothing overflows for the minimums.
-        m_minFitCaps.erase(capIt);
-    }
     windowMinSizes.resize(windowCount);
 
     // Bounds clamp: shift zone position so the effective window rect (after
@@ -553,27 +575,32 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
 
     // Store calculated zones in the state for later application
     state->setCalculatedZones(zones);
-    return true;
+    return windowCount;
 }
 
 AutotileEngine::MinFitSettings AutotileEngine::minFitSettings(const QString& screenId) const
 {
+    return minFitSettings(screenGeometry(screenId), layoutSettingsFor(screenId));
+}
+
+AutotileEngine::MinFitSettings AutotileEngine::minFitSettings(const QRect& screen,
+                                                              const PhosphorTiles::LayoutSettings& layout) const
+{
+    auto* const registry = algorithmRegistry();
+    const PhosphorTiles::TilingAlgorithm* const algo = registry ? registry->algorithm(layout.algorithmId) : nullptr;
     MinFitSettings settings;
-    settings.screen = screenGeometry(screenId);
-    settings.algorithmId = effectiveAlgorithmId(screenId);
-    const PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(screenId);
-    settings.customParams =
-        resolveAlgorithmCustomParams(screenId, settings.algorithmId, algo, m_config.get(), m_configResolver.get());
-    const PerScreenConfigResolver::EffectiveGaps gaps = m_configResolver->effectiveGaps(screenId);
-    settings.innerGap = gaps.inner;
-    settings.outerTop = gaps.outer.top;
-    settings.outerBottom = gaps.outer.bottom;
-    settings.outerLeft = gaps.outer.left;
-    settings.outerRight = gaps.outer.right;
-    settings.smartGaps = effectiveSmartGaps(screenId);
+    settings.screen = screen;
+    settings.algorithmId = layout.algorithmId;
+    settings.customParams = layout.customParams;
+    settings.innerGap = layout.innerGap;
+    settings.outerTop = layout.outerGaps.top;
+    settings.outerBottom = layout.outerGaps.bottom;
+    settings.outerLeft = layout.outerGaps.left;
+    settings.outerRight = layout.outerGaps.right;
+    settings.smartGaps = layout.smartGaps;
     settings.enforcesMinSizes =
-        effectiveRespectMinimumSize(screenId) && algo && algo->supportsMinSizes() && !algo->producesOverlappingZones();
-    settings.maxWindows = effectiveMaxWindows(screenId);
+        layout.respectMinimumSize && algo && algo->supportsMinSizes() && !algo->producesOverlappingZones();
+    settings.maxWindows = layout.maxWindows;
     return settings;
 }
 
@@ -842,24 +869,8 @@ void AutotileEngine::applyTiling(const QString& screenId, const QStringList& rec
         // capture path compares the live frame against it AFTER the tiled bit
         // has already cleared (see the header doc on m_lastAppliedTileRect).
         m_lastAppliedTileRect.insert(windows[i], geo);
-        QJsonObject obj;
-        obj[QLatin1String("windowId")] = windows[i];
-        obj[QLatin1String("screenId")] = screenId;
-        obj[QLatin1String("x")] = geo.x();
-        obj[QLatin1String("y")] = geo.y();
-        obj[QLatin1String("width")] = geo.width();
-        obj[QLatin1String("height")] = geo.height();
-        // Flag monocle entries so the effect can set KWin maximize state,
-        // which makes Plasma panels recognize the window and unfloat.
-        if (useMonocleMode) {
-            obj[QLatin1String("monocle")] = true;
-        }
-        // Declared state, never measured from the rect: the compositor
-        // mirrors it onto the window's maximize bit. Never beside monocle,
-        // because the prune above keeps the two sets apart.
-        if (maximizedToEdges) {
-            obj[QLatin1String("maximizedToEdges")] = true;
-        }
+        // Never maximized to edges beside monocle, because the prune above keeps the two sets apart.
+        arr.append(tileEntry(windows[i], screenId, geo, useMonocleMode, maximizedToEdges, stacking));
         if (m_lastAppliedMaximizedToEdges.contains(windows[i]) != maximizedToEdges) {
             if (maximizedToEdges) {
                 m_lastAppliedMaximizedToEdges.insert(windows[i]);
@@ -868,10 +879,6 @@ void AutotileEngine::applyTiling(const QString& screenId, const QStringList& rec
             }
             Q_EMIT windowMaximizedToEdgesChanged(windows[i], maximizedToEdges);
         }
-        if (!stacking.isEmpty()) {
-            obj[QLatin1String("stacking")] = stacking;
-        }
-        arr.append(obj);
     }
     // Include overflow windows in the batch with a "floating" flag, so the
     // effect learns about them in one pass instead of receiving individual

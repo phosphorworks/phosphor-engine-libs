@@ -92,6 +92,26 @@ public:
         Q_UNUSED(screenId)
         Q_UNUSED(desktop)
     }
+    /// Gives the windows that a layout of a desktop out of view leaves out:
+    /// the ones that lose their place when their desktop shows. The engine asks
+    /// once for each pass of the event loop with such a layout, and never
+    /// inside queueHiddenLayout(). Tiling makes such layouts only when the
+    /// host has set a provider: without one it cannot know these windows, and
+    /// a tiling desktop out of view gets its layout when it shows. An empty
+    /// list is an answer too. The default does nothing.
+    virtual void setHiddenLeftOutProvider(std::function<QStringList()> provider)
+    {
+        Q_UNUSED(provider)
+    }
+    /// The windows to leave out changed on @p desktop of @p screenId, which is
+    /// not in view. The engine sends the new layout of the desktop in the next
+    /// pass of the event loop, once for all changes until then. The default
+    /// does nothing.
+    virtual void queueHiddenLayout(const QString& screenId, int desktop)
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(desktop)
+    }
     /// The own workspace ended without the window coming back (it moved on, or
     /// its origin went away): forget the hold.
     virtual void dropOwnWorkspaceHold(const QString& windowId)
