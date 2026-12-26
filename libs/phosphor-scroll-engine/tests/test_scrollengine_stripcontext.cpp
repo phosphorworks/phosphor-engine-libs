@@ -17,6 +17,7 @@
 // was replaced. The announcement exists to say so, and the force-emit exists so
 // the batch that repopulates the state actually arrives.
 
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 
 #include "scrollstriptestutils.h"
@@ -24,6 +25,8 @@
 #include <QCoreApplication>
 #include <QSignalSpy>
 #include <QtTest>
+
+#include <algorithm>
 
 using namespace PhosphorScrollEngine;
 using ScrollTestUtils::defaultScreenRect;
@@ -59,6 +62,8 @@ private Q_SLOTS:
     void theTilesOfAStripHaveTheirOwnPlaces();
     void theTilesOfAHiddenStripAreThoseOfTheSwitch_data();
     void theTilesOfAHiddenStripAreThoseOfTheSwitch();
+    void theTilesOfAHiddenStripLeaveWindowsOut_data();
+    void theTilesOfAHiddenStripLeaveWindowsOut();
 };
 
 namespace {
@@ -896,6 +901,108 @@ void TestScrollEngineStripContext::theTilesOfAHiddenStripAreThoseOfTheSwitch()
         }
     }
     QVERIFY(onScreen > 0);
+}
+
+// A host floats a minimized window only when its desktop is in view. A picture
+// of the hidden desktop leaves the window out before that, with no gap.
+void TestScrollEngineStripContext::theTilesOfAHiddenStripLeaveWindowsOut_data()
+{
+    QTest::addColumn<QStringList>("leftOut");
+    QTest::addColumn<QVariantMap>("overrides"); // of the screen
+    QTest::addColumn<bool>("isKnown"); // the hidden desktop was in view with the overrides
+    QTest::addColumn<bool>("isPanned"); // the user moved the view of the hidden desktop
+    QTest::addColumn<QList<qreal>>("widths"); // of the columns, or none for the default
+    const QString a = QStringLiteral("app|a");
+    const QString c = QStringLiteral("app|c");
+    const QStringList others{a, QStringLiteral("app|b"), QStringLiteral("app|d"), QStringLiteral("app|e")};
+    const QVariantMap centered{
+        {ScrollPerScreenKeys::centerFocusedColumn(), static_cast<int>(CenterFocusedColumn::Always)}};
+    const QVariantMap otherAxis{{ScrollPerScreenKeys::stripAxis(), ScrollTestUtils::Ax::vertical() ? 1 : 2}};
+    const QVariantMap smartGaps{{ScrollPerScreenKeys::smartGaps(), true}};
+    QTest::newRow("before the focused one") << QStringList{a} << QVariantMap{} << true << false << QList<qreal>{};
+    QTest::newRow("the focused one") << QStringList{c} << QVariantMap{} << true << false << QList<qreal>{};
+    QTest::newRow("two") << QStringList{a, c} << QVariantMap{} << true << false << QList<qreal>{};
+    QTest::newRow("a window that the strip does not have")
+        << QStringList{QStringLiteral("app|none")} << QVariantMap{} << true << false << QList<qreal>{};
+    QTest::newRow("smart gaps, one stays") << others << smartGaps << true << false << QList<qreal>{};
+    QTest::newRow("centered, the user moved the view") << QStringList{a} << centered << true << true << QList<qreal>{};
+    QTest::newRow("other axis, the focused one") << QStringList{c} << otherAxis << false << false << QList<qreal>{};
+    // After c, the wide d takes the view with it, and e stays behind.
+    const QStringList focusedAndNext{c, QStringLiteral("app|d")};
+    const QList<qreal> widths{0.5, 0.5, 0.3, 0.9, 0.3};
+    QTest::newRow("two, the next one is wide") << focusedAndNext << QVariantMap{} << true << false << widths;
+    QTest::newRow("other axis, the next one is wide") << focusedAndNext << otherAxis << false << false << widths;
+    QTest::newRow("a window with a new class")
+        << QStringList{QStringLiteral("other|c")} << QVariantMap{} << true << false << QList<qreal>{};
+}
+
+void TestScrollEngineStripContext::theTilesOfAHiddenStripLeaveWindowsOut()
+{
+    QFETCH(const QStringList, leftOut);
+    QFETCH(const QVariantMap, overrides);
+    QFETCH(const bool, isKnown);
+    QFETCH(const bool, isPanned);
+    QFETCH(const QList<qreal>, widths);
+    QObject owner;
+    const GeometryFn geometry = [](const QString&) {
+        return defaultScreenRect();
+    };
+    const QString s1 = QStringLiteral("S1");
+    ScrollEngine* engine = makeProviderEngine(&owner, {s1}, geometry, geometry);
+    engine->setContextGapProvider([](const QString&, int, const QString&) {
+        return QVariantMap{{QStringLiteral("InnerGap"), ScrollTestUtils::kEngineInnerGap},
+                           {QStringLiteral("OuterGap"), 20}};
+    });
+    auto* registry = new PhosphorEngine::WindowRegistry(&owner);
+    engine->setWindowRegistry(registry);
+    engine->setCurrentDesktopForScreen(s1, 1);
+    if (isKnown) {
+        engine->applyPerScreenConfig(s1, overrides);
+    }
+    const QStringList ids{QStringLiteral("app|a"), QStringLiteral("app|b"), QStringLiteral("app|c"),
+                          QStringLiteral("app|d"), QStringLiteral("app|e")};
+    for (const QString& id : ids) {
+        registry->canonicalizeWindowId(id); // a host does this for each new window
+        engine->windowOpened(id, s1, 0, 0);
+    }
+    for (qsizetype i = 0; i < widths.size(); ++i) {
+        engine->windowFocused(ids[i], s1);
+        engine->setColumnWidth(ColumnWidth::makeProportion(widths[i]), s1);
+    }
+    engine->windowFocused(ids.first(), s1); // c is then at the end of the view
+    engine->windowFocused(QStringLiteral("app|c"), s1);
+    QCoreApplication::processEvents();
+    if (isPanned) {
+        const auto centeredTiles = engine->stripTilesForDesktop(s1, 1);
+        engine->commitScrollPan(500, 0, s1);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->stripTilesForDesktop(s1, 1) != centeredTiles);
+    }
+    const QVector<ScrollStripPlacedTile> before = engine->stripTilesForDesktop(s1, 1);
+    QCOMPARE(engine->stripTilesForDesktop(s1, 1, leftOut), before); // the desktop in view
+
+    engine->setCurrentDesktopForScreen(s1, 2);
+    engine->applyPerScreenConfig(s1, overrides);
+    QCoreApplication::processEvents();
+    const QVector<ScrollStripPlacedTile> hidden = engine->stripTilesForDesktop(s1, 1, leftOut);
+    if (isKnown) {
+        QCOMPARE(engine->stripTilesForDesktop(s1, 1), before);
+    }
+    for (const ScrollStripPlacedTile& tile : hidden) {
+        QVERIFY(!std::ranges::contains(leftOut, tile.windowId, [&](const QString& id) {
+            return registry->canonicalizeForLookup(id);
+        }));
+    }
+
+    // The steps of a host at a switch.
+    engine->setCurrentDesktopForScreen(s1, 1);
+    engine->setActiveScreens({s1});
+    engine->applyPerScreenConfig(s1, overrides);
+    for (const QString& id : leftOut) {
+        engine->setWindowFloat(id, true);
+    }
+    QCoreApplication::processEvents();
+    QCOMPARE(engine->stripTilesForDesktop(s1, 0), hidden);
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineStripContext)

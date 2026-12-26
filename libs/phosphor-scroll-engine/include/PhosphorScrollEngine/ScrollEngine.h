@@ -862,7 +862,14 @@ public:
     /// their way back to the desktop, sticky windows and windows on several
     /// desktops that the desktop did not show yet, new per-screen overrides,
     /// and learned minimum sizes that no longer hold there.
-    QVector<ScrollStripPlacedTile> stripTilesForDesktop(const QString& screenId, int desktop) const;
+    ///
+    /// @p leftOut has the windows that the switch takes out of the strip. A host
+    /// that floats a minimized window names those of the desktop, because this
+    /// happens only in view. Give them in the order in which the host floats
+    /// them, because the view can depend on it. It has no effect on the strip in
+    /// view.
+    QVector<ScrollStripPlacedTile> stripTilesForDesktop(const QString& screenId, int desktop,
+                                                        const QStringList& leftOut = {}) const;
 
     void setInitialWindowOrder(const QString& screenId, const QStringList& windowIds) override;
     QString managedFocusedWindow(const QString& screenId) const override;
