@@ -458,7 +458,11 @@ void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
         return;
     }
     const MinimizeScreenMode mode = minimizeModeForScreen(currentScreenId);
-    if ((mode == MinimizeScreenMode::Autotile || mode == MinimizeScreenMode::Scrolling)
+    // The window keeps a place that it had, for example as a full screen tile.
+    const PhosphorEngine::PlacementEngineBase* const engine = engineOnScreen(currentScreenId);
+    const bool isHeld =
+        engine && PhosphorScreens::ScreenIdentity::screensMatch(engine->heldScreenForWindow(shadowId), currentScreenId);
+    if ((mode == MinimizeScreenMode::Autotile || mode == MinimizeScreenMode::Scrolling) && !isHeld
         && !isWindowEligibleForTiling(shadowId, currentScreenId)) {
         m_service->clearSuspensionFloat(shadowId);
         m_minimizeSuspensionRecords.remove(shadowId);
@@ -468,6 +472,26 @@ void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
     setWindowFloatingForScreen(shadowId, currentScreenId, false);
     if (!m_service->isSuspensionFloat(shadowId)) {
         m_minimizeSuspensionRecords.remove(shadowId);
+    }
+}
+
+void WindowTracker::suspendMinimizedInView(const QStringList& screenIds)
+{
+    if (!m_minimizeFloatPolicyEnabled || !m_windowRegistry) {
+        return;
+    }
+    const QStringList instances = m_windowRegistry->instanceIds();
+    for (const QString& instanceId : instances) {
+        const QString shadowId = shadowWindowId(m_windowRegistry->canonicalizeForLookup(instanceId));
+        if (!m_windowRegistry->minimizedState(shadowId).value_or(false)) {
+            continue;
+        }
+        const QString screenId = resolveScreenForMinimize(shadowId);
+        const PhosphorEngine::PlacementEngineBase* const engine =
+            screenIds.contains(screenId) ? engineOnScreen(screenId) : nullptr;
+        if (engine && (engine == m_snapEngine.data() || !engine->heldScreenForWindow(shadowId).isEmpty())) {
+            handleMinimizeStateChanged(shadowId, true, /*atAppear=*/true);
+        }
     }
 }
 

@@ -685,6 +685,9 @@ void EngineRuntime::connectDesktopActivity()
                 // [SEQ E¼] The desktop just entered gets its share of every window
                 // spanning it (after the pins and [SEQ E]; see the helper), per EFFECTIVE id.
                 reconcileMembershipsForScreens(m_tilingService, m_screenManager->virtualScreenIdsFor(screenId));
+                if (m_windowTracker) {
+                    m_windowTracker->suspendMinimizedInView(m_screenManager->virtualScreenIdsFor(screenId));
+                }
                 // [SEQ E½] Re-announce the managed set UNCONDITIONALLY for this
                 // report. The effect's staleness gate rejects any announce whose
                 // per-screen desktop stamps disagree with what it last reported,
@@ -924,6 +927,9 @@ void EngineRuntime::connectDesktopActivity()
                         disconnect(watch);
                     }
                     layOutEnteredActivity(entered, stated);
+                    if (m_windowTracker) {
+                        m_windowTracker->suspendMinimizedInView(m_screenManager->effectiveScreenIds());
+                    }
                     // Same reason as the per-screen desktop switch above: this
                     // path has no other consumer for the preserved snap-ZONE
                     // half, so what is left of it goes out here.

@@ -412,7 +412,8 @@ struct World
     }
 
     /// The window, on @p desktop of the screen. A @p span starts with that desktop.
-    void pushWindow(int desktop = 1, bool minimized = false, const QList<int>& span = {}, bool sticky = false) const
+    void pushWindow(int desktop = 1, bool minimized = false, const QList<int>& span = {}, bool sticky = false,
+                    bool fullscreen = false) const
     {
         QVariantMap extended;
         if (sticky) {
@@ -423,6 +424,7 @@ struct World
             extended.insert(QString(MetaKey::VirtualDesktops), QVariantList(span.cbegin(), span.cend()));
         }
         extended.insert(QString(MetaKey::IsMinimized), minimized);
+        extended.insert(QString(MetaKey::IsFullscreen), fullscreen);
         extended.insert(QString(MetaKey::Width), 800);
         extended.insert(QString(MetaKey::Height), 600);
         extended.insert(QString(MetaKey::PositionX), 100);
@@ -2257,6 +2259,81 @@ private Q_SLOTS:
         world.pushWindow(1, true);
         QTest::qWait(150);
         QVERIFY(!floats());
+    }
+
+    // A minimized window gives its space away in each case, and gets its place back when it is shown again.
+    void minimizePolicy_givesThePlaceBack_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("when");
+        for (const auto& [name, mode] :
+             {std::pair{"snaps", QString()}, std::pair{"tiles", QStringLiteral("autotile:bsp")},
+              std::pair{"scrolls", QStringLiteral("scrolling:")}}) {
+            for (const char* const when : {"full screen", "out of view", "the user ends its float"}) {
+                QTest::addRow("%s, %s", name, when) << mode << QString::fromLatin1(when);
+            }
+        }
+    }
+
+    void minimizePolicy_givesThePlaceBack()
+    {
+        QFETCH(QString, mode);
+        QFETCH(QString, when);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        world.useAllModes(layout);
+        world.tracker()->setMinimizeFloatPolicy(true, 0, 0);
+        const auto show = [&world](int desktop) {
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
+            QTest::qWait(50);
+        };
+        const PhosphorEngine::PlacementEngineBase* engine = world.tracker()->snapEngine();
+        if (!mode.isEmpty()) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, 2, QString(), mode);
+            engine = mode == QLatin1String("scrolling:")
+                ? static_cast<const PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+                : world.runtime->autotileEngine();
+        }
+        show(2);
+        world.pushWindow(2);
+        world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+        const QString zoneId = layout->zones().at(1)->id().toString();
+        if (mode.isEmpty()) {
+            world.runtime->snapService()->windowSnapped(kWindowId, zoneId, kScreen);
+        }
+        QTest::qWait(50);
+        const auto hasPlace = [&] {
+            const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, 2, QString());
+            return state && state->containsWindow(kWindowId) && !state->isFloating(kWindowId);
+        };
+        QVERIFY(hasPlace());
+
+        const bool isFullscreen = when == QLatin1String("full screen");
+        if (isFullscreen) {
+            world.pushWindow(2, false, {}, false, true);
+            QVERIFY(hasPlace());
+        } else if (when == QLatin1String("out of view")) {
+            show(1);
+        }
+        world.pushWindow(2, true, {}, false, isFullscreen);
+        QTest::qWait(50);
+        if (when == QLatin1String("out of view")) {
+            show(2);
+        } else if (when == QLatin1String("the user ends its float")) {
+            world.tracker()->setWindowFloating(kWindowId, true);
+            world.tracker()->setWindowFloating(kWindowId, false);
+            QTest::qWait(50);
+        }
+        QVERIFY(!hasPlace());
+
+        world.pushWindow(2, false, {}, false, isFullscreen);
+        QTest::qWait(50);
+        QVERIFY(hasPlace());
+        QVERIFY(!world.tracker()->service()->isSuspensionFloat(kWindowId));
+        if (mode.isEmpty()) {
+            QCOMPARE(world.tracker()->service()->zoneForWindow(kWindowId), zoneId);
+        }
     }
 
     // The runtime floats and tiles the minimized window itself, with no call of the compositor.

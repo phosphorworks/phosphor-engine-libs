@@ -348,6 +348,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   another screen.
 - `phosphor-engine-runtime`: a window that is minimized when `setMinimizeFloatPolicy` goes off gets its place back when
   it is shown again. Before, it stayed a float.
+- `phosphor-engine-runtime`: the policy of `setMinimizeFloatPolicy` leaves no empty place and no float behind in three
+  more cases. A full screen tile gets its place back when it is shown again. A window that is minimized while its
+  desktop is out of view gives its space away when the desktop comes into view. A window gives its space away when the
+  user ends its float while it is minimized.
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.

@@ -1561,6 +1561,10 @@ public:
     /// that the policy floats at that time floats until it is shown again.
     void setMinimizeFloatPolicy(bool enabled, int minimizeDebounceMs = 50, int unminimizeGraceMs = 0);
 
+    /// Apply the policy to the minimized windows that have a place on @p screenIds now. The policy skips a window that
+    /// is minimized while its desktop or activity is out of view, so call this when another one comes into view.
+    void suspendMinimizedInView(const QStringList& screenIds);
+
     /// Return true when the engine manages minimize-to-float and unminimize-to-unfloat transitions.
     bool minimizeFloatPolicyEnabled() const;
 
