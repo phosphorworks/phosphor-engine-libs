@@ -381,6 +381,8 @@ PhosphorProtocol::WindowGeometryList SnapEngine::applyBatchAssignments(const QVe
             if (!restoreScreen.isEmpty() && !entry.windowId.isEmpty()) {
                 stateForWindowOnScreen(entry.windowId, restoreScreen, entry.virtualDesktop)
                     ->setFloatingOnScreen(entry.windowId, restoreScreen, desktop);
+                takeRecordedChoice(stateForWindowOnScreen(entry.windowId, restoreScreen, entry.virtualDesktop),
+                                   entry.windowId, {restoreScreen, desktop, currentActivity()});
                 if (auto placement = capturePlacementAtDesktop(entry.windowId, desktop)) {
                     placement->virtualDesktop = desktop;
                     m_windowTracker->placementStore().record(std::move(*placement));

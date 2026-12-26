@@ -254,6 +254,8 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
                 ctx.sourceGeometry = capturedOriginalGeometry;
                 ctx.minSize = windowMinSize;
                 ctx.wasFloating = m_windowTracking->service()->isWindowFloating(windowId);
+                ctx.isEngineFloat =
+                    ctx.wasFloating && destEngine == snapEngine && m_windowTracking->isUnchosenFloat(windowId);
                 // Both sides of the compare are canonical (windowActivated
                 // stores the shadow id): a dragged window normally holds
                 // focus, and a floating arrival's receive must know — no

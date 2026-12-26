@@ -215,7 +215,7 @@ void WindowTrackingService::reslotSuspendedPreFloats(const QHash<QString, int>& 
         return;
     }
     using Table = PhosphorSnapEngine::SnapStateTable;
-    constexpr uint8_t RequiredMask = Table::FlagHasPreFloatZones | Table::FlagFloating;
+    constexpr uint16_t RequiredMask = Table::FlagHasPreFloatZones | Table::FlagFloating;
     int reslotted = 0;
     QVarLengthArray<std::pair<QString, QStringList>, 8> updates;
     for (PhosphorSnapEngine::SnapState* store : snapAllStates()) {
@@ -227,7 +227,7 @@ void WindowTrackingService::reslotSuspendedPreFloats(const QHash<QString, int>& 
             m_snapResolver.keyFor ? m_snapResolver.keyFor(store) : std::nullopt;
         updates.clear();
         for (const uint32_t slot : tbl.activeSlots()) {
-            const uint8_t flags = tbl.slotFlags(slot);
+            const uint16_t flags = tbl.slotFlags(slot);
             if ((flags & RequiredMask) != RequiredMask) {
                 continue;
             }

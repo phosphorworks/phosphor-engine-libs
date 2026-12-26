@@ -22,6 +22,7 @@ struct ParkedSnapContext
     PhosphorEngine::PlacementStateKey key;
     QStringList zoneIds;
     bool floating = false;
+    bool isUserFloat = false; ///< With floating: SnapState::isUserFloat()
     bool isMinimizeFloat = false; ///< With floating: SnapState::isMinimizeFloat()
     QStringList preFloatZones;
     QString preFloatScreen;

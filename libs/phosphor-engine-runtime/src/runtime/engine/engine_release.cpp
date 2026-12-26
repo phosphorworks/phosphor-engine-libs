@@ -291,6 +291,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                         m_windowTracker->relayWindowFloatingChanged(windowId, true, releasedOn);
                     } else {
                         m_windowTracker->syncWindowFloating(windowId, true);
+                        // The end of the float above can have ended the choice of the user in the record.
+                        if (snap && known->slotFor(snap->engineId()).isSnapFloatOfUser(restored)) {
+                            snap->setUserFloat(windowId, true);
+                        }
                     }
                 } else if (!g.isValid()) {
                     m_enteredFloats.append(windowId);

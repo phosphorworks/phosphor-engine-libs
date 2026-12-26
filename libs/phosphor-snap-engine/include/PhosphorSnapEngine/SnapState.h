@@ -196,6 +196,9 @@ public:
     /// goes with the float.
     bool isMinimizeFloat(const QString& windowId) const;
     void setMinimizeFloat(const QString& windowId, bool isMinimizeFloat);
+    /// Whether the user made the float with a key, a menu or a command. A window without a zone also floats.
+    bool isUserFloat(const QString& windowId) const;
+    bool setUserFloat(const QString& windowId, bool isUserFloat);
 
     /// Save zone assignment before floating for later restore.
     UnassignResult unsnapForFloat(const QString& windowId);
@@ -357,7 +360,7 @@ private:
         CompatAll = CompatZones | CompatScreens | CompatDesktops | CompatPreFloatZones | CompatPreFloatScreens,
     };
 
-    static uint8_t compatBitsForFlags(uint8_t flags) noexcept;
+    static uint8_t compatBitsForFlags(uint16_t flags) noexcept;
     void markCompatDirty(uint8_t bits) noexcept
     {
         m_compatDirtyMask = static_cast<uint8_t>(m_compatDirtyMask | bits);

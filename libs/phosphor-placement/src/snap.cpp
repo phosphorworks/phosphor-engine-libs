@@ -278,7 +278,7 @@ bool WindowTrackingService::isManagedFrame(const QString& windowId, const QRect&
         return false;
     }
     using Table = PhosphorSnapEngine::SnapStateTable;
-    constexpr uint8_t ZoneMask = Table::FlagHasZones | Table::FlagHasPreFloatZones;
+    constexpr uint16_t ZoneMask = Table::FlagHasZones | Table::FlagHasPreFloatZones;
     // Every store the window is a member of: a window on several desktops sits
     // on the zone it holds on another as much as on the one in view, and a
     // floated window is still on the zone it floated from until it moves.
@@ -288,7 +288,7 @@ bool WindowTrackingService::isManagedFrame(const QString& windowId, const QRect&
         }
         const auto handle = state->findHandle(windowId);
         const auto& tbl = state->table();
-        const uint8_t flags = tbl.flags(handle);
+        const uint16_t flags = tbl.flags(handle);
         if ((flags & ZoneMask) == 0) {
             continue;
         }
@@ -324,7 +324,7 @@ bool WindowTrackingService::occupiesZoneInView(const QString& windowId) const
     using Table = PhosphorSnapEngine::SnapStateTable;
     const auto handle = owner->findHandle(windowId);
     const auto& tbl = owner->table();
-    const uint8_t flags = tbl.flags(handle);
+    const uint16_t flags = tbl.flags(handle);
     if ((flags & (Table::FlagHasZones | Table::FlagFloating | Table::FlagHasScreen))
         != (Table::FlagHasZones | Table::FlagHasScreen)) {
         return false;

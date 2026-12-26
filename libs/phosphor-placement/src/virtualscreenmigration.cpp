@@ -722,7 +722,7 @@ WindowTrackingService::physicalScreensWithStaleVirtualAssignments(const QSet<QSt
         for (const PhosphorSnapEngine::SnapState* state : snapAllStates()) {
             const auto& tbl = state->table();
             for (const uint32_t slot : tbl.activeSlots()) {
-                const uint8_t flags = tbl.slotFlags(slot);
+                const uint16_t flags = tbl.slotFlags(slot);
                 if ((flags & Table::FlagHasScreen) != 0) {
                     check(tbl.slotScreen(slot));
                 }

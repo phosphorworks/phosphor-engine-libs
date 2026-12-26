@@ -17,7 +17,7 @@ SnapState::SnapState(const QString& screenId, QObject* parent)
 
 SnapState::~SnapState() = default;
 
-uint8_t SnapState::compatBitsForFlags(uint8_t flags) noexcept
+uint8_t SnapState::compatBitsForFlags(uint16_t flags) noexcept
 {
     uint8_t bits = 0;
     if ((flags & SnapStateTable::FlagHasZones) != 0) {
@@ -442,6 +442,16 @@ bool SnapState::isMinimizeFloat(const QString& windowId) const
 void SnapState::setMinimizeFloat(const QString& windowId, bool isMinimizeFloat)
 {
     m_table.setMinimizeFloat(canonicalizeForLookup(windowId), isMinimizeFloat);
+}
+
+bool SnapState::isUserFloat(const QString& windowId) const
+{
+    return m_table.isUserFloat(canonicalizeForLookup(windowId));
+}
+
+bool SnapState::setUserFloat(const QString& windowId, bool isUserFloat)
+{
+    return m_table.setUserFloat(canonicalizeForLookup(windowId), isUserFloat);
 }
 
 void SnapState::setFloatingOnScreen(const QString& rawWindowId, const QString& screenId, int virtualDesktop)

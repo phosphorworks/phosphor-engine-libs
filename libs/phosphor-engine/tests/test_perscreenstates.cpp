@@ -450,13 +450,12 @@ void TestPerScreenStates::userFloat_onADesktopThatIsNew()
     // A desktop that had another mode is no new desktop.
     using Arrival = PerScreenStates<FakeState>::Arrival;
     states.keepUserFloat(w, d2, std::nullopt);
-    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, false, held(true)), std::optional(true));
-    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, true, held(true)), std::optional(false));
-    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, true, held(false)), std::optional(false));
-    QVERIFY(!states.arrive(w, d3, Arrival::Migration, false, held(true)));
+    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, held(true)), std::optional(true));
+    QCOMPARE(states.arrive(w, d3, Arrival::NewPlace, held(false)), std::optional(false));
+    QVERIFY(!states.arrive(w, d3, Arrival::Migration, held(true)));
     for (const Arrival arrival : {Arrival::NewPlace, Arrival::Migration}) {
         states.keepUserFloat(w, d2, true);
-        QCOMPARE(states.arrive(w, d2, arrival, true, held(false)), std::optional(true));
+        QCOMPARE(states.arrive(w, d2, arrival, held(false)), std::optional(true));
         QVERIFY(!states.takeUserFloat(w, d2));
     }
     states.keepUserFloat(w, d2, false);

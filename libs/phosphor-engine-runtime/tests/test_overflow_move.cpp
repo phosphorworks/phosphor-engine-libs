@@ -1954,6 +1954,57 @@ private Q_SLOTS:
         QVERIFY(!slot.isUserFloat());
     }
 
+    // The output of a window that floats in snapping goes away. On the output where the window lands, it still counts
+    // who made the float.
+    void floatOfSnappingOnALostOutput_whenTilingStarts_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isUserFloat");
+        QTest::newRow("tiling, a float of the user") << false << true;
+        QTest::newRow("tiling, a free window") << false << false;
+        QTest::newRow("scrolling, a float of the user") << true << true;
+        QTest::newRow("scrolling, a free window") << true << false;
+    }
+    void floatOfSnappingOnALostOutput_whenTilingStarts()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(bool, isUserFloat);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTwoZoneSnapping(kScreenA);
+        world.assignTwoZoneSnapping(kScreenB);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        if (isUserFloat) {
+            tracker->setWindowFloating(window, true);
+        } else {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        }
+        QCoreApplication::processEvents();
+        QVERIFY(world.snap()->isFloating(window));
+        QCOMPARE(world.snap()->isUserFloat(window), isUserFloat);
+
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = true;
+        QCOMPARE(tracker->reportOutputSettle({row}).size(), 1);
+        QCoreApplication::processEvents();
+        QVERIFY(world.snap()->isFloating(window));
+        QCOMPARE(world.snap()->isUserFloat(window), isUserFloat);
+
+        world.assignTiling(kScreenB, isScrolling);
+        world.openAutotileWindow(window, kScreenB);
+        QCOMPARE(tracker->isWindowFloating(window), isUserFloat);
+    }
+
     // A float that an engine made stays one when the window crosses to a
     // screen of the other tiling engine, or to another screen of the same one.
     void engineFloatCrossesAsAnEngineFloat_data()

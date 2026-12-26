@@ -85,6 +85,7 @@ void SnapEngine::toggleWindowFloat(const QString& windowId, const QString& scree
         // float bit would leave the capture screenless and the cross-desktop
         // focus walk blind to it.
         setFloatingWithResidence(windowId, screenId);
+        setUserFloat(windowId, !m_windowTracker->isSuspensionFloat(windowId));
         m_windowTracker->setWindowFloating(windowId, true);
         // A float ends a carry waiting for an activity (F550).
         if (m_pendingCarries) {
@@ -166,6 +167,7 @@ void SnapEngine::setWindowFloat(const QString& windowId, bool shouldFloat, const
         // routed WTS write alone cannot be trusted to land here, and why the
         // residence is recorded with it.
         setFloatingWithResidence(windowId, screenId);
+        setUserFloat(windowId, !m_windowTracker->isSuspensionFloat(windowId));
         m_windowTracker->setWindowFloating(windowId, true);
         if (m_pendingCarries) {
             m_pendingCarries->byWindow.remove(canonicalWindowId(windowId));
@@ -805,6 +807,8 @@ void SnapEngine::handoffReceive(const HandoffContext& ctx)
     }
     stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)
         ->setFloatingOnScreen(ctx.windowId, ctx.toScreenId, currentDesktop);
+    // A tiling engine knows a float of the user by itself.
+    stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)->setUserFloat(ctx.windowId, !ctx.isEngineFloat);
     if (ctx.isEngineFloat && m_windowTracker->isSuspensionFloat(ctx.windowId)) {
         stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)->setMinimizeFloat(ctx.windowId, true);
     }

@@ -773,7 +773,12 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // fire a second time at a window the user may have sized since.
                 const bool alreadyFloating = isFloating(windowId);
                 SnapState* restoreState = stateForWindowOnScreen(windowId, restoreScreen, restoreDesktop);
+                const bool floatedHere = restoreState->isFloating(windowId);
                 restoreState->setFloatingOnScreen(windowId, restoreScreen, restoreDesktop);
+                if (!floatedHere) {
+                    restoreState->setUserFloat(windowId,
+                                               slot.isSnapFloatOfUser({restoreDesktop, recordedActivity(*rec)}));
+                }
                 // A window floated FROM a snapped state carries its pre-float
                 // zones for the resnap path; a never-snapped floated window
                 // has none. A multi-desktop record's flat zoneIds are the
@@ -1235,7 +1240,7 @@ std::optional<PhosphorEngine::WindowPlacement> SnapEngine::capturePlacementAtDes
                     return entry.key().desktop == context.desktop;
                 });
             }
-            slot.placeByContext.insert(context, {isUserFloat, zones});
+            slot.placeByContext.insert(context, {isUserFloat, zones, !perDesktop->isUserFloat(windowId)});
         }
     }
     // For an older program, and for the app's next window: the zones by

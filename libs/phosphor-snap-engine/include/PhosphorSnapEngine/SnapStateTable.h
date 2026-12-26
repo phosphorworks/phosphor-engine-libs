@@ -70,7 +70,7 @@ struct PHOSPHORSNAPENGINE_EXPORT SnapWindowHandle
 class PHOSPHORSNAPENGINE_EXPORT SnapStateTable
 {
 public:
-    enum Flag : uint8_t {
+    enum Flag : uint16_t {
         FlagNone = 0,
         FlagHasZones = 1u << 0,
         FlagHasScreen = 1u << 1,
@@ -81,6 +81,8 @@ public:
         FlagAutoSnapped = 1u << 6,
         /// Only with FlagFloating, and it goes with that flag: a minimize made the float, and not the user.
         FlagMinimizeFloat = 1u << 7,
+        /// Only with FlagFloating, and it goes with that flag: a key, a menu or a command of the user made the float.
+        FlagUserFloat = 1u << 8,
         FlagManagedMask = FlagHasZones | FlagFloating | FlagAutoSnapped,
         FlagAnyDataMask = FlagHasZones | FlagHasScreen | FlagHasDesktop | FlagFloating | FlagHasPreFloatZones
             | FlagHasPreFloatScreen | FlagAutoSnapped,
@@ -117,8 +119,8 @@ public:
     struct MigrateResult
     {
         bool moved = false;
-        uint8_t srcAffectedFlags = 0;
-        uint8_t dstAffectedFlags = 0;
+        uint16_t srcAffectedFlags = 0;
+        uint16_t dstAffectedFlags = 0;
     };
 
     SnapStateTable();
@@ -139,7 +141,7 @@ public:
 
     // ── Handle-based O(1) queries (zero allocation) ──
 
-    uint8_t flags(SnapWindowHandle handle) const noexcept;
+    uint16_t flags(SnapWindowHandle handle) const noexcept;
     bool containsWindow(SnapWindowHandle handle) const noexcept;
     bool isSnapped(SnapWindowHandle handle) const noexcept;
     bool isFloating(SnapWindowHandle handle) const noexcept;
@@ -160,6 +162,7 @@ public:
     bool isFloating(QStringView windowId) const noexcept;
     bool isAutoSnapped(QStringView windowId) const noexcept;
     bool isMinimizeFloat(QStringView windowId) const noexcept;
+    bool isUserFloat(QStringView windowId) const noexcept;
     int desktopForWindow(QStringView windowId) const noexcept;
     QString screenForWindow(QStringView windowId) const;
     QString zoneForWindow(QStringView windowId) const;
@@ -198,7 +201,7 @@ public:
     }
 
     /// Direct SoA column access by live slot index from activeSlots().
-    uint8_t slotFlags(uint32_t slot) const noexcept
+    uint16_t slotFlags(uint32_t slot) const noexcept
     {
         return m_flags[slot];
     }
@@ -236,7 +239,7 @@ public:
     void forEachSnapped(Fn&& fn) const
     {
         for (const uint32_t slot : m_activeSlots) {
-            const uint8_t f = m_flags[slot];
+            const uint16_t f = m_flags[slot];
             if ((f & FlagHasZones) == 0) {
                 continue;
             }
@@ -276,6 +279,8 @@ public:
     SetFloatingOnScreenResult setFloatingOnScreen(const QString& windowId, const QString& screenId, int virtualDesktop);
     /// Says who made the float that the window has. Changes nothing for a window that does not float.
     void setMinimizeFloat(QStringView windowId, bool isMinimizeFloat);
+    /// Returns whether the mark changed.
+    bool setUserFloat(QStringView windowId, bool isUserFloat);
 
     bool clearPreFloatZone(QStringView windowId);
     bool addPreFloatZone(const QString& windowId, const QStringList& zoneIds);
@@ -330,7 +335,7 @@ private:
     uint32_t findSlot(QStringView windowId) const noexcept;
     uint32_t findOrCreateSlot(const QString& windowId, size_t hash);
     void releaseSlot(uint32_t slot);
-    void setSlotFlags(uint32_t slot, uint8_t newFlags);
+    void setSlotFlags(uint32_t slot, uint16_t newFlags);
 
     void ensureBucketCapacity(size_t requiredEntries);
     void rehashBuckets(size_t newBucketCount);
@@ -339,7 +344,7 @@ private:
 
     // Hot SoA columns.
     std::vector<uint32_t> m_generations;
-    std::vector<uint8_t> m_flags;
+    std::vector<uint16_t> m_flags;
     std::vector<int32_t> m_desktops;
     std::vector<size_t> m_idHashes;
     std::vector<size_t> m_primaryZoneHashes;

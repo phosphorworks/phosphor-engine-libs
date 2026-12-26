@@ -329,6 +329,8 @@ public Q_SLOTS:
     void windowScreenChanged(const QString& windowId, const QString& newScreenId);
     /// KWin moved a window across screens a tiling engine runs: drop every hold off the new one.
     void windowCrossedScreens(const QString& windowId, const QString& fromScreenId, const QString& toScreenId);
+    /// Whether no command of the user made the float that snapping takes over now, from any engine.
+    bool isUnchosenFloat(const QString& windowId) const;
     /// Report a window moving from @p fromScreenId to @p toScreenId.
     /// Routes to windowCrossedScreens when a tiling engine manages either screen, and to windowScreenChanged otherwise.
     void reportWindowScreenCrossing(const QString& windowId, const QString& fromScreenId, const QString& toScreenId);
