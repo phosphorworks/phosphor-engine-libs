@@ -1269,10 +1269,18 @@ int WindowPlacementStore::forgetUserFloatsOfOtherActivities(const QStringList& a
                 removed |= !slot.placeByContext.isEmpty();
                 slot.keepChoiceOfPlaces({m_records[dense].virtualDesktop, m_records[dense].activity});
                 slot.placeByContext.clear();
-            } else {
-                removed |= dropPlaces(m_records[dense], slot, [&isGone](const auto& entry) {
-                    return isGone(entry.key());
-                });
+            } else if (dropPlaces(m_records[dense], slot, [&isGone](const auto& entry) {
+                           return isGone(entry.key());
+                       })) {
+                removed = true;
+                // Without places, a restore reads the state for each activity.
+                if (slot.placeByContext.isEmpty()) {
+                    slot.state = QString(WindowPlacement::stateReleased());
+                    slot.zoneIds.clear();
+                    slot.order = -1;
+                    slot.userFloat = false;
+                    slot.isUnchosen.reset();
+                }
             }
         }
         if (removed) {

@@ -1330,10 +1330,9 @@ private:
                     if (each.activity == gone) {
                         relocate(each, each.desktops, QString());
                     }
-                    // The last state of the window can count for another activity.
-                    each.hasKnownFault |= each.places.removeIf([&gone](const auto& entry) {
+                    each.places.removeIf([&gone](const auto& entry) {
                         return entry.key().activity == gone;
-                    }) > 0;
+                    });
                     each.openedAt.removeIf([&gone](const Context& context) {
                         return context.activity == gone;
                     });
@@ -5853,6 +5852,12 @@ private Q_SLOTS:
                                   {Model::Restart},
                                   {Model::Move, 0, 1},
                                   {Model::Show, 0, 1}};
+        QTest::newRow("a zone does not outlive its activity")
+            << QList<Model::Step>{{Model::Reopen, 0, 33}, {Model::Enter, 1, 7}, {Model::RemoveActivity, 1, 52}};
+        QTest::newRow("a float does not outlive its activity") << QList<Model::Step>{{Model::Reopen, 0, 33},
+                                                                                     {Model::Float, 0, 48},
+                                                                                     {Model::Enter, 1, 7},
+                                                                                     {Model::RemoveActivity, 1, 52}};
         QTest::newRow("a zone does not outlive its desktop that tiles")
             << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Mode, 0, 2}, {Model::Show, 0, 2}, {Model::Remove, 0, 0}};
         for (const int mode : {1, 2}) {
