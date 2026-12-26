@@ -877,6 +877,257 @@ private Q_SLOTS:
         QCOMPARE(nullReply.errorName, QStringLiteral("org.freedesktop.DBus.Error.ServiceUnknown"));
     }
 
+    /// A tile goes to the slot at the release, not to the one of the last report. Without a trigger, only a drop proxy
+    /// moves a tile, so a release outside of it floats the window.
+    void dropOfATileUsesThePositionOfTheRelease_data()
+    {
+        QTest::addColumn<bool>("isAlwaysActive");
+        QTest::addColumn<QPoint>("reported");
+        QTest::newRow("report in another slot") << true << QPoint(300, 700);
+        QTest::newRow("report on the picture") << true << QPoint(20, 25);
+        QTest::newRow("report on the picture, no trigger") << false << QPoint(20, 25);
+    }
+    void dropOfATileUsesThePositionOfTheRelease()
+    {
+        QFETCH(const bool, isAlwaysActive);
+        QFETCH(const QPoint, reported);
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        EnginePlacementTransport transport(fixture.runtime.get());
+        const auto call = [&](const QString& iface, const QString& method, const QVariantList& args) {
+            TransportReply reply;
+            transport.callAsync(this, iface, method, args, [&reply](const TransportReply& r) {
+                reply = r;
+            });
+            QCoreApplication::processEvents();
+            return reply;
+        };
+        const QString screen = QStringLiteral("Acme:DisplayA:1001");
+        QVariantList triggers;
+        if (isAlwaysActive) {
+            triggers.append(
+                QVariantMap{{QStringLiteral("modifier"), int(PhosphorEngineRuntime::DragModifier::AlwaysActive)},
+                            {QStringLiteral("mouseButton"), 0}});
+        }
+        fixture.runtime->settings()->setAutotileDragInsertTriggers(triggers);
+        fixture.runtime->settings()->setAutotileDragBehavior(PhosphorTiles::AutotileDragBehavior::Float);
+        auto* const layouts = fixture.runtime->layoutService();
+        layouts->setAssignmentEntry(screen, 1, QString(), 1, QString(), QStringLiteral("master-stack"));
+        layouts->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+        const QString tag = QUuid::createUuid().toString(QUuid::Id128).left(8);
+        QStringList windows;
+        for (const QString& name : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            windows.append(QStringLiteral("win-slot-%1-%2").arg(tag, name));
+            QVERIFY(
+                call(QString(Interface::Tiling), QStringLiteral("windowOpened"), {windows.last(), screen, 0, 0}).ok);
+        }
+        const auto order = [&] {
+            QStringList ids;
+            const QJsonArray tiles =
+                QJsonDocument::fromJson(call(QString(Interface::Tiling), QStringLiteral("currentTilesJson"), {screen})
+                                            .argAt<QString>(0)
+                                            .toUtf8())
+                    .array();
+            for (const QJsonValue& tile : tiles) {
+                ids.append(tile.toObject().value(QStringLiteral("windowId")).toString());
+            }
+            return ids;
+        };
+        const QStringList before = order();
+        QCOMPARE(before.size(), 3);
+        const QString window = before.first();
+        // The first cell of the picture is the slot of the window.
+        const QJsonObject picture{{QStringLiteral("rect"), QJsonArray{0, 0, 100, 50}},
+                                  {QStringLiteral("cells"),
+                                   QJsonArray{QJsonObject{{QStringLiteral("id"), window},
+                                                          {QStringLiteral("rect"), QJsonArray{0, 0, 45, 50}}}}}};
+        QVERIFY(call(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"),
+                     {screen, QString::fromUtf8(QJsonDocument(picture).toJson(QJsonDocument::Compact))})
+                    .ok);
+        const int button = int(Qt::LeftButton);
+        QVERIFY(call(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                     {window, 0, 0, 1200, 1400, screen, button})
+                    .ok);
+        QVERIFY(call(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                     {window, reported.x(), reported.y(), 0, button})
+                    .ok);
+        const auto outcome =
+            call(QString(Interface::WindowDrag), QStringLiteral("endDrag"), {window, 2300, 1300, 0, 0, false})
+                .argAt<PhosphorProtocol::DragOutcome>(0);
+        QCOMPARE(outcome.action,
+                 isAlwaysActive ? PhosphorProtocol::DragOutcome::NoOp : PhosphorProtocol::DragOutcome::ApplyFloat);
+        QCOMPARE(order(), isAlwaysActive ? (QStringList{before.at(1), before.at(2), window}) : before);
+    }
+
+    /// The release gives the last position. The report before it can be missing or be from another place.
+    void dropUsesThePositionOfTheRelease_data()
+    {
+        QTest::addColumn<bool>("isAlwaysActive"); ///< Each drag shows the zones, without a key
+        QTest::addColumn<bool>("spans"); ///< The left button paints zones
+        QTest::addColumn<bool>("isFromTiling"); ///< The drag starts on the other screen, which tiles
+        QTest::addColumn<QPoint>("reported"); ///< The last position before the release, or a null point for none
+        QTest::addColumn<QPoint>("released");
+        QTest::addColumn<bool>("isCancelled");
+        QTest::addColumn<int>("zone"); ///< -1 for no zone
+        QTest::addColumn<QString>("escape"); ///< What the user presses before the release. The zones then need a key.
+        const QString none;
+        const QPoint left(20, 25);
+        const QPoint right(75, 25);
+        const QPoint gap(50, 25);
+        const QPoint outside(400, 400);
+        QTest::newRow("picture, no report") << false << false << false << QPoint() << right << false << 1 << none;
+        QTest::newRow("picture, report outside") << false << false << false << outside << right << false << 1 << none;
+        QTest::newRow("picture, report in another cell")
+            << false << false << false << left << right << false << 1 << none;
+        QTest::newRow("picture, report in the same cell")
+            << false << false << false << right << right << false << 1 << none;
+        QTest::newRow("picture, released between the cells")
+            << false << false << false << right << gap << false << -1 << none;
+        QTest::newRow("picture, released outside")
+            << false << false << false << right << outside << false << -1 << none;
+        QTest::newRow("picture, canceled") << false << false << false << outside << right << true << -1 << none;
+        QTest::newRow("zone, report in another zone")
+            << true << false << false << QPoint(300, 700) << QPoint(2300, 700) << false << 1 << none;
+        QTest::newRow("picture, report in a zone")
+            << true << false << false << QPoint(300, 700) << right << false << 1 << none;
+        // A painted zone goes before the picture, as in a report.
+        QTest::newRow("painted zone, released on the picture")
+            << true << true << false << QPoint(300, 700) << right << false << 0 << none;
+        const QPoint tiled(2800, 500);
+        QTest::newRow("from tiling to the picture, no report")
+            << false << false << true << QPoint() << right << false << 1 << none;
+        QTest::newRow("from tiling to the picture") << false << false << true << tiled << right << false << 1 << none;
+        QTest::newRow("from tiling to a zone")
+            << true << false << true << tiled << QPoint(2300, 700) << false << 1 << none;
+        // The window lies across both screens.
+        QTest::newRow("from tiling, a click on the part in a zone")
+            << true << false << true << QPoint() << QPoint(2400, 700) << false << -1 << none;
+        QTest::newRow("from tiling to no zone") << false << false << true << tiled << outside << false << -1 << none;
+        QTest::newRow("from tiling to a zone, after Escape")
+            << true << false << true << tiled << QPoint(2300, 700) << false << -1 << QStringLiteral("Escape");
+        QTest::newRow("from tiling to a zone, after Escape and the key again")
+            << true << false << true << tiled << QPoint(2300, 700) << false << 1 << QStringLiteral("key again");
+        // The key then starts the insert on the tiling screen again.
+        QTest::newRow("from tiling to a zone, after Escape and the key of both again")
+            << true << false << true << tiled << QPoint(2300, 700) << false << 1 << QStringLiteral("key of both again");
+        QTest::newRow("from tiling to a zone, after Escape and the key up")
+            << true << false << true << tiled << QPoint(2300, 700) << false << -1 << QStringLiteral("key up");
+    }
+    void dropUsesThePositionOfTheRelease()
+    {
+        QFETCH(const bool, isAlwaysActive);
+        QFETCH(const bool, spans);
+        QFETCH(const bool, isFromTiling);
+        QFETCH(const QPoint, reported);
+        QFETCH(const QPoint, released);
+        QFETCH(const bool, isCancelled);
+        QFETCH(const int, zone);
+        QFETCH(const QString, escape);
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        EnginePlacementTransport transport(fixture.runtime.get());
+        const QString screen = QStringLiteral("Acme:DisplayA:1001");
+        const auto drag = [&](const QString& method, const QVariantList& args) {
+            TransportReply reply;
+            transport.callAsync(this, QString(Interface::WindowDrag), method, args, [&reply](const TransportReply& r) {
+                reply = r;
+            });
+            QCoreApplication::processEvents();
+            return reply;
+        };
+        QVariantList triggers;
+        if (isAlwaysActive) {
+            triggers.append(QVariantMap{{QStringLiteral("modifier"),
+                                         int(escape.isEmpty() ? PhosphorEngineRuntime::DragModifier::AlwaysActive
+                                                              : PhosphorEngineRuntime::DragModifier::Shift)},
+                                        {QStringLiteral("mouseButton"), 0}});
+        }
+        fixture.runtime->settings()->setDragActivationTriggers(triggers);
+        if (escape == QStringLiteral("key of both again")) {
+            fixture.runtime->settings()->setAutotileDragInsertTriggers(triggers);
+        }
+        if (spans) {
+            fixture.runtime->settings()->setZoneSpanEnabled(true);
+            fixture.runtime->settings()->setZoneSpanTriggers(
+                {QVariantMap{{QStringLiteral("modifier"), 0}, {QStringLiteral("mouseButton"), int(Qt::LeftButton)}}});
+        }
+        auto* const layouts = fixture.runtime->layoutService();
+        const QString layout = layouts->createLayout(QStringLiteral("ReleaseColumns"), QStringLiteral("columns"));
+        QVERIFY(!layout.isEmpty());
+        layouts->setAssignmentEntry(screen, 1, QString(), 0, layout, QString());
+        const QString other = QStringLiteral("Acme:DisplayB:2002");
+        if (isFromTiling) {
+            layouts->setAssignmentEntry(other, 1, QString(), 1, QString(), QStringLiteral("master-stack"));
+        }
+        layouts->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+        const QJsonArray zones = QJsonDocument::fromJson(layouts->getLayout(layout).toUtf8())
+                                     .object()
+                                     .value(QStringLiteral("zones"))
+                                     .toArray();
+        // The first and the last column
+        QCOMPARE(zones.size(), 3);
+        const QStringList ids{zones.at(0).toObject().value(QStringLiteral("id")).toString(),
+                              zones.at(2).toObject().value(QStringLiteral("id")).toString()};
+        const auto cell = [&](int index) {
+            return QJsonObject{{QStringLiteral("id"), ids.at(index)},
+                               {QStringLiteral("rect"), QJsonArray{index * 55, 0, 45, 50}}};
+        };
+        const QJsonObject picture{{QStringLiteral("rect"), QJsonArray{0, 0, 100, 50}},
+                                  {QStringLiteral("cells"), QJsonArray{cell(0), cell(1)}}};
+        QVERIFY(drag(QStringLiteral("registerDropProxy"),
+                     {screen, QString::fromUtf8(QJsonDocument(picture).toJson(QJsonDocument::Compact))})
+                    .ok);
+
+        const QString window = QStringLiteral("win-release-") + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        const int button = int(Qt::LeftButton);
+        if (isFromTiling) {
+            const auto begun = drag(QStringLiteral("beginDrag"), {window, 2300, 400, 1200, 800, other, button});
+            QCOMPARE(begun.argAt<PhosphorProtocol::DragPolicy>(0).bypassReason,
+                     PhosphorProtocol::DragBypassReason::EngineOwnedScreen);
+        } else {
+            QVERIFY(drag(QStringLiteral("beginDrag"), {window, 400, 400, 600, 400, screen, button}).ok);
+        }
+        if (!reported.isNull()) {
+            QVERIFY(drag(QStringLiteral("updateDragCursor"), {window, reported.x(), reported.y(), 0, button}).ok);
+        }
+        int keys = 0;
+        if (!escape.isEmpty()) {
+            const auto report = [&](int modifiers) {
+                keys = modifiers;
+                return drag(QStringLiteral("updateDragCursor"), {window, reported.x(), reported.y(), modifiers, button})
+                    .ok;
+            };
+            QVERIFY(report(int(Qt::ShiftModifier)));
+            QVERIFY(drag(QStringLiteral("cancelSnap"), {}).ok);
+            QVERIFY(report(escape == QStringLiteral("Escape") ? int(Qt::ShiftModifier) : 0));
+            if (escape != QStringLiteral("key up")) {
+                QVERIFY(report(int(Qt::ShiftModifier)));
+            }
+        }
+        const auto outcome = drag(QStringLiteral("endDrag"), {window, released.x(), released.y(), keys, 0, isCancelled})
+                                 .argAt<PhosphorProtocol::DragOutcome>(0);
+        QCOMPARE(outcome.action == PhosphorProtocol::DragOutcome::ApplySnap, zone >= 0);
+        if (isCancelled) {
+            // The release does not start the snap of a drag that never had one.
+            QCOMPARE(outcome.action, PhosphorProtocol::DragOutcome::NoOp);
+        }
+        if (zone >= 0) {
+            QCOMPARE(outcome.zoneId, ids.at(zone));
+        } else if (isFromTiling) {
+            QCOMPARE(outcome.action, PhosphorProtocol::DragOutcome::ApplyFloat);
+        }
+    }
+
     void dropProxyAcrossSnappingTilingScrollingAndShiftTab()
     {
         auto fixture = createHeadlessRuntime();
