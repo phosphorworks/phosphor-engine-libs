@@ -582,7 +582,8 @@ ScrollStripModel ScrollEngine::stripModelForScreen(const QString& screenId) cons
     return state->strip().stripModel(params);
 }
 
-QVector<ScrollStripPlacedTile> ScrollEngine::stripTilesForDesktop(const QString& screenId, int desktop) const
+QVector<ScrollStripPlacedTile> ScrollEngine::stripTilesForDesktop(const QString& screenId, int desktop,
+                                                                  const QStringList& leftOut) const
 {
     const PhosphorEngine::PlacementStateKey current = m_context.currentKeyForScreen(screenId);
     PhosphorEngine::PlacementStateKey key = current;
@@ -595,7 +596,7 @@ QVector<ScrollStripPlacedTile> ScrollEngine::stripTilesForDesktop(const QString&
         return {};
     }
     // A desktop that the screen did not show yet has no overrides of its own.
-    const ScrollLayoutParams params = layoutParamsForKey(key, -1, UnseenContextOverrides::ScreenCurrent);
+    ScrollLayoutParams params = layoutParamsForKey(key, -1, UnseenContextOverrides::ScreenCurrent);
     if (!params.workArea.isValid()) {
         return {};
     }
@@ -606,10 +607,26 @@ QVector<ScrollStripPlacedTile> ScrollEngine::stripTilesForDesktop(const QString&
         // The view moves as in applyLayout, on a copy. applyLayout also drops
         // learned minimum sizes that no longer hold, which changes the engine.
         ScrollStrip strip = state->strip();
-        if (state->hasResolvedAxis() && state->resolvedAxis() != params.axis) {
-            strip.centerActiveColumn(params);
+        bool axisFlipPending = state->hasResolvedAxis() && state->resolvedAxis() != params.axis;
+        const auto placeView = [&] {
+            if (std::exchange(axisFlipPending, false)) {
+                strip.centerActiveColumn(params);
+            }
+            strip.updateViewForFocus(params);
+        };
+        // The host floats the windows one by one, and each float lays the strip out.
+        bool isShorter = false;
+        for (const QString& windowId : leftOut) {
+            if (strip.takeWindow(canonicalizeForLookup(windowId), params)) {
+                isShorter = true;
+                // Smart gaps depend on the number of columns.
+                params = layoutParamsForKey(key, strip.columnCount(), UnseenContextOverrides::ScreenCurrent);
+                placeView();
+            }
         }
-        strip.updateViewForFocus(params);
+        if (!isShorter) {
+            placeView();
+        }
         resolved = strip.relayout(params);
     }
     QVector<ScrollStripPlacedTile> out;

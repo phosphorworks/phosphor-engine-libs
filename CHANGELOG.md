@@ -14,7 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-scroll-engine`: `ScrollEngine::stripTilesForDesktop()` gives each tile of a strip at its place on the strip,
   also for a tile outside the screen and for a desktop that is not in view. A host can draw a picture of a whole desktop
-  with it.
+  with it. The host can name the windows, such as minimized ones, that leave the strip when the desktop comes into view.
+- `phosphor-placement`: `WindowTrackingService::buildOccupiedZoneSetWithout()` gives the occupied zones of a desktop as if
+  some windows had no zone. A host names the minimized windows of a desktop that is not in view.
 - `LayoutRegistry::assignsMode()` tells whether a rule or an assignment gives a context its engine mode. It is false when
   the mode comes from the default. A shell can so keep the choice of a monitor that comes on.
 - `phosphor-engine`, `phosphor-placement`, `phosphor-engine-runtime`: `isSuspendedPlace()` says whether a window floats in

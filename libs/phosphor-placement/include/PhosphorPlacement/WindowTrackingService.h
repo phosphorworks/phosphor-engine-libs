@@ -1066,6 +1066,13 @@ public:
     ///   activity never counts.
     QSet<QUuid> buildOccupiedZoneSet(const QString& screenFilter = QString(), int desktopFilter = 0) const override;
 
+    /// buildOccupiedZoneSet() as if the windows of @p leftOut had no zone. A
+    /// host that floats a minimized window does so only when its desktop comes
+    /// into view. With the windows that are minimized, this gives the zones that
+    /// the desktop has then.
+    QSet<QUuid> buildOccupiedZoneSetWithout(const QStringList& leftOut, const QString& screenFilter,
+                                            int desktopFilter) const;
+
     /**
      * @brief Current app class for a windowId, preferring the live registry.
      *

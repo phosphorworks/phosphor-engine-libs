@@ -3,6 +3,7 @@
 
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorPlacement/SnapStateResolver.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorRules/RuleStore.h>
@@ -536,6 +537,22 @@ private Q_SLOTS:
         QVERIFY(occD2.contains(QUuid::fromString(zonesA[2])));
         QVERIFY(occD2.contains(QUuid::fromString(zonesA[3])));
         QCOMPARE(fx.wts->findEmptyZoneInLayout(layoutA, screenA, 2), zonesA[0]);
+
+        // Without the window of two desktops, its zone is empty on each of them, and the others stay.
+        const QUuid zoneOfMulti = QUuid::fromString(zonesA[2]);
+        QCOMPARE(fx.wts->buildOccupiedZoneSetWithout({winMultiDesktop}, screenA, 1), occD1 - QSet<QUuid>{zoneOfMulti});
+        QCOMPARE(fx.wts->buildOccupiedZoneSetWithout({winMultiDesktop}, screenA, 2), occD2 - QSet<QUuid>{zoneOfMulti});
+        const QUuid zoneOfSticky = QUuid::fromString(zonesA[3]);
+        QCOMPARE(fx.wts->buildOccupiedZoneSetWithout({winSticky}, screenA, 1), occD1 - QSet<QUuid>{zoneOfSticky});
+        QCOMPARE(fx.wts->buildOccupiedZoneSetWithout({winSticky}, screenA, 2), occD2 - QSet<QUuid>{zoneOfSticky});
+
+        // The class of the window changed after it got its zone.
+        PhosphorEngine::WindowRegistry registry;
+        registry.canonicalizeWindowId(winMultiDesktop);
+        fx.wts->setWindowRegistry(&registry);
+        QCOMPARE(fx.wts->buildOccupiedZoneSetWithout({QStringLiteral("other|multi")}, screenA, 1),
+                 occD1 - QSet<QUuid>{zoneOfMulti});
+        fx.wts->setWindowRegistry(nullptr);
 
         // windowsInZone and snappedWindows deduplicate multi-store membership.
         const QStringList inZ2 = fx.wts->windowsInZone(zonesA[2]);

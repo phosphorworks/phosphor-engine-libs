@@ -45,6 +45,16 @@ namespace PhosphorPlacement {
 
 QSet<QUuid> WindowTrackingService::buildOccupiedZoneSet(const QString& screenFilter, int desktopFilter) const
 {
+    return buildOccupiedZoneSetWithout({}, screenFilter, desktopFilter);
+}
+
+QSet<QUuid> WindowTrackingService::buildOccupiedZoneSetWithout(const QStringList& leftOut, const QString& screenFilter,
+                                                               int desktopFilter) const
+{
+    QSet<QString> without;
+    for (const QString& windowId : leftOut) {
+        without.insert(canonicalizeForLookup(windowId));
+    }
     QSet<QUuid> occupiedZoneIds;
     const QString currentActivity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
     struct OccupiedCtx
@@ -53,9 +63,10 @@ QSet<QUuid> WindowTrackingService::buildOccupiedZoneSet(const QString& screenFil
         const QString& currentActivity;
         const QString& screenFilter;
         int desktopFilter;
+        const QSet<QString>& without;
         QSet<QUuid>& occupiedZoneIds;
     };
-    OccupiedCtx ctx{this, currentActivity, screenFilter, desktopFilter, occupiedZoneIds};
+    OccupiedCtx ctx{this, currentActivity, screenFilter, desktopFilter, without, occupiedZoneIds};
     forEachZoneAssignedWindow([&ctx](const QString& windowId, const QStringList& zoneIds, const QString& windowScreen,
                                      int windowDesktop, const QString& activity, PhosphorSnapEngine::SnapState*) {
         // Another activity's store is not in view (F311).
@@ -72,6 +83,9 @@ QSet<QUuid> WindowTrackingService::buildOccupiedZoneSet(const QString& screenFil
         // from making zones appear occupied on the target screen.
         if (!ctx.screenFilter.isEmpty()
             && !PhosphorScreens::ScreenIdentity::screensMatch(windowScreen, ctx.screenFilter)) {
+            return;
+        }
+        if (ctx.without.contains(windowId)) {
             return;
         }
         // A window the engine of its tracked screen floats does not occupy the
