@@ -421,7 +421,7 @@ void ShortcutManager::unregisterShortcuts()
     m_entries.clear();
 
     // Tear down the backend so any Portal session is closed and grabs are
-    // released compositor-side. KGlobalAccel and DBusTrigger backends are
+    // released compositor-side. The KGlobalAccel backend is
     // cheap to recreate; PortalBackend's CreateSession is a single async
     // round-trip that's hidden by its existing m_flushRequested deferral.
     // A subsequent registerShortcuts() will lazily recreate both.
