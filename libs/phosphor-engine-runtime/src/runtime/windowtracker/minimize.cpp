@@ -261,6 +261,15 @@ void WindowTracker::noteSuspendedPlace(const QString& windowId, PhosphorEngine::
     }
 }
 
+bool WindowTracker::isSuspendedPlace(const QString& windowId, const QString& engineId,
+                                     const PhosphorEngine::PlacementStateKey& key) const
+{
+    const auto places = m_suspendedPlaces.constFind(shadowWindowId(windowId));
+    return places != m_suspendedPlaces.cend() && std::ranges::any_of(*places, [&](const SuspendedPlace& place) {
+               return place.engine && place.engine->engineId() == engineId && place.key == key;
+           });
+}
+
 void WindowTracker::noteCopiedSuspension(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
                                          const PhosphorEngine::PlacementStateKey& key, bool isSuspended)
 {
@@ -370,6 +379,23 @@ void WindowTracker::renameSuspendedPlaces(const QString& oldId, const QString& n
     }
 }
 
+void WindowTracker::moveSuspendedPlaces(const PhosphorEngine::PlacementEngineBase* engine,
+                                        const PhosphorEngine::PlacementStateKey& oldKey,
+                                        const PhosphorEngine::PlacementStateKey& newKey)
+{
+    for (QList<SuspendedPlace>& places : m_suspendedPlaces) {
+        // The state that was in the new context is gone.
+        places.removeIf([&](const SuspendedPlace& place) {
+            return place.engine == engine && place.key == newKey;
+        });
+        for (SuspendedPlace& place : places) {
+            if (place.engine == engine && place.key == oldKey) {
+                place.key = newKey;
+            }
+        }
+    }
+}
+
 void WindowTracker::remapSuspendedPlaces(const PhosphorEngine::DesktopRemap& remap)
 {
     for (QList<SuspendedPlace>& places : m_suspendedPlaces) {
@@ -462,8 +488,16 @@ void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
     const PhosphorEngine::PlacementEngineBase* const engine = engineOnScreen(currentScreenId);
     const bool isHeld =
         engine && PhosphorScreens::ScreenIdentity::screensMatch(engine->heldScreenForWindow(shadowId), currentScreenId);
-    if ((mode == MinimizeScreenMode::Autotile || mode == MinimizeScreenMode::Scrolling) && !isHeld
-        && !isWindowEligibleForTiling(shadowId, currentScreenId)) {
+    const bool isTiling = mode == MinimizeScreenMode::Autotile || mode == MinimizeScreenMode::Scrolling;
+    // A window without a suspended place in view floated there before the minimize, for example by a rule.
+    const auto heldKey = isHeld ? engine->heldKeyForWindow(shadowId) : std::nullopt;
+    const bool isSuspendedHere = heldKey && isSuspendedPlace(shadowId, engine->engineId(), *heldKey);
+    if (isTiling && isHeld && !isSuspendedHere && isWindowFloatingInMode(shadowId, currentScreenId, mode)) {
+        m_service->clearSuspensionFloat(shadowId);
+        m_minimizeSuspensionRecords.remove(shadowId);
+        return;
+    }
+    if (isTiling && !isHeld && !isWindowEligibleForTiling(shadowId, currentScreenId)) {
         m_service->clearSuspensionFloat(shadowId);
         m_minimizeSuspensionRecords.remove(shadowId);
         return;

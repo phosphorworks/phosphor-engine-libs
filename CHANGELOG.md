@@ -17,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   with it.
 - `LayoutRegistry::assignsMode()` tells whether a rule or an assignment gives a context its engine mode. It is false when
   the mode comes from the default. A shell can so keep the choice of a monitor that comes on.
+- `phosphor-engine`, `phosphor-placement`, `phosphor-engine-runtime`: `isSuspendedPlace()` says whether a window floats in
+  one context of an engine only because it was minimized there.
+- `phosphor-engine`: `PlacementEngineBase::pinnedStateMoved()` tells that the state of a screen, which sticky windows kept
+  on one desktop, belongs to another desktop now.
 - `phosphor-zones`, `phosphor-engine-runtime`: `LayoutComputeService::isIdle()` and `EngineRuntime::isLayoutComputeIdle()`
   say whether each layout that was asked for is computed.
 - `phosphor-placement-ipc`: `assignments.choose(screen, desktop, activity, mode, layout)` gives one desktop the mode
@@ -353,7 +357,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: the policy of `setMinimizeFloatPolicy` leaves no empty place and no float behind in three
   more cases. A full screen tile gets its place back when it is shown again. A window that is minimized while its
   desktop is out of view gives its space away when the desktop comes into view. A window gives its space away when the
-  user ends its float while it is minimized.
+  user ends its float while it is minimized, or when its desktop snaps again and gives the window its zone back.
+- `phosphor-engine-runtime`: with `setMinimizeFloatPolicy`, a minimize ends no float that a rule, the engine or a client
+  made. A window that a client snaps while it is minimized gets that zone when it is shown again.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a desktop that changes its mode while a window is minimized records
+  the window as a tile. Before, it recorded the float of the minimize, so the window floated when the desktop had its
+  earlier mode again.
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.

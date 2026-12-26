@@ -167,11 +167,19 @@ bool SnapService::commitBatch(const QVector<ZoneAssignmentEntry>& entries, const
             return cursor.isEmpty() ? wta->lastActiveScreenName() : cursor;
         });
 
-    if (geometries.isEmpty()) {
-        return false;
+    const bool isPlaced = !geometries.isEmpty();
+    if (isPlaced) {
+        emitPlacementBatch(std::move(geometries), action);
     }
-    emitPlacementBatch(std::move(geometries), action);
-    return true;
+    // A batch gives a minimized window its zone back, for example when its desktop snaps again.
+    QStringList screenIds;
+    for (const ZoneAssignmentEntry& entry : entries) {
+        if (!screenIds.contains(entry.targetScreenId)) {
+            screenIds.append(entry.targetScreenId);
+        }
+    }
+    suspendMinimized(screenIds);
+    return isPlaced;
 }
 
 /// A batch whose every entry re-states a placement (the desktop carry, the
@@ -182,6 +190,13 @@ void SnapService::commitResnapBatch(const QVector<ZoneAssignmentEntry>& entries)
         return e.restatement;
     });
     commitBatch(entries, restatement ? QStringLiteral("restate") : QStringLiteral("resnap"));
+}
+
+void SnapService::suspendMinimized(const QStringList& screenIds)
+{
+    if (m_adaptor) {
+        m_adaptor->suspendMinimizedInView(screenIds);
+    }
 }
 
 QStringList SnapService::resolveSnapModeScreensForResnap(const QString& screenFilter) const

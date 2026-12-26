@@ -458,12 +458,16 @@ public:
     using EngineFloatResolver = std::function<bool(const QString& windowId)>;
     using EngineFloatWriter = std::function<void(const QString& windowId, bool floating)>;
     using EngineFloatLister = std::function<QStringList()>;
+    using SuspendedPlaceResolver = std::function<bool(const QString& windowId, const QString& engineId,
+                                                      const PhosphorEngine::PlacementStateKey& key)>;
 
     void setEngineFloatResolver(EngineFloatResolver resolver);
     void setEngineFloatWriter(EngineFloatWriter writer);
     /// Aggregates every engine's floating windows for the engine-agnostic
     /// floatingWindows() enumeration. See setEngineFloatResolver rationale.
     void setEngineFloatLister(EngineFloatLister lister);
+    /// Answers isSuspendedPlace(). Without it, no place is suspended.
+    void setSuspendedPlaceResolver(SuspendedPlaceResolver resolver);
 
     /**
      * @brief Whether the engine running the window's current screen mode floats it
@@ -489,6 +493,8 @@ public:
      * prune backstop sweeps it for windows that die without a close signal.
      */
     bool isSuspensionFloat(const QString& windowId) const override;
+    bool isSuspendedPlace(const QString& windowId, const QString& engineId,
+                          const PhosphorEngine::PlacementStateKey& key) const override;
     void markSuspensionFloat(const QString& windowId);
     void clearSuspensionFloat(const QString& windowId) override;
 
@@ -1171,6 +1177,7 @@ private:
     EngineFloatResolver m_engineFloatResolver{};
     EngineFloatWriter m_engineFloatWriter{};
     EngineFloatLister m_engineFloatLister{};
+    SuspendedPlaceResolver m_suspendedPlaceResolver{};
 
     // Sticky window states
     QHash<QString, bool> m_windowStickyStates;

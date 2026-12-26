@@ -798,6 +798,12 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     if (!skipDestFloatCall) {
         dest->setWindowFloat(windowId, floating, effectiveScreenId);
     }
+    if (isMinimizeCall && (!floatedBefore || hasLeftPlace)) {
+        // Before the record of the float below, which leaves such a place out.
+        if (const auto key = dest->heldKeyForWindow(windowId)) {
+            noteSuspendedPlace(windowId, dest, *key);
+        }
+    }
     if (isEngineFloat) {
         markHeldFloatAsEngine(dest, windowId);
     } else if (floating && cause == FloatCause::User && dest != m_snapEngine.data()) {
@@ -810,11 +816,7 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     } else if (snap && isMinimizeCall && !floatedBefore) {
         snap->setMinimizeFloat(windowId, isPlacedBefore || isCrossingFloatOfEngine.value_or(isMinimizeFloat()));
     }
-    if (isMinimizeCall && (!floatedBefore || hasLeftPlace)) {
-        if (const auto key = dest->heldKeyForWindow(windowId)) {
-            noteSuspendedPlace(windowId, dest, *key);
-        }
-    } else if (!floating && !isMinimized) {
+    if (!floating && !isMinimized) {
         // The desktop can change between the restore of the window and this call.
         liftSuspensionFloatsOutOfView(windowId);
         m_suspendedPlaces.remove(shadowWindowId(windowId));

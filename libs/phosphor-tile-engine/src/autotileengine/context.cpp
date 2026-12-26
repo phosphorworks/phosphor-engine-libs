@@ -391,6 +391,7 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
                         displacedScreens.insert(screenId);
                     }
                     if (migrated) {
+                        Q_EMIT pinnedStateMoved(oldKey, newKey);
                         qCInfo(PhosphorTileEngine::lcTileEngine)
                             << "Migrated screen" << screenId << "state from desktop" << pinnedDesktop << "to"
                             << targetDesktop;

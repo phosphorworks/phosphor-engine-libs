@@ -536,6 +536,8 @@ private:
     /// commitBatch, relayed as "restate" (no Snap Assist) when every
     /// entry re-states a placement, else as "resnap".
     void commitResnapBatch(const QVector<ZoneAssignmentEntry>& entries);
+    /// Take the zones of minimized windows on @p screenIds away again (WindowTracker::suspendMinimizedInView).
+    void suspendMinimized(const QStringList& screenIds);
     /// Emit @p geometries as applyGeometriesBatch through the announce
     /// sequencer (see setAnnounceSequencer), or at once without one.
     void emitPlacementBatch(PhosphorProtocol::WindowGeometryList geometries, const QString& action);

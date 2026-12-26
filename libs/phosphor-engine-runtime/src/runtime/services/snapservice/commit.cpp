@@ -40,6 +40,7 @@ bool SnapService::confirmSnap(const QString& windowId, const QString& zoneId, co
     }
     m_engine->commitSnap(windowId, zoneId, target->screenId, PhosphorEngine::SnapIntent::UserInitiated,
                          target->desktop);
+    suspendMinimized({target->screenId});
     return true;
 }
 
@@ -56,6 +57,7 @@ void SnapService::windowSnappedMultiZone(const QString& busId, const QStringList
     }
     m_engine->commitMultiZoneSnap(windowId, zoneIds, target->screenId, PhosphorEngine::SnapIntent::UserInitiated,
                                   target->desktop);
+    suspendMinimized({target->screenId});
 }
 
 void SnapService::windowUnsnapped(const QString& busId)
@@ -168,6 +170,7 @@ void SnapService::moveWindowToZoneOnScreen(const QString& busId, const QString& 
     // the desktop the window is on (not the one in view for a window on a
     // hidden desktop, F179), the intent, and the apply as the user's verb.
     m_engine->commitUserSnap(windowId, {zoneId}, screenId, geo, screenId, target->desktop);
+    suspendMinimized({screenId});
 
     qCInfo(lcDbusWindow) << "moveWindowToZone:" << windowId << "-> zone" << zoneId << "on screen" << screenId;
 }
@@ -260,6 +263,8 @@ void SnapService::swapWindowsById(const QString& busId1, const QString& busId2)
                                              target2->screenId, false,
                                              static_cast<int>(PhosphorProtocol::PlacementPurpose::Restatement));
 
+    suspendMinimized({target1->screenId, target2->screenId});
+
     qCInfo(lcDbusWindow) << "swapWindowsById:" << windowId1 << "<->" << windowId2 << "zones:" << zones1 << "<->"
                          << zones2;
 }
@@ -288,6 +293,7 @@ void SnapService::toggleFloatForWindow(const QString& busId, const QString& scre
     const QString screen = admitBusFloat(windowId, screenId);
     if (!screen.isEmpty()) {
         m_engine->toggleWindowFloat(windowId, screen);
+        suspendMinimized({screen});
     }
 }
 
@@ -302,6 +308,11 @@ void SnapService::setWindowFloat(const QString& busId, bool floating)
     const QString screen = admitBusFloat(windowId, QString());
     if (!screen.isEmpty()) {
         m_engine->setWindowFloat(windowId, floating, screen);
+        if (floating) {
+            // The float of a minimized window is that of the user from now on.
+            m_engine->setMinimizeFloat(windowId, false);
+        }
+        suspendMinimized({screen});
     }
 }
 

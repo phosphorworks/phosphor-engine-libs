@@ -107,6 +107,16 @@ public:
         Q_UNUSED(windowId)
         return false;
     }
+    /// Whether the window floats in the context @p key of the engine only
+    /// because it was minimized there. isSuspensionFloat() tells it of the
+    /// window, which can also float by a rule. False when nobody knows.
+    virtual bool isSuspendedPlace(const QString& windowId, const QString& engineId, const PlacementStateKey& key) const
+    {
+        Q_UNUSED(windowId)
+        Q_UNUSED(engineId)
+        Q_UNUSED(key)
+        return false;
+    }
     /// Drop the suspension classification. The adaptor owns it on the
     /// minimize/unminimize edges, but an engine-side USER unfloat (the float
     /// shortcut) also ends the suspension and never crosses that boundary —

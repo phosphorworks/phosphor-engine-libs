@@ -564,6 +564,7 @@ void EngineRuntime::stop()
     // them, so the clear-before-teardown contract stays grep-discoverable.
     if (m_windowTracker && m_windowTracker->service()) {
         auto* wts = m_windowTracker->service();
+        wts->setSuspendedPlaceResolver({});
         wts->setEngineFloatResolver({});
         wts->setEngineFloatWriter({});
         wts->setEngineFloatLister({});
