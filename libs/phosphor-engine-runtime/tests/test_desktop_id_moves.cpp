@@ -1244,10 +1244,10 @@ private:
                     return !each.desktops.contains(other) || isInActivity(each);
                 })) {
                 for (Window& each : m_windows) {
+                    // After a restart, a zone can outlive its desktop that tiles, also when the window left it.
+                    each.hasKnownFault |= m_tiledAtStart.contains(other);
                     QList<int> desktops = each.desktops;
                     if (desktops.removeOne(other)) {
-                        // After a restart, the zone of the window can outlive its desktop that tiles.
-                        each.hasKnownFault |= m_tiledAtStart.contains(other);
                         relocate(each, desktops.isEmpty() ? QList{m_shown} : desktops, each.activity);
                     }
                 }
