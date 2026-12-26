@@ -1138,6 +1138,11 @@ public:
     /// Enabled-blind, like its two siblings.
     bool exactContextDeclaresEngineMode(const QString& screenId, int virtualDesktop, const QString& activity) const;
 
+    /// Whether an enabled rule or assignment gives this context its engine mode, at any level of the cascade.
+    /// It is false when the mode comes from the default, also when a rule fills only a layout or an algorithm.
+    /// A switch that is only for this session does not count.
+    bool assignsMode(const QString& screenId, int virtualDesktop, const QString& activity) const;
+
     /// Raw assignment id for a (screen, desktop, activity) context.
     /// Returns the stored string (manual-layout UUID,
     /// @c "autotile:<algorithmId>", or the bare @c "scrolling:" sentinel)

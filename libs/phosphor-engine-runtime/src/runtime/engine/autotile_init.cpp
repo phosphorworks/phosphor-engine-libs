@@ -232,9 +232,7 @@ EngineRuntime::refuseModeByKey(const QString& screenId, PhosphorZones::Assignmen
         text = RuntimeI18n::tr("A rule sets the mode");
         break;
     case Fault::ModeOff:
-        text = mode == Mode::Snapping ? RuntimeI18n::tr("Snapping is off in the settings")
-            : mode == Mode::Autotile  ? RuntimeI18n::tr("Tiling is off in the settings")
-                                      : RuntimeI18n::tr("Scrolling is off in the settings");
+        text = modeOffText(mode);
         break;
     case Fault::NoLayout:
         text = RuntimeI18n::tr("No layout for this mode");

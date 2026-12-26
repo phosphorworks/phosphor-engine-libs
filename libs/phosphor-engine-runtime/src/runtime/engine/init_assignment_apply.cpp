@@ -17,6 +17,7 @@
 #include <PhosphorEngineRuntime/WindowTracker.h>
 
 #include <PhosphorContext/ContextResolver.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
@@ -194,6 +195,12 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
     // The trigger gate runs per screen inside the loop (isOsdTriggerEnabled)
     // so a SetOsdEnabled context rule can force a card past an off toggle on
     // one monitor without opening every other.
+    // assignmentSource() does not see snapping without a layout that is for all desktops or activities.
+    const auto isSnappingAssigned = [&](const QString& screenId, int desktop) {
+        return m_layoutManager->assignmentSource(screenId, desktop, activity)
+            != PhosphorZones::LayoutRegistry::AssignmentSource::Default
+            || m_layoutManager->assignsMode(screenId, desktop, activity);
+    };
     for (const auto& osd : std::as_const(osdEntries)) {
         // A screen settling on the compositor's first pixel-size report, on
         // the stand-in a cleared report leaves, or on a stand-in that moved
@@ -212,6 +219,20 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
         // apply read "the user already saw template X" after a disabled, locked
         // or snapping card had taken its place on screen.
         m_lastAnnouncedTemplateByScreen.remove(osd.screenId);
+        // The assigned mode is off for all screens. This goes first, because
+        // osd.disabled is about the snapping that then runs. A screen without an
+        // assignment did not ask for snapping.
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        const bool hasNoLayoutByChoice = m_layoutManager->snappingLayoutForScreen(osd.screenId, osd.desktop, activity)
+            == PhosphorZones::NoSnappingLayout;
+        const bool asksForSnapping = osd.mode == Mode::Snapping && osd.declaredMode == Mode::Snapping
+            && !hasNoLayoutByChoice && !isCurrentContextLockedForMode(osd.screenId, osd.mode)
+            && isSnappingAssigned(osd.screenId, osd.desktop);
+        const bool lacksItsMode = osd.declaredMode != Mode::Snapping && osd.mode != osd.declaredMode;
+        if ((asksForSnapping || lacksItsMode) && !modeEnabled(osd.declaredMode)) {
+            showModeOffOsd(osd.screenId, osd.declaredMode);
+            continue;
+        }
         // Disabled context → announce the reason, never a layout or a
         // mode. Bypasses showOsdOnLayoutSwitch for the same reason the
         // locked card below does: it explains why an explicit user
@@ -251,6 +272,16 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
             } else {
                 showNotAssignedOsd(osd.screenId);
             }
+            continue;
+        }
+        // Snapping without a layout: the assignment has none, and there is no default one. The end of tiling in the
+        // settings can leave such an assignment. A choice of "no layout", also as the default one, needs no text.
+        if (osd.mode == Mode::Snapping && modeEnabled(osd.mode) && !hasNoLayoutByChoice
+            && !isCurrentContextLockedForMode(osd.screenId, osd.mode)
+            && !m_layoutManager->layoutForScreen(osd.screenId, osd.desktop, activity)
+            && (m_settings->defaultLayoutId() != PhosphorZones::NoSnappingLayout
+                || m_layoutManager->isDefaultAssignmentSuppressedForContext(osd.screenId, osd.desktop, activity))) {
+            showNotAssignedOsd(osd.screenId);
             continue;
         }
         if (isCurrentContextLockedForMode(osd.screenId, osd.mode)) {

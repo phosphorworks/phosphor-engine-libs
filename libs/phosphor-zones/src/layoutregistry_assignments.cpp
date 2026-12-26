@@ -1127,6 +1127,17 @@ bool LayoutRegistry::hasMatchingAssignmentRule(const QString& screenId, int virt
         .has_value();
 }
 
+bool LayoutRegistry::assignsMode(const QString& screenId, int virtualDesktop, const QString& activity) const
+{
+    const ScreenShape shape = screenShape(screenId);
+    const std::optional<int> tiledCount = tiledWindowCount(screenId, virtualDesktop, activity);
+    // The first screen name with a match decides, as in the cascade.
+    const auto slots = resolveWithScreenFallback(screenId, [&](const QString& sid) {
+        return resolveRuleSlots(*m_evaluator, assignmentQuery(sid, virtualDesktop, activity, shape, tiledCount));
+    });
+    return slots && slots->modeEntry;
+}
+
 bool LayoutRegistry::isDefaultAssignmentSuppressedForContext(const QString& screenId, int virtualDesktop,
                                                              const QString& activity) const
 {

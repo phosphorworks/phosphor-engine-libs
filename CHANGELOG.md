@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-scroll-engine`: `ScrollEngine::stripTilesForDesktop()` gives each tile of a strip at its place on the strip,
   also for a tile outside the screen and for a desktop that is not in view. A host can draw a picture of a whole desktop
   with it.
+- `LayoutRegistry::assignsMode()` tells whether a rule or an assignment gives a context its engine mode. It is false when
+  the mode comes from the default. A shell can so keep the choice of a monitor that comes on.
 - `phosphor-placement-ipc`: `assignments.choose(screen, desktop, activity, mode, layout)` gives one desktop the mode
   that the user picks in a shell, as `chooseMode()` does. The detail of a refusal has the same `reason`. The minor
   version of the interface is 3. `placement.toggleTiling` turns a desktop on that is off. Its error now has
@@ -331,6 +333,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-scroll-engine`: a strip that moves from a lost output to a desktop with no settings of its own now uses the
   global settings to decide if it keeps its scroll position. It used the settings of the desktop in view.
+- `phosphor-engine-runtime`: an apply of an assignment tells why its mode does not run. It says "Tiling is off in the
+  settings" when the mode is off for all screens, and the same for snapping and scrolling. Before, it said "No layout
+  assigned" or showed the card of a layout. Snapping without any layout says "No layout assigned". Before, it said
+  nothing.
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.
