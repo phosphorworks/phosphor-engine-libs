@@ -459,7 +459,7 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
                     liftSuspensionFloatsOutOfView(windowId);
                 }
             }
-            if (!m_minimizeFloatPolicyEnabled || !m_windowRegistry || !newMeta.isMinimized.has_value()) {
+            if (!m_windowRegistry || !newMeta.isMinimized.has_value()) {
                 return;
             }
             const bool wasMinimized = oldMeta.isMinimized.value_or(false);

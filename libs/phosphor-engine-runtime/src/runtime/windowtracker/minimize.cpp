@@ -34,7 +34,9 @@ void WindowTracker::setMinimizeFloatPolicy(bool enabled, int minimizeDebounceMs,
     }
     m_minimizeFloatPolicyEnabled = enabled;
     if (!enabled) {
-        clearAllMinimizeFloatState();
+        // The windows that the policy floats keep their record, so that the
+        // float ends when the window is shown again.
+        cancelPendingMinimizeTimers();
         return;
     }
     // Claim already-minimized windows present in WindowRegistry when the policy turns on.
@@ -190,7 +192,7 @@ void WindowTracker::clearMinimizeFloatState(const QString& windowId)
     }
 }
 
-void WindowTracker::clearAllMinimizeFloatState()
+void WindowTracker::cancelPendingMinimizeTimers()
 {
     const auto pendingMin = std::exchange(m_pendingMinimizeFloats, {});
     for (const QPointer<QTimer>& timer : pendingMin) {
@@ -199,6 +201,11 @@ void WindowTracker::clearAllMinimizeFloatState()
             timer->deleteLater();
         }
     }
+}
+
+void WindowTracker::clearAllMinimizeFloatState()
+{
+    cancelPendingMinimizeTimers();
     const auto pendingUnmin = std::exchange(m_pendingUnminimizeUnfloats, {});
     for (const QPointer<QTimer>& timer : pendingUnmin) {
         if (timer) {
@@ -410,10 +417,13 @@ void WindowTracker::commitMinimizeFloat(const QString& windowId, const QString& 
 
 void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
 {
-    if (!m_minimizeFloatPolicyEnabled || !m_service || !m_windowRegistry || windowId.isEmpty()) {
+    if (!m_service || !m_windowRegistry || windowId.isEmpty()) {
         return;
     }
     const QString shadowId = shadowWindowId(windowId);
+    if (!m_minimizeFloatPolicyEnabled && !m_minimizeSuspensionRecords.contains(shadowId)) {
+        return;
+    }
     const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(shadowId);
     if (!m_windowRegistry->contains(instanceId)) {
         m_minimizeSuspensionRecords.remove(shadowId);
@@ -463,10 +473,13 @@ void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
 
 void WindowTracker::handleMinimizeStateChanged(const QString& windowId, bool minimized, bool atAppear)
 {
-    if (!m_minimizeFloatPolicyEnabled || !m_service || windowId.isEmpty()) {
+    if (!m_service || windowId.isEmpty()) {
         return;
     }
     const QString shadowId = shadowWindowId(windowId);
+    if (!m_minimizeFloatPolicyEnabled && (minimized || !m_minimizeSuspensionRecords.contains(shadowId))) {
+        return;
+    }
 
     if (minimized) {
         // Re-minimizing during the unminimize grace cancels the deferred restore.
