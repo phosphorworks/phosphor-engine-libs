@@ -389,6 +389,10 @@ public:
     /// the mode is selected but nothing is assigned, instead of silently showing
     /// no OSD.
     void showNotAssignedOsd(const QString& screenId);
+    /// Tells that the settings turn @p mode off for all screens, where an assignment asks for it.
+    void showModeOffOsd(const QString& screenId, PhosphorZones::AssignmentEntry::Mode mode);
+    /// The text for a mode that the settings turn off for all screens.
+    static QString modeOffText(PhosphorZones::AssignmentEntry::Mode mode);
     /// OSD shown when the cheatsheet is summoned in a MODELESS context:
     /// every placement mode's master switch is off, so no mode's shortcuts
     /// would be truthful. Written for any future surface keyed to the

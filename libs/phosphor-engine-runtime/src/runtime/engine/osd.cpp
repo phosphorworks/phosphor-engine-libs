@@ -442,6 +442,24 @@ void EngineRuntime::showNotAssignedOsd(const QString& screenId)
     }
 }
 
+QString EngineRuntime::modeOffText(PhosphorZones::AssignmentEntry::Mode mode)
+{
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    return mode == Mode::Snapping ? RuntimeI18n::tr("Snapping is off in the settings")
+        : mode == Mode::Autotile  ? RuntimeI18n::tr("Tiling is off in the settings")
+                                  : RuntimeI18n::tr("Scrolling is off in the settings");
+}
+
+void EngineRuntime::showModeOffOsd(const QString& screenId, PhosphorZones::AssignmentEntry::Mode mode)
+{
+    if (shouldSuppressOsd(screenId) || !m_overlayService) {
+        return;
+    }
+    const QString text = modeOffText(mode);
+    m_overlayService->showMessageOsd(text, QStringLiteral("power"), screenId);
+    qCInfo(lcDaemon) << "Showing disabled OSD:" << text << "screen=" << screenId;
+}
+
 bool EngineRuntime::isOsdTriggerEnabled(OsdTrigger trigger, const QString& screenId) const
 {
     // The SetOsdEnabled rule's force-ON half: an explicit true verdict for

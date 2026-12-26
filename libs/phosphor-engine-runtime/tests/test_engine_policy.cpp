@@ -2932,6 +2932,129 @@ private Q_SLOTS:
         QVERIFY(settings->disabledDesktops(Mode::Autotile).isEmpty());
     }
 
+    /// The user applies a mode that does not run on the screen. One message tells the reason.
+    void applyTellsWhyTheModeDoesNotRun_data()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QTest::addColumn<Mode>("mode");
+        QTest::addColumn<QString>("layout");
+        QTest::addColumn<bool>("isOffBefore"); ///< Before the assignment
+        QTest::addColumn<bool>("isOffAfter");
+        QTest::addColumn<QString>("setup");
+        QTest::addColumn<QString>("message");
+        const QString noLayout = QStringLiteral("No layout assigned");
+        const QString none;
+        const QString tilingOff = QStringLiteral("Tiling is off in the settings");
+        const QString scrollingOff = QStringLiteral("Scrolling is off in the settings");
+        const QString snappingOff = QStringLiteral("Snapping is off in the settings");
+        const QString byChoice(PhosphorZones::NoSnappingLayout);
+        QTest::newRow("tiling is off") << Mode::Autotile << none << true << true << none << tilingOff;
+        QTest::newRow("scrolling is off") << Mode::Scrolling << none << true << true << none << scrollingOff;
+        QTest::newRow("tiling is off, snapping is off for the screen")
+            << Mode::Autotile << none << true << true << QStringLiteral("screen off") << tilingOff;
+        QTest::newRow("snapping is off, no layout") << Mode::Snapping << none << true << true << none << snappingOff;
+        QTest::newRow("snapping is off for all desktops")
+            << Mode::Snapping << none << true << true << QStringLiteral("all desktops") << snappingOff;
+        QTest::newRow("snapping is off, locked")
+            << Mode::Snapping << none << true << true << QStringLiteral("locked") << none;
+        QTest::newRow("snapping is off, no assignment")
+            << Mode::Snapping << none << true << true << QStringLiteral("no assignment") << none;
+        QTest::newRow("snapping is off, a layout")
+            << Mode::Snapping << none << true << true << QStringLiteral("layout") << snappingOff;
+        // The end of tiling gives the assignment snapping, and there is no layout for it.
+        QTest::newRow("tiling goes off") << Mode::Autotile << none << false << true << none << noLayout;
+        QTest::newRow("tiling goes off, a layout")
+            << Mode::Autotile << none << false << true << QStringLiteral("layout") << none;
+        QTest::newRow("tiling, no algorithm") << Mode::Autotile << none << false << false << none << noLayout;
+        QTest::newRow("snapping, no layout") << Mode::Snapping << none << false << false << none << noLayout;
+        QTest::newRow("snapping, no layout, locked")
+            << Mode::Snapping << none << false << false << QStringLiteral("locked") << none;
+        QTest::newRow("snapping, no layout by choice") << Mode::Snapping << byChoice << false << false << none << none;
+        QTest::newRow("snapping, no default layout by choice")
+            << Mode::Snapping << none << false << false << QStringLiteral("no default") << none;
+    }
+    void applyTellsWhyTheModeDoesNotRun()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const Mode, mode);
+        QFETCH(const QString, layout);
+        QFETCH(const bool, isOffBefore);
+        QFETCH(const bool, isOffAfter);
+        QFETCH(const QString, setup);
+        QFETCH(const QString, message);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        settings->setScrollingEnabled(true);
+        if (setup == QStringLiteral("no assignment")) {
+            settings->setAutotileEnabled(false);
+        }
+        settings->setSuppressDefaultLayoutAssignment(setup != QStringLiteral("no default")
+                                                     && setup != QStringLiteral("no assignment"));
+        if (setup == QStringLiteral("no default")) {
+            settings->setDefaultLayoutId(QString(PhosphorZones::NoSnappingLayout));
+        } else if (setup == QStringLiteral("layout")) {
+            // The assignment has no layout, so the first one runs.
+            installTwoZoneLayout(*runtime, kScreenA);
+            runtime->layoutManager()->clearAssignment(kScreenA, 0);
+        } else if (setup == QStringLiteral("screen off")) {
+            QVERIFY(settings->setDisabledMonitors(Mode::Snapping, {kScreenA}));
+        }
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        const auto setOn = [&](bool isOn) {
+            switch (mode) {
+            case Mode::Snapping:
+                return settings->setSnappingEnabled(isOn);
+            case Mode::Autotile:
+                return settings->setAutotileEnabled(isOn);
+            case Mode::Scrolling:
+                return settings->setScrollingEnabled(isOn);
+            }
+        };
+        setOn(!isOffBefore);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = mode;
+        entry.snappingLayout = layout;
+        if (setup != QStringLiteral("no assignment")) {
+            const int desktop = setup == QStringLiteral("all desktops") ? 0 : 1;
+            // The engine gave this desktop tiling when snapping went off.
+            runtime->layoutManager()->clearAssignment(kScreenA, 1);
+            runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, desktop, QString(), entry);
+        }
+        setOn(!isOffAfter);
+        if (setup == QStringLiteral("locked")) {
+            settings->setContextLocked(
+                PhosphorEngineRuntime::Utils::contextLockKey(static_cast<int>(Mode::Snapping), kScreenA), 1, QString(),
+                true);
+        }
+        QTest::qWait(50);
+        static QStringList messages;
+        messages.clear();
+        {
+            const auto old = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+                if (text.contains(QLatin1String("No layout")) || text.contains(QLatin1String("off in the settings"))
+                    || text.contains(QLatin1String("Off on"))) {
+                    messages.append(text);
+                }
+            });
+            const auto restore = qScopeGuard([old] {
+                qInstallMessageHandler(old);
+            });
+            runtime->layoutService()->applyAssignmentChangesFor({kScreenA});
+            QCoreApplication::processEvents();
+        }
+        const QString told = messages.join(QLatin1Char('\n'));
+        QVERIFY2(messages.size() == (message.isEmpty() ? 0 : 1), qPrintable(told));
+        QVERIFY2(told.contains(message), qPrintable(told));
+    }
+
     /// The mode key changes nothing when the rules cannot be saved.
     void keyForTheModeKeepsTheModeAfterARefusedSave_data()
     {

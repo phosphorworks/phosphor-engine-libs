@@ -12,7 +12,12 @@
 #include <PhosphorZones/Zone.h>
 #include <PhosphorZones/ZoneJsonKeys.h>
 
+#include <PhosphorEngineRules/ActionParams.h>
+#include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
+#include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleAction.h>
+#include <PhosphorRules/RuleSet.h>
 #include <PhosphorRules/RuleStore.h>
 
 #include <QDir>
@@ -223,6 +228,67 @@ private Q_SLOTS:
         m_registry.reset();
         m_store.reset();
         m_dir.reset();
+    }
+
+    void assignsMode_countsOnlyWhatSetsAMode_data()
+    {
+        QTest::addColumn<QString>("choice");
+        QTest::addColumn<QString>("screen"); ///< The one that the test asks about
+        QTest::addColumn<bool>("assigns");
+        const QString other = QStringLiteral("screen-b");
+        QTest::newRow("nothing") << QString() << other << false;
+        QTest::newRow("assignment") << QStringLiteral("desktop") << other << true;
+        QTest::newRow("assignment of the monitor, for a part")
+            << QStringLiteral("desktop") << other + QStringLiteral("/vs:0") << true;
+        QTest::newRow("snapping without a layout for all desktops") << QStringLiteral("all") << other << true;
+        QTest::newRow("rule with a mode") << QStringLiteral("mode") << other << true;
+        QTest::newRow("rule with a mode that is off") << QStringLiteral("mode off") << other << false;
+        QTest::newRow("rule with only a layout") << QStringLiteral("layout") << other << false;
+        QTest::newRow("switch for this session") << QStringLiteral("session") << other << false;
+    }
+    /// A mode that comes from the default is not the choice of the user for this context.
+    void assignsMode_countsOnlyWhatSetsAMode()
+    {
+        QFETCH(const QString, choice);
+        QFETCH(const QString, screen);
+        QFETCH(const bool, assigns);
+        const QString other = QStringLiteral("screen-b");
+        AssignmentEntry entry;
+        entry.mode = AssignmentEntry::Snapping;
+        if (choice == QLatin1String("desktop")) {
+            entry.mode = AssignmentEntry::Scrolling;
+            m_registry->setAssignmentEntryDirect(other, Desktop, QString(), entry);
+        } else if (choice == QLatin1String("all")) {
+            m_registry->setAssignmentEntryDirect(other, 0, QString(), entry);
+        } else if (choice == QLatin1String("session")) {
+            entry.mode = AssignmentEntry::Scrolling;
+            m_registry->setSessionAssignmentEntries(
+                {{.screenId = other, .virtualDesktop = Desktop, .activity = {}, .entry = entry}});
+        } else if (!choice.isEmpty()) {
+            PhosphorRules::Rule rule;
+            rule.id = QUuid::createUuid();
+            rule.name = choice;
+            rule.enabled = choice != QLatin1String("mode off");
+            rule.priority = 1000000;
+            rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::ScreenId,
+                                                                  PhosphorRules::Operator::Equals, other);
+            PhosphorRules::RuleAction action;
+            if (choice == QLatin1String("layout")) {
+                action.type = QString(PhosphorEngineRules::ActionType::SetSnappingLayout);
+                action.params.insert(QString(PhosphorEngineRules::ActionParam::LayoutId), idOf(m_second));
+            } else {
+                action.type = QString(PhosphorEngineRules::ActionType::SetEngineMode);
+                action.params.insert(QString(PhosphorEngineRules::ActionParam::Mode), QStringLiteral("scrolling"));
+            }
+            rule.actions = {action};
+            QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+            rules.append(rule);
+            QVERIFY(m_store->setAllRules(rules));
+            if (choice == QLatin1String("layout")) {
+                QCOMPARE(m_registry->layoutForScreen(other, Desktop, QString()), m_second); // The rule is in force.
+            }
+        }
+        QCOMPARE(m_registry->assignsMode(screen, Desktop, QString()), assigns);
     }
 
     void sessionCycle_appliesWithoutSaving()
