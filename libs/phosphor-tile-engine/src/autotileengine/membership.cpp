@@ -128,6 +128,12 @@ MembershipReconcileResult AutotileEngine::applyMembershipWork(const QString& scr
             result.released.append({entry.windowId, stale});
             touchedCurrent |= (stale == currentKey);
         }
+        // Now one desktop alone chooses its frame, also out of view.
+        const auto left = m_states.membershipsForWindow(entry.windowId);
+        if (!entry.stale.isEmpty() && left.size() == 1
+            && left.constFirst() != currentKeyForScreen(left.constFirst().screenId)) {
+            noteBackgroundChange(left.constFirst());
+        }
     }
     if (touchedCurrent) {
         scheduleRetileForScreen(screenId);

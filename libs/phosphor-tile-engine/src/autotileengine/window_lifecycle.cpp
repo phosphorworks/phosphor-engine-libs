@@ -346,7 +346,7 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
     // non-zero is not something the code can answer. Closing this properly
     // needs that observation first, not a guess.
     if ((minWidth > 0 || minHeight > 0) && storeWindowMinSize(windowId, minWidth, minHeight)) {
-        noteMinSizeOutOfView(windowId);
+        layOutAfterNewMinSize(windowId);
     }
 
     if (crossScreenMigration) {
@@ -395,19 +395,20 @@ void AutotileEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWid
         return; // No change
     }
 
-    noteMinSizeOutOfView(windowId);
-    // Retile the screen that shows this window
-    const auto stateKey = m_states.keyForWindow(windowId);
-    if (m_states.containsKey(stateKey) && stateKey == currentKeyForScreen(stateKey.screenId)) {
-        scheduleRetileForScreen(stateKey.screenId);
-    }
+    layOutAfterNewMinSize(windowId);
 }
 
-void AutotileEngine::noteMinSizeOutOfView(const QString& windowId)
+void AutotileEngine::layOutAfterNewMinSize(const QString& windowId)
 {
     const auto memberships = m_states.membershipsForWindow(windowId);
     for (const TilingStateKey& key : memberships) {
-        if (key != currentKeyForScreen(key.screenId)) {
+        const PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
+        if (!state || !state->containsWindow(windowId)) {
+            continue; // Its insert lays the desktop out.
+        }
+        if (key == currentKeyForScreen(key.screenId)) {
+            scheduleRetileForScreen(key.screenId);
+        } else {
             noteBackgroundChange(key);
         }
     }

@@ -366,11 +366,7 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
         // re-validate (same contract as windowMinSizeUpdated).
         if ((ctx.minSize.width() > 0 || ctx.minSize.height() > 0)
             && storeWindowMinSize(windowId, ctx.minSize.width(), ctx.minSize.height())) {
-            if (destInView) {
-                scheduleRetileForScreen(ctx.toScreenId);
-            } else {
-                noteBackgroundChange(destKey);
-            }
+            layOutAfterNewMinSize(windowId);
         }
         return;
     }

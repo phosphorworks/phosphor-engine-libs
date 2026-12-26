@@ -297,7 +297,9 @@ bool AutotileEngine::toggleMaximizeToEdges(const QString& screenId, const QStrin
     if (isMonocleLayout(state->calculatedZones(), state->tiledWindowCount())) {
         return false;
     }
-    if (!m_maximizedToEdgesWindows.remove(windowId)) {
+    // The maximize of a window that floated waits for the next layout in view.
+    const bool isComingBack = m_maximizedBeforeFloat.remove(windowId);
+    if (!m_maximizedToEdgesWindows.remove(windowId) && !isComingBack) {
         m_maximizedToEdgesWindows.insert(windowId);
     }
     retileContextAfterChange(m_states.keyForWindow(windowId));
@@ -306,7 +308,9 @@ bool AutotileEngine::toggleMaximizeToEdges(const QString& screenId, const QStrin
 
 bool AutotileEngine::isMaximizedToEdges(const QString& rawWindowId) const
 {
-    return m_maximizedToEdgesWindows.contains(canonicalizeForLookup(rawWindowId));
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    return m_maximizedToEdgesWindows.contains(windowId)
+        || (m_maximizedBeforeFloat.contains(windowId) && isWindowTiled(windowId));
 }
 
 void AutotileEngine::maximizeToEdgesOnArrival(const QString& rawWindowId)

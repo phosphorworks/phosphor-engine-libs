@@ -483,7 +483,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
         slot.order = state->windowOrder().indexOf(wid);
         // Read back once after a daemon restart (insertWindow), so a tile the
         // user maximized keeps its maximize across it.
-        slot.maximizedToEdges = m_maximizedToEdgesWindows.contains(wid);
+        slot.maximizedToEdges = isMaximizedToEdges(wid);
     }
     slot.placeByContext = userFloatsForRecord(wid, key.screenId);
     p.engines.insert(engineId(), slot);
