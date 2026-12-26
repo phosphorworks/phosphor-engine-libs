@@ -78,6 +78,37 @@ void applyDesktopRenumber(PhosphorRules::RuleStore* store, PhosphorZones::Layout
     outside.move(renumber);
 }
 
+/// A window takes its zone along only from a desktop that snaps. The renumber
+/// gives the record of a removed desktop the number of the next one, so the
+/// mode of the removed one is asked before it, while the rules still name it.
+/// @p applies picks the records that the renumber reaches.
+void endZonesOfRemovedDesktops(PhosphorPlacement::WindowTrackingService* service,
+                               const PhosphorZones::LayoutRegistry* registry, const PhosphorEngine::DesktopRemap& remap,
+                               const std::function<bool(const PhosphorEngine::WindowPlacement&)>& applies = {})
+{
+    using PhosphorEngine::WindowPlacement;
+    if (!service || !registry) {
+        return;
+    }
+    const int changed = service->placementStore().transform([&](WindowPlacement& record) {
+        const auto slot = record.engines.find(WindowPlacement::snapEngineId());
+        if (slot == record.engines.end() || slot->zoneIds.isEmpty() || record.virtualDesktop < 1
+            || remap.map(record.virtualDesktop) != 0 || (applies && !applies(record))
+            || registry->modeForScreen(record.screenId, record.virtualDesktop, record.activity)
+                == PhosphorZones::AssignmentEntry::Snapping) {
+            return false;
+        }
+        slot->zoneIds.clear();
+        if (slot->state == WindowPlacement::stateSnapped()) {
+            slot->state = QString(WindowPlacement::stateReleased());
+        }
+        return true;
+    });
+    if (changed > 0) {
+        service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
+    }
+}
+
 /// Whether a rule is one of @p startupRules as start-up found it, not added or
 /// edited since: the late desktop list's renumber moves only those (F1045).
 std::function<bool(const PhosphorRules::Rule&)> unchangedStartupRule(const QList<PhosphorRules::Rule>& startupRules)
@@ -130,7 +161,13 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // records, the order memo and a rule added or changed since keep their
     // numbers, and the rule change's own deferred reconcile re-resolves each
     // screen against the moved rules.
+    PhosphorPlacement::WindowTrackingService* const placements = m_windowTracker ? m_windowTracker->service() : nullptr;
     if (const std::optional<quint64> restoredUpTo = std::exchange(m_lateStartupRenumberUpTo, std::nullopt)) {
+        endZonesOfRemovedDesktops(placements, m_layoutManager.get(), remap,
+                                  [&](const PhosphorEngine::WindowPlacement& record) {
+                                      return record.sequence <= *restoredUpTo
+                                          && !(m_windowRegistry && m_windowRegistry->desktopContext(record.windowId));
+                                  });
         applyDesktopRenumber(m_ruleStore.get(), m_layoutManager.get(), remap,
                              holdWindowRulesWhile(m_lastRenumberHeldWindowRules,
                                                   unchangedStartupRule(std::exchange(m_lateStartupRules, {}))),
@@ -141,11 +178,10 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
                 unchangedStartupAllowedDesktops(std::exchange(m_lateStartupAllowedDesktops, {})));
         }
         int recordsMoved = 0;
-        if (PhosphorPlacement::WindowTrackingService* service =
-                m_windowTracker ? m_windowTracker->service() : nullptr) {
-            recordsMoved = service->placementStore().remapRestoredDesktopZones(remap, *restoredUpTo);
+        if (placements) {
+            recordsMoved = placements->placementStore().remapRestoredDesktopZones(remap, *restoredUpTo);
             if (recordsMoved > 0) {
-                service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
+                placements->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
             }
         }
         if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get())) {
@@ -172,6 +208,7 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // RuleService::windowRulesHeldOnRenumber gives the settings app the same
     // test. The session layout switches move with
     // them: they are the layouts of a desktop as much as its rules are.
+    endZonesOfRemovedDesktops(placements, m_layoutManager.get(), remap);
     applyDesktopRenumber(m_ruleStore.get(), m_layoutManager.get(), remap,
                          holdWindowRulesWhile(m_lastRenumberHeldWindowRules, {}), /*moveSessionLayer=*/true);
 
