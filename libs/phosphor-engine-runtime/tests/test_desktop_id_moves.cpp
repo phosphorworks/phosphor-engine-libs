@@ -2188,6 +2188,77 @@ private Q_SLOTS:
         QVERIFY(floatsOn(world.runtime->autotileEngine(), 1));
     }
 
+    // The policy goes off while a window is minimized, before that takes effect, or in the grace of the restore. The
+    // window gets its place back when it is shown again, and the next minimize floats nothing.
+    void minimizePolicy_offLeavesNoFloat_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("when");
+        for (const auto& [name, mode] :
+             {std::pair{"snaps", QString()}, std::pair{"tiles", QStringLiteral("autotile:bsp")},
+              std::pair{"scrolls", QStringLiteral("scrolling:")}}) {
+            for (const char* const when : {"debounce", "minimized", "grace", "minimized again in the grace"}) {
+                QTest::addRow("%s, %s", name, when) << mode << QString::fromLatin1(when);
+            }
+        }
+    }
+
+    void minimizePolicy_offLeavesNoFloat()
+    {
+        QFETCH(QString, mode);
+        QFETCH(QString, when);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        world.useAllModes(layout);
+        const bool isDebounce = when == QLatin1String("debounce");
+        world.tracker()->setMinimizeFloatPolicy(true, isDebounce ? 100 : 0, 100);
+        if (!mode.isEmpty()) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), mode);
+            QTest::qWait(50);
+        }
+        world.pushWindow();
+        world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+        if (mode.isEmpty()) {
+            world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+        }
+        QTest::qWait(50);
+        const auto floats = [&world] {
+            return world.tracker()->isWindowFloating(kWindowId);
+        };
+        QVERIFY(!floats());
+
+        world.pushWindow(1, true);
+        QCOMPARE(floats(), !isDebounce);
+        if (when.contains(QLatin1String("grace"))) {
+            world.pushWindow(1, false);
+            QVERIFY(floats());
+        }
+        world.tracker()->setMinimizeFloatPolicy(false, 0, 100);
+        if (when == QLatin1String("minimized again in the grace")) {
+            world.pushWindow(1, true);
+        }
+        QTest::qWait(200);
+        world.pushWindow(1, false);
+        QTest::qWait(200);
+        QVERIFY(!floats());
+        QVERIFY(!world.tracker()->service()->isSuspensionFloat(kWindowId));
+        const PhosphorEngine::PlacementEngineBase* engine = world.tracker()->snapEngine();
+        if (!mode.isEmpty()) {
+            engine = mode == QLatin1String("scrolling:")
+                ? static_cast<const PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+                : world.runtime->autotileEngine();
+        }
+        QVERIFY(engine->isWindowTracked(kWindowId));
+        if (mode.isEmpty()) {
+            QCOMPARE(world.tracker()->service()->zoneForWindow(kWindowId), layout->zones().at(1)->id().toString());
+        }
+
+        world.pushWindow(1, true);
+        QTest::qWait(150);
+        QVERIFY(!floats());
+    }
+
     // The runtime floats and tiles the minimized window itself, with no call of the compositor.
     void minimizePolicy_keepsThePlaceOnEachDesktop_data()
     {

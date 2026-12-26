@@ -1557,7 +1557,8 @@ public:
     }
 
     /// Enable or disable engine-managed minimize-to-float and unminimize-to-unfloat policy.
-    /// Negative timing values clamp to 0 ms. Disabling cancels all pending minimize and unminimize timers.
+    /// Negative timing values clamp to 0 ms. Disabling cancels all pending minimize timers. A window
+    /// that the policy floats at that time floats until it is shown again.
     void setMinimizeFloatPolicy(bool enabled, int minimizeDebounceMs = 50, int unminimizeGraceMs = 0);
 
     /// Return true when the engine manages minimize-to-float and unminimize-to-unfloat transitions.
@@ -2724,6 +2725,7 @@ private:
     /// of @p screenId that is out of view, and the window is still on it.
     bool hasPlaceOnlyOutOfView(const PhosphorEngine::IPlacementEngine* engine, const QString& windowId,
                                const QString& screenId) const;
+    void cancelPendingMinimizeTimers();
     void clearAllMinimizeFloatState();
     void pruneMinimizeFloatState(const QSet<QString>& aliveInstances);
     void commitMinimizeFloat(const QString& windowId, const QString& expectedScreenId);

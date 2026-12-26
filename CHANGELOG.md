@@ -346,6 +346,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   position that it got during the drag. A quick drop on the picture of the zones in a bar then did not snap the window.
   The same is true for a tile, for the zone selector, and for a drag from a tiling or scrolling screen to a zone of
   another screen.
+- `phosphor-engine-runtime`: a window that is minimized when `setMinimizeFloatPolicy` goes off gets its place back when
+  it is shown again. Before, it stayed a float.
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.
