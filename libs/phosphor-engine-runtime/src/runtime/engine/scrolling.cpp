@@ -488,9 +488,9 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // for the departing-screen loop further down and wrong here: this arm
         // fires when THIS context resolved no overrides, and taking the
         // screen-wide door let a template-less desktop wipe the template its
-        // sibling desktop is holding. An empty map stored for this context
-        // reads identically to an absent one at every effective* reader, so
-        // the fallback behavior is unchanged.
+        // sibling desktop is holding. An empty map gives this context the
+        // global settings, and it does not borrow those of the desktop in
+        // view while it is hidden.
         m_scrollEngine->applyPerScreenConfig(screenId, overrides);
         // The tab indicator's PAINT params (style, gaps, corner radius, the
         // three colors and the five label-font fields) go to the KWin effect,

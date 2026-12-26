@@ -1603,11 +1603,18 @@ void ScrollEngine::applyPerScreenConfig(const QString& screenId, const QVariantM
     // overrides for (screen, desktop, activity), so storing them under the
     // screen alone would let one desktop's template overwrite another's.
     const PhosphorEngine::PlacementStateKey key = currentKeyForScreen(screenId);
-    const QVariantMap previous = m_perScreenOverrides.value(key);
+    const auto known = m_perScreenOverrides.constFind(key);
+    const bool isKnown = known != m_perScreenOverrides.cend();
+    const QVariantMap previous = isKnown ? *known : QVariantMap{};
+    // An empty map is stored too. It tells that this context has no overrides,
+    // so it does not read those of the context in view
+    // (UnseenContextOverrides::ScreenCurrent).
+    if (!isKnown || previous != overrides) {
+        m_perScreenOverrides.insert(key, overrides);
+    }
     if (previous == overrides) {
         return;
     }
-    m_perScreenOverrides.insert(key, overrides);
     // A rule turning minimum sizes back on for this context forces the next
     // batch, for refreshConfigFromSettings' reason: the offer it makes is how
     // a client's answer gets learned after a stretch of nothing being learned.

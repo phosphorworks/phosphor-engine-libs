@@ -22,6 +22,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <utility>
 
 namespace PhosphorScrollEngine {
 
@@ -579,6 +580,45 @@ ScrollStripModel ScrollEngine::stripModelForScreen(const QString& screenId) cons
         return empty;
     }
     return state->strip().stripModel(params);
+}
+
+QVector<ScrollStripPlacedTile> ScrollEngine::stripTilesForDesktop(const QString& screenId, int desktop) const
+{
+    const PhosphorEngine::PlacementStateKey current = m_context.currentKeyForScreen(screenId);
+    PhosphorEngine::PlacementStateKey key = current;
+    // A pinned screen shows the pinned strip on every desktop.
+    if (desktop > 0 && m_context.stickyPinnedDesktop(screenId) <= 0) {
+        key.desktop = desktop;
+    }
+    const ScrollState* const state = m_states.stateForKey(key);
+    if (!state || state->strip().isEmpty()) {
+        return {};
+    }
+    // A desktop that the screen did not show yet has no overrides of its own.
+    const ScrollLayoutParams params = layoutParamsForKey(key, -1, UnseenContextOverrides::ScreenCurrent);
+    if (!params.workArea.isValid()) {
+        return {};
+    }
+    ResolvedStrip resolved;
+    if (key == current) {
+        resolved = state->strip().relayout(params);
+    } else {
+        // The view moves as in applyLayout, on a copy. applyLayout also drops
+        // learned minimum sizes that no longer hold, which changes the engine.
+        ScrollStrip strip = state->strip();
+        if (state->hasResolvedAxis() && state->resolvedAxis() != params.axis) {
+            strip.centerActiveColumn(params);
+        }
+        strip.updateViewForFocus(params);
+        resolved = strip.relayout(params);
+    }
+    QVector<ScrollStripPlacedTile> out;
+    for (const ResolvedColumn& column : std::as_const(resolved.columns)) {
+        for (const ResolvedTile& tile : column.tiles) {
+            out.append({.windowId = tile.windowId, .rect = tile.rect, .hidden = tile.hidden});
+        }
+    }
+    return out;
 }
 
 QVector<QRectF> ScrollEngine::visibleTileRectsRelative(const QString& screenId) const
