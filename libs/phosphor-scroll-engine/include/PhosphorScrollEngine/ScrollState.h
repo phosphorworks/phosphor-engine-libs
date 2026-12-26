@@ -75,15 +75,6 @@ public:
     {
         return m_engineFloats.contains(windowId);
     }
-    /// The floats without the mark of addFloating().
-    QStringList userFloats() const
-    {
-        QStringList result = floatingWindows();
-        result.removeIf([this](const QString& windowId) {
-            return isEngineFloat(windowId);
-        });
-        return result;
-    }
     /// Whether anything floats out of this strip, without building the sorted
     /// list floatingWindows() returns — the emptiness question has a caller on
     /// the relayout path (applyLayout's empty-strip arm), where allocating and

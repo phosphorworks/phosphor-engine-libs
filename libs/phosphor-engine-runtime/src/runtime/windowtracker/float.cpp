@@ -87,11 +87,17 @@ void WindowTrackingInternal::dropOptOutFloat(WindowTracker& adaptor, const QStri
     }
     // A floating snap slot the record keeps for an opt-out context would float
     // the window again at its next open there.
-    if (const auto rec = service->placementStore().peekExact(service->canonicalizeForLookup(windowId)); rec
-        && rec->slotFor(WindowPlacement::snapEngineId()).state == WindowPlacement::stateFloating()
+    const auto rec = service->placementStore().peekExact(service->canonicalizeForLookup(windowId));
+    if (rec && rec->slotFor(WindowPlacement::snapEngineId()).state == WindowPlacement::stateFloating()
         && isOptOutContext(adaptor, rec->screenId, rec->virtualDesktop, rec->activity)) {
-        service->releaseEngineSlot(windowId, WindowPlacement::snapEngineId());
+        service->releaseSlotKeepingPlaces(windowId, WindowPlacement::snapEngineId());
         dropped = true;
+    }
+    if (rec) {
+        service->forgetUserFloats(windowId, WindowPlacement::snapEngineId(),
+                                  [&](const PhosphorEngine::DesktopContext& context) {
+                                      return isOptOutContext(adaptor, rec->screenId, context.desktop, context.activity);
+                                  });
     }
     if (dropped) {
         qCInfo(lcDbusWindow) << "dropOptOutFloat:" << windowId << "holds no float on the tiling opt-out" << screenId;

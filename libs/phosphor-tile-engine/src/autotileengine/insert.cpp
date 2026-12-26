@@ -340,11 +340,15 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         return *managedSizesHere;
     };
     // The user floated the window here before the desktop had another mode.
-    const bool floatsAgain = takeUserFloat(windowId, currentKey);
+    // On a desktop that is new to the window, its other desktops tell.
+    using Arrival = decltype(m_states)::Arrival;
+    const std::optional<bool> userFloat =
+        takeUserFloat(windowId, currentKey, migrationReAdd ? Arrival::Migration : Arrival::NewPlace);
+    const bool floatsAgain = userFloat.value_or(false);
     // The record of a window that floats on another desktop can be the one of
     // that float.
     if (!inserted && hasStableAppId && m_windowTracker && !migrationReAdd
-        && (floatsAgain || !floatsOnOtherContext(windowId, currentKey))) {
+        && userFloat.value_or(!floatsOnOtherContext(windowId, currentKey))) {
         using PhosphorEngine::WindowPlacement;
         // takeForReopen carries the shared accept predicate (floating slot:
         // screen match, FIFO consumption needs a real float-back) and the two

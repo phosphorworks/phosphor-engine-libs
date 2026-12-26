@@ -1585,13 +1585,27 @@ private:
     /// Drop @p windowId from @p key, whose state is gone, and from each other context where it does not stay. It stays
     /// on the other desktops of the screen when the registry says that it is on them too.
     void dropFromReleasedContext(const QString& windowId, const PhosphorEngine::TilingStateKey& key);
-    /// Whether the user floated the window in the context @p key before the context left this mode. The placement
-    /// record then tells that float again, so the open restores it. The answer is true once.
-    bool takeUserFloat(const QString& windowId, const PhosphorEngine::TilingStateKey& key);
+    /// Whether the user floats the window in the context @p key, which holds it. No value for a float that this engine
+    /// made and for a window that the context does not hold.
+    std::optional<bool> userFloatIn(const QString& windowId, const PhosphorEngine::TilingStateKey& key) const;
+    /// Whether the window arrives in the context @p key as a float of the user: as it was there before the context left
+    /// this mode, else as on all its other desktops (PerScreenStates::userFloatOnArrival).
+    std::optional<bool> userFloatOnArrival(const QString& windowId, const PhosphorEngine::TilingStateKey& key);
+    /// The floats of the user for the placement record of the window.
+    QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace>
+    userFloatsForRecord(const QString& windowId, const QString& screenId) const;
+    /// Whether the window that arrives now is a float of the user there (PerScreenStates::arrive). The placement record
+    /// then tells the float, so the open restores it.
+    std::optional<bool> takeUserFloat(const QString& windowId, const PhosphorEngine::TilingStateKey& key,
+                                      PhosphorEngine::PerScreenStates<PhosphorTiles::TilingState>::Arrival arrival);
+    /// Write the float of the user in the context @p key into the placement record of the window.
+    void recordUserFloat(const QString& windowId, const PhosphorEngine::TilingStateKey& key);
     /// Forget the floats of takeUserFloat() on the desktops that the window left.
     void forgetUserFloatsOutside(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
     /// The windows that the user floats in the context @p key.
     QStringList userFloatsIn(const PhosphorEngine::TilingStateKey& key) const;
+    /// userFloatIn() of each window of the context @p key.
+    QHash<QString, std::optional<bool>> userFloatsOfContext(const PhosphorEngine::TilingStateKey& key) const;
     /// Whether the window has a place on several desktops, in this engine or by its report in the registry.
     bool isOnSeveralDesktops(const QString& windowId) const;
     /// Whether the window floats in a context other than @p key.

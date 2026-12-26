@@ -708,7 +708,7 @@ void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
         return other == key;
     };
     QStringList released;
-    const QStringList userFloats = userFloatsIn(key);
+    const auto userFloats = userFloatsOfContext(key);
     m_states.removeStatesIf(
         [&isReleased](const TilingStateKey& other, PhosphorTiles::TilingState*) {
             return isReleased(other);
@@ -725,8 +725,8 @@ void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
     m_states.removeWindowsIf([&isReleased](const QString&, const TilingStateKey& other) {
         return isReleased(other);
     });
-    for (const QString& windowId : userFloats) {
-        m_states.keepUserFloat(windowId, key);
+    for (auto it = userFloats.constBegin(); it != userFloats.constEnd(); ++it) {
+        m_states.keepUserFloat(it.key(), key, it.value());
     }
     m_dirtyBackgroundContexts.remove(key);
     m_userTunedSplitRatio.remove(key);

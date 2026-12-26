@@ -8,9 +8,11 @@
 
 #include <QLatin1Char>
 #include <QLoggingCategory>
+#include <QSet>
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace PhosphorEngine {
@@ -72,6 +74,15 @@ bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QStr
     return false;
 }
 
+/// The floats of each desktop are those of one window. A new window that takes
+/// the record @p p of a closed one has been on none of the desktops.
+void dropUserFloatsOfAnother(WindowPlacement& p, const QString& windowId)
+{
+    if (!sameWindowInstance(p.windowId, windowId)) {
+        p.forgetUserFloats();
+    }
+}
+
 /// Move @p p's per-desktop zones and its record-level desktop through @p remap.
 /// True when anything moved. The zones of a removed desktop go with it. The
 /// record-level desktop of a removed desktop takes its successor, where KWin
@@ -81,6 +92,15 @@ bool remapPlacementDesktops(WindowPlacement& p, const DesktopRemap& remap)
 {
     bool touched = false;
     for (auto slot = p.engines.begin(); slot != p.engines.end(); ++slot) {
+        QHash<DesktopContext, DesktopPlace> floats;
+        for (auto f = slot->placeByContext.constBegin(); f != slot->placeByContext.constEnd(); ++f) {
+            const int to = remap.map(f.key().desktop);
+            touched = touched || to != f.key().desktop;
+            if (to >= 1) {
+                floats.insert({to, f.key().activity}, f.value());
+            }
+        }
+        slot->placeByContext = std::move(floats);
         QHash<int, QStringList>& byDesktop = slot->zonesByDesktop;
         if (byDesktop.isEmpty()) {
             continue;
@@ -547,6 +567,10 @@ bool WindowPlacementStore::record(WindowPlacement incoming)
                             break;
                         }
                     }
+                    if ((e->hasAllUserFloats || !e->placeByContext.isEmpty())
+                        && e->placeByContext != storedSlot->placeByContext) {
+                        identical = false;
+                    }
                     if (!identical) {
                         break;
                     }
@@ -572,7 +596,7 @@ bool WindowPlacementStore::record(WindowPlacement incoming)
         merged.windowId = incoming.windowId;
         if (!incoming.engines.isEmpty()) {
             if (!incoming.screenId.isEmpty()) {
-                merged.screenId = incoming.screenId;
+                merged.moveToScreen(incoming.screenId);
             }
             merged.virtualDesktop = incoming.virtualDesktop;
             merged.activity = incoming.activity;
@@ -585,6 +609,10 @@ bool WindowPlacementStore::record(WindowPlacement incoming)
                     if (!slot.zonesByDesktop.contains(d.key())) {
                         slot.zonesByDesktop.insert(d.key(), d.value());
                     }
+                }
+                // An engine tells of all desktops at once. Another writer tells nothing.
+                if (slot.placeByContext.isEmpty() && !slot.hasAllUserFloats) {
+                    slot.placeByContext = storedSlot->placeByContext;
                 }
             }
             merged.engines.insert(e.key(), slot);
@@ -799,6 +827,8 @@ bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const
             for (auto eit = other.engines.constBegin(); eit != other.engines.constEnd(); ++eit) {
                 if (!keep.engines.contains(eit.key())) {
                     keep.engines.insert(eit.key(), eit.value());
+                    // The floats of each desktop were those of the other window.
+                    keep.engines[eit.key()].placeByContext.clear();
                 }
             }
             refreshDerivedFlags(keepDense);
@@ -844,6 +874,7 @@ std::optional<WindowPlacement> WindowPlacementStore::take(const QString& windowI
                 const uint32_t slot = slots[pos];
                 const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
                 WindowPlacement p = std::move(m_records[dense]);
+                dropUserFloatsOfAnother(p, windowId);
                 slots.erase(slots.begin() + static_cast<std::ptrdiff_t>(pos));
                 removeSlot(slot, /*removeFromAppBucket=*/false);
                 if (m_appBucketSlots[bucketIdx].empty()) {
@@ -961,6 +992,7 @@ std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString
         qCDebug(lcPlacementStore) << "takeForReopen:" << engineId << "consumed" << rec->windowId << "for" << windowId
                                   << "slot state" << rec->slotFor(engineId).state << "order"
                                   << rec->slotFor(engineId).order << "screen" << rec->screenId;
+        dropUserFloatsOfAnother(*rec, windowId);
         rec->windowId = windowId;
         record(*rec);
     } else {
@@ -1063,7 +1095,54 @@ WindowPlacementStore::peekForReclaim(const QString& windowId, const QString& app
     return std::nullopt;
 }
 
-bool WindowPlacementStore::releaseEngineSlot(const QString& windowId, const QString& engineId)
+namespace {
+/// Makes the entry of @p desktop in zonesByDesktop agree with the places: it goes when no activity has a zone there,
+/// and it names the zone of one that has. The answer is whether it changed.
+bool refreshZonesOfDesktop(EngineSlot& slot, int desktop)
+{
+    const auto entry = slot.zonesByDesktop.find(desktop);
+    if (entry == slot.zonesByDesktop.end()) {
+        return false;
+    }
+    std::optional<QString> activity;
+    for (auto it = slot.placeByContext.cbegin(); it != slot.placeByContext.cend(); ++it) {
+        if (it.key().desktop == desktop && !it->isFloat && !it->zoneIds.isEmpty()
+            && (!activity || it.key().activity < *activity)) {
+            activity = it.key().activity;
+        }
+    }
+    if (!activity) {
+        slot.zonesByDesktop.erase(entry);
+        return true;
+    }
+    const QStringList zones = slot.placeByContext.value({desktop, *activity}).zoneIds;
+    if (*entry == zones) {
+        return false;
+    }
+    *entry = zones;
+    return true;
+}
+
+/// Drops the places that match @p pred, and what zonesByDesktop says of them.
+template<typename Pred>
+bool dropPlaces(EngineSlot& slot, const Pred& pred)
+{
+    QSet<int> desktops;
+    slot.placeByContext.removeIf([&](const auto& entry) {
+        if (!pred(entry)) {
+            return false;
+        }
+        desktops.insert(entry.key().desktop);
+        return true;
+    });
+    for (const int desktop : std::as_const(desktops)) {
+        refreshZonesOfDesktop(slot, desktop);
+    }
+    return !desktops.isEmpty();
+}
+} // namespace
+
+bool WindowPlacementStore::releaseSlot(const QString& windowId, const QString& engineId, bool keepsPlaces)
 {
     if (windowId.isEmpty()) {
         return false;
@@ -1079,7 +1158,13 @@ bool WindowPlacementStore::releaseEngineSlot(const QString& windowId, const QStr
         }
         slotIt->state = QString(WindowPlacement::stateReleased());
         slotIt->zoneIds.clear();
-        slotIt->zonesByDesktop.clear();
+        if (!keepsPlaces) {
+            slotIt->zonesByDesktop.clear();
+            // That the window did not float there stays known.
+            for (DesktopPlace& place : slotIt->placeByContext) {
+                place.zoneIds.clear();
+            }
+        }
         slotIt->order = -1;
         slotIt->userFloat = false;
         m_flags[dense] |= FlagTouchedThisSession;
@@ -1089,7 +1174,18 @@ bool WindowPlacementStore::releaseEngineSlot(const QString& windowId, const QStr
     return changed;
 }
 
-bool WindowPlacementStore::forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop)
+bool WindowPlacementStore::releaseEngineSlot(const QString& windowId, const QString& engineId)
+{
+    return releaseSlot(windowId, engineId, false);
+}
+
+bool WindowPlacementStore::releaseSlotKeepingPlaces(const QString& windowId, const QString& engineId)
+{
+    return releaseSlot(windowId, engineId, true);
+}
+
+bool WindowPlacementStore::forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop,
+                                              const std::optional<QString>& activity)
 {
     if (desktop < 1 || windowId.isEmpty()) {
         return false;
@@ -1100,13 +1196,78 @@ bool WindowPlacementStore::forgetDesktopZones(const QString& windowId, const QSt
         const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
         WindowPlacement& p = m_records[dense];
         const auto slotIt = p.engines.find(engineId);
-        if (slotIt == p.engines.end() || slotIt->zonesByDesktop.remove(desktop) == 0) {
+        if (slotIt == p.engines.end()) {
+            continue;
+        }
+        // Without the zone, nothing says that the window does not float there.
+        const bool placesLost = dropPlaces(*slotIt, [desktop, &activity](const auto& entry) {
+            return entry.key().desktop == desktop
+                && (!activity || entry.key().activity.isEmpty() || entry.key().activity == *activity)
+                && !entry.value().isFloat;
+        });
+        if (!refreshZonesOfDesktop(*slotIt, desktop) && !placesLost) {
             continue;
         }
         p.sequence = ++m_sequence;
         m_sequences[dense] = p.sequence;
         refreshDerivedFlags(dense);
         changed = true;
+    }
+    return changed;
+}
+
+bool WindowPlacementStore::forgetUserFloats(const QString& windowId, const QString& engineId,
+                                            const std::function<bool(const DesktopContext&)>& pred)
+{
+    if (windowId.isEmpty()) {
+        return false;
+    }
+    bool changed = false;
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        WindowPlacement& p = m_records[dense];
+        const auto slotIt = p.engines.find(engineId);
+        if (slotIt == p.engines.end() || !dropPlaces(*slotIt, [&pred](const auto& entry) {
+                return pred(entry.key());
+            })) {
+            continue;
+        }
+        p.sequence = ++m_sequence;
+        m_sequences[dense] = p.sequence;
+        refreshDerivedFlags(dense);
+        changed = true;
+    }
+    return changed;
+}
+
+int WindowPlacementStore::forgetUserFloatsOfOtherActivities(const QStringList& activities)
+{
+    int changed = 0;
+    for (std::size_t dense = 0; dense < m_records.size(); ++dense) {
+        bool removed = false;
+        for (EngineSlot& slot : m_records[dense].engines) {
+            const auto isGone = [&activities](const DesktopContext& context) {
+                return !context.activity.isEmpty() && !activities.contains(context.activity);
+            };
+            if (!isLiveInstance(m_windowIds[dense])
+                && std::all_of(slot.placeByContext.keyBegin(), slot.placeByContext.keyEnd(), isGone)) {
+                // The window is closed. The zones by desktop stay for the app's
+                // next window, as they do in a record of an older program.
+                removed |= !slot.placeByContext.isEmpty();
+                slot.placeByContext.clear();
+            } else {
+                removed |= dropPlaces(slot, [&isGone](const auto& entry) {
+                    return isGone(entry.key());
+                });
+            }
+        }
+        if (removed) {
+            m_records[dense].sequence = ++m_sequence;
+            m_sequences[dense] = m_records[dense].sequence;
+            refreshDerivedFlags(dense);
+            ++changed;
+        }
     }
     return changed;
 }
@@ -1122,6 +1283,9 @@ int WindowPlacementStore::renumberDesktopZones(int removedDesktop)
         for (const EngineSlot& slot : p.engines) {
             for (auto d = slot.zonesByDesktop.constBegin(); d != slot.zonesByDesktop.constEnd(); ++d) {
                 highest = std::max(highest, d.key());
+            }
+            for (auto f = slot.placeByContext.constBegin(); f != slot.placeByContext.constEnd(); ++f) {
+                highest = std::max(highest, f.key().desktop);
             }
         }
     }

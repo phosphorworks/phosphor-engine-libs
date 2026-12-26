@@ -99,6 +99,93 @@ bool PlacementEngineBase::placedByPreviousLineage(const WindowPlacementStore& st
     return own && !own->engines.isEmpty();
 }
 
+bool PlacementEngineBase::recordsEngineFloat(const WindowPlacementStore& store, const QString& windowId,
+                                             const QString& engineId, const PlacementStateKey& key)
+{
+    const auto own = store.peekExact(windowId);
+    if (!own || PlacementStateKey{own->screenId, own->virtualDesktop, own->activity} != key) {
+        return false;
+    }
+    const EngineSlot slot = own->slotFor(engineId);
+    return slot.engineDecided && slot.state == WindowPlacement::stateFloating();
+}
+
+QHash<PlacementStateKey, bool> PlacementEngineBase::recordedUserFloats(const WindowPlacementStore& store,
+                                                                       const QString& windowId, const QString& engineId,
+                                                                       const QString& activityNow)
+{
+    QHash<PlacementStateKey, bool> result;
+    const auto own = store.peekExact(windowId);
+    if (!own) {
+        return result;
+    }
+    const QHash<DesktopContext, DesktopPlace> floats = own->slotFor(engineId).placeByContext;
+    for (auto it = floats.constBegin(); it != floats.constEnd(); ++it) {
+        const DesktopContext& context = it.key();
+        const bool isOfLast = activityNow.isEmpty() && context.activity == own->activity;
+        if (isOfLast || !result.contains({own->screenId, context.desktop, context.activity})) {
+            result.insert({own->screenId, context.desktop, isOfLast ? QString() : context.activity},
+                          it.value().isFloat);
+        }
+    }
+    return result;
+}
+
+bool PlacementEngineBase::hadPlaceOfAnotherEngine(const WindowPlacementStore& store, const QString& windowId,
+                                                  const QString& engineId, const PlacementStateKey& key)
+{
+    const auto own = store.peekExact(windowId);
+    if (!own || own->screenId != key.screenId) {
+        return false;
+    }
+    const QHash<DesktopContext, DesktopPlace> told = own->slotFor(engineId).placeByContext;
+    for (auto it = own->engines.constBegin(); it != own->engines.constEnd(); ++it) {
+        if (it.key() == engineId) {
+            continue;
+        }
+        for (auto place = it->placeByContext.constBegin(); place != it->placeByContext.constEnd(); ++place) {
+            if (!place->isFloat && !told.contains(place.key())) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void PlacementEngineBase::forgetRecordedUserFloats(IWindowTrackingService* tracker, const QString& windowId,
+                                                   const QString& engineId,
+                                                   const std::function<bool(const PlacementStateKey&)>& pred)
+{
+    const auto stored = tracker ? tracker->placementStore().peekExact(windowId) : std::nullopt;
+    if (!stored) {
+        return;
+    }
+    for (auto it = stored->engines.constBegin(); it != stored->engines.constEnd(); ++it) {
+        if ((engineId.isEmpty() || it.key() == engineId) && !it->placeByContext.isEmpty()) {
+            tracker->forgetUserFloats(windowId, it.key(), [&](const DesktopContext& context) {
+                return pred({stored->screenId, context.desktop, context.activity});
+            });
+        }
+    }
+}
+
+void PlacementEngineBase::releaseLeftRecord(IWindowTrackingService* tracker, const QString& windowId,
+                                            const QString& keepEngineId)
+{
+    const auto stored = tracker ? tracker->placementStore().peekExact(windowId) : std::nullopt;
+    if (!stored) {
+        return;
+    }
+    forgetRecordedUserFloats(tracker, windowId, QString(), [](const PlacementStateKey&) {
+        return true;
+    });
+    for (auto it = stored->engines.constBegin(); it != stored->engines.constEnd(); ++it) {
+        if (keepEngineId.isEmpty() || it.key() != keepEngineId) {
+            tracker->releaseEngineSlot(windowId, it.key());
+        }
+    }
+}
+
 void PlacementEngineBase::restoreFreeSizeWhereItStands(IWindowTrackingService* tracker, const QString& windowId,
                                                        const QString& screenId, RestoreReason reason, bool placedBefore,
                                                        const QList<QSize>& managedSizes)

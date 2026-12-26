@@ -65,7 +65,12 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     }
     // The user floated the window here before the desktop had another mode.
     const PhosphorEngine::PlacementStateKey currentKey = currentKeyForScreen(screenId);
-    const bool floatsAgain = !adoption && takeUserFloat(windowId, currentKey);
+    // On a desktop that is new to the window, its other desktops tell.
+    using Arrival = decltype(m_states)::Arrival;
+    const std::optional<bool> userFloat = adoption
+        ? std::nullopt
+        : takeUserFloat(windowId, currentKey, migration ? Arrival::Migration : Arrival::NewPlace);
+    const bool floatsAgain = userFloat.value_or(false);
     if (grant && *grant != Seat::Tile) {
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, /*migration=*/true, /*oversized=*/false,
                           placedBefore, nullptr, *grant == Seat::EngineFloat && !floatsAgain);
@@ -123,7 +128,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
         return own && own->slotFor(engineId()).state == PhosphorEngine::WindowPlacement::stateFloating();
     }();
     if (!adoption && m_windowTracker && PhosphorEngine::hasStableAppIdFor(appId, windowId)
-        && (!ownFloatOnly || ownRecordFloats) && (floatsAgain || !floatsOnOtherContext(windowId, currentKey))) {
+        && (!ownFloatOnly || ownRecordFloats) && userFloat.value_or(!floatsOnOtherContext(windowId, currentKey))) {
         // The record of a window that floats on another desktop can be the one
         // of that float.
         // Another window's float floats this one only when the user made it.

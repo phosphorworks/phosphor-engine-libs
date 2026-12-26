@@ -113,10 +113,17 @@ void SnapEngine::pruneStatesForDesktop(int removedDesktop)
     }
     // A window still open there leaves its snap memory like any other leave:
     // the record slot is released, and one that held a zone is told it is
-    // unsnapped (F122).
+    // unsnapped (F122). The places that only the record knows since a restart
+    // stay, but not that of the removed desktop: a shrunk count remaps no
+    // record.
     for (const ContextLeaver& leaver : leavers) {
         if (m_windowTracker) {
-            m_windowTracker->releaseEngineSlot(leaver.windowId, engineId());
+            m_windowTracker->forgetDesktopZones(leaver.windowId, engineId(), removedDesktop);
+            m_windowTracker->forgetUserFloats(leaver.windowId, engineId(),
+                                              [removedDesktop](const PhosphorEngine::DesktopContext& context) {
+                                                  return context.desktop == removedDesktop;
+                                              });
+            m_windowTracker->releaseSlotKeepingPlaces(leaver.windowId, engineId());
         }
         if (leaver.zoned) {
             Q_EMIT windowSnapStateChanged(leaver.windowId,
@@ -182,10 +189,15 @@ void SnapEngine::pruneStatesForActivities(const QStringList& validActivities)
     }
     // A window still open there leaves its snap memory like any other leave:
     // the record slot is released, and one that held a zone is told it is
-    // unsnapped (F122).
+    // unsnapped (F122). The places that only the record knows since a restart
+    // stay, but not those of a removed activity.
     for (const ContextLeaver& leaver : leavers) {
         if (m_windowTracker) {
-            m_windowTracker->releaseEngineSlot(leaver.windowId, engineId());
+            m_windowTracker->forgetUserFloats(
+                leaver.windowId, engineId(), [&valid](const PhosphorEngine::DesktopContext& context) {
+                    return !context.activity.isEmpty() && !valid.contains(context.activity);
+                });
+            m_windowTracker->releaseSlotKeepingPlaces(leaver.windowId, engineId());
         }
         if (leaver.zoned) {
             Q_EMIT windowSnapStateChanged(leaver.windowId,
@@ -303,7 +315,7 @@ bool SnapEngine::releaseMembership(const QString& windowId, const PhosphorEngine
     }
     m_states.removeMembership(canonical, key);
     if (m_windowTracker && key.desktop >= 1) {
-        m_windowTracker->forgetDesktopZones(canonical, engineId(), key.desktop);
+        m_windowTracker->forgetDesktopZones(canonical, engineId(), key.desktop, key.activity);
     }
     return lastUsedCleared;
 }

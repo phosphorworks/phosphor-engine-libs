@@ -150,9 +150,7 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
                 && PhosphorIdentity::VirtualScreenId::samePhysical(own->screenId, frameScreen)) {
                 continue;
             }
-            for (auto slot = own->engines.constBegin(); slot != own->engines.constEnd(); ++slot) {
-                m_service->releaseEngineSlot(it.key(), slot.key());
-            }
+            PhosphorEngine::PlacementEngineBase::releaseLeftRecord(m_service, it.key());
             qCInfo(lcDbusWindow) << "pruneStaleWindows:" << it.key() << "left its recorded screen" << own->screenId
                                  << "for" << frameScreen << "while no daemon ran — its slots are released";
         }

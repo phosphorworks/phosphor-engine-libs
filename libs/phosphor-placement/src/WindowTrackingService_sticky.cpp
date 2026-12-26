@@ -18,6 +18,7 @@
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
+#include <PhosphorZones/LayoutRegistry.h>
 #include "placementlogging.h"
 
 namespace PhosphorPlacement {
@@ -48,9 +49,7 @@ void WindowTrackingService::unsnapForFloat(const QString& windowId)
 
     // SnapState::unsnapForFloat saves pre-float state (windowId-keyed) and unassigns.
     auto unassignResult = snapState->unsnapForFloat(windowId);
-    if (floatedDesktop >= 1) {
-        forgetDesktopZones(windowId, PhosphorEngine::WindowPlacement::snapEngineId(), floatedDesktop);
-    }
+    forgetZonesOf(windowId, snapState, floatedDesktop);
 
     qCInfo(lcPlacement) << "Saved pre-float zones for" << windowId << "->" << zoneIds << "screen:" << screenId;
 
@@ -103,7 +102,20 @@ bool WindowTrackingService::isWindowSticky(const QString& rawWindowId) const
     return false;
 }
 
-void WindowTrackingService::forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop)
+void WindowTrackingService::forgetZonesOf(const QString& windowId, const PhosphorSnapEngine::SnapState* store,
+                                          int desktop)
+{
+    const std::optional<PhosphorEngine::PlacementStateKey> key =
+        m_snapResolver.keyFor ? m_snapResolver.keyFor(store) : std::nullopt;
+    if (key && key->desktop >= 1) {
+        forgetDesktopZones(windowId, PhosphorEngine::WindowPlacement::snapEngineId(), key->desktop, key->activity);
+    } else {
+        forgetDesktopZones(windowId, PhosphorEngine::WindowPlacement::snapEngineId(), desktop);
+    }
+}
+
+void WindowTrackingService::forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop,
+                                               const std::optional<QString>& activity)
 {
     if (windowId.isEmpty() || engineId.isEmpty() || desktop < 1) {
         return;
@@ -114,7 +126,23 @@ void WindowTrackingService::forgetDesktopZones(const QString& windowId, const QS
     // in-memory record dropped the desktop, nothing marked the placements
     // dirty, and the next restart resurrected the window onto a desktop it
     // had left.
-    if (m_placementStore.forgetDesktopZones(windowId, engineId, desktop)) {
+    if (m_placementStore.forgetDesktopZones(windowId, engineId, desktop, activity)) {
+        markDirty(DirtyWindowPlacements);
+    }
+}
+
+void WindowTrackingService::forgetUserFloats(const QString& windowId, const QString& engineId,
+                                             const std::function<bool(const PhosphorEngine::DesktopContext&)>& pred)
+{
+    // The store marks nothing dirty, as forgetDesktopZones says.
+    if (m_placementStore.forgetUserFloats(windowId, engineId, pred)) {
+        markDirty(DirtyWindowPlacements);
+    }
+}
+
+void WindowTrackingService::forgetUserFloatsOfOtherActivities(const QStringList& activities)
+{
+    if (m_placementStore.forgetUserFloatsOfOtherActivities(activities) > 0) {
         markDirty(DirtyWindowPlacements);
     }
 }
@@ -205,7 +233,7 @@ QStringList WindowTrackingService::recordedSnapZones(const QString& windowId) co
                 const PhosphorEngine::EngineSlot ownSlot =
                     own ? own->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()) : PhosphorEngine::EngineSlot{};
                 return ownSlot.state == PhosphorEngine::WindowPlacement::stateSnapped()
-                    ? ownSlot.zonesByDesktop.value(shown)
+                    ? ownSlot.zonesIn({shown, m_layoutManager ? m_layoutManager->currentActivity() : QString()})
                     : QStringList{};
             }
         }
@@ -234,28 +262,32 @@ QStringList WindowTrackingService::recordedSnapZones(const QString& windowId) co
     // save.
     if (const auto own = m_placementStore.peekExact(windowId)) {
         const PhosphorEngine::EngineSlot ownSlot = own->slotFor(PhosphorEngine::WindowPlacement::snapEngineId());
-        return ownSlot.state == PhosphorEngine::WindowPlacement::stateSnapped()
-            ? snapZonesOnDesktopInView(ownSlot, own->screenId)
-            : QStringList{};
+        return ownSlot.state == PhosphorEngine::WindowPlacement::stateSnapped() ? snapZonesOnDesktopInView(*own)
+                                                                                : QStringList{};
     }
     return {};
 }
 
-QStringList WindowTrackingService::snapZonesOnDesktopInView(const PhosphorEngine::EngineSlot& slot,
-                                                            const QString& screenId) const
+QStringList WindowTrackingService::snapZonesOnDesktopInView(const PhosphorEngine::WindowPlacement& record) const
 {
+    const PhosphorEngine::EngineSlot slot = record.slotFor(PhosphorEngine::WindowPlacement::snapEngineId());
+    const QString& screenId = record.screenId;
     // A multi-desktop record names a zone per desktop; its flat zoneIds are
     // whichever desktop was in view at the last capture. The consumers that
     // put a window back on a zone (the buffer resnap, the order resnap on a
     // return to snapping) act on the desktop the screen shows, so that is
     // the desktop whose zone answers; a desktop the map does not name is one
-    // the window was unsnapped on.
-    if (slot.zonesByDesktop.isEmpty()) {
+    // the window was unsnapped on. The same holds for its places.
+    if (slot.zonesByDesktop.isEmpty() && slot.placeByContext.isEmpty()) {
         return slot.zoneIds;
     }
     const int desktop =
         m_virtualDesktopManager && !screenId.isEmpty() ? m_virtualDesktopManager->currentDesktopForScreen(screenId) : 0;
-    return desktop > 0 ? slot.zonesByDesktop.value(desktop) : slot.zoneIds;
+    QString activity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
+    if (activity.isEmpty()) {
+        activity = record.activity;
+    }
+    return desktop > 0 ? slot.zonesIn({desktop, activity}) : slot.zoneIds;
 }
 
 void WindowTrackingService::forEachZoneAssignedWindow(

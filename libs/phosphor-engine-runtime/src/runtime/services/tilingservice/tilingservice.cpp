@@ -443,9 +443,7 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
         if (const auto own = svc->placementStore().peekExact(entry.windowId); own
             && PhosphorEngine::ownRecordLeftScreen(*own, entry.screenId)
             && (!svc->screenManager() || svc->screenManager()->physicalScreenFor(own->screenId).isValid())) {
-            for (auto it = own->engines.constBegin(); it != own->engines.constEnd(); ++it) {
-                svc->releaseEngineSlot(entry.windowId, it.key());
-            }
+            PhosphorEngine::PlacementEngineBase::releaseLeftRecord(svc, entry.windowId);
             qCInfo(lcDbusTiling) << "dispatchWindowOpened:" << entry.windowId << "left its recorded screen"
                                  << own->screenId << "for" << entry.screenId << "— its slots are released";
         }

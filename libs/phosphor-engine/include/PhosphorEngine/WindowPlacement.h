@@ -13,10 +13,12 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLatin1String>
+#include <QList>
 #include <QRect>
 #include <QString>
 #include <QStringList>
 
+#include <optional>
 #include <utility>
 
 namespace PhosphorEngine {
@@ -27,6 +29,39 @@ namespace PhosphorEngine {
 /// This exists so a corrupt or foreign session.json cannot put an arbitrary
 /// integer into a placement record.
 inline constexpr int MAX_PLAUSIBLE_VIRTUAL_DESKTOP = 1024;
+
+/// A desktop in an activity. The screen is that of the record.
+struct DesktopContext
+{
+    int desktop = 1;
+    QString activity;
+
+    bool operator==(const DesktopContext& other) const = default;
+};
+
+inline size_t qHash(const DesktopContext& context, size_t seed = 0)
+{
+    return qHashMulti(seed, context.desktop, context.activity);
+}
+
+/// What a window has on one desktop. It floats there by the user's word, or it
+/// has a tile, a column or a zone.
+struct DesktopPlace
+{
+    bool isFloat = false;
+    /// Snapping only: the zones of the window, or the ones that it had before
+    /// the float. Empty when they are not valid any more.
+    QStringList zoneIds;
+
+    DesktopPlace() = default;
+    /// Implicit: the tiling engines tell only whether the window floats.
+    DesktopPlace(bool floats, const QStringList& zones = {})
+        : isFloat(floats)
+        , zoneIds(zones)
+    {
+    }
+    bool operator==(const DesktopPlace& other) const = default;
+};
 
 /// One engine's view of a window: which managed slot it occupies (or that it is
 /// floating / unmanaged) in THAT engine's mode. State is PER ENGINE — a window
@@ -82,6 +117,41 @@ struct EngineSlot
     /// it. A float that a close writes for a window outside its engine has no
     /// such mark, and needs a position to mean anything.
     bool userFloat = false;
+    /// What the window has on each desktop where the engine holds or held it.
+    /// Each engine keeps its own float for each desktop and activity.
+    /// `state` and `zoneIds` tell of one desktop only. A desktop without an
+    /// entry is one that the window has not been on in this mode. For snapping,
+    /// a window without a zone that the user did not float has no entry. The tiling engines read their own entries
+    /// back. An entry of another engine that is no float tells them that the window does
+    /// not float everywhere. The entries end when the window leaves the desktop
+    /// or the screen.
+    QHash<DesktopContext, DesktopPlace> placeByContext;
+    /// The writer gives all entries, also when there are none. Not saved, and
+    /// no part of the comparison.
+    bool hasAllUserFloats = false;
+
+    /// The place in @p context. A place that was saved while no activity was
+    /// known counts for each activity that has none of its own on the desktop.
+    std::optional<DesktopPlace> placeIn(const DesktopContext& context) const
+    {
+        auto it = placeByContext.constFind(context);
+        if (it == placeByContext.constEnd()) {
+            it = placeByContext.constFind({context.desktop, QString()});
+        }
+        return it == placeByContext.constEnd() ? std::nullopt : std::optional(*it);
+    }
+
+    /// The zones of the window in @p context, for a window on several desktops.
+    /// `zonesByDesktop` has no activity, so it tells only of a slot that has no
+    /// places: that of an older program.
+    QStringList zonesIn(const DesktopContext& context) const
+    {
+        if (placeByContext.isEmpty()) {
+            return zonesByDesktop.value(context.desktop);
+        }
+        const DesktopPlace place = placeIn(context).value_or(DesktopPlace{});
+        return place.isFloat ? QStringList{} : place.zoneIds;
+    }
 
     bool isUserFloat() const
     {
@@ -91,7 +161,8 @@ struct EngineSlot
     bool operator==(const EngineSlot& o) const
     {
         return state == o.state && zoneIds == o.zoneIds && order == o.order && zonesByDesktop == o.zonesByDesktop
-            && maximizedToEdges == o.maximizedToEdges && engineDecided == o.engineDecided && userFloat == o.userFloat;
+            && maximizedToEdges == o.maximizedToEdges && engineDecided == o.engineDecided && userFloat == o.userFloat
+            && placeByContext == o.placeByContext;
     }
     bool operator!=(const EngineSlot& o) const
     {
@@ -158,6 +229,51 @@ struct WindowPlacement
     EngineSlot slotFor(const QString& engineId) const
     {
         return engines.value(engineId);
+    }
+
+    /// The snapping slot for @p context. The state and `zoneIds` of the slot are
+    /// those of the desktop of the last capture, and an older record tells only
+    /// that. The state is empty where the window is free: it had no place there.
+    EngineSlot snapSlotIn(const DesktopContext& context) const
+    {
+        EngineSlot slot = slotFor(snapEngineId());
+        if (slot.placeByContext.isEmpty()) {
+            return slot;
+        }
+        const DesktopPlace place = slot.placeIn(context).value_or(DesktopPlace{});
+        slot.zoneIds = place.zoneIds;
+        slot.state = place.isFloat    ? QString(stateFloating())
+            : place.zoneIds.isEmpty() ? QString()
+                                      : QString(stateSnapped());
+        return slot;
+    }
+
+    /// Drops what the user floats on each desktop, in the slots of all engines.
+    void forgetUserFloats()
+    {
+        for (EngineSlot& slot : engines) {
+            slot.placeByContext.clear();
+        }
+    }
+
+    /// Puts the record on @p screen. The floats and zones of each desktop are
+    /// places on the screen that the window leaves, and do not go along.
+    void moveToScreen(const QString& screen)
+    {
+        if (screenId == screen) {
+            return;
+        }
+        screenId = screen;
+        forgetPlaces();
+    }
+
+    /// Drops the floats and zones of each desktop, in the slots of all engines.
+    void forgetPlaces()
+    {
+        forgetUserFloats();
+        for (EngineSlot& slot : engines) {
+            slot.zonesByDesktop.clear();
+        }
     }
 
     /// The shared free/float geometry for @p screenId, or an invalid rect if none
@@ -263,7 +379,10 @@ struct WindowPlacement
             if (s.state == stateSnapped() || s.state == stateTiled()) {
                 return true;
             }
-            if (!s.zoneIds.isEmpty() || !s.zonesByDesktop.isEmpty() || (s.order >= 0 && s.state != stateFloating())) {
+            if (!s.zoneIds.isEmpty() || !s.zonesByDesktop.isEmpty() || (s.order >= 0 && s.state != stateFloating())
+                || std::any_of(s.placeByContext.cbegin(), s.placeByContext.cend(), [](const DesktopPlace& place) {
+                       return !place.zoneIds.isEmpty();
+                   })) {
                 return true;
             }
         }
@@ -401,6 +520,27 @@ struct WindowPlacement
                     so[QLatin1String("zonesByDesktop")] = byDesktop;
                 }
             }
+            if (!s.placeByContext.isEmpty()) {
+                // A reader that does not know the key takes the record as one
+                // state for all desktops.
+                QList<DesktopContext> order = s.placeByContext.keys();
+                std::ranges::sort(order, {}, [](const DesktopContext& c) {
+                    return std::pair(c.desktop, c.activity);
+                });
+                QJsonArray contexts;
+                for (const DesktopContext& c : std::as_const(order)) {
+                    QJsonObject context{{QLatin1String("desktop"), c.desktop},
+                                        {QLatin1String("floats"), s.placeByContext.value(c).isFloat}};
+                    if (const QStringList zones = s.placeByContext.value(c).zoneIds; !zones.isEmpty()) {
+                        context[QLatin1String("zones")] = QJsonArray::fromStringList(zones);
+                    }
+                    if (!c.activity.isEmpty()) {
+                        context[QLatin1String("activity")] = c.activity;
+                    }
+                    contexts.append(context);
+                }
+                so[QLatin1String("placeByDesktop")] = contexts;
+            }
             eng[it.key()] = so;
         }
         if (!eng.isEmpty()) {
@@ -481,6 +621,21 @@ struct WindowPlacement
                 }
                 if (!zones.isEmpty()) {
                     s.zonesByDesktop.insert(desktop, zones);
+                }
+            }
+            for (const QJsonValue& v : so.value(QLatin1String("placeByDesktop")).toArray()) {
+                const QJsonObject context = v.toObject();
+                const int desktop = context.value(QLatin1String("desktop")).toInt();
+                // The same bounds as for the zones above.
+                if (desktop >= 1 && desktop <= MAX_PLAUSIBLE_VIRTUAL_DESKTOP) {
+                    QStringList zones;
+                    for (const QJsonValue& zone : context.value(QLatin1String("zones")).toArray()) {
+                        if (const QString id = zone.toString(); !id.isEmpty()) {
+                            zones.append(id);
+                        }
+                    }
+                    s.placeByContext.insert({desktop, context.value(QLatin1String("activity")).toString()},
+                                            {context.value(QLatin1String("floats")).toBool(), zones});
                 }
             }
             if (!s.isEmpty()) {

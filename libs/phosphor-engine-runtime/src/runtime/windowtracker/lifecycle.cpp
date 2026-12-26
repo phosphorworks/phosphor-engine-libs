@@ -167,7 +167,7 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
                                                                              authoritativeScreen);
         PhosphorPlacement::WindowTrackingService::downgradeMismatchedManagedSlots(*preserved, preserved->screenId,
                                                                                   authoritativeScreen);
-        preserved->screenId = authoritativeScreen;
+        preserved->moveToScreen(authoritativeScreen);
         // Registry-guarded like the minimize probe at the top of this function:
         // a registry-less service is a supported state (tests call
         // setWindowRegistry(nullptr) on a live adaptor), and this branch is

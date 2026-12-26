@@ -421,6 +421,62 @@ private Q_SLOTS:
         QVERIFY2(!released->hasRestorableContent(), "a released float keeps nothing to restore");
     }
 
+    // zonesByDesktop has no activity. It names a zone of a desktop only while an activity has one there.
+    void placeOfAnActivity_goesAlone()
+    {
+        const QString snap = QStringLiteral("snap");
+        const DesktopContext atHome{2, QStringLiteral("home")};
+        const DesktopContext atWork{2, QStringLiteral("work")};
+        const QStringList homeZone{QStringLiteral("z1")};
+        const QStringList workZone{QStringLiteral("z2")};
+        WindowPlacement record = makeSnapped(QStringLiteral("org.example.browser"), QStringLiteral("u1"),
+                                             QStringLiteral("DP-1"), QStringLiteral("z1"), 2);
+        record.engines[snap].zonesByDesktop = {{2, homeZone}};
+        record.engines[snap].placeByContext = {{atHome, {false, homeZone}}, {atWork, {false, workZone}}};
+        const auto slotOf = [&](const WindowPlacementStore& store) {
+            return store.peekExact(record.windowId)->slotFor(snap);
+        };
+
+        WindowPlacementStore store;
+        store.record(record);
+        QVERIFY(store.forgetDesktopZones(record.windowId, snap, 2, atHome.activity));
+        QCOMPARE(slotOf(store).placeByContext.keys(), QList{atWork});
+        QCOMPARE(slotOf(store).zonesByDesktop.value(2), workZone);
+        QCOMPARE(slotOf(store).zonesIn(atHome), QStringList{});
+        QCOMPARE(slotOf(store).zonesIn(atWork), workZone);
+        QVERIFY(store.forgetDesktopZones(record.windowId, snap, 2));
+        QVERIFY(slotOf(store).placeByContext.isEmpty());
+        QVERIFY(slotOf(store).zonesByDesktop.isEmpty());
+
+        // The same for a removed activity, and for a desktop that the window left.
+        WindowPlacementStore others;
+        others.record(record);
+        QCOMPARE(others.forgetUserFloatsOfOtherActivities({atWork.activity}), 1);
+        QCOMPARE(slotOf(others).zonesByDesktop.value(2), workZone);
+        // The last place of a closed window goes, and the zones by desktop stay for the app's next window. An open
+        // window loses them too.
+        WindowPlacementStore open;
+        open.setLiveInstanceProbe([](const QString&) {
+            return true;
+        });
+        open.record(record);
+        QCOMPARE(open.forgetUserFloatsOfOtherActivities({QStringLiteral("play")}), 1);
+        QVERIFY(slotOf(open).zonesByDesktop.isEmpty());
+        QCOMPARE(others.forgetUserFloatsOfOtherActivities({QStringLiteral("play")}), 1);
+        QVERIFY(slotOf(others).placeByContext.isEmpty());
+        QCOMPARE(slotOf(others).zonesByDesktop.value(2), workZone);
+        QVERIFY(others.record(record));
+        QVERIFY(others.forgetUserFloats(record.windowId, snap, [](const DesktopContext& context) {
+            return context.desktop == 2;
+        }));
+        QVERIFY(slotOf(others).zonesByDesktop.isEmpty());
+
+        // The zones of a screen stay behind when the record goes to another one.
+        record.moveToScreen(QStringLiteral("DP-2"));
+        QVERIFY(record.slotFor(snap).placeByContext.isEmpty());
+        QVERIFY(record.slotFor(snap).zonesByDesktop.isEmpty());
+    }
+
     void desktopRemapTransformRemoveIfAndSerializeRoundTrip()
     {
         WindowPlacementStore store;
@@ -523,6 +579,281 @@ private Q_SLOTS:
         QVERIFY(afterSingle.has_value());
         QCOMPARE(afterSingle->virtualDesktop, 2);
         QVERIFY(afterSingle->slotFor(QStringLiteral("snap")).zonesByDesktop.isEmpty());
+    }
+
+    /// The user floats a window on desktop 2. It has a tile on desktop 1, and on desktop 3 in an activity.
+    void userFloatsOfEachDesktop()
+    {
+        using PhosphorEngine::DesktopContext;
+        const QString engine = QString(WindowPlacement::autotileEngineId());
+        const QString activity = QStringLiteral("work");
+        const auto placement = [&engine](const QString& screenId, int desktop, bool floats) {
+            WindowPlacement p;
+            p.appId = QStringLiteral("org.example.editor");
+            p.windowId = QStringLiteral("org.example.editor|u1");
+            p.screenId = screenId;
+            p.virtualDesktop = desktop;
+            EngineSlot slot;
+            slot.state = QString(floats ? WindowPlacement::stateFloating() : WindowPlacement::stateTiled());
+            slot.userFloat = floats;
+            slot.placeByContext.insert({desktop, QString()}, floats);
+            p.engines.insert(engine, slot);
+            return p;
+        };
+        const QString screen = QStringLiteral("DP-1");
+        WindowPlacementStore store;
+        QVERIFY(store.record(placement(screen, 2, true)));
+        const QString id = placement(screen, 1, false).windowId;
+        const auto slotOf = [&engine, &id](const WindowPlacementStore& from) {
+            const auto record = from.peekExact(id);
+            return record ? record->slotFor(engine) : EngineSlot{};
+        };
+        const auto savedKeys = [&store, &engine]() {
+            const QJsonArray records = store.serialize({}).value(QStringLiteral("org.example.editor")).toArray();
+            return records.first()
+                .toObject()
+                .value(QStringLiteral("engines"))
+                .toObject()
+                .value(engine)
+                .toObject()
+                .keys();
+        };
+        const QString key = QStringLiteral("placeByDesktop");
+        QVERIFY(savedKeys().contains(key));
+
+        // An engine tells of all desktops at once. A writer that tells nothing leaves them.
+        WindowPlacement inActivity = placement(screen, 1, false);
+        inActivity.engines[engine].placeByContext.insert({3, activity}, false);
+        inActivity.engines[engine].placeByContext.insert({2, QString()}, true);
+        QVERIFY(store.record(inActivity));
+        const QHash<DesktopContext, DesktopPlace> all{{{1, QString()}, false},
+                                                      {{2, QString()}, true},
+                                                      {{3, activity}, false}};
+        QCOMPARE(slotOf(store).placeByContext, all);
+        QVERIFY(!store.record(inActivity));
+        WindowPlacement plain = placement(screen, 1, true);
+        plain.engines[engine].placeByContext.clear();
+        QVERIFY(store.record(plain));
+        QCOMPARE(slotOf(store).placeByContext, all);
+        QVERIFY(store.record(inActivity));
+        // An engine that gives the window to another one keeps them.
+        QVERIFY(store.releaseEngineSlot(id, engine));
+        QCOMPARE(slotOf(store).placeByContext, all);
+
+        WindowPlacementStore reloaded;
+        reloaded.deserialize(store.serialize({}));
+        QCOMPARE(slotOf(reloaded).placeByContext, all);
+
+        // Desktop 1 of 3 goes, and then the user ends the float.
+        QCOMPARE(reloaded.remapDesktopZones(DesktopRemap::removal(1, 3)), 1);
+        const QHash<DesktopContext, DesktopPlace> moved{{{1, QString()}, true}, {{2, activity}, false}};
+        QCOMPARE(slotOf(reloaded).placeByContext, moved);
+        QVERIFY(reloaded.record(placement(screen, 1, false)));
+        QVERIFY(!slotOf(reloaded).placeByContext.value({1, QString()}, true).isFloat);
+
+        // The window leaves a desktop, and then the screen.
+        const auto isDesktop3 = [](const DesktopContext& context) {
+            return context.desktop == 3;
+        };
+        QVERIFY(store.forgetUserFloats(id, engine, isDesktop3));
+        QVERIFY(!store.forgetUserFloats(id, engine, isDesktop3));
+        QVERIFY(store.record(placement(QStringLiteral("DP-2"), 1, false)));
+        QCOMPARE(slotOf(store).placeByContext, (QHash<DesktopContext, DesktopPlace>{{{1, QString()}, false}}));
+
+        // Nothing else changes when an engine says that no desktop has an entry any more.
+        WindowPlacement ended = placement(QStringLiteral("DP-2"), 1, false);
+        ended.engines[engine].placeByContext.clear();
+        QVERIFY(!store.record(ended));
+        ended.engines[engine].hasAllUserFloats = true;
+        QVERIFY(store.record(ended));
+        QVERIFY(slotOf(store).placeByContext.isEmpty());
+    }
+
+    /// The entries alone tell of the desktops. The record names one desktop, and another engine can have written it, so
+    /// the state of a slot does not say for which desktop it is.
+    void userFloatsAreSavedWithEachState()
+    {
+        const QString engine = QString(WindowPlacement::autotileEngineId());
+        for (const bool floats : {false, true}) {
+            for (const bool isEngineFloat : {false, true}) {
+                for (const bool entry : {false, true}) {
+                    WindowPlacement p;
+                    p.appId = QStringLiteral("org.example.editor");
+                    p.windowId = QStringLiteral("org.example.editor|u1");
+                    p.screenId = QStringLiteral("DP-1");
+                    p.virtualDesktop = 2;
+                    EngineSlot slot;
+                    slot.state = QString(floats ? WindowPlacement::stateFloating() : WindowPlacement::stateTiled());
+                    slot.engineDecided = floats && isEngineFloat;
+                    slot.userFloat = floats && !isEngineFloat;
+                    slot.placeByContext = {{{1, QString()}, entry}};
+                    p.engines.insert(engine, slot);
+                    const WindowPlacement read = WindowPlacement::fromJson(p.appId, p.toJson());
+                    QCOMPARE(read.slotFor(engine).placeByContext, slot.placeByContext);
+                    p.engines[engine].placeByContext.clear();
+                    const QJsonObject slots = p.toJson().value(QStringLiteral("engines")).toObject();
+                    QVERIFY(!slots.value(engine).toObject().contains(QStringLiteral("placeByDesktop")));
+                }
+            }
+        }
+    }
+
+    /// The reader of v0.3 asks for these keys by name, with these types, and for no others. Apart
+    /// from the new key, a file with the entries is the same as one without them.
+    void userFloatsLeaveTheFileReadableForV03()
+    {
+        const auto readAsV03 = [](const QJsonObject& json) {
+            const auto keys = [](const QJsonObject& from, const QStringList& names) {
+                QJsonObject read;
+                for (const QString& name : names) {
+                    if (from.contains(name)) {
+                        read.insert(name, from.value(name));
+                    }
+                }
+                return read;
+            };
+            QJsonObject read = keys(json,
+                                    {QStringLiteral("windowId"), QStringLiteral("screen"), QStringLiteral("desktop"),
+                                     QStringLiteral("activity"), QStringLiteral("freeGeo"), QStringLiteral("seq")});
+            QJsonObject engines;
+            const QJsonObject saved = json.value(QStringLiteral("engines")).toObject();
+            for (auto it = saved.constBegin(); it != saved.constEnd(); ++it) {
+                engines.insert(it.key(),
+                               keys(it->toObject(),
+                                    {QStringLiteral("state"), QStringLiteral("zoneIds"), QStringLiteral("order"),
+                                     QStringLiteral("maximizedToEdges"), QStringLiteral("engineDecided"),
+                                     QStringLiteral("zonesByDesktop")}));
+            }
+            read.insert(QStringLiteral("engines"), engines);
+            return read;
+        };
+        WindowPlacement p;
+        p.appId = QStringLiteral("org.example.editor");
+        p.windowId = QStringLiteral("org.example.editor|u1");
+        p.screenId = QStringLiteral("DP-1");
+        p.virtualDesktop = 2;
+        p.freeGeometryByScreen.insert(p.screenId, QRect(10, 20, 800, 600));
+        EngineSlot snapped;
+        snapped.state = QString(WindowPlacement::stateSnapped());
+        snapped.zoneIds = {QStringLiteral("z2")};
+        snapped.zonesByDesktop = {{1, {QStringLiteral("z1")}}, {2, {QStringLiteral("z2")}}};
+        EngineSlot tiled;
+        tiled.state = QString(WindowPlacement::stateFloating());
+        tiled.order = 3;
+        p.engines = {{QString(WindowPlacement::snapEngineId()), snapped},
+                     {QString(WindowPlacement::autotileEngineId()), tiled}};
+        const QJsonObject before = p.toJson();
+        for (EngineSlot& slot : p.engines) {
+            slot.placeByContext = {{{1, QString()}, true}, {{2, QStringLiteral("work")}, false}};
+        }
+        const QJsonObject after = p.toJson();
+        QVERIFY(after != before);
+        QCOMPARE(readAsV03(after), before);
+
+        // A file that v0.3 wrote again has lost the entries, and loads as one state for all desktops.
+        const WindowPlacement again = WindowPlacement::fromJson(p.appId, readAsV03(after));
+        QCOMPARE(again.slotFor(QString(WindowPlacement::autotileEngineId())).state,
+                 QString(WindowPlacement::stateFloating()));
+        QCOMPARE(again.slotFor(QString(WindowPlacement::snapEngineId())).zonesByDesktop, snapped.zonesByDesktop);
+        QVERIFY(again.slotFor(QString(WindowPlacement::autotileEngineId())).placeByContext.isEmpty());
+    }
+
+    /// A new window that takes the record of a closed one was on none of its desktops.
+    void userFloatsStayWithTheirWindow()
+    {
+        const QString engine = QString(WindowPlacement::autotileEngineId());
+        const QString app = QStringLiteral("org.example.editor");
+        const QString closed = app + QStringLiteral("|u1");
+        const QString opened = app + QStringLiteral("|u2");
+        const auto fill = [&](WindowPlacementStore& store) {
+            WindowPlacement p;
+            p.appId = app;
+            p.windowId = closed;
+            p.screenId = QStringLiteral("DP-1");
+            p.virtualDesktop = 2;
+            EngineSlot slot;
+            slot.state = QString(WindowPlacement::stateFloating());
+            slot.userFloat = true;
+            slot.placeByContext = {{{1, QString()}, false}, {{2, QString()}, true}};
+            p.engines.insert(engine, slot);
+            return store.record(p);
+        };
+        for (const bool reopens : {false, true}) {
+            for (const QString& window : {closed, opened}) {
+                WindowPlacementStore store;
+                QVERIFY(fill(store));
+                const auto taken = reopens ? store.takeForReopen(engine, window, app, QStringLiteral("DP-1"))
+                                           : store.take(window, app);
+                QVERIFY(taken);
+                QCOMPARE(taken->slotFor(engine).placeByContext.isEmpty(), window == opened);
+            }
+        }
+    }
+
+    // One desktop in two activities, with a zone in each. A desktop without an entry has no zone of another one.
+    void zonesOfEachActivity()
+    {
+        const QString engine = QString(WindowPlacement::snapEngineId());
+        WindowPlacement p = makeSnapped(QStringLiteral("org.example.editor"), QStringLiteral("u1"),
+                                        QStringLiteral("DP-1"), QStringLiteral("z-home"));
+        EngineSlot slot;
+        slot.state = QString(WindowPlacement::stateSnapped());
+        slot.zoneIds = {QStringLiteral("z-home")};
+        slot.zonesByDesktop = {{1, {QStringLiteral("z-work")}}};
+        const DesktopContext home{1, QStringLiteral("home")};
+        const DesktopContext work{1, QStringLiteral("work")};
+        const DesktopContext floating{2, QStringLiteral("home")};
+        slot.placeByContext = {{home, {false, {QStringLiteral("z-home")}}},
+                               {work, {false, {QStringLiteral("z-work")}}},
+                               {floating, {true, {QStringLiteral("z-before")}}}};
+        p.engines = {{engine, slot}};
+        const WindowPlacement read = WindowPlacement::fromJson(p.appId, p.toJson());
+        QCOMPARE(read.slotFor(engine), slot);
+        QCOMPARE(read.snapSlotIn(home).zoneIds, QStringList{QStringLiteral("z-home")});
+        QCOMPARE(read.snapSlotIn(work).zoneIds, QStringList{QStringLiteral("z-work")});
+        QCOMPARE(read.snapSlotIn(floating).state, QString(WindowPlacement::stateFloating()));
+        QCOMPARE(read.snapSlotIn(floating).zoneIds, QStringList{QStringLiteral("z-before")});
+        const EngineSlot none = read.snapSlotIn({3, QStringLiteral("home")});
+        QVERIFY(none.state.isEmpty());
+        QVERIFY(none.zoneIds.isEmpty());
+
+        // A released slot has no zone to go back to, but still tells where the window did not float.
+        WindowPlacementStore store;
+        QVERIFY(store.record(p));
+        QVERIFY(store.releaseEngineSlot(p.windowId, engine));
+        const WindowPlacement released = *store.peekExact(p.windowId);
+        QCOMPARE(released.slotFor(engine).placeByContext,
+                 (QHash<DesktopContext, DesktopPlace>{{home, false}, {work, false}, {floating, true}}));
+        QVERIFY(released.snapSlotIn(home).zoneIds.isEmpty());
+
+        // An older record tells of one state for all desktops.
+        p.engines[engine].placeByContext.clear();
+        QCOMPARE(p.snapSlotIn({3, QString()}).zoneIds, QStringList{QStringLiteral("z-home")});
+    }
+
+    /// A file of an earlier version has one state for all desktops, and a wrong desktop number gives no entry.
+    void userFloatsOfAnotherFile()
+    {
+        const auto slotFrom = [](const QJsonObject& slot) {
+            const QJsonObject record{
+                {QStringLiteral("windowId"), QStringLiteral("org.example.editor|u1")},
+                {QStringLiteral("screen"), QStringLiteral("DP-1")},
+                {QStringLiteral("desktop"), 2},
+                {QStringLiteral("engines"), QJsonObject{{QStringLiteral("autotile"), slot}}},
+            };
+            return WindowPlacement::fromJson(QStringLiteral("org.example.editor"), record)
+                .slotFor(QStringLiteral("autotile"));
+        };
+        QJsonObject slot{{QStringLiteral("state"), QStringLiteral("floating")}, {QStringLiteral("userFloat"), true}};
+        QVERIFY(slotFrom(slot).isUserFloat());
+        QVERIFY(slotFrom(slot).placeByContext.isEmpty());
+        QJsonArray contexts;
+        for (const int desktop : {0, 2, 100000}) {
+            contexts.append(QJsonObject{{QStringLiteral("desktop"), desktop}, {QStringLiteral("floats"), true}});
+        }
+        slot[QStringLiteral("placeByDesktop")] = contexts;
+        QCOMPARE(slotFrom(slot).placeByContext,
+                 (QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace>{{{2, QString()}, true}}));
     }
 
     void copyAndMovePreserveStoreInvariants()

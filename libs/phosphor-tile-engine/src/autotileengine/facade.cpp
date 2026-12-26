@@ -426,6 +426,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
             preserved.screenId = key.screenId;
             preserved.virtualDesktop = key.desktop;
             preserved.activity = key.activity;
+            slot.placeByContext = userFloatsForRecord(wid, key.screenId);
             preserved.engines.insert(engineId(), slot);
             return preserved;
         }
@@ -484,6 +485,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
         // user maximized keeps its maximize across it.
         slot.maximizedToEdges = m_maximizedToEdgesWindows.contains(wid);
     }
+    slot.placeByContext = userFloatsForRecord(wid, key.screenId);
     p.engines.insert(engineId(), slot);
     return p;
 }

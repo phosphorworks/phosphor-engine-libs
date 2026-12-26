@@ -446,6 +446,7 @@ ScrollEngine::capturePlacementIn(const QString& windowId, const ScrollState* sta
         // evidence that the window closed tiled.
         slot.order = state->strip().columnOfWindow(windowId);
     }
+    slot.placeByContext = userFloatsForRecord(windowId, key.screenId);
     placement.engines.insert(engineId(), slot);
     return placement;
 }

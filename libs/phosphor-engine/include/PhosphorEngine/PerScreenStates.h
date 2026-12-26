@@ -7,6 +7,7 @@
 
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/IPlacementState.h>
+#include <PhosphorEngine/WindowPlacement.h>
 
 #include <algorithm>
 #include <functional>
@@ -165,14 +166,19 @@ public:
     /// is addMembership.
     void setKeyForWindow(const QString& windowId, const PlacementStateKey& key)
     {
+        if (hasWindow(windowId)) {
+            m_userFloats.remove(windowId);
+        } else {
+            loadUserFloats(windowId);
+        }
         m_windowMemberships.insert(windowId, {key});
-        m_userFloats.remove(windowId);
     }
 
     /// Add `key` to the window's memberships, keeping the ones it has. No-op
     /// when it is already a member.
     void addMembership(const QString& windowId, const PlacementStateKey& key)
     {
+        loadUserFloats(windowId);
         QList<PlacementStateKey>& keys = m_windowMemberships[windowId];
         if (!keys.contains(key)) {
             keys.append(key);
@@ -362,56 +368,195 @@ public:
 
     // ── Floats of the user in a context that this engine left ────────────────
     //
-    // A window has one placement record for all its desktops. When one of them
-    // leaves the mode of the engine, the record tells how the window is on the
-    // others. So the float of the user on that desktop is kept here until the
-    // desktop has the mode again. A window that no state holds has none.
+    // The state of a window on a desktop goes when the desktop leaves the mode
+    // of the engine. Whether the user floated the window there is kept here
+    // until the desktop has the mode again. A window that no state holds has
+    // no entries: its placement record has them, and the loader reads them
+    // back when the engine gets the window again.
 
-    /// Remember that the user floats `windowId` in the context `key`, whose
-    /// state is gone. No effect on a window that no state holds.
-    void keepUserFloat(const QString& windowId, const PlacementStateKey& key)
+    /// How a window arrives in a context.
+    enum class Arrival {
+        NewPlace, ///< the window opens, gets a new desktop, or its desktop gets the mode of the engine
+        Migration, ///< the window leaves another context and brings its state
+    };
+
+    using UserFloats = QHash<PlacementStateKey, bool>;
+    using UserFloatLoader = std::function<UserFloats(const QString& windowId)>;
+    /// Whether the user floats a window in a context that holds it. No value
+    /// stands for a float that the engine made, which says neither.
+    using HeldUserFloat = std::function<std::optional<bool>(const PlacementStateKey& key)>;
+
+    void setUserFloatLoader(UserFloatLoader loader)
     {
-        if (hasWindow(windowId)) {
-            m_userFloats[windowId].insert(key);
+        m_userFloatLoader = std::move(loader);
+    }
+
+    /// Remember whether the user floats `windowId` in the context `key`, whose
+    /// state is gone. No effect on a window that no state holds.
+    void keepUserFloat(const QString& windowId, const PlacementStateKey& key, std::optional<bool> floats)
+    {
+        if (!hasWindow(windowId)) {
+            return;
+        }
+        if (floats) {
+            m_userFloats[windowId].insert(key, *floats);
+        } else {
+            takeUserFloat(windowId, key);
         }
     }
 
-    /// Whether keepUserFloat() ran for the window and the context. The entry
-    /// is gone after the call.
-    bool takeUserFloat(const QString& windowId, const PlacementStateKey& key)
+    /// The entry of keepUserFloat() for the window and the context, which is
+    /// gone after the call.
+    std::optional<bool> takeUserFloat(const QString& windowId, const PlacementStateKey& key)
     {
+        loadUserFloats(windowId);
         const auto it = m_userFloats.find(windowId);
         if (it == m_userFloats.end()) {
-            return false;
+            return std::nullopt;
         }
-        const bool wasKept = it->remove(key);
+        const auto entry = it->constFind(key);
+        if (entry == it->constEnd()) {
+            return std::nullopt;
+        }
+        const bool floats = entry.value();
+        it->erase(entry);
         if (it->isEmpty()) {
             m_userFloats.erase(it);
         }
-        return wasKept;
+        return floats;
+    }
+
+    /// Whether the user floats the window in the context `key`, by its entry.
+    /// A context without one is new to the window: the window floats there
+    /// when it floats in each context where it is or was, and it gets a tile
+    /// when it has a tile in one of them. No value when nothing tells.
+    /// An entry without an activity counts for each activity on its desktop.
+    std::optional<bool> userFloatOnArrival(const QString& windowId, const PlacementStateKey& key,
+                                           const HeldUserFloat& held)
+    {
+        loadUserFloats(windowId);
+        const UserFloats kept = m_userFloats.value(windowId);
+        if (const auto entry = kept.constFind(key); entry != kept.constEnd()) {
+            return entry.value();
+        }
+        // What the window had while no activity was known counts for each.
+        const PlacementStateKey unnamed{key.screenId, key.desktop, QString()};
+        if (const auto entry = kept.constFind(unnamed); entry != kept.constEnd()) {
+            return entry.value();
+        }
+        if (key != unnamed && hasMembership(windowId, unnamed)) {
+            return held(unnamed);
+        }
+        std::optional<bool> result;
+        const auto add = [&result](std::optional<bool> floats) {
+            if (floats) {
+                result = result.value_or(true) && *floats;
+            }
+        };
+        const QList<PlacementStateKey> memberships = membershipsForWindow(windowId);
+        for (const PlacementStateKey& other : memberships) {
+            if (other != key && other.screenId == key.screenId) {
+                add(held(other));
+            }
+        }
+        for (auto it = kept.constBegin(); it != kept.constEnd(); ++it) {
+            if (it.key().screenId == key.screenId && !memberships.contains(it.key())) {
+                add(it.value());
+            }
+        }
+        return result;
+    }
+
+    /// Whether the user floats the window, for each context of the screen
+    /// where it is or was. This is what its placement record saves.
+    QHash<DesktopContext, DesktopPlace> userFloatsForRecord(const QString& windowId, const QString& screenId,
+                                                            const HeldUserFloat& held) const
+    {
+        QHash<DesktopContext, DesktopPlace> result;
+        const UserFloats kept = m_userFloats.value(windowId);
+        for (auto it = kept.constBegin(); it != kept.constEnd(); ++it) {
+            if (it.key().screenId == screenId) {
+                result.insert({it.key().desktop, it.key().activity}, it.value());
+            }
+        }
+        for (const PlacementStateKey& key : membershipsForWindow(windowId)) {
+            if (key.screenId != screenId) {
+                continue;
+            }
+            const DesktopContext context{key.desktop, key.activity};
+            if (const std::optional<bool> floats = held(key)) {
+                result.insert(context, *floats);
+            } else {
+                result.remove(context);
+            }
+        }
+        return result;
+    }
+
+    /// userFloatOnArrival() for a window that arrives now. Its entry is gone
+    /// after the call. A migration asks only for the entry. When the window had
+    /// a place in another mode that was no float (`hadOtherPlace`), it does not
+    /// float everywhere, so it gets a tile.
+    std::optional<bool> arrive(const QString& windowId, const PlacementStateKey& key, Arrival arrival,
+                               bool hadOtherPlace, const HeldUserFloat& held)
+    {
+        const std::optional<bool> floats = userFloatOnArrival(windowId, key, held);
+        if (takeUserFloat(windowId, key)) {
+            return floats;
+        }
+        if (arrival == Arrival::Migration) {
+            return std::nullopt;
+        }
+        return floats.value_or(false) && hadOtherPlace && !tellsOfUserFloat(windowId, key) ? std::optional(false)
+                                                                                           : floats;
     }
 
     /// The desktops of all entries, for the prune of a desktop.
     QSet<int> userFloatDesktops() const
     {
         QSet<int> desktops;
-        for (const QSet<PlacementStateKey>& keys : m_userFloats) {
-            for (const PlacementStateKey& key : keys) {
-                desktops.insert(key.desktop);
+        for (const UserFloats& floats : m_userFloats) {
+            for (auto it = floats.constBegin(); it != floats.constEnd(); ++it) {
+                desktops.insert(it.key().desktop);
             }
         }
         return desktops;
     }
 
-    /// Whether a window has an entry on the screen, on another desktop than `desktop`. No desktop stands for all the
-    /// others then.
-    bool hasUserFloatOnOtherDesktop(const QString& screenId, int desktop) const
+    /// Whether the user has a window in another state on a desktop that left the
+    /// mode, or that did not get it yet, than in the context `key`. That
+    /// context cannot stand for all desktops of its screen then.
+    bool hasOtherUserFloat(
+        const PlacementStateKey& key,
+        const std::function<std::optional<bool>(const QString& windowId, const PlacementStateKey& key)>& held) const
     {
-        return std::ranges::any_of(m_userFloats, [&](const QSet<PlacementStateKey>& keys) {
-            return std::ranges::any_of(keys, [&](const PlacementStateKey& key) {
-                return key.screenId == screenId && key.desktop != desktop;
-            });
-        });
+        for (auto w = m_userFloats.constBegin(); w != m_userFloats.constEnd(); ++w) {
+            for (auto it = w->constBegin(); it != w->constEnd(); ++it) {
+                if (it.key().screenId == key.screenId && it.key().desktop != key.desktop
+                    && it.value() != held(w.key(), key).value_or(false)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Whether there is an entry of keepUserFloat() for the window and the
+    /// context.
+    bool remembersUserFloat(const QString& windowId, const PlacementStateKey& key)
+    {
+        loadUserFloats(windowId);
+        const auto it = m_userFloats.constFind(windowId);
+        return it != m_userFloats.constEnd() && it->contains(key);
+    }
+
+    /// Whether something tells of the window in the context itself: its entry,
+    /// or what it had on that desktop while no activity was known.
+    bool tellsOfUserFloat(const QString& windowId, const PlacementStateKey& key)
+    {
+        const PlacementStateKey unnamed{key.screenId, key.desktop, QString()};
+        return remembersUserFloat(windowId, key) || remembersUserFloat(windowId, unnamed)
+            || (key != unnamed && hasMembership(windowId, unnamed));
     }
 
     /// Drop the entries of `windowId` whose context matches `pred`.
@@ -419,7 +564,9 @@ public:
     {
         const auto it = m_userFloats.find(windowId);
         if (it != m_userFloats.end()) {
-            it->removeIf(pred);
+            it->removeIf([&pred](const auto& entry) {
+                return pred(entry.key());
+            });
             if (it->isEmpty()) {
                 m_userFloats.erase(it);
             }
@@ -430,18 +577,29 @@ public:
     /// entry without one goes.
     void rekeyUserFloats(const std::function<std::optional<PlacementStateKey>(const PlacementStateKey&)>& renamed)
     {
-        for (QSet<PlacementStateKey>& keys : m_userFloats) {
-            QSet<PlacementStateKey> moved;
-            for (const PlacementStateKey& key : std::as_const(keys)) {
-                if (const auto to = renamed(key)) {
-                    moved.insert(*to);
+        for (UserFloats& floats : m_userFloats) {
+            UserFloats moved;
+            for (auto it = floats.constBegin(); it != floats.constEnd(); ++it) {
+                if (const auto to = renamed(it.key())) {
+                    moved.insert(*to, it.value());
                 }
             }
-            keys = moved;
+            floats = moved;
         }
     }
 
 private:
+    /// Read the entries of a window that no state holds yet.
+    void loadUserFloats(const QString& windowId)
+    {
+        if (!m_userFloatLoader || hasWindow(windowId) || m_userFloats.contains(windowId)) {
+            return;
+        }
+        if (UserFloats floats = m_userFloatLoader(windowId); !floats.isEmpty()) {
+            m_userFloats.insert(windowId, std::move(floats));
+        }
+    }
+
     /// The membership in the context its screen is currently showing, else the
     /// first. Single-membership windows — everything but a multi-desktop one —
     /// short-circuit on the size check without consulting the resolver.
@@ -467,7 +625,8 @@ private:
 
     QHash<PlacementStateKey, StateT*> m_states; ///< key -> owning state (Qt-parent-owned by engine)
     QHash<QString, QList<PlacementStateKey>> m_windowMemberships; ///< windowId -> every state holding it
-    QHash<QString, QSet<PlacementStateKey>> m_userFloats; ///< windowId -> contexts of keepUserFloat()
+    QHash<QString, UserFloats> m_userFloats; ///< windowId -> entries of keepUserFloat()
+    UserFloatLoader m_userFloatLoader;
     ContextKeyResolver m_contextKeyResolver;
 };
 

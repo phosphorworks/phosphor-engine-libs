@@ -272,9 +272,7 @@ bool WindowTrackingService::unassignFromStore(const QString& windowId, PhosphorS
     if (!result.wasAssigned) {
         return false;
     }
-    if (unsnappedDesktop >= 1) {
-        forgetDesktopZones(windowId, PhosphorEngine::WindowPlacement::snapEngineId(), unsnappedDesktop);
-    }
+    forgetZonesOf(windowId, snapState, unsnappedDesktop);
     bool lastUsedCleared = result.lastUsedZoneCleared;
     lastUsedCleared |= clearGlobalLastUsedIfRemoved(removedZones, snapState);
 
@@ -891,6 +889,9 @@ void WindowTrackingService::recordFloatingClose(const QString& windowId, const Q
         p.engines = existing->engines;
         staleDesktopZones = mismatchedDesktopZones(p, existing->screenId, screenId);
         downgradeMismatchedManagedSlots(p, existing->screenId, screenId);
+        if (existing->screenId != screenId) {
+            p.forgetPlaces();
+        }
     }
     // Synthesize the OWNING engine's floating slot whenever the record lacks
     // one — not merely when the map is empty. The slot's engine id is
@@ -969,6 +970,13 @@ void WindowTrackingService::releaseEngineSlot(const QString& windowId, const QSt
     // managed slot would read as a restorable home again, defeating the
     // release across exactly the boundary it matters at.
     if (m_placementStore.releaseEngineSlot(windowId, engineId)) {
+        markDirty(DirtyWindowPlacements);
+    }
+}
+
+void WindowTrackingService::releaseSlotKeepingPlaces(const QString& windowId, const QString& engineId)
+{
+    if (m_placementStore.releaseSlotKeepingPlaces(windowId, engineId)) {
         markDirty(DirtyWindowPlacements);
     }
 }

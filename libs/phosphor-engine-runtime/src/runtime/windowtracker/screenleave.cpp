@@ -112,6 +112,13 @@ void releaseSlotsLeftBehind(PhosphorPlacement::WindowTrackingService* service, c
         || !mgr || !mgr->physicalScreenFor(recordPhysical).isValid()) {
         return;
     }
+    // The store has the record of the new screen when the arrival made one.
+    const auto now = service->placementStore().peekExact(windowId);
+    if (now && now->screenId == record->screenId) {
+        PhosphorEngine::PlacementEngineBase::releaseLeftRecord(service, windowId,
+                                                               arrival ? arrival->engineId() : QString());
+        return;
+    }
     for (auto it = record->engines.cbegin(); it != record->engines.cend(); ++it) {
         if (!arrival || it.key() != arrival->engineId()) {
             service->releaseEngineSlot(windowId, it.key());

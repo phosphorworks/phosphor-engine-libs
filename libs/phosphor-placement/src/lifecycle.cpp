@@ -159,9 +159,10 @@ WindowTrackingService::ZonePruneResult WindowTrackingService::pruneStaleZoneAssi
             // view (F127).
             unassignFromStore(v.windowId, v.store);
             // Nothing left anywhere: the record's snap slot goes too, or the
-            // next switch's populate re-admits the window from it (F567).
+            // next switch's populate re-admits the window from it (F567). A
+            // desktop that only the record knows since a restart keeps its place.
             if (!holdsAnyZone(v.windowId) && !v.store->isFloating(v.windowId)) {
-                releaseEngineSlot(v.windowId, PhosphorEngine::WindowPlacement::snapEngineId());
+                releaseSlotKeepingPlaces(v.windowId, PhosphorEngine::WindowPlacement::snapEngineId());
             }
             if (zoneForWindow(v.windowId).isEmpty()) {
                 PhosphorEngine::ZoneAssignmentEntry entry;

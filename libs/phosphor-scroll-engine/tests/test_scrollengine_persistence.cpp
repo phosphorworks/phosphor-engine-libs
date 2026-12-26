@@ -64,6 +64,7 @@ private Q_SLOTS:
     void savedStripOutranksAnotherWindowsFloatRecord();
     void engineFloatDoesNotFloatTheNextWindowOfTheApp_data();
     void engineFloatDoesNotFloatTheNextWindowOfTheApp();
+    void engineFloatOfOneDesktopComesBack();
     void windowedFullscreenSurvivesSerializeRestore();
     void windowedFullscreenTogglesEmitAndFloatClears();
     void windowedFullscreenHiddenTabStillEmitsFlag();
@@ -1024,6 +1025,36 @@ void TestScrollEnginePersistence::engineFloatDoesNotFloatTheNextWindowOfTheApp()
         QCOMPARE(restoreSpy.first().at(1).toRect(), QRect(489, 169, 792, 570));
     } else if (!reopensFloating) {
         QVERIFY2(engine->columnIndexForWindow(kS1, reopened) >= 0, "the next window of the app takes a column");
+    }
+}
+
+// The record has a tile on desktop 1 and a float that the engine made on desktop 2. Each desktop gets its own state.
+void TestScrollEnginePersistence::engineFloatOfOneDesktopComesBack()
+{
+    using PhosphorEngine::WindowPlacement;
+    const QString wid = QStringLiteral("app|u1");
+    for (const int desktop : {1, 2}) {
+        StubWindowTracking tracker;
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1}, {}, {}, &tracker);
+        WindowPlacement placement;
+        placement.windowId = wid;
+        placement.appId = QStringLiteral("app");
+        placement.screenId = kS1;
+        placement.virtualDesktop = 2;
+        PhosphorEngine::EngineSlot slot;
+        slot.state = WindowPlacement::stateFloating();
+        slot.engineDecided = true;
+        slot.placeByContext.insert({1, QString()}, false);
+        placement.engines.insert(engine->engineId(), slot);
+        placement.freeGeometryByScreen.insert(kS1, QRect(489, 169, 792, 570));
+        QVERIFY(tracker.placementStore().record(placement));
+        engine->setCurrentDesktopForScreen(kS1, desktop);
+        engine->windowOpened(wid, kS1, 0, 0);
+        QCOMPARE(engine->isWindowFloatingInScroll(wid), desktop == 2);
+        const auto again = engine->capturePlacement(wid);
+        QVERIFY(again);
+        QCOMPARE(again->slotFor(engine->engineId()).engineDecided, desktop == 2);
     }
 }
 

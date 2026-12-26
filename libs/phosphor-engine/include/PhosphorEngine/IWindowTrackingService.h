@@ -17,6 +17,7 @@
 #include <QUuid>
 #include <QVector>
 
+#include <functional>
 #include <optional>
 
 class QObject;
@@ -248,6 +249,20 @@ public:
         Q_UNUSED(windowId)
         Q_UNUSED(engineId)
     }
+    /// The same for a window that stays on its screen: the places of its
+    /// other desktops stay in the slot. The caller forgets the one it leaves.
+    virtual void releaseSlotKeepingPlaces(const QString& windowId, const QString& engineId)
+    {
+        placementStore().releaseSlotKeepingPlaces(windowId, engineId);
+    }
+    /// Drop the entries of EngineSlot::placeByContext that match @p pred
+    /// from @p engineId's slot on @p windowId's record. A host that saves the
+    /// record overrides this and marks the placements dirty.
+    virtual void forgetUserFloats(const QString& windowId, const QString& engineId,
+                                  const std::function<bool(const DesktopContext&)>& pred)
+    {
+        placementStore().forgetUserFloats(windowId, engineId, pred);
+    }
     /// Drop @p desktop's entry from @p engineId's per-desktop zone map on
     /// @p windowId's record and mark the placements dirty. The store MERGES
     /// that map, so a capture that stops naming a desktop does not forget
@@ -255,11 +270,14 @@ public:
     /// longer covers says so here, or the stale zone survives every later
     /// save and a restart puts the window back on a desktop it left. Default
     /// no-op for the same reason releaseEngineSlot's is.
-    virtual void forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop)
+    /// The place that the record keeps for each activity goes only for @p activity, or for all without it.
+    virtual void forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop,
+                                    const std::optional<QString>& activity = std::nullopt)
     {
         Q_UNUSED(windowId)
         Q_UNUSED(engineId)
         Q_UNUSED(desktop)
+        Q_UNUSED(activity)
     }
     /// Apply a desktop removal to every persisted per-desktop zone map (drop
     /// @p removedDesktop, shift the entries above it down) and mark the

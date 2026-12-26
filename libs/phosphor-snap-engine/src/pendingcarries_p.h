@@ -7,8 +7,11 @@
 
 #include <QHash>
 #include <QRect>
+#include <QSet>
 #include <QString>
 #include <QStringList>
+
+#include <memory>
 
 namespace PhosphorSnapEngine {
 
@@ -56,7 +59,19 @@ struct SnapPendingCarries
     QHash<QString, PendingActivityCarry> byWindow;
     QHash<QString, OwedFloatBack> owedFloatBacks;
     OwnWorkspaceHolds ownWorkspaceHolds;
+    /// The windows that got a place back from the record while it did not show.
+    /// The first pass over a context that shows one tells it to the host.
+    QSet<QString> untold;
 };
+
+/// The carries of @p holder, made on the first use.
+inline SnapPendingCarries& pendingCarriesOf(std::unique_ptr<SnapPendingCarries>& holder)
+{
+    if (!holder) {
+        holder = std::make_unique<SnapPendingCarries>();
+    }
+    return *holder;
+}
 
 /// Whether @p arrival is the trip out of @p canonicalId to its own
 /// workspace: the window has a hold for another context and has not arrived

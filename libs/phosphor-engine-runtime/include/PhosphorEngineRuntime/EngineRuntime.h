@@ -2254,6 +2254,8 @@ private:
     QHash<QString, PhosphorEngine::PlacementStateKey> m_scrolledContexts;
     /// EnteredTiles::floats, while releaseTilesOfEnteredActivity runs.
     QStringList m_enteredFloats;
+    /// The screens where a tiling engine released a window whose place there only the record names.
+    QSet<QString> m_screensToAdoptOn;
     /// The engines go to another activity now. The restores that they cause are restate().
     bool m_entersActivity = false;
     /// The context that releaseOldTiles releases now.

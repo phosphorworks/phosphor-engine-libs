@@ -2672,7 +2672,8 @@ private Q_SLOTS:
         QVERIFY(!tracker->service()->isSuspensionFloat(window));
     }
 
-    // The user floats a window on desktop 2. On desktop 1 it goes over the limit. On desktop 3 it floats as the user's.
+    // The user floats a window on desktop 2. On desktop 1 it is a tile that goes over the limit. So it is a tile on
+    // desktop 3 too, over the limit again, and the float on desktop 2 stays that of the user.
     void overflowLeavesTheUserFloatOfAnotherDesktop()
     {
         World world(1, 3);
@@ -2711,7 +2712,12 @@ private Q_SLOTS:
         QVERIFY(tiles->isWindowFloatingInAutotile(window));
         const auto placement = tiles->capturePlacement(window);
         QVERIFY(placement);
-        QVERIFY(placement->slotFor(tiles->engineId()).isUserFloat());
+        const PhosphorEngine::EngineSlot slot = placement->slotFor(tiles->engineId());
+        QCOMPARE(slot.state, QString(PhosphorEngine::WindowPlacement::stateTiled()));
+        const QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace> floats{{{1, QString()}, false},
+                                                                                         {{2, QString()}, true},
+                                                                                         {{3, QString()}, false}};
+        QCOMPARE(slot.placeByContext, floats);
     }
 
     // A visit to a screen that snaps ends the verdict of the engine that the window left.

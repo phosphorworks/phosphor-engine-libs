@@ -425,8 +425,18 @@ public:
     /// WindowPlacementStore::releaseEngineSlot for what the downgrade means
     /// and why it is not a removal.
     void releaseEngineSlot(const QString& windowId, const QString& engineId) override;
+    void releaseSlotKeepingPlaces(const QString& windowId, const QString& engineId) override;
+    /// Dirty-marking wrapper for WindowPlacementStore::forgetUserFloats.
+    void forgetUserFloats(const QString& windowId, const QString& engineId,
+                          const std::function<bool(const PhosphorEngine::DesktopContext&)>& pred) override;
+    /// Dirty-marking wrapper for WindowPlacementStore::forgetUserFloatsOfOtherActivities.
+    void forgetUserFloatsOfOtherActivities(const QStringList& activities);
     /// Dirty-marking wrapper for WindowPlacementStore::forgetDesktopZones.
-    void forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop) override;
+    void forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop,
+                            const std::optional<QString>& activity = std::nullopt) override;
+    /// The same for the place in the context of @p store, which held the window for @p desktop. A window on all
+    /// desktops has no desktop of its own there, and the store names it.
+    void forgetZonesOf(const QString& windowId, const PhosphorSnapEngine::SnapState* store, int desktop);
     /// Dirty-marking wrapper for WindowPlacementStore::renumberDesktopZones
     /// that also shifts the buffered resnap rows. A row on the removed desktop
     /// keeps its number, and a row past it moves down one. The kept number is
@@ -869,7 +879,7 @@ public:
     /// @p slot's zones for the desktop @p screenId shows: the per-desktop map's
     /// entry when the slot carries one (empty when it names no zone there),
     /// else the flat zoneIds.
-    QStringList snapZonesOnDesktopInView(const PhosphorEngine::EngineSlot& slot, const QString& screenId) const;
+    QStringList snapZonesOnDesktopInView(const PhosphorEngine::WindowPlacement& record) const;
 
     using ResnapEntry = PhosphorEngine::ResnapEntry;
 

@@ -239,6 +239,29 @@ private Q_SLOTS:
         QVERIFY2(!fx.slotOf(user).engineDecided, "the plain close leaves a user float the user's");
     }
 
+    // What the user floats on each desktop belongs to the screen of the record.
+    void closeOnAnotherScreenDropsTheFloatsOfEachDesktop()
+    {
+        Fixture fx;
+        const QString user = QStringLiteral("browser|user");
+        const QRect frame(100, 100, 800, 600);
+        WindowPlacement placement = floatingRecord(user, frame, false);
+        const auto engines = placement.engines.keys();
+        QVERIFY(!engines.isEmpty());
+        const QString engine = engines.first();
+        placement.engines[engine].placeByContext = {{{1, QString()}, true}, {{2, QString()}, false}};
+        placement.engines[engine].zonesByDesktop = {{2, {QStringLiteral("zone")}}};
+        QVERIFY(fx.wts->placementStore().record(placement));
+        const auto entries = [&store = fx.wts->placementStore(), &user, &engine] {
+            return store.peekExact(user)->slotFor(engine).placeByContext.size();
+        };
+        fx.wts->recordFloatingClose(user, Screen, frame);
+        QCOMPARE(entries(), 2);
+        fx.wts->recordFloatingClose(user, QStringLiteral("DP-9"), frame);
+        QCOMPARE(entries(), 0);
+        QVERIFY(fx.wts->placementStore().peekExact(user)->slotFor(engine).zonesByDesktop.isEmpty());
+    }
+
     // The autotile reopen refuses another window's engine float and opens the
     // window tiled. A user float of the app still floats the next window.
     void autotileReopenRefusesAnotherWindowsEngineFloat()

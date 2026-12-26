@@ -171,6 +171,12 @@ public:
         Q_UNUSED(windowId);
     }
 
+    /// @p windowId left the screen that its record names: drop what the record
+    /// tells of each desktop there, and release the slots. The slot of
+    /// @p keepEngineId stays when it is not empty.
+    static void releaseLeftRecord(IWindowTrackingService* tracker, const QString& windowId,
+                                  const QString& keepEngineId = QString());
+
 protected:
     explicit PlacementEngineBase(QObject* parent = nullptr);
 
@@ -282,6 +288,30 @@ protected:
     /// a FIFO-matched sibling record under the live id and would make a fresh
     /// window read as already placed.
     static bool placedByPreviousLineage(const WindowPlacementStore& store, const QString& windowId);
+
+    /// Whether the own record of the window tells of a float in the context
+    /// @p key that the engine made (EngineSlot::engineDecided). The record then
+    /// answers for that context, and no tile on another desktop does.
+    static bool recordsEngineFloat(const WindowPlacementStore& store, const QString& windowId, const QString& engineId,
+                                   const PlacementStateKey& key);
+
+    /// Whether the user floats the window, for each context that its own
+    /// record names (EngineSlot::placeByContext). While no activity is known
+    /// (@p activityNow is empty), the contexts of the last one get no activity.
+    static QHash<PlacementStateKey, bool> recordedUserFloats(const WindowPlacementStore& store, const QString& windowId,
+                                                             const QString& engineId, const QString& activityNow);
+
+    /// Whether the record tells that another engine than @p engineId had a place
+    /// for the window that was no float, on a desktop of the screen of @p key.
+    /// A desktop that @p engineId tells of itself does not count.
+    static bool hadPlaceOfAnotherEngine(const WindowPlacementStore& store, const QString& windowId,
+                                        const QString& engineId, const PlacementStateKey& key);
+
+    /// Drop the entries of @p windowId's record that @p pred names. @p tracker
+    /// can be null, and an empty @p engineId stands for all engines.
+    static void forgetRecordedUserFloats(IWindowTrackingService* tracker, const QString& windowId,
+                                         const QString& engineId,
+                                         const std::function<bool(const PlacementStateKey&)>& pred);
 
 Q_SIGNALS:
     void geometryRestoreRequested(const QString& windowId, const QRect& geometry, const QString& screenId);
