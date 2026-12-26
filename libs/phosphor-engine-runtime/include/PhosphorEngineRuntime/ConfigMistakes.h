@@ -37,7 +37,8 @@ struct ConfigMistake
                                                                                const QJsonObject& root);
 
 /// @p root with the value that a read gives in place of each wrong one. An entry that would have its default goes away.
-/// A migration of an old version calls it on its result, because the user did not make those mistakes.
+/// Settings::withoutFileMistakes() also corrects the settings of one screen and the splits. An entry that is no object
+/// where one belongs stays for the message about it: no migration writes one.
 [[nodiscard]] PHOSPHORENGINERUNTIME_EXPORT QJsonObject withoutConfigMistakes(const PhosphorConfig::Schema& schema,
                                                                              QJsonObject root);
 

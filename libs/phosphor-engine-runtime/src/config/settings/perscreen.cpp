@@ -734,11 +734,17 @@ QList<Settings::ScreenMistake> Settings::perScreenMistakes(const QJsonObject& ro
                 }
                 const QString reason = perScreenReason(kind, *group, key, screenName + QLatin1Char('.') + key);
                 if (!reason.isEmpty()) {
+                    const QVariant read = kind.read(*group, key);
+                    const QVariant accepted = read.isValid() ? kind.validate(key, read) : QVariant();
+                    // The readers give a default for a value of a wrong type. That is no value of the user.
+                    const bool isTyped = accepted.isValid()
+                        && ConfigMistakeDetail::typedValue(QMetaType::Type(accepted.typeId()), group->readJson(key));
                     mistakes.append({{top, category, screen.key(), key},
                                      group->readJson(key),
                                      reason,
                                      false,
-                                     canonicalPerScreenKey(screen.key())});
+                                     canonicalPerScreenKey(screen.key()),
+                                     isTyped ? QJsonValue::fromVariant(accepted) : QJsonValue(QJsonValue::Undefined)});
                 }
             }
         }
@@ -990,10 +996,11 @@ void Settings::restoreWrongScreenEntries()
     }
     for (const ScreenMistake& mistake : std::as_const(m_virtualScreenMistakes)) {
         takeAway(mistake);
-        const bool isUntouched = std::ranges::all_of(screensOfSplitMistake(mistake), [&](const QString& screen) {
-            const QString name = renamedScreen(screen, m_splitRenames);
-            return now.virtualScreens.value(name) == before.virtualScreens.value(name);
-        });
+        const bool isUntouched =
+            std::ranges::all_of(screensOfSplitMistake(mistake, splitScreens()), [&](const QString& screen) {
+                const QString name = renamedScreen(screen, m_splitRenames);
+                return now.virtualScreens.value(name) == before.virtualScreens.value(name);
+            });
         if (!isUntouched) {
             continue;
         }

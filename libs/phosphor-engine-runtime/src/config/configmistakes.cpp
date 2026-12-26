@@ -264,13 +264,14 @@ QList<ConfigMistake> configMistakes(const PhosphorConfig::Schema& schema, const 
 QJsonObject withoutConfigMistakes(const PhosphorConfig::Schema& schema, QJsonObject root)
 {
     for (const ConfigMistake& mistake : configMistakes(schema, root)) {
-        const QJsonValue entry = entryAt(root, mistake.path);
-        QJsonValue corrected(QJsonValue::Undefined);
-        // An object that is something else has no value to keep.
         const auto& [group, key] = mistake.keys.constFirst();
+        if (mistake.path.join(QLatin1Char('.')) != group + QLatin1Char('.') + key) {
+            // No migration writes something else in place of an object. The user did.
+            continue;
+        }
         const PhosphorConfig::KeyDef* const def = schema.findKey(group, key);
-        const bool isValue = mistake.path.join(QLatin1Char('.')) == group + QLatin1Char('.') + key;
-        if (const auto value = isValue ? typedValue(def->expectedType, entry) : std::nullopt) {
+        QJsonValue corrected(QJsonValue::Undefined);
+        if (const auto value = typedValue(def->expectedType, entryAt(root, mistake.path))) {
             const QVariant read = def->validator ? def->validator(*value) : *value;
             const QVariant standard = def->validator ? def->validator(def->defaultValue) : def->defaultValue;
             if (read != standard) {

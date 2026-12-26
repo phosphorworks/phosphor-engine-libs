@@ -784,7 +784,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         m_readFile = {.hash = jsonBackend->loadedFileHash(),
                       .content = content,
                       .values = preserveLocalEdits ? m_baseline : schemaValues(),
-                      .isUnreadable = jsonBackend->loadFailed()};
+                      .isUnreadable = jsonBackend->loadFailed() || jsonBackend->blankFile()};
     }
     silent.unblock();
     pause.reset();

@@ -7,6 +7,7 @@
 #include <PhosphorEngineRuntime/ConfigMistakes.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
+#include "config/configmistakes_p.h"
 #include "config/settings/settingspreview.h"
 #include "config/settings/settingsstore.h"
 
@@ -183,16 +184,45 @@ void Settings::readDefaults(const std::function<void()>& read)
     }
 }
 
+QList<Settings::EntryMistake> Settings::wrongFileEntries(const QJsonObject& content) const
+{
+    QList<EntryMistake> entries;
+    for (const ConfigMistake& mistake : configMistakes(m_store->schema(), content)) {
+        entries.append({mistake.path, mistake.reason});
+    }
+    for (const ScreenMistake& mistake : perScreenMistakes(content) + virtualScreenMistakes(content, splitScreens())) {
+        entries.append({mistake.path, mistake.reason, mistake.entry.isObject()});
+    }
+    return entries;
+}
+
 QStringList Settings::fileMistakes(const QJsonObject& content) const
 {
     QStringList reasons;
-    for (const ConfigMistake& mistake : configMistakes(m_store->schema(), content)) {
-        reasons.append(mistake.reason);
-    }
-    for (const ScreenMistake& mistake : perScreenMistakes(content) + virtualScreenMistakes(content)) {
-        reasons.append(mistake.reason);
+    for (const EntryMistake& entry : wrongFileEntries(content)) {
+        reasons.append(entry.reason);
     }
     return reasons;
+}
+
+QJsonObject Settings::withoutFileMistakes(const PhosphorConfig::Schema& schema, QJsonObject content)
+{
+    content = withoutConfigMistakes(schema, std::move(content));
+    for (const ScreenMistake& mistake : perScreenMistakes(content) + virtualScreenMistakes(content, {})) {
+        if (mistake.isObjectExpected && !mistake.entry.isObject()) {
+            continue;
+        }
+        // A wrong split can also hold the good ones of other screens. Its entry does not have those.
+        const QJsonObject wrong = mistake.entry.toObject();
+        for (auto part = wrong.constBegin(); part != wrong.constEnd(); ++part) {
+            content = ConfigMistakeDetail::withEntry(std::move(content), QStringList(mistake.path) << part.key(),
+                                                     QJsonValue::Undefined);
+        }
+        if (wrong.isEmpty() || ConfigMistakeDetail::entryAt(content, mistake.path).toObject().isEmpty()) {
+            content = ConfigMistakeDetail::withEntry(std::move(content), mistake.path, mistake.corrected);
+        }
+    }
+    return content;
 }
 
 QJsonObject Settings::takeOwnFileContent()

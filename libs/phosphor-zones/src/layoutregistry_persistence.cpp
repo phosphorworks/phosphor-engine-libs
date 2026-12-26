@@ -528,7 +528,7 @@ void LayoutRegistry::loadLayouts()
     // Load the per-layout settings sidecar once up front so each layout's
     // settings can be merged back onto its structural JSON as it loads.
     // Preserves prior sidecar state on missing/blank/corrupt reload.
-    m_layoutSettings.loadFromFile(layoutSettingsFilePath());
+    readLayoutSettingsFile();
 
     const QStringList allDirs = layoutSearchDirectories();
     QVector<Layout*> loaded;
@@ -661,7 +661,7 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
     }
     bool settingsChanged = settingsAlreadyChanged;
     if (reloadSettings) {
-        m_layoutSettings.loadFromFile(layoutSettingsFilePath(), &settingsChanged);
+        readLayoutSettingsFile(&settingsChanged);
     }
 
     const QStringList allDirs = layoutSearchDirectories();
@@ -980,7 +980,7 @@ void LayoutRegistry::onSidecarFilesChanged(const QStringList& paths)
 void LayoutRegistry::reloadLayoutSettingsFromWatcher()
 {
     bool settingsChanged = false;
-    m_layoutSettings.loadFromFile(layoutSettingsFilePath(), &settingsChanged);
+    readLayoutSettingsFile(&settingsChanged);
     if (!settingsChanged) {
         // Self-write echo or unreadable/blank file: emit nothing.
         return;
@@ -1019,6 +1019,9 @@ void LayoutRegistry::rereadLayoutSettingsAfterFailure()
     LayoutSettingsStore repaired = m_layoutSettings;
     bool isChanged = false;
     repaired.loadFromFile(layoutSettingsFilePath(), &isChanged);
+    if (!repaired.loadFailed()) {
+        Q_EMIT layoutSettingsFileRead();
+    }
     if (!isChanged || m_layouts.isEmpty()) {
         m_layoutSettings = std::move(repaired);
         return;
@@ -1356,6 +1359,14 @@ QString LayoutRegistry::quickLayoutsFilePath() const
     // JSON file next to the RuleStore file (so the location is stable
     // and independent of any later setLayoutDirectory() call).
     return QFileInfo(m_ruleStore->filePath()).absolutePath() + QStringLiteral("/quicklayouts.json");
+}
+
+void LayoutRegistry::readLayoutSettingsFile(bool* changed)
+{
+    m_layoutSettings.loadFromFile(layoutSettingsFilePath(), changed);
+    if (!m_layoutSettings.loadFailed()) {
+        Q_EMIT layoutSettingsFileRead();
+    }
 }
 
 QString LayoutRegistry::layoutSettingsFilePath() const

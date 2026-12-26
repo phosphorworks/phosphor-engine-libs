@@ -12,12 +12,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
-- `phosphor-engine-runtime`: `EngineRuntime::settingsFileMistake()` gives the text of a message for each faulty save
-  of `config.json` and `rules.json`. A wrong rule keeps its version from before, or does not count when it has none, and
-  stays in the file. All other rules count. The text has the file and the reason, and the host shows
-  it. `setFileMessagesHeld()` lets it wait, for example while the session is locked. `configMistakes()` finds the wrong
-  entries of the declared keys in a settings file, and `withoutConfigMistakes()` corrects them for the migration of an
-  old version.
+- `phosphor-engine-runtime`: `EngineRuntime::settingsFileMistake()` gives the text of a message for each faulty save of
+  `config.json` and `rules.json`, and for a `layout-settings.json` that is empty, too large or no JSON. A wrong rule
+  keeps its version from before, or does not count when it has none, and stays in the file. All other rules count. The
+  text has the file and the reason, and the host shows it. `setFileMessagesHeld()` lets it wait, for example while the
+  session is locked. `configMistakes()` finds the wrong entries of the declared keys in a settings file, and
+  `withoutConfigMistakes()` corrects them for the migration of an old version. `Settings::withoutFileMistakes()` also
+  corrects the settings of one screen and the splits of a screen.
   ([workspace#251](https://github.com/phosphorworks/workspace/issues/251))
 - `phosphor-scroll-engine`: `ScrollEngine::stripTilesForDesktop()` gives each tile of a strip at its place on the strip,
   also for a tile outside the screen and for a desktop that is not in view. A host can draw a picture of a whole desktop
@@ -357,6 +358,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-tile-engine`: a maximize to the edges that comes back after a float ends with one toggle also while the
   desktop is not in view. Before, the window stayed maximized. `AutotileEngine::isMaximizedToEdges()` is true for it, and
   a saved tile keeps the maximize.
+- `phosphor-zones`: `LayoutSettingsStore` does not write over an empty `layout-settings.json`, also when it starts on it.
+  Before, the settings of the other layouts were lost.
+- `phosphor-placement-settings`: an import of settings names a `rules.json` that does not load, and its mistake. Before,
+  it said that the upgrade could not be saved.
 - `phosphor-engine`, `phosphor-scroll-engine`: of two windows of one app on a scrolling screen, the one that floats also
   floats after a restart. Before, both could be tiles, when the state was saved before the window floated.
 - `phosphor-scroll-engine`: a strip that moves from a lost output to a desktop with no settings of its own now uses the

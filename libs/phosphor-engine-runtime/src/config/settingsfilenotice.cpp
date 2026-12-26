@@ -4,6 +4,7 @@
 #include "config/settingsfilenotice.h"
 
 #include <PhosphorEngineRuntime/ConfigLogging.h>
+#include <PhosphorEngineRuntime/RuntimeI18n.h>
 
 #include <QFileInfo>
 #include <QPointer>
@@ -18,12 +19,24 @@ using PhosphorFsLoader::settingsFileMessage;
 using PhosphorFsLoader::SettingsFileMistake;
 using PhosphorFsLoader::SettingsFileWatcher;
 
+bool SettingsFileNotice::Place::contains(const Place& other) const
+{
+    if (!isWhole) {
+        return path == other.path;
+    }
+    return path.size() <= other.path.size() && std::ranges::equal(path, other.path.first(path.size()));
+}
+
 SettingsFileNotice::SettingsFileNotice(const QString& path, Checks checks, QObject* parent)
     : QObject(parent)
     , m_watcher(path)
     , m_checks(std::move(checks))
 {
     connect(&m_watcher, &SettingsFileWatcher::settingsRead, this, [this](const QJsonObject& content) {
+        if (isTooLarge()) {
+            refuseSize();
+            return;
+        }
         const QList<Mistake> mistakes = m_checks.mistakes ? m_checks.mistakes(content) : QList<Mistake>();
         const bool isOwn = m_checks.takeOwnWrite && m_checks.takeOwnWrite(content);
         const QList<Mistake> known = std::exchange(m_known, mistakes);
@@ -36,10 +49,29 @@ SettingsFileNotice::SettingsFileNotice(const QString& path, Checks checks, QObje
             tell({});
             return;
         }
-        const auto message = [this, &mistakes](Mistake::Remedy remedy, SettingsFallback fallback) {
+        const auto fallbackOf = [this](const Mistake& mistake) {
+            switch (mistake.remedy) {
+            case Mistake::Remedy::LastVersion:
+                return SettingsFallback::Current;
+            case Mistake::Remedy::LeaveOut:
+                return SettingsFallback::LeftOut;
+            case Mistake::Remedy::LastValue:
+                if (m_neverGood) {
+                    const bool isDefault = std::ranges::any_of(*m_neverGood, [&mistake](const Place& place) {
+                        return place.contains(mistake.place);
+                    });
+                    return isDefault ? SettingsFallback::Defaults : SettingsFallback::Current;
+                }
+                break;
+            case Mistake::Remedy::RefuseFile:
+                break;
+            }
+            return m_fallback;
+        };
+        const auto message = [this, &mistakes, &fallbackOf](SettingsFallback fallback) {
             QStringList reasons;
             for (const Mistake& mistake : mistakes) {
-                if (mistake.remedy == remedy) {
+                if (fallbackOf(mistake) == fallback) {
                     reasons.append(mistake.reason);
                 }
             }
@@ -50,11 +82,15 @@ SettingsFileNotice::SettingsFileNotice(const QString& path, Checks checks, QObje
             tell({settingsFileMessage(m_watcher.path(), SettingsFileMistake{.reason = refusal->reason}, m_fallback)});
             return;
         }
-        tell({message(Mistake::Remedy::LastValue, m_fallback),
-              message(Mistake::Remedy::LastVersion, SettingsFallback::Current),
-              message(Mistake::Remedy::LeaveOut, SettingsFallback::LeftOut)});
+        tell({message(SettingsFallback::Defaults), message(SettingsFallback::Current),
+              message(SettingsFallback::LeftOut)});
     });
     connect(&m_watcher, &SettingsFileWatcher::mistakeFound, this, [this](const SettingsFileMistake& mistake) {
+        // The program does not look into a file that is too large.
+        if (isTooLarge()) {
+            refuseSize();
+            return;
+        }
         m_known.clear();
         tell({settingsFileMessage(m_watcher.path(), mistake, m_fallback)});
     });
@@ -88,6 +124,7 @@ void SettingsFileNotice::setHeld(bool held)
         m_pending.clear();
         m_known.clear();
         m_fallback = m_pendingFallback;
+        m_neverGood = m_pendingNeverGood;
         // Also when the program stops following its files during the hold.
         m_isChecking = true;
         updateHold();
@@ -97,9 +134,44 @@ void SettingsFileNotice::setHeld(bool held)
     updateHold();
 }
 
-void SettingsFileNotice::setHasCurrentValues()
+bool SettingsFileNotice::isTooLarge() const
+{
+    return m_checks.maxBytes > 0 && QFileInfo(m_watcher.path()).size() > m_checks.maxBytes;
+}
+
+void SettingsFileNotice::refuseSize()
+{
+    m_known.clear();
+    tell({settingsFileMessage(m_watcher.path(), SettingsFileMistake{.reason = RuntimeI18n::tr("the file is too large")},
+                              m_fallback)});
+}
+
+void SettingsFileNotice::noteRead(const QList<Place>& wrongValues)
 {
     m_fallback = SettingsFallback::Current;
+    if (!m_neverGood) {
+        m_neverGood = wrongValues;
+        return;
+    }
+    // Of an object that is wrong as a whole and a value in it, only the value was wrong in both reads.
+    QList<Place> stillWrong;
+    const auto add = [&stillWrong](const Place& place) {
+        if (!std::ranges::contains(stillWrong, place.path, &Place::path)) {
+            stillWrong.append(place);
+        }
+    };
+    for (const Place& before : std::as_const(*m_neverGood)) {
+        for (const Place& now : wrongValues) {
+            if (before.path == now.path) {
+                add({.path = now.path, .isWhole = before.isWhole && now.isWhole});
+            } else if (before.contains(now)) {
+                add(now);
+            } else if (now.contains(before)) {
+                add(before);
+            }
+        }
+    }
+    m_neverGood = stillWrong;
 }
 
 void SettingsFileNotice::setFollowing(bool follows)
@@ -132,6 +204,7 @@ void SettingsFileNotice::updateHold()
 void SettingsFileNotice::tell(const QStringList& messages)
 {
     const SettingsFallback fallback = std::exchange(m_fallback, SettingsFallback::Current);
+    const std::optional<QList<Place>> neverGood = std::exchange(m_neverGood, QList<Place>());
     if (std::exchange(m_isChecking, false)) {
         updateHold();
     }
@@ -143,6 +216,7 @@ void SettingsFileNotice::tell(const QStringList& messages)
     }
     if (!isWaiting && !m_pending.isEmpty()) {
         m_pendingFallback = fallback;
+        m_pendingNeverGood = neverGood;
         QTimer::singleShot(0, this, &SettingsFileNotice::sendPending);
     }
 }
