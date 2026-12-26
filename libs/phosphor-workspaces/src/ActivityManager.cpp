@@ -32,6 +32,13 @@ bool ActivityManager::isAvailable() const
     return m_backend != nullptr;
 }
 
+void ActivityManager::setLastKnownActivity(const QString& activityId)
+{
+    if (!m_initialized && m_backend) {
+        m_currentActivity = activityId;
+    }
+}
+
 bool ActivityManager::init()
 {
     // A second init would connect the backend again and stack a second
@@ -44,7 +51,9 @@ bool ActivityManager::init()
     connect(m_backend.get(), &IActivityBackend::runningChanged, this, &ActivityManager::onSourceRunningChanged);
     m_activitiesAvailable = m_backend->isRunning();
     if (m_activitiesAvailable) {
-        m_currentActivity = m_backend->currentActivity();
+        if (const QString activityId = m_backend->currentActivity(); !activityId.isEmpty()) {
+            m_currentActivity = activityId;
+        }
     }
     return true;
 }
@@ -105,12 +114,8 @@ void ActivityManager::adoptSourceActivity()
         return;
     }
     // An empty answer is the service not having settled on one yet. The
-    // backend's own currentActivityChanged reports it once it has, so the
-    // kept activity is not cleared for it.
-    const QString activityId = m_backend->currentActivity();
-    if (!activityId.isEmpty()) {
-        onCurrentActivityChanged(activityId);
-    }
+    // backend's own currentActivityChanged reports it once it has.
+    onCurrentActivityChanged(m_backend->currentActivity());
 }
 
 void ActivityManager::stop()
@@ -159,7 +164,8 @@ QString ActivityManager::activityIcon(const QString& activityId) const
 
 void ActivityManager::onCurrentActivityChanged(const QString& activityId)
 {
-    if (m_currentActivity == activityId) {
+    // An empty report names no activity, so the last known one stays.
+    if (activityId.isEmpty() || m_currentActivity == activityId) {
         return;
     }
     m_currentActivity = activityId;

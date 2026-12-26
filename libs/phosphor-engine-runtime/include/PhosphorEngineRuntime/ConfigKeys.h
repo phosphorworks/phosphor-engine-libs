@@ -248,6 +248,9 @@ public:
     // The virtual desktop ids the session last saw, in order; the next start diffs them against KWin's.
     P_CONFIG_KEY(knownDesktopIdsKey, "KnownDesktopIds")
 
+    // The activity the session last saw. It counts in the next start until the activity service names one.
+    P_CONFIG_KEY(knownActivityKey, "KnownActivity")
+
     // Each monitor's last compositor-reported size in device pixels, keyed by its stable identifier; the next start
     // seeds the screen-shape rule fields with it until the compositor reports again.
     P_CONFIG_KEY(screenPixelSizesKey, "ScreenPixelSizes")

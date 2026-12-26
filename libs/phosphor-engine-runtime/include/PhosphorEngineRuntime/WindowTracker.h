@@ -230,6 +230,15 @@ public:
     /// already held marks nothing.
     void setKnownDesktopIds(const QStringList& ids);
 
+    /// The activity the session last saw (KnownActivity). The runtime gives it to
+    /// ActivityManager::setLastKnownActivity at start-up, so the windows have their places before the activity
+    /// service answers. An empty @p activity is no answer and changes nothing.
+    QString knownActivity() const
+    {
+        return m_knownActivity;
+    }
+    void setKnownActivity(const QString& activity);
+
     /// Each monitor's size in device pixels as the compositor last reported it, keyed by the monitor's stable
     /// identifier (ScreenPixelSizes). The daemon seeds the screen manager with them at start-up, so a screen-shape
     /// rule resolves against the monitor's real size before this session's report arrives.
@@ -2542,6 +2551,7 @@ private:
         m_contextModeResolver; ///< setContextModeResolver
     QJsonObject m_loadedScrollStripState;
     QStringList m_knownDesktopIds;
+    QString m_knownActivity;
     QHash<QString, QSize> m_screenPixelSizes; ///< screenPixelSizes()
     PhosphorWorkspaces::VirtualDesktopManager* m_virtualDesktopManager;
     PhosphorWorkspaces::ActivityManager* m_activityManager;

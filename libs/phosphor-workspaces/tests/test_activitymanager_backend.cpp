@@ -133,6 +133,46 @@ private Q_SLOTS:
         QCOMPARE(rig.manager->currentActivity(), QStringLiteral("B"));
     }
 
+    void lastKnownActivity_countsUntilTheServiceNamesOne_data()
+    {
+        QTest::addColumn<bool>("isRunning");
+        QTest::newRow("the service starts late") << false;
+        QTest::newRow("the service runs and names none") << true;
+    }
+
+    void lastKnownActivity_countsUntilTheServiceNamesOne()
+    {
+        QFETCH(bool, isRunning);
+        for (const QString& answer : {QStringLiteral("A"), QStringLiteral("B")}) {
+            Rig rig(isRunning);
+            rig.manager->setLastKnownActivity(QStringLiteral("A"));
+            QVERIFY(rig.manager->init());
+            QSignalSpy changed(rig.manager.get(), &ActivityManager::currentActivityChanged);
+            rig.manager->start();
+            QCOMPARE(rig.manager->currentActivity(), QStringLiteral("A"));
+            if (isRunning) {
+                rig.backend->switchTo(answer);
+            } else {
+                rig.backend->current = answer;
+                rig.backend->setRunning(true);
+            }
+            QCOMPARE(rig.manager->currentActivity(), answer);
+            QCOMPARE(changed.count(), answer == QLatin1String("A") ? 0 : 1);
+            // An empty report is no switch.
+            rig.backend->switchTo(QString());
+            QCOMPARE(rig.manager->currentActivity(), answer);
+            QCOMPARE(changed.count(), answer == QLatin1String("A") ? 0 : 1);
+        }
+    }
+
+    void lastKnownActivity_givesWayToARunningService()
+    {
+        Rig rig(true, QStringLiteral("B"));
+        rig.manager->setLastKnownActivity(QStringLiteral("A"));
+        QVERIFY(rig.manager->init());
+        QCOMPARE(rig.manager->currentActivity(), QStringLiteral("B"));
+    }
+
     void outage_keepsTheActivityAndTheReturnIsNoSwitch()
     {
         Rig rig(true, QStringLiteral("A"));

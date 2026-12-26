@@ -829,6 +829,10 @@ void EngineRuntime::connectDesktopActivity()
 
     // Initialize and start activity manager
     // Connect to PhosphorWorkspaces::VirtualDesktopManager for desktop+activity coordinate lookup
+    // Until the activity service answers, the activity of the last session counts.
+    if (m_windowTracker) {
+        m_activityManager->setLastKnownActivity(m_windowTracker->knownActivity());
+    }
     m_activityManager->init();
     if (m_activityManager && m_activityManager->isAvailable()) {
         m_activityManager->start();
@@ -842,6 +846,9 @@ void EngineRuntime::connectDesktopActivity()
         // that resolves assignments through the registry, so updating the
         // overlay first would render one pass against the old activity.
         const QString initialActivity = m_activityManager->currentActivity();
+        if (m_windowTracker) {
+            m_windowTracker->setKnownActivity(initialActivity);
+        }
         m_layoutManager->setCurrentActivity(initialActivity);
         m_overlayService->setCurrentActivity(initialActivity);
         if (m_autotileEngine) {
@@ -857,15 +864,12 @@ void EngineRuntime::connectDesktopActivity()
         // Connect activity changes: update all components
         connect(m_activityManager.get(), &PhosphorWorkspaces::ActivityManager::currentActivityChanged, this,
                 [this](const QString& activityId) {
-                    // The first activity known after a late start is no
-                    // switch: the startup welcome OSD waits for exactly this
-                    // change (finalizeStartup) and is shown for it below, in
-                    // place of the switch OSD. Keyed on the welcome's own
-                    // pending flag, not on the registry holding no activity:
-                    // an empty report later on leaves the registry empty too,
-                    // and the next real switch would then lose its OSD.
-                    const bool welcome = m_welcomeOsdAwaitsActivity && !activityId.isEmpty();
+                    // The first activity of the first session can come late. It
+                    // is no switch: the startup welcome OSD waits for it
+                    // (finalizeStartup) and shows in place of the switch OSD.
+                    const bool welcome = m_welcomeOsdAwaitsActivity;
                     if (m_windowTracker) {
+                        m_windowTracker->setKnownActivity(activityId);
                         m_windowTracker->recordFloatsInView(m_screenManager->effectiveScreenIds());
                     }
                     // Registry before overlay — see the initial-activity note

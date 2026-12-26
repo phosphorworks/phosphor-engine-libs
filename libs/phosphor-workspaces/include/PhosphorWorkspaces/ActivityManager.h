@@ -30,13 +30,17 @@ public:
     explicit ActivityManager(std::unique_ptr<IActivityBackend> backend, QObject* parent = nullptr);
     ~ActivityManager() override;
 
+    /// The activity of the last session, given before init(). It is the current activity until the service names
+    /// one. The answer of the service is then a switch only when it names another activity.
+    void setLastKnownActivity(const QString& activityId);
+
     bool init();
     void start();
     void stop();
 
     /// The last activity the service reported. Kept through a service outage
     /// rather than cleared, so a restart of the service is not a switch.
-    /// Empty only before the service has named one.
+    /// Before the service has named one, it is the one of setLastKnownActivity().
     QString currentActivity() const;
     /// Whether this manager has activities to report at all: it has a
     /// backend. Activities are a property of the desktop, not of the moment,

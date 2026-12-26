@@ -63,6 +63,16 @@ private Q_SLOTS:
         QCOMPARE(service->peekDirty(),
                  D::DirtyMask(D::DirtyKnownDesktops | D::DirtyScrollStrips | D::DirtyWindowPlacements));
 
+        // The last activity is saved too, and an empty one is no answer.
+        service->clearDirty();
+        tracker.setKnownActivity(a);
+        QCOMPARE(service->peekDirty(), D::DirtyMask(D::DirtyKnownDesktops));
+        service->clearDirty();
+        tracker.setKnownActivity(a);
+        tracker.setKnownActivity(QString());
+        QCOMPARE(service->peekDirty(), D::DirtyMask(D::DirtyNone));
+        QCOMPARE(tracker.knownActivity(), a);
+
         // The same list again marks nothing.
         service->clearDirty();
         tracker.setKnownDesktopIds({b, c, QStringLiteral("d")});
