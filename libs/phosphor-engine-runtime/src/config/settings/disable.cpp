@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/settingsstore.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigKeys.h>
 #include <PhosphorEngineRuntime/DisableRuleNames.h>

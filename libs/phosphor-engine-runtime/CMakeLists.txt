@@ -172,6 +172,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/ConfigKeysWorkspaces.h
     include/PhosphorEngineRuntime/ConfigLogging.h
     include/PhosphorEngineRuntime/ConfigMigrationHost.h
+    include/PhosphorEngineRuntime/ConfigMistakes.h
     include/PhosphorEngineRuntime/Constants.h
     include/PhosphorEngineRuntime/ContextResolverWiring.h
     include/PhosphorEngineRuntime/ControlService.h
@@ -270,6 +271,10 @@ set(phosphorengineruntime_SRCS
     src/config/configdefaults.cpp
     src/config/configlogging.cpp
     src/config/configmigrationhost.cpp
+    src/config/configmistakes.cpp
+    src/config/configmistakes_p.h
+    src/config/settingsfilenotice.cpp
+    src/config/settingsfilenotice.h
     src/config/perscreenresolver.cpp
     src/config/placementsettingshost.cpp
     src/config/settings.cpp
@@ -287,6 +292,8 @@ set(phosphorengineruntime_SRCS
     src/config/settings/settings_detail.h
     src/config/settings/settingspreview.cpp
     src/config/settings/settingspreview.h
+    src/config/settings/settingsstore.cpp
+    src/config/settings/settingsstore.h
     src/config/settings/shortcuts.cpp
     src/config/settings/storescalars.cpp
     src/config/settings/systemcolors.cpp

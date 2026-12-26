@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <PhosphorEngineRuntime/ConfigMistakes.h>
+#include "config/configmistakes_p.h"
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
@@ -9,6 +11,7 @@
 #include <PhosphorEngineRuntime/PerScreenResolver.h>
 #include "config/settings/settings_detail.h"
 #include "config/settings/settingspreview.h"
+#include "config/settings/settingsstore.h"
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
 #include <PhosphorAnimation/CurveRegistry.h>
@@ -477,12 +480,12 @@ Settings::Settings(PhosphorConfig::IBackend* backend, PhosphorAnimation::CurveRe
                    PhosphorRules::RuleStore* ruleStore, QObject* parent)
     : ISettings(parent)
     , m_configBackend(backend)
-    , m_store(std::make_unique<PhosphorConfig::Store>(backend, buildSettingsSchema(), this))
+    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
+    , m_store(std::make_unique<SettingsStore>(backend, buildSettingsSchema(), *m_preview, this))
     , m_ownedRuleStore(ruleStore ? nullptr
                                  : std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
     , m_ruleStore(ruleStore ? ruleStore : m_ownedRuleStore.get())
     , m_curveRegistry(curveRegistry)
-    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
 {
     // Contract: @p backend MUST already be pointing at a migrated config
     // file. A host's entry points run the host's config migration exactly once at
@@ -511,10 +514,10 @@ Settings::Settings(QObject* parent)
     : ISettings(parent)
     , m_ownedBackend(migrateAndCreateOwnedBackend())
     , m_configBackend(m_ownedBackend.get())
-    , m_store(std::make_unique<PhosphorConfig::Store>(m_configBackend, buildSettingsSchema(), this))
+    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
+    , m_store(std::make_unique<SettingsStore>(m_configBackend, buildSettingsSchema(), *m_preview, this))
     , m_ownedRuleStore(std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
     , m_ruleStore(m_ownedRuleStore.get())
-    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
 {
     // m_curveRegistry is left null; `animationProfile()` /
     // `setAnimationEasingCurve()` fall back to
@@ -540,14 +543,14 @@ Settings::Settings(PhosphorRules::RuleStore* ruleStore, QObject* parent)
     : ISettings(parent)
     , m_ownedBackend(migrateAndCreateOwnedBackend())
     , m_configBackend(m_ownedBackend.get())
-    , m_store(std::make_unique<PhosphorConfig::Store>(m_configBackend, buildSettingsSchema(), this))
+    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
+    , m_store(std::make_unique<SettingsStore>(m_configBackend, buildSettingsSchema(), *m_preview, this))
     // Borrow the caller's store when provided; degrade to owning one when null
     // (mirrors the backend-injecting ctor's defensive borrow-or-own so a stray
     // null still yields a usable store rather than a null deref).
     , m_ownedRuleStore(ruleStore ? nullptr
                                  : std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
     , m_ruleStore(ruleStore ? ruleStore : m_ownedRuleStore.get())
-    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
 {
     // Standalone backend + process-static curve fallback (m_curveRegistry left
     // null), exactly like Settings(QObject*); the only difference is the
@@ -736,6 +739,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // clean-backend refresh cheap.
     const QList<LocalEdit> localEdits =
         (preserveLocalEdits && m_configBackend->isDirty()) ? collectLocalEdits() : QList<LocalEdit>{};
+    const auto replacedValues = preserveLocalEdits ? replacedWrongValues() : decltype(replacedWrongValues()){};
     // The named-workspace list merges per entry rather than coming back whole
     // (reapplyLocalEdits), which needs the baseline the local edit was made
     // against, so it is read before captureBaseline moves it.
@@ -744,6 +748,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     m_configBackend->reparseConfiguration();
     const auto* const jsonBackend = dynamic_cast<const PhosphorConfig::JsonBackend*>(m_configBackend);
     const QJsonObject content = jsonBackend ? jsonBackend->jsonRootSnapshot() : QJsonObject();
+    keepValuesOfWrongEntries();
 
     // Whatever the reparse just brought in may have bypassed the kind-aware
     // width setter, and the schema clamp cannot catch it (its bounds span both
@@ -761,6 +766,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         // reverts to the external value, and the edits still read as unsaved.
         captureBaseline();
         reapplyLocalEdits(localEdits, namedBaseline);
+        replaceWrongEntries(replacedValues);
         // A kept edit to one half of the width pair can disagree with the
         // other half just adopted from disk.
         normalizeScrollingColumnWidthValue();
@@ -820,6 +826,10 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // read. The backend then holds a stand-in, and the first clean reload
     // merges.
     if (!preserveLocalEdits) {
+        m_clearedScreenMistakes.clear();
+        m_clearedSplitMistakes.clear();
+        m_perScreenRenames.clear();
+        m_splitRenames.clear();
         loadPerScreenOverrides(m_configBackend);
         loadVirtualScreenConfigs(m_configBackend);
         // What the members now hold is what this process last read for them,
@@ -1119,7 +1129,8 @@ void Settings::purgeStaleKeys()
         // touches a Store-claimed descendant.
         const QStringList existingKeys = g->keyList();
         for (const QString& key : existingKeys) {
-            if (!declared.contains(key)) {
+            // A group that the user wrote as something else stays, too.
+            if (!declared.contains(key) && !m_wrongObjects.contains(groupName + QLatin1Char('.') + key)) {
                 g->deleteKey(key);
             }
         }
@@ -1188,7 +1199,8 @@ QList<Settings::LocalEdit> Settings::collectLocalEdits() const
     for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
         for (const auto& def : it.value()) {
             if (isKeyModified(it.key(), def.key)) {
-                edits.append({it.key(), def.key, m_store->readVariant(it.key(), def.key)});
+                edits.append({it.key(), def.key, m_store->readVariant(it.key(), def.key),
+                              m_preview->changed().value({it.key(), def.key}) == SettingsPreview::Change::Reset});
             }
         }
     }
@@ -1202,12 +1214,17 @@ bool Settings::hasModifiedKeys() const
 
 bool Settings::hasUnsavedOwnEdits() const
 {
-    return hasModifiedKeyOtherThan(m_hostKeys) || hasUnsavedScreenEdits();
+    const auto replaced = replacedWrongValues();
+    const bool isReplaced = std::ranges::any_of(replaced.keys(), [this](const auto& key) {
+        return !m_hostKeys.contains(key);
+    });
+    return hasModifiedKeyOtherThan(m_hostKeys) || isReplaced || hasUnsavedScreenEdits();
 }
 
 bool Settings::hasUnsavedScreenEdits() const
 {
-    return captureMemberState() != m_memberBase;
+    return captureMemberState() != m_memberBase || !m_clearedScreenMistakes.isEmpty()
+        || !m_clearedSplitMistakes.isEmpty();
 }
 
 bool Settings::hasModifiedKeyOtherThan(const QList<std::pair<QString, QString>>& ignored) const
@@ -1243,6 +1260,9 @@ void Settings::reapplyLocalEdits(const QList<LocalEdit>& edits, const QVariantLi
             m_namedEntryStampOrigins = std::move(merge.stampOrigins);
         } else {
             m_store->write(edit.group, edit.key, edit.value);
+        }
+        if (edit.isReset) {
+            m_preview->addChanged({edit.group, edit.key}, SettingsPreview::Change::Reset);
         }
     }
 }
@@ -1328,13 +1348,18 @@ bool Settings::save()
     const auto& schema = m_store->schema();
     for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
         for (const auto& def : it.value()) {
+            // The wrong entry stays as the user wrote it.
+            if (m_preview->kept().contains({it.key(), def.key})) {
+                continue;
+            }
             // The value of the file, not the one of a preview. The write can send a
             // signal, so the pause ends before it.
             const QVariant value = [&] {
                 const SettingsPreview::Pause pause(*m_preview);
                 return m_store->readVariant(it.key(), def.key);
             }();
-            m_store->write(it.key(), def.key, value);
+            // The one of the base, because this is no change of a caller.
+            m_store->PhosphorConfig::Store::write(it.key(), def.key, value);
         }
     }
 
@@ -1343,12 +1368,18 @@ bool Settings::save()
     // effect during save(). Only the non-Store groups need explicit save calls.
     saveAllPerScreenOverrides(m_configBackend);
     saveVirtualScreenConfigs(m_configBackend);
+    restoreWrongScreenEntries();
 
     // commit(), not sync(): the baseline moves below on a true return, so this
     // has to be a "the bytes landed" answer. sync() is allowed to return true
     // for a write it merely scheduled (JsonBackend's Deferred policy debounces
     // it), which would advance the baseline against a write that has not
     // happened and may still fail.
+    const auto fileBytes = [this] {
+        QFile file(configFilePath());
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const QByteArray bytesBefore = fileBytes();
     if (!m_configBackend->commit()) {
         // Nothing reached disk. The backend stays dirty and retries on the next
         // sync, so the values are not lost — but the baseline must NOT move:
@@ -1366,8 +1397,37 @@ bool Settings::save()
     // The members just written become the base of the next member merge
     // (reloadMembersKeepingEdits). The file can also hold a change of another
     // process that the store reads only at its next reload.
+    if (const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(m_configBackend)) {
+        const QJsonObject content = json->jsonRootSnapshot();
+        // A commit without a change writes nothing, and then no event of the file follows.
+        if (fileBytes() != bytesBefore) {
+            m_ownFileContent = content;
+            json->applyVersionStamp(m_ownFileContent);
+        }
+        // The file no longer has the entries that a change of the user replaced.
+        const auto isReplaced = [&content](const ScreenMistake& mistake) {
+            const QJsonValue written = ConfigMistakeDetail::entryAt(content, mistake.path);
+            // The other objects beside a split are the splits of other screens.
+            return mistake.entry.isObject()
+                ? !ConfigMistakeDetail::hasEntries(written.toObject(), mistake.entry.toObject())
+                : written != mistake.entry;
+        };
+        for (ScreenMistake& mistake : m_perScreenMistakes) {
+            mistake.path = writtenScreenPath(mistake);
+            mistake.screen = renamedScreen(mistake.screen, m_perScreenRenames);
+        }
+        for (ScreenMistake& mistake : m_virtualScreenMistakes) {
+            mistake.path = writtenSplitPath(mistake);
+        }
+        m_perScreenMistakes.removeIf(isReplaced);
+        m_virtualScreenMistakes.removeIf(isReplaced);
+    }
     captureBaseline();
     m_memberBase = captureMemberState();
+    m_clearedScreenMistakes.clear();
+    m_clearedSplitMistakes.clear();
+    m_perScreenRenames.clear();
+    m_splitRenames.clear();
     // Disk now carries every id the settings page stamped.
     m_namedEntryStampOrigins.clear();
     return true;
@@ -1412,6 +1472,7 @@ bool Settings::exportTo(const QString& filePath)
 
     saveAllPerScreenOverrides(m_configBackend);
     saveVirtualScreenConfigs(m_configBackend);
+    restoreWrongScreenEntries();
     QJsonObject exportRoot = json->jsonRootSnapshot();
     // sync() stamps the schema version on its way to disk, so a store that has
     // never synced carries no `_version` in memory. Apply the same stamp here
@@ -1681,10 +1742,106 @@ void Settings::emitChangedValues(const QHash<QString, QVariantMap>& before)
     }
 }
 
+void Settings::keepValuesOfWrongEntries()
+{
+    const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(m_configBackend);
+    if (!json) {
+        return;
+    }
+    QMap<SettingsPreview::Key, QJsonValue> kept;
+    m_wrongObjects.clear();
+    for (const ConfigMistake& mistake : configMistakes(m_store->schema(), json->jsonRootSnapshot())) {
+        m_wrongObjects.insert(mistake.path.join(QLatin1Char('.')));
+        for (const auto& [group, key] : mistake.keys) {
+            // The baseline is what the file gave before. There is none at the start.
+            const QVariantMap before = m_baseline.value(group);
+            kept.insert({group, key},
+                        QJsonValue::fromVariant(before.contains(key) ? before.value(key)
+                                                                     : m_store->schema().defaultFor(group, key)));
+        }
+    }
+    m_preview->setKept(kept);
+}
+
 void Settings::captureBaseline()
 {
     const SettingsPreview::Pause pause(*m_preview);
     m_baseline = schemaValues();
+    m_baselineWrongEntries.clear();
+    m_preview->setChanged({});
+    const QMap<SettingsPreview::Key, QJsonValue>& kept = m_preview->kept();
+    const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(m_configBackend);
+    if (kept.isEmpty() || !json) {
+        return;
+    }
+    const QJsonObject root = json->jsonRootSnapshot();
+    QList<SettingsPreview::Key> others = kept.keys();
+    for (const ConfigMistake& mistake : configMistakes(m_store->schema(), root)) {
+        m_baselineWrongEntries.append({mistake.path, ConfigMistakeDetail::entryAt(root, mistake.path), mistake.keys});
+        others.removeIf([&mistake](const SettingsPreview::Key& key) {
+            return mistake.keys.contains(key);
+        });
+    }
+    // A good entry that does not suit the kept value of another one (normalizeScrollingColumnWidthValue).
+    for (const SettingsPreview::Key& key : std::as_const(others)) {
+        const QStringList path = key.first.split(QLatin1Char('.')) << key.second;
+        m_baselineWrongEntries.append({path, ConfigMistakeDetail::entryAt(root, path), {key}});
+    }
+}
+
+QMap<std::pair<QString, QString>, Settings::ReplacedValue> Settings::replacedWrongValues() const
+{
+    const SettingsPreview::Pause pause(*m_preview);
+    QMap<std::pair<QString, QString>, ReplacedValue> values;
+    for (const WrongEntry& wrong : m_baselineWrongEntries) {
+        for (const auto& key : wrong.keys) {
+            if (m_preview->changed().contains(key) && !m_preview->kept().contains(key)) {
+                values.insert(key,
+                              {m_store->readVariant(key.first, key.second),
+                               m_preview->changed().value(key) == SettingsPreview::Change::Reset});
+            }
+        }
+    }
+    return values;
+}
+
+void Settings::replaceWrongEntries(const QMap<std::pair<QString, QString>, ReplacedValue>& values)
+{
+    for (auto it = values.cbegin(); it != values.cend(); ++it) {
+        if (m_preview->kept().contains(it.key())) {
+            m_store->write(it.key().first, it.key().second, it->value);
+        }
+        // The write of another key can have taken the entry away already.
+        m_preview->addChanged(it.key(), it->isReset ? SettingsPreview::Change::Reset : SettingsPreview::Change::Write);
+    }
+}
+
+void Settings::restoreWrongEntries(const ConfigKeyList& discarded)
+{
+    auto* const json = dynamic_cast<PhosphorConfig::JsonBackend*>(m_configBackend);
+    auto changed = m_preview->changed();
+    for (const auto& key : discarded) {
+        changed.remove(key);
+    }
+    m_preview->setChanged(changed);
+    for (const WrongEntry& wrong : std::as_const(m_baselineWrongEntries)) {
+        QMap<SettingsPreview::Key, QJsonValue> kept = m_preview->kept();
+        const bool isGone = std::ranges::any_of(wrong.keys, [&](const auto& key) {
+            return discarded.contains(key) && !kept.contains(key);
+        });
+        // A reset of another key can equal the baseline.
+        const bool isBaseline = std::ranges::none_of(wrong.keys, [&](const auto& key) {
+            return changed.contains(key) || isKeyModified(key.first, key.second);
+        });
+        if (!isGone || !isBaseline) {
+            continue;
+        }
+        json->replaceRoot(ConfigMistakeDetail::withEntry(json->jsonRootSnapshot(), wrong.path, wrong.entry));
+        for (const auto& key : wrong.keys) {
+            kept.insert(key, QJsonValue::fromVariant(m_baseline.value(key.first).value(key.second)));
+        }
+        m_preview->setKept(kept);
+    }
 }
 
 bool Settings::isKeyModified(const QString& group, const QString& key) const
@@ -1741,6 +1898,52 @@ bool Settings::announceKeyWrites(const KeyWriteState& before, bool asSetter)
     return anyMoved;
 }
 
+void Settings::finishPartialDiscard(const ConfigKeyList& keys)
+{
+    // A path that went and came back is the last one of its tree. A setter also leaves out what no reader gets.
+    const auto isSame = [this](const ConfigKey& key) {
+        const QVariant value = m_store->readVariant(key.first, key.second);
+        const QVariant before = m_baseline.value(key.first).value(key.second);
+        if (value == before) {
+            return true;
+        }
+        if (key == ConfigKey(ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey())) {
+            return shaderProfileTree() == committedShaderProfileTree();
+        }
+        if (key == ConfigKey(ConfigDefaults::decorationsGroup(), ConfigDefaults::decorationProfileTreeKey())
+            && settings_detail::isSameDecoration(decorationProfileTree(), committedDecorationProfileTree())) {
+            return true;
+        }
+        const QString overridesKey = QStringLiteral("overrides");
+        QVariantMap tree = value.toMap();
+        QVariantMap treeBefore = before.toMap();
+        return !tree.isEmpty()
+            && std::ranges::is_permutation(tree.take(overridesKey).toList(), treeBefore.take(overridesKey).toList())
+            && tree == treeBefore;
+    };
+    ConfigKeyList discarded;
+    ConfigKeyList reset;
+    {
+        const SettingsPreview::Pause pause(*m_preview);
+        for (const ConfigKey& key : keys) {
+            if (isSame(key)) {
+                const bool isReset =
+                    m_preview->changed().value(key, SettingsPreview::Change::Write) == SettingsPreview::Change::Reset;
+                (isReset ? reset : discarded).append(key);
+            }
+        }
+    }
+    discardKeys(discarded);
+    // These get the committed value too, and their wrong entry does not come back.
+    const KeyWriteState before = captureKeyWriteState();
+    for (const ConfigKey& key : std::as_const(reset)) {
+        if (isKeyModified(key.first, key.second)) {
+            m_store->write(key.first, key.second, m_baseline.value(key.first).value(key.second));
+        }
+    }
+    announceKeyWrites(before, /*asSetter=*/false);
+}
+
 void Settings::discardKeys(const ConfigKeyList& keys)
 {
     endPreview();
@@ -1762,6 +1965,7 @@ void Settings::discardKeys(const ConfigKeyList& keys)
         if (m_store->readVariant(gk.first, gk.second) != *keyIt)
             m_store->write(gk.first, gk.second, *keyIt);
     }
+    restoreWrongEntries(keys);
     announceKeyWrites(before, /*asSetter=*/false);
 }
 
@@ -2004,6 +2208,7 @@ bool Settings::reset()
     // with the baseline the named-workspace edit was made against, which the
     // put-back merges with disk like a preserving reload does.
     const QList<LocalEdit> editsBeforeReset = collectLocalEdits();
+    const auto replacedBeforeReset = replacedWrongValues();
     const QVariantList namedBaselineBeforeReset = namedEntriesBaseline();
 
     // Everything the closing reload announces, captured BEFORE the groups go.
@@ -2040,6 +2245,18 @@ bool Settings::reset()
     // may clear that husk.
     m_configBackend->deleteGroup(ConfigDefaults::generalGroup());
     deletePerScreenGroups(m_configBackend);
+    if (auto* const json = dynamic_cast<PhosphorConfig::JsonBackend*>(m_configBackend)) {
+        // A group that the user wrote as something else is no group for the backend.
+        QJsonObject root = json->jsonRootSnapshot();
+        const QStringList names = root.keys();
+        for (const QString& name : names) {
+            if (managedGroupNames().contains(name) || name == PerScreenPathResolver::perScreenKey()
+                || name.startsWith(ConfigDefaults::virtualScreenGroupPrefix())) {
+                root.remove(name);
+            }
+        }
+        json->replaceRoot(root);
+    }
     // commit(), not sync(), for the same reason save() uses it: sync() is
     // allowed to return true for a write it merely scheduled (JsonBackend's
     // Deferred policy debounces it). The result decides whether the session file
@@ -2059,10 +2276,12 @@ bool Settings::reset()
         // width pair is repaired before the baseline, and again after a kept
         // edit to one half of it. The store is silent there too.
         m_configBackend->reparseConfiguration();
+        keepValuesOfWrongEntries();
         QSignalBlocker silent(m_store.get());
         normalizeScrollingColumnWidthValue();
         captureBaseline();
         reapplyLocalEdits(editsBeforeReset, namedBaselineBeforeReset);
+        replaceWrongEntries(replacedBeforeReset);
         normalizeScrollingColumnWidthValue();
         silent.unblock();
         if (!m_configBackend->loadFailed()) {
@@ -2089,7 +2308,8 @@ bool Settings::reset()
     // The full reload: reparses config.json, reloads the per-screen members
     // and the owned rule store, announces every change against beforeReset,
     // and closes with captureBaseline(), so the baseline already describes
-    // exactly what disk holds.
+    // exactly what disk holds. No value from before the reset counts.
+    m_memberBase = {};
     reloadFromDisk(false, &beforeReset);
 
     qCInfo(lcConfig) << "Settings reset to defaults";

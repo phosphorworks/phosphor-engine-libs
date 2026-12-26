@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/Settings.h>
+#include "config/settings/settings_detail.h"
+#include "config/settings/settingsstore.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/AnimationShaderSupportedPaths.h>
@@ -118,8 +120,12 @@ void Settings::setShaderProfileTree(const PhosphorAnimationShaders::ShaderProfil
         sanitizedThroughSchema(m_store.get(), ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey(),
                                pruned.toJson().toVariantMap())));
     const auto prevPruned = shaderProfileTree();
-    if (sanitized == prevPruned)
+    if (sanitized == prevPruned) {
+        if (sanitized == PhosphorAnimationShaders::ShaderProfileTree()) {
+            m_store->resetWrongEntry(ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey());
+        }
         return;
+    }
     // The sanitized tree, for the reason given on the overlay setter below.
     m_store->write(ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey(),
                    sanitized.toJson().toVariantMap());
@@ -353,13 +359,15 @@ void Settings::setMotionProfileTree(const QVariantMap& tree)
     // so the comparison below and the stored value are the same shape.
     const QVariantMap canonical = canonicalMotionProfileTree(tree);
     // Compared against the canonical READ. A blob that is not a map at all
-    // reads back as an empty map, so this short-circuits against it, and the
-    // key is nonetheless repaired: at that point the value equals its default,
-    // and sparse persistence deletes a default-equal key on save. The test
-    // `aMalformedTreeBlobIsRepairedRatherThanLeftInPlace` pins that route,
-    // which is the only one that removes it.
-    if (canonical == motionProfileTree())
+    // reads back as the value from before, which can be the empty map. A save
+    // leaves such a blob in the file, so a reset takes it away here. The test
+    // `aMalformedTreeBlobIsRepairedRatherThanLeftInPlace` pins that route.
+    if (canonical == motionProfileTree()) {
+        if (canonical.isEmpty()) {
+            m_store->resetWrongEntry(ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey());
+        }
         return;
+    }
     m_store->write(ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey(), canonical);
     Q_EMIT motionProfileTreeChanged();
     Q_EMIT settingsChanged();
@@ -622,26 +630,6 @@ void Settings::setDecorationProfileTree(const PhosphorSurfaceShaders::Decoration
     // shadowed by an engaged ancestor, or a stripped chain re-opening the
     // master gate for a descendant seed path) is left alone.
     const auto seeds = decorationSeedTree();
-    // Order-insensitive merged-view equality: the tree's operator== also
-    // compares insertion order, and a strip-then-reinject legitimately moves
-    // the reinjected path to the end, while resolve() ignores order entirely.
-    const auto mergedEquivalent = [](const PhosphorSurfaceShaders::DecorationProfileTree& a,
-                                     const PhosphorSurfaceShaders::DecorationProfileTree& b) {
-        if (!(a.baseline() == b.baseline()))
-            return false;
-        const QStringList aPaths = a.overriddenPaths();
-        QSet<QString> paths(aPaths.cbegin(), aPaths.cend());
-        const QStringList bPaths = b.overriddenPaths();
-        for (const QString& p : bPaths)
-            paths.insert(p);
-        for (const QString& p : paths) {
-            if (a.hasOverride(p) != b.hasOverride(p))
-                return false;
-            if (a.hasOverride(p) && !(a.directOverride(p) == b.directOverride(p)))
-                return false;
-        }
-        return true;
-    };
     for (const QString& path : seeds.overriddenPaths()) {
         if (!pruned.hasOverride(path))
             continue;
@@ -671,7 +659,7 @@ void Settings::setDecorationProfileTree(const PhosphorSurfaceShaders::Decoration
             candidateTree.clearOverride(path);
         else
             candidateTree.setOverride(path, candidate);
-        if (mergedEquivalent(candidateTree.withSeedDefaults(seeds), pruned.withSeedDefaults(seeds)))
+        if (settings_detail::isSameDecoration(candidateTree.withSeedDefaults(seeds), pruned.withSeedDefaults(seeds)))
             pruned = candidateTree;
     }
     // Value-equality compare against the STORED (raw, pre-overlay) tree so a
@@ -684,8 +672,12 @@ void Settings::setDecorationProfileTree(const PhosphorSurfaceShaders::Decoration
         sanitizedThroughSchema(m_store.get(), ConfigDefaults::decorationsGroup(),
                                ConfigDefaults::decorationProfileTreeKey(), pruned.toJson().toVariantMap());
     if (PhosphorSurfaceShaders::DecorationProfileTree::fromJson(QJsonObject::fromVariantMap(prunedMap))
-        == PhosphorSurfaceShaders::DecorationProfileTree::fromJson(QJsonObject::fromVariantMap(storedMap)))
+        == PhosphorSurfaceShaders::DecorationProfileTree::fromJson(QJsonObject::fromVariantMap(storedMap))) {
+        if (pruned == PhosphorSurfaceShaders::DecorationProfileTree()) {
+            m_store->resetWrongEntry(ConfigDefaults::decorationsGroup(), ConfigDefaults::decorationProfileTreeKey());
+        }
         return;
+    }
     // The sanitized map, for the reason given on the overlay setter below.
     m_store->write(ConfigDefaults::decorationsGroup(), ConfigDefaults::decorationProfileTreeKey(), prunedMap);
     Q_EMIT decorationProfileTreeChanged();
@@ -750,8 +742,12 @@ void Settings::setOverlayShaderTree(const OverlayShaderTree& tree)
     const QVariantMap sanitizedMap =
         sanitizedThroughSchema(m_store.get(), ConfigDefaults::overlaysGroup(), ConfigDefaults::overlayShaderTreeKey(),
                                tree.toJson().toVariantMap());
-    if (OverlayShaderTree::fromJson(QJsonObject::fromVariantMap(sanitizedMap)) == overlayShaderTree())
+    if (OverlayShaderTree::fromJson(QJsonObject::fromVariantMap(sanitizedMap)) == overlayShaderTree()) {
+        if (tree == OverlayShaderTree()) {
+            m_store->resetWrongEntry(ConfigDefaults::overlaysGroup(), ConfigDefaults::overlayShaderTreeKey());
+        }
         return;
+    }
     // The SANITIZED map, not the caller's. Writing the raw one worked only
     // because Store::write runs the same validator again, so the value that
     // landed matched what was compared — by repetition rather than by

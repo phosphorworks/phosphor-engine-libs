@@ -3,6 +3,7 @@
 
 #include <PhosphorEngineRuntime/Settings.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/settingsstore.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Constants.h>
@@ -49,6 +50,7 @@ void Settings::revertVirtualScreenConfigs(const QHash<QString, PhosphorScreens::
 {
     setVirtualScreenConfigs(configs);
     saveVirtualScreenConfigs(m_configBackend);
+    restoreWrongScreenEntries();
 }
 
 void Settings::setVirtualScreenConfigs(const QHash<QString, PhosphorScreens::VirtualScreenConfig>& configs)
@@ -161,6 +163,7 @@ bool Settings::saveVirtualScreenConfig(const QString& physicalScreenId,
         // Also in the document that waits in the backend (revertVirtualScreenConfigs).
         m_virtualScreenConfigs = before;
         saveVirtualScreenConfigs(m_configBackend);
+        restoreWrongScreenEntries();
         return false;
     }
     if (changed) {
@@ -175,11 +178,24 @@ PhosphorScreens::VirtualScreenConfig Settings::virtualScreenConfig(const QString
     return m_virtualScreenConfigs.value(physicalScreenId);
 }
 
+PhosphorScreens::VirtualScreenConfig Settings::splitOfRenamedScreen(PhosphorScreens::VirtualScreenConfig config,
+                                                                    const QString& screen)
+{
+    config.physicalScreenId = screen;
+    for (auto& def : config.screens) {
+        def.physicalScreenId = screen;
+        def.id = PhosphorIdentity::VirtualScreenId::make(screen, def.index);
+    }
+    return config;
+}
+
 bool Settings::renameVirtualScreenConfig(const QString& oldPhysicalScreenId, const QString& newPhysicalScreenId)
 {
     if (oldPhysicalScreenId.isEmpty() || newPhysicalScreenId.isEmpty() || oldPhysicalScreenId == newPhysicalScreenId) {
         return true;
     }
+    dropMistakesOfSplitRename(oldPhysicalScreenId, newPhysicalScreenId);
+    m_splitRenames.append({oldPhysicalScreenId, newPhysicalScreenId});
     auto it = m_virtualScreenConfigs.constFind(oldPhysicalScreenId);
     if (it == m_virtualScreenConfigs.constEnd()) {
         return true; // nothing to migrate
@@ -188,12 +204,7 @@ bool Settings::renameVirtualScreenConfig(const QString& oldPhysicalScreenId, con
     // new key. VirtualScreenId::make derives ids from the physical id, so
     // a bare move under the new key without this rewrite would leave stale
     // "oldId/vs:N" ids inside the persisted record.
-    PhosphorScreens::VirtualScreenConfig migrated = it.value();
-    migrated.physicalScreenId = newPhysicalScreenId;
-    for (auto& def : migrated.screens) {
-        def.physicalScreenId = newPhysicalScreenId;
-        def.id = PhosphorIdentity::VirtualScreenId::make(newPhysicalScreenId, def.index);
-    }
+    const PhosphorScreens::VirtualScreenConfig migrated = splitOfRenamedScreen(it.value(), newPhysicalScreenId);
     m_virtualScreenConfigs.remove(oldPhysicalScreenId);
     m_virtualScreenConfigs.insert(newPhysicalScreenId, migrated);
     qCInfo(lcConfig) << "VirtualScreen config migrated:" << oldPhysicalScreenId << "→" << newPhysicalScreenId;
@@ -211,6 +222,8 @@ void Settings::renamePerScreenSettings(const QString& oldPhysicalScreenId, const
     using PhosphorEngine::renameScreenKeys;
     // The signals go once at the end, or with the caller's endScreenRename.
     beginScreenRename();
+    dropMistakesOfPerScreenRename(oldPhysicalScreenId, newPhysicalScreenId);
+    m_perScreenRenames.append({oldPhysicalScreenId, newPhysicalScreenId});
     // Keys in connector form follow the output by themselves. Only the
     // identifier form names the old spelling.
     const bool zoneSelector =

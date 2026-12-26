@@ -31,7 +31,9 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <QMap>
 #include <QPair>
+#include <QSet>
 #include <QUuid>
 #include <QVariantMap>
 #include <QVector>
@@ -45,6 +47,7 @@
 namespace PhosphorEngineRuntime {
 
 class SettingsPreview;
+class SettingsStore;
 
 /**
  * @brief Global settings of the placement runtime
@@ -2599,6 +2602,11 @@ public:
     };
     const ReadFile& lastReadFile() const;
 
+    /// The mistakes in @p content of a settings file, one reason for each.
+    QStringList fileMistakes(const QJsonObject& content) const;
+    /// What the last save of this object wrote. Empty before the first one and after each call.
+    QJsonObject takeOwnFileContent();
+
     /// True when the current in-memory value of (@p group, @p key) differs
     /// from the committed baseline — i.e. the key carries an unsaved edit.
     bool isKeyModified(const QString& group, const QString& key) const;
@@ -2626,6 +2634,10 @@ public:
     /// load() also fires. No page manifest owns a disable-list or per-screen
     /// key today; a page that ever does needs this extended to re-emit those.
     void discardKeys(const ConfigKeyList& keys);
+    /// Finishes a discard that wrote only a part of a value through its setter, as for one path of a tree. Each of
+    /// @p keys that equals the committed baseline again counts as discarded, so its wrong entry in the file comes back.
+    /// The order of the overrides in a tree does not count. A key that was reset or imported stays so.
+    void finishPartialDiscard(const ConfigKeyList& keys);
 
     /// Per-page Reset: set each key to its schema default. Same NOTIFY /
     /// settingsChanged() re-emit contract — and the same scope limit — as
@@ -3009,6 +3021,7 @@ private:
         QString group;
         QString key;
         QVariant value;
+        bool isReset = false;
     };
     /// Every schema key isKeyModified() reports, with its current value.
     QList<LocalEdit> collectLocalEdits() const;
@@ -3204,7 +3217,89 @@ private:
     // routes through here. The schema comes from buildSettingsSchema(), whose
     // groups are spread over settingsschema.cpp and its per-domain
     // settingsschema_*.cpp siblings.
-    std::unique_ptr<PhosphorConfig::Store> m_store;
+    // The store lets go of a kept value when it writes the key.
+    const std::unique_ptr<SettingsPreview> m_preview;
+    std::unique_ptr<SettingsStore> m_store;
+    /// Finds the wrong entries of the file. Their keys keep the value of the baseline.
+    void keepValuesOfWrongEntries();
+    /// The paths of the wrong entries, which purgeStaleKeys() leaves alone.
+    QSet<QString> m_wrongObjects;
+    /// An entry of the file whose keys kept their value when the baseline was taken.
+    struct WrongEntry
+    {
+        QStringList path;
+        QJsonValue entry;
+        QList<std::pair<QString, QString>> keys;
+    };
+    QList<WrongEntry> m_baselineWrongEntries;
+    /// Puts the wrong entries back whose keys all have the value of the baseline again.
+    void restoreWrongEntries(const ConfigKeyList& discarded);
+    /// The values that replace a wrong entry and are not saved. Each can equal the baseline, so it is no other edit.
+    struct ReplacedValue
+    {
+        QVariant value;
+        bool isReset = false;
+    };
+    QMap<std::pair<QString, QString>, ReplacedValue> replacedWrongValues() const;
+    /// Replaces the entries again after a read of the file.
+    void replaceWrongEntries(const QMap<std::pair<QString, QString>, ReplacedValue>& values);
+    QJsonObject m_ownFileContent;
+
+    /// A wrong entry of the settings of one screen: a value, a screen, a kind of settings or all of them.
+    struct ScreenMistake
+    {
+        QStringList path;
+        QJsonValue entry;
+        QString reason;
+        bool isObjectExpected = false;
+        /// The key of the screen in the members when the file was read. The file can have the name of its connector,
+        /// and another screen can have that connector later. A split names its screens in the path.
+        QString screen = {};
+    };
+    static QList<ScreenMistake> perScreenMistakes(const QJsonObject& root);
+    QList<ScreenMistake> virtualScreenMistakes(const QJsonObject& root) const;
+    /// The screens whose split the entry gives, now or before. An entry can hold several, because the backend nests a
+    /// name that has a period.
+    QStringList screensOfSplitMistake(const ScreenMistake& mistake) const;
+    /// The members get the value of m_memberBase, from before the read, for each wrong entry.
+    void keepPerScreenValues();
+    void keepVirtualScreens();
+    /// Puts the wrong entries back into the document of the backend, for the members that did not change since the
+    /// read.
+    void restoreWrongScreenEntries();
+    /// The part of the members that the entry at @p path gives.
+    static QVariant memberValueAt(const MemberState& members, const QStringList& path);
+    /// The member that @p mistake gives, now and before, for the screen as it is called now.
+    static QStringList memberPath(const ScreenMistake& mistake, const QString& screen);
+    /// Whether the program changed nothing of what the entry gives. @p before is the base with the new names.
+    bool isScreenEntryUntouched(const MemberState& now, const MemberState& before, const ScreenMistake& mistake) const;
+    /// The path under which a save writes the entry. It has the ID of the screen, and the new one after a rename.
+    QStringList writtenScreenPath(const ScreenMistake& mistake) const;
+    QStringList writtenSplitPath(const ScreenMistake& mistake) const;
+    /// The renames since the last read of the file or save, from the old to the new ID. The file and m_memberBase have
+    /// the old ones.
+    using ScreenRenames = QList<std::pair<QString, QString>>;
+    static QString renamedScreen(QString screen, const ScreenRenames& renames);
+    /// The settings that a rename moves replace the ones under the new ID, also the wrong ones. The other way around,
+    /// good settings under the new ID stay when the old one has only wrong ones.
+    void dropMistakesOfPerScreenRename(const QString& oldId, const QString& newId);
+    void dropMistakesOfSplitRename(const QString& oldId, const QString& newId);
+    ScreenRenames m_perScreenRenames;
+    ScreenRenames m_splitRenames;
+    MemberState memberBaseAfterRenames() const;
+    static PhosphorScreens::VirtualScreenConfig splitOfRenamedScreen(PhosphorScreens::VirtualScreenConfig config,
+                                                                     const QString& screen);
+    /// A clear of the settings of a screen takes its wrong values away too. @p isCleared gets the short key.
+    void forgetWrongScreenValues(const QString& groupPrefix, const QString& screenIdOrName,
+                                 bool (*isCleared)(const QString&) = nullptr);
+    /// Whether the file has a split as one object under a name with a period. The backend does not find it there.
+    static bool isFlatScreenName(const QStringList& path);
+    /// The wrong values that a clear took away and that the file still has.
+    QList<ScreenMistake> m_clearedScreenMistakes;
+    /// The same for the splits, after a rename.
+    QList<ScreenMistake> m_clearedSplitMistakes;
+    QList<ScreenMistake> m_perScreenMistakes;
+    QList<ScreenMistake> m_virtualScreenMistakes;
     /// Whether a declared key that is not in @p ignored is modified.
     bool hasModifiedKeyOtherThan(const QList<std::pair<QString, QString>>& ignored) const;
 
@@ -3380,7 +3475,6 @@ private:
     // first one.
     PhosphorAnimation::CurveRegistry* m_curveRegistry = nullptr;
 
-    const std::unique_ptr<SettingsPreview> m_preview;
     ReadFile m_readFile;
 };
 

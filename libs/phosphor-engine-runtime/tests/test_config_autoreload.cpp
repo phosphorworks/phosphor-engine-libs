@@ -847,6 +847,140 @@ private Q_SLOTS:
         QCOMPARE(rtSettings->shaderFrameRate(), localFrameRate);
     }
 
+    /// Each faulty save of config.json or rules.json gives one message with the file and the reason.
+    void aFaultySaveIsTold()
+    {
+        LayoutChangeFixture f;
+        QVERIFY(f.start());
+        Settings* const settings = f.runtime->settings();
+        const QString path = settings->configFilePath();
+        QSignalSpy told(f.runtime.get(), &EngineRuntime::settingsFileMistake);
+        const auto text = [&told] {
+            return told.isEmpty() ? QString() : told.constLast().constFirst().toString();
+        };
+        const auto wrong = [](int threshold, int number) {
+            const QJsonObject gaps{{ConfigDefaults::adjacentThresholdKey(), threshold}};
+            return QJsonDocument(QJsonObject{{QStringLiteral("Snapping"), QJsonObject{{QStringLiteral("Gaps"), gaps}}},
+                                             {QStringLiteral("_note"), number}})
+                .toJson();
+        };
+        QJsonObject both = QJsonDocument::fromJson(wrong(100000, 6)).object();
+        both.insert(ConfigDefaults::shadersGroup(), QJsonObject{{ConfigDefaults::frameRateKey(), 100000}});
+        const QByteArray twoWrong = QJsonDocument(both).toJson();
+        const int threshold = settings->adjacentThreshold();
+        const QString reason =
+            QStringLiteral("config.json: Snapping.Gaps.AdjacentThreshold must be a whole number from ");
+
+        QVERIFY(writeAtomicBytes(path, wrong(100000, 1)));
+        QTRY_COMPARE(told.count(), 1);
+        QVERIFY2(text().startsWith(reason) && text().endsWith(QStringLiteral(". Keeping the current value.")),
+                 qPrintable(text()));
+        QCOMPARE(settings->adjacentThreshold(), threshold);
+        // The same mistake again.
+        QVERIFY(writeAtomicBytes(path, wrong(100000, 2)));
+        QTRY_COMPARE(told.count(), 2);
+        // The runtime leaves the mistake in its own save, and tells nothing.
+        const auto readNote = [settings] {
+            return settings->lastReadFile().content.value(QStringLiteral("_note")).toInt();
+        };
+        QTRY_COMPARE(readNote(), 2);
+        settings->setShaderFrameRate(settings->shaderFrameRate() == 45 ? 60 : 45);
+        QVERIFY(settings->save());
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 2);
+        // The user saves the same content again.
+        QFile saved(path);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QVERIFY(writeAtomicBytes(path, saved.readAll()));
+        QTRY_COMPARE(told.count(), 3);
+        // The next save has nothing to write. It does not hide the save of the user after it.
+        QVERIFY(settings->save());
+        QVERIFY(saved.seek(0));
+        QVERIFY(writeAtomicBytes(path, saved.readAll()));
+        QTRY_COMPARE(told.count(), 4);
+        // The runtime corrects one of two mistakes that the user knows.
+        const int rate = settings->shaderFrameRate();
+        QVERIFY(writeAtomicBytes(path, twoWrong));
+        QTRY_COMPARE(told.count(), 5);
+        QTRY_COMPARE(settings->fileMistakes(settings->lastReadFile().content).size(), 2);
+        settings->setShaderFrameRate(rate == 45 ? 60 : 45);
+        QVERIFY(settings->save());
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 5);
+        // The runtime saves a mistake that nobody was told of.
+        f.runtime->setFileMessagesHeld(true);
+        QVERIFY(writeAtomicBytes(path, "{}"));
+        QTRY_COMPARE(settings->adjacentThreshold(), ConfigDefaults::adjacentThreshold());
+        f.runtime->setFileMessagesHeld(false);
+        QTest::qWait(300);
+        f.runtime->setFileMessagesHeld(true);
+        QVERIFY(writeAtomicBytes(path, wrong(100000, 4)));
+        QTRY_COMPARE(settings->fileMistakes(settings->lastReadFile().content).size(), 1);
+        settings->setShaderFrameRate(settings->shaderFrameRate() == 45 ? 60 : 45);
+        QVERIFY(settings->save());
+        f.runtime->setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 6);
+        // One message for a save that the runtime reads on a call.
+        f.runtime->setFileReloadEnabled(false);
+        QVERIFY(writeAtomicBytes(path, wrong(100000, 5)));
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 6);
+        f.runtime->reloadChangedFiles();
+        QTRY_COMPARE(told.count(), 7);
+        f.runtime->setFileReloadEnabled(true);
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 7);
+
+        // While the messages are held, the settings still follow the file.
+        f.runtime->setFileMessagesHeld(true);
+        QVERIFY(writeAtomicBytes(path, wrong(100000, 3)));
+        QTest::qWait(300);
+        QVERIFY(writeThreshold(threshold + 5));
+        QTRY_COMPARE(settings->adjacentThreshold(), threshold + 5);
+        f.runtime->setFileMessagesHeld(false);
+        QTest::qWait(300);
+        QCOMPARE(told.count(), 7);
+        f.runtime->setFileMessagesHeld(true);
+        QVERIFY(writeAtomicBytes(path, "{\"Gaps\": {\n"));
+        QTest::qWait(1500);
+        QCOMPARE(told.count(), 7);
+        f.runtime->setFileMessagesHeld(false);
+        QTRY_COMPARE(told.count(), 8);
+        QVERIFY2(text().startsWith(QStringLiteral("config.json, line ")), qPrintable(text()));
+        QCOMPARE(settings->adjacentThreshold(), threshold + 5);
+
+        // An editor that empties the file before it writes it.
+        QVERIFY(writeAtomicBytes(path, {}));
+        QTest::qWait(200);
+        QVERIFY(writeAtomicBytes(path, "{}"));
+        QTest::qWait(1500);
+        QCOMPARE(told.count(), 8);
+
+        QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), "{"));
+        QTRY_COMPARE(told.count(), 9);
+        QVERIFY2(text().startsWith(QStringLiteral("rules.json")), qPrintable(text()));
+        QVERIFY(writeAtomicBytes(ConfigDefaults::rulesFilePath(), R"({"_version": 1, "rules": []})"));
+        QTRY_COMPARE(told.count(), 10);
+        QVERIFY2(text().startsWith(QStringLiteral("rules.json: _version must be ")), qPrintable(text()));
+    }
+
+    /// At the start there are no settings from before.
+    void aMistakeAtTheStartIsTold()
+    {
+        IsolatedXdgGuard xdg;
+        QVERIFY(writeAtomicBytes(ConfigDefaults::configFilePath(), "{"));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        QVERIFY(runtime.init());
+        QCOMPARE(told.count(), 0);
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        QTRY_COMPARE(told.count(), 1);
+        QVERIFY(told.constFirst().constFirst().toString().endsWith(QStringLiteral(". Using the defaults.")));
+    }
+
     /// While a host holds the reload, no file from outside changes the runtime. Then the runtime reads them all.
     void fileReload_waitsWhileTheHostHoldsIt()
     {

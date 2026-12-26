@@ -25,6 +25,7 @@
 #include "pages/pagekeys.h"
 #include "pages/pagetopology.h"
 
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Logging.h>
 
 #include <PhosphorAnimation/ShaderProfileTree.h>
@@ -598,6 +599,9 @@ void SettingsSession::discardPage(const QString& page)
                     if (!keys.isEmpty())
                         m_s.settings->discardKeys(keys);
                 }
+                m_s.settings->finishPartialDiscard(
+                    {{ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey()},
+                     {ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey()}});
             } else {
                 // WholeTree library leaf. Same gate as the subtree branch and
                 // as resetPage: a refused revert must not leave half the leaf
@@ -646,6 +650,7 @@ void SettingsSession::discardPage(const QString& page)
                     })) {
                     m_s.settings->setDecorationProfileTree(current);
                 }
+                m_s.settings->finishPartialDiscard(decorationConfigKeys());
             }
         }
         // Reconcile every decoration leaf against the value-based truth (this

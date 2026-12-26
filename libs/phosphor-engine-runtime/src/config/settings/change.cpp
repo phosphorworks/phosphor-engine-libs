@@ -4,9 +4,11 @@
 // Several settings as one change: all of them or none, in the files
 // (changeTogether) or only until the end of a preview.
 
+#include <PhosphorEngineRuntime/ConfigMistakes.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "config/settings/settingspreview.h"
+#include "config/settings/settingsstore.h"
 
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorRules/Rule.h>
@@ -54,6 +56,8 @@ Settings::ChangeResult Settings::changeTogether(const std::function<bool()>& cha
     }
 
     const QJsonObject root = json->jsonRootSnapshot();
+    const QMap<SettingsPreview::Key, QJsonValue> kept = m_preview->kept();
+    const auto changed = m_preview->changed();
     const bool wasDirty = json->isDirty();
     const QList<PhosphorRules::Rule> rules = m_ruleStore->ruleSet().rules();
     ChangeResult result = ChangeResult::Done;
@@ -71,6 +75,8 @@ Settings::ChangeResult Settings::changeTogether(const std::function<bool()>& cha
         }
         if (result != ChangeResult::Done) {
             json->replaceRoot(root);
+            m_preview->setKept(kept);
+            m_preview->setChanged(changed);
             if (!wasDirty) {
                 json->clearDirty();
             }
@@ -109,6 +115,8 @@ bool Settings::preview(const std::function<bool()>& change)
         const QSignalBlocker silent(this);
         const SettingsPreview::Pause pause(*m_preview);
         const QJsonObject root = json->jsonRootSnapshot();
+        const QMap<SettingsPreview::Key, QJsonValue> kept = m_preview->kept();
+        const auto changed = m_preview->changed();
         const bool wasDirty = json->isDirty();
         const QHash<QString, QVariantMap> valuesBefore = schemaValues();
         // The setters run, and what they changed is the preview. So a value
@@ -126,6 +134,8 @@ bool Settings::preview(const std::function<bool()>& change)
             }
         }
         json->replaceRoot(root);
+        m_preview->setKept(kept);
+        m_preview->setChanged(changed);
         if (!wasDirty) {
             json->clearDirty();
         }
@@ -161,13 +171,33 @@ void Settings::readDefaults(const std::function<void()>& read)
     const QSignalBlocker silent(this);
     const SettingsPreview::Pause pause(*m_preview);
     const QJsonObject root = json->jsonRootSnapshot();
+    const QMap<SettingsPreview::Key, QJsonValue> kept = m_preview->kept();
     const bool wasDirty = json->isDirty();
     json->replaceRoot({});
+    m_preview->setKept({});
     read();
     json->replaceRoot(root);
+    m_preview->setKept(kept);
     if (!wasDirty) {
         json->clearDirty();
     }
+}
+
+QStringList Settings::fileMistakes(const QJsonObject& content) const
+{
+    QStringList reasons;
+    for (const ConfigMistake& mistake : configMistakes(m_store->schema(), content)) {
+        reasons.append(mistake.reason);
+    }
+    for (const ScreenMistake& mistake : perScreenMistakes(content) + virtualScreenMistakes(content)) {
+        reasons.append(mistake.reason);
+    }
+    return reasons;
+}
+
+QJsonObject Settings::takeOwnFileContent()
+{
+    return std::exchange(m_ownFileContent, {});
 }
 
 const Settings::ReadFile& Settings::lastReadFile() const

@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/settingsstore.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
 #include <QHash>
@@ -206,7 +207,7 @@ bool slotIndexInRange(int index)
     return index >= 0 && index < ConfigDefaults::WorkspaceSlotCount;
 }
 
-QString readSlotValue(PhosphorConfig::Store* store, const QString& group, SlotKeyFn keyFn, int index)
+QString readSlotValue(const SettingsStore* store, const QString& group, SlotKeyFn keyFn, int index)
 {
     // Out-of-range reads answer empty rather than qFatal-ing through the key
     // builder: the index can arrive from QML, where a stale model row can
@@ -221,8 +222,7 @@ QString readSlotValue(PhosphorConfig::Store* store, const QString& group, SlotKe
 /// emits on that. Compared after the write rather than before, because the
 /// target keys carry schema validators (canonical id, canonical name), so what
 /// lands in the store can differ from what was passed in.
-bool writeSlotValue(PhosphorConfig::Store* store, const QString& group, SlotKeyFn keyFn, int index,
-                    const QString& value)
+bool writeSlotValue(SettingsStore* store, const QString& group, SlotKeyFn keyFn, int index, const QString& value)
 {
     if (!slotIndexInRange(index)) {
         return false;

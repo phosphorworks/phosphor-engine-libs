@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `EngineRuntime::settingsFileMistake()` gives the text of a message for each faulty save
+  of `config.json`, and for a `rules.json` that cannot be read. The text has the file and the reason, and the host shows
+  it. `setFileMessagesHeld()` lets it wait, for example while the session is locked. `configMistakes()` finds the wrong
+  entries of the declared keys in a settings file, and `withoutConfigMistakes()` corrects them for the migration of an
+  old version.
+  ([workspace#251](https://github.com/phosphorworks/workspace/issues/251))
 - `phosphor-scroll-engine`: `ScrollEngine::stripTilesForDesktop()` gives each tile of a strip at its place on the strip,
   also for a tile outside the screen and for a desktop that is not in view. A host can draw a picture of a whole desktop
   with it. The host can name the windows, such as minimized ones, that leave the strip when the desktop comes into view.
@@ -208,6 +214,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-runtime`: a wrong value in `config.json` keeps the value from before, or the default at the start.
+  Before, it took the default or the nearest limit, and the next save removed it from the file. Now the entry stays in
+  the file until the user corrects it or changes that setting in a program. The settings of one screen and the splits
+  of a screen do the same.
+  ([workspace#251](https://github.com/phosphorworks/workspace/issues/251))
 - **Breaking.** `phosphor-engine-runtime`: `ControlService::toggleAutotileForScreen()` returns the reason when the
   screen does not get the other mode, as a `std::expected`. The handler of `setModeToggleHandler()` returns it too, so a
   handler that returned nothing needs `return {};`. The function is no longer a slot, so it cannot be called by its

@@ -19,20 +19,28 @@
 //      canonicalization (used by settings.cpp's load()/reset() and by
 //      settings/disable.cpp), parseCommaList (used by storescalars.cpp's
 //      Ordering section, by settings/disable.cpp's lockedScreens, and by
-//      settings/scrolling.cpp's column-width lists), and
+//      settings/scrolling.cpp's column-width lists),
 //      the scrolling column-width kind repair pair (used by
 //      settings/scrolling.cpp for the global width key and by
-//      settings/perscreen.cpp for the per-monitor one).
+//      settings/perscreen.cpp for the per-monitor one), and isSameDecoration
+//      (used by settings.cpp's finishPartialDiscard() and by
+//      settings/profiletrees.cpp's seed strip).
 //      Kept inline in a nested namespace so each TU gets its own copy
 //      without relying on unity-build merging for linkage.
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
 #include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorSurface/DecorationProfileTree.h>
+
+// The macros below use the store.
+#include "config/settings/settingsstore.h"
 
 #include <QLatin1Char>
 #include <QString>
 #include <QStringList>
+
+#include <algorithm>
 
 #define P_STORE_GET(retType, fn, group, key, readType)                                                                 \
     retType Settings::fn() const                                                                                       \
@@ -277,6 +285,22 @@ inline qreal reseedColumnWidthForKind(qreal value, int kind)
     // for the same reason — see the note in test_scrolling_settings.cpp's data
     // table.
     return clampColumnWidthForKind(value, kind);
+}
+
+/// The same decorations in any order. The operator== of the tree also compares
+/// the order, and withSeedDefaults() puts a path that was missing at the end,
+/// while resolve() ignores the order.
+inline bool isSameDecoration(const PhosphorSurfaceShaders::DecorationProfileTree& a,
+                             const PhosphorSurfaceShaders::DecorationProfileTree& b)
+{
+    QStringList paths = a.overriddenPaths();
+    QStringList otherPaths = b.overriddenPaths();
+    paths.sort();
+    otherPaths.sort();
+    return a.baseline() == b.baseline() && paths == otherPaths
+        && std::ranges::all_of(paths, [&a, &b](const QString& path) {
+               return a.directOverride(path) == b.directOverride(path);
+           });
 }
 
 inline QStringList parseCommaList(const QString& raw)
