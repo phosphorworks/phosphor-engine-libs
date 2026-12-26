@@ -255,6 +255,12 @@ public:
     {
         placementStore().releaseSlotKeepingPlaces(windowId, engineId);
     }
+    /// Write one entry of EngineSlot::placeByContext (WindowPlacementStore::recordPlace).
+    virtual void recordPlace(const QString& windowId, const QString& engineId, const QString& screenId,
+                             const DesktopContext& context, const DesktopPlace& place)
+    {
+        placementStore().recordPlace(windowId, engineId, screenId, context, place);
+    }
     /// Drop the entries of EngineSlot::placeByContext that match @p pred
     /// from @p engineId's slot on @p windowId's record. A host that saves the
     /// record overrides this and marks the placements dirty.

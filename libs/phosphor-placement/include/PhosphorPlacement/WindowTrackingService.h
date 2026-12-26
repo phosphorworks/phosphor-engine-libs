@@ -428,6 +428,9 @@ public:
     /// and why it is not a removal.
     void releaseEngineSlot(const QString& windowId, const QString& engineId) override;
     void releaseSlotKeepingPlaces(const QString& windowId, const QString& engineId) override;
+    /// Dirty-marking wrapper for WindowPlacementStore::recordPlace.
+    void recordPlace(const QString& windowId, const QString& engineId, const QString& screenId,
+                     const PhosphorEngine::DesktopContext& context, const PhosphorEngine::DesktopPlace& place) override;
     /// Dirty-marking wrapper for WindowPlacementStore::forgetUserFloats.
     void forgetUserFloats(const QString& windowId, const QString& engineId,
                           const std::function<bool(const PhosphorEngine::DesktopContext&)>& pred) override;

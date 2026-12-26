@@ -74,7 +74,8 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromPreviousLayout()
     QHash<QString, QVector<const ResnapEntry*>> entriesByScreen;
     for (const ResnapEntry& entry : resnapBuffer) {
         if (snappingSwitchedOff() || isWindowExcluded(entry.windowId, entry.screenId)
-            || (m_shouldRestorePredicate && !m_shouldRestorePredicate(entry.screenId, entry.virtualDesktop))) {
+            || (m_shouldRestorePredicate
+                && !m_shouldRestorePredicate(entry.screenId, entry.virtualDesktop, currentActivity()))) {
             continue;
         }
         entriesByScreen[entry.screenId].append(&entry);

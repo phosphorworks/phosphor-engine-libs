@@ -224,9 +224,9 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         // ONTO (the registry's answer, else the record's), so a session
         // restore onto a background desktop is gated by that desktop's
         // disable state, not by whatever the screen is showing.
-        snap->setShouldRestorePredicate([this](const QString& screenId, int desktop) -> bool {
+        snap->setShouldRestorePredicate([this](const QString& screenId, int desktop, const QString& activity) -> bool {
             return !isPersistedContextDisabled(screenId, desktop >= 1 ? desktop : currentDesktopForScreen(screenId),
-                                               m_layoutManager->currentActivity());
+                                               activity);
         });
 
         // Floated-position restore gate (snap-floated windows). On open the engine

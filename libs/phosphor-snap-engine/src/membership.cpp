@@ -182,22 +182,6 @@ bool SnapEngine::canHoldPlace(const QString& windowId, const PlacementStateKey& 
                                                                place.zoneIds);
 }
 
-void SnapEngine::recordHiddenPlace(const QString& windowId, const PlacementStateKey& key,
-                                   const PhosphorEngine::DesktopPlace& place)
-{
-    auto record = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
-    if (!record || record->screenId != key.screenId) {
-        return;
-    }
-    const auto slot = record->engines.find(engineId());
-    if (slot == record->engines.end()) {
-        return;
-    }
-    slot->placeByContext.insert({key.desktop, key.activity}, place);
-    slot->hasAllUserFloats = true;
-    m_windowTracker->placementStore().record(std::move(*record));
-}
-
 void SnapEngine::restorePlace(const QString& windowId, const PlacementStateKey& key,
                               const PhosphorEngine::DesktopPlace& place)
 {
@@ -315,6 +299,16 @@ struct CarryAfter
 
 } // namespace
 
+QList<PlacementStateKey> SnapEngine::staleContexts(const QString& windowId, const QString& screenId,
+                                                   const DesktopSpan& span) const
+{
+    QList<PlacementStateKey> stale = m_states.membershipsForWindow(windowId);
+    stale.removeIf([&](const PlacementStateKey& key) {
+        return key.screenId != screenId || span.coversKey(key);
+    });
+    return stale;
+}
+
 void SnapEngine::collectMembershipWork(const QString& windowId, const QString& screenId,
                                        const PlacementStateKey& currentKey, const DesktopSpan& span,
                                        QList<PendingMembership>& pending) const
@@ -325,15 +319,10 @@ void SnapEngine::collectMembershipWork(const QString& windowId, const QString& s
     if (!span.known) {
         return;
     }
-    const QList<PlacementStateKey> held = m_states.membershipsForWindow(windowId);
     PendingMembership entry;
     entry.windowId = windowId;
     entry.span = span;
-    for (const PlacementStateKey& key : held) {
-        if (key.screenId == screenId && !span.coversKey(key)) {
-            entry.stale.append(key);
-        }
-    }
+    entry.stale = staleContexts(windowId, screenId, span);
     entry.adopt = span.coversKey(currentKey) && !m_states.hasMembership(windowId, currentKey);
     if (entry.adopt || !entry.stale.isEmpty()) {
         pending.append(entry);
@@ -417,10 +406,10 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             }
             QList<PhosphorEngine::DesktopContext> targets;
             if (entry.span.coversDesktop(stale.desktop)) {
-                if (!intoView) {
-                    const QStringList activities =
-                        entry.span.activities.isEmpty() ? QStringList{entry.span.activity} : entry.span.activities;
-                    for (const QString& activity : activities) {
+                const QStringList activities =
+                    entry.span.activities.isEmpty() ? QStringList{entry.span.activity} : entry.span.activities;
+                for (const QString& activity : activities) {
+                    if (!activity.isEmpty() && activity != currentActivity()) {
                         targets.append({stale.desktop, activity});
                     }
                 }
@@ -572,7 +561,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             }
             // A desktop the user disabled snapping on, or one running no
             // layout, takes nothing, like a desktop another mode owns (F445).
-            if ((m_shouldRestorePredicate && !m_shouldRestorePredicate(screenId, desktop))
+            if ((m_shouldRestorePredicate && !m_shouldRestorePredicate(screenId, desktop, currentActivity()))
                 || !m_layoutManager->layoutForScreen(screenId, desktop, currentActivity())) {
                 continue;
             }
@@ -715,7 +704,13 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         }
         return plan;
     };
-    for (const PendingMembership& entry : pending) {
+    for (PendingMembership entry : pending) {
+        if (!entry.stale.isEmpty()) {
+            // After a restart, only the record has the places of the activities
+            // that did not show. They go along or stay as the live ones do.
+            holdInHiddenActivities(entry.windowId, screenId);
+            entry.stale = staleContexts(entry.windowId, screenId, entry.span);
+        }
         const std::optional<CarryPlan> plan = planCarry(entry);
         const int viewDesktop = entry.span.coversKey(currentKey) ? currentKey.desktop : 0;
         // The window is being carried into the very context the adopt arm
@@ -790,7 +785,12 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                     m_states.stateForKey(key)->setMinimizeFloat(entry.windowId, isMinimizeFloat);
                     m_states.addMembership(entry.windowId, key);
                     pendingCarriesOf(m_pendingCarries).untold.insert(entry.windowId);
-                    recordHiddenPlace(entry.windowId, key, place);
+                    // A capture can refuse the window while its screen tiles.
+                    if (m_windowTracker && (!isMinimizeFloat || !place.zoneIds.isEmpty())) {
+                        m_windowTracker->recordPlace(
+                            entry.windowId, engineId(), screenId, {key.desktop, key.activity},
+                            {place.isFloat && !isMinimizeFloat, place.zoneIds, place.isUnchosen});
+                    }
                 }
             }
         }

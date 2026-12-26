@@ -216,6 +216,24 @@ void SnapEngine::restorePlaces(const QString& windowId, const PhosphorEngine::Wi
     }
 }
 
+void SnapEngine::holdInHiddenActivities(const QString& windowId, const QString& screenId)
+{
+    const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
+    if (!own || own->screenId != screenId) {
+        return;
+    }
+    const auto places = own->slotFor(engineId()).placeByContext;
+    for (auto it = places.cbegin(); it != places.cend(); ++it) {
+        const PhosphorEngine::PlacementStateKey key{screenId, it.key().desktop, it.key().activity};
+        if (!key.activity.isEmpty() && key.activity != currentActivity() && !m_states.hasMembership(windowId, key)
+            && canHoldPlace(windowId, key, *it)) {
+            restorePlace(windowId, key, *it);
+            m_states.addMembership(windowId, key);
+            pendingCarriesOf(m_pendingCarries).untold.insert(windowId);
+        }
+    }
+}
+
 bool SnapEngine::holdAtPlaces(const QString& windowId, const QString& screenId, PhosphorEngine::RestoreReason reason)
 {
     // After a restart, a window can be on a desktop or in an activity that does
@@ -404,7 +422,8 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
             || m_shouldRestorePredicate(placementRuleResult.screenId,
                                         placementRuleResult.virtualDesktop >= 1
                                             ? placementRuleResult.virtualDesktop
-                                            : currentVirtualDesktopForScreen(placementRuleResult.screenId)));
+                                            : currentVirtualDesktopForScreen(placementRuleResult.screenId),
+                                        currentActivity()));
 
     // The leave: release every engine slot of the window's own record (snap's
     // and any tiling engine's), silently, so none of them reads as a home to
@@ -665,8 +684,8 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // the recorded zone. The context gate asks about the desktop
                 // being restored onto, and runs BEFORE any membership is granted
                 // or seeded below, so a refusal leaves nothing behind.
-                const bool contextAllows =
-                    !m_shouldRestorePredicate || m_shouldRestorePredicate(restoreScreen, restoreDesktop);
+                const bool contextAllows = !m_shouldRestorePredicate
+                    || m_shouldRestorePredicate(restoreScreen, restoreDesktop, currentActivity());
                 const bool managedAllows = managedRestoreAllowed();
                 if (!managedAllows) {
                     forgetRememberedDesktops();
@@ -908,7 +927,8 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     //
     // Predicate is daemon-injected; absence means "no gating" — the
     // historical default that unit tests rely on.
-    if (m_shouldRestorePredicate && !m_shouldRestorePredicate(screenId, currentVirtualDesktopForScreen(screenId))) {
+    if (m_shouldRestorePredicate
+        && !m_shouldRestorePredicate(screenId, currentVirtualDesktopForScreen(screenId), currentActivity())) {
         qCDebug(PhosphorSnapEngine::lcSnapEngine) << "resolveWindowRestore: skipping" << windowId << "on" << screenId
                                                   << "— disabled-context gate rejected restore";
         return SnapResult::noSnap();
@@ -1081,7 +1101,8 @@ bool SnapEngine::snappingSwitchedOff() const
 
 bool SnapEngine::snapsInContext(const PhosphorEngine::PlacementStateKey& key) const
 {
-    return !snappingSwitchedOff() && (!m_shouldRestorePredicate || m_shouldRestorePredicate(key.screenId, key.desktop));
+    return !snappingSwitchedOff()
+        && (!m_shouldRestorePredicate || m_shouldRestorePredicate(key.screenId, key.desktop, key.activity));
 }
 
 bool SnapEngine::isEnabled() const noexcept

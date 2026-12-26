@@ -145,12 +145,11 @@ public:
 
     /**
      * @brief Predicate deciding whether snapping may place a window on
-     *        (@p screenId, @p desktop), so nothing is placed in a context the
-     *        user disabled snapping for.
+     *        (@p screenId, @p desktop, @p activity), so nothing is placed in a
+     *        context the user disabled snapping for.
      *
      * True if the context is active for snap mode. The daemon injects it (the
-     * engine library is settings-agnostic); its closure reads the current
-     * activity itself. Asked for the desktop a restore puts the window ONTO
+     * engine library is settings-agnostic). Asked for the desktop a restore puts the window ONTO
      * (not always the one the screen shows), the context a SnapToZone rule
      * targets, or the opening screen's current desktop for the auto-snap
      * levels. Applied by, among others, resolveWindowRestore, the desktop
@@ -158,7 +157,7 @@ public:
      * the layout-switch resnap, the rotation and the landing of a keyboard
      * move or swap (#461 item 7, F445, F208). Unset, every context is active.
      */
-    using ShouldRestorePredicate = std::function<bool(const QString& screenId, int desktop)>;
+    using ShouldRestorePredicate = std::function<bool(const QString& screenId, int desktop, const QString& activity)>;
 
     /**
      * @brief Inject the disabled-context placement gate. See ShouldRestorePredicate.
@@ -669,13 +668,11 @@ public:
     /// Whether the context @p key can give the window the recorded @p place now.
     bool canHoldPlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                       const PhosphorEngine::DesktopPlace& place) const;
+    /// Hold @p windowId also in each activity out of view where its record names a place on @p screenId.
+    void holdInHiddenActivities(const QString& windowId, const QString& screenId);
     /// Write the recorded @p place into the store of @p key, with no signal.
     void restorePlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                       const PhosphorEngine::DesktopPlace& place);
-    /// Write @p place into the record of the window. No capture does it while
-    /// the desktop in view does not snap, and a restart would lose the place.
-    void recordHiddenPlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
-                           const PhosphorEngine::DesktopPlace& place);
     void setCurrentActivity(const QString& activity) override;
 
     // Reclaim per-(screen,desktop,activity) stores whose context no longer exists,
@@ -1170,6 +1167,9 @@ private:
 
     /// One window's share of a membership pass (see membership.cpp).
     struct PendingMembership;
+    /// The contexts of @p screenId that hold @p windowId and that @p span does not cover.
+    QList<PhosphorEngine::PlacementStateKey> staleContexts(const QString& windowId, const QString& screenId,
+                                                           const PhosphorEngine::DesktopSpan& span) const;
     void collectMembershipWork(const QString& windowId, const QString& screenId,
                                const PhosphorEngine::PlacementStateKey& currentKey,
                                const PhosphorEngine::DesktopSpan& span, QList<PendingMembership>& pending) const;

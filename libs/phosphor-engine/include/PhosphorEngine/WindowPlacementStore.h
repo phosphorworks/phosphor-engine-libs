@@ -192,12 +192,18 @@ public:
     bool forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop,
                             const std::optional<QString>& activity = std::nullopt);
 
+    /// Give the window @p place in @p context, where no engine can capture it now. Only a record of @p screenId that
+    /// has a slot of the engine takes it. Returns true when the record changed.
+    bool recordPlace(const QString& windowId, const QString& engineId, const QString& screenId,
+                     const DesktopContext& context, const DesktopPlace& place);
+
     /// Drop the entries of one engine slot's placeByContext that match @p pred.
     /// Returns true when an entry was actually removed.
     bool forgetUserFloats(const QString& windowId, const QString& engineId,
                           const std::function<bool(const DesktopContext&)>& pred);
     /// Drop the entries of all records for an activity that is not in
-    /// @p activities. The number of records that changed.
+    /// @p activities. A closed window without another place keeps them. No activity shows them, and the app's next
+    /// window can use them. The number of records that changed.
     int forgetUserFloatsOfOtherActivities(const QStringList& activities);
 
     /// Drop @p removedDesktop from every slot's zonesByDesktop map and shift higher desktops down. A record-level

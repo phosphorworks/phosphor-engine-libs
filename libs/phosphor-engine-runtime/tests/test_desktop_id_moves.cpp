@@ -555,7 +555,7 @@ struct World
 
     /// The window, on @p desktop of the screen. A @p span starts with that desktop.
     void pushWindow(int desktop = 1, bool minimized = false, const QList<int>& span = {}, bool sticky = false,
-                    bool fullscreen = false, const QString& activity = {}) const
+                    bool fullscreen = false, const QString& activity = {}, const QStringList& activities = {}) const
     {
         QVariantMap extended;
         if (sticky) {
@@ -564,6 +564,9 @@ struct World
         }
         if (span.size() > 1) {
             extended.insert(QString(MetaKey::VirtualDesktops), QVariantList(span.cbegin(), span.cend()));
+        }
+        if (activities.size() > 1) {
+            extended.insert(QString(MetaKey::Activities), activities);
         }
         extended.insert(QString(MetaKey::IsMinimized), minimized);
         extended.insert(QString(MetaKey::IsFullscreen), fullscreen);
@@ -5527,6 +5530,89 @@ private Q_SLOTS:
         }
     }
 
+    // The activity with the only zone of the window goes while the host does not run. The zone shows in no other one.
+    void zoneOfAnActivityThatWentWhileStopped_doesNotComeBack()
+    {
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->activities->setActivities({home, work});
+        world->enterActivity(work);
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString snapping = layout->id().toString();
+        world->useAllModes(layout);
+        world->assignModes(snapping);
+        world->pushWindow();
+        world->runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+        settle();
+        world->enterActivity(home);
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+        world.reset();
+        world = std::make_unique<World>();
+        world->activities->setActivities({home});
+        world->activities->enter(home);
+        QVERIFY(world->start());
+        world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping)));
+        world->assignModes(snapping);
+        world->pushWindow();
+        QVERIFY(!world->restoreWindow());
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+    }
+
+    // Snapping is off in the activity in view only. The zone of the other one goes along to the next desktop.
+    void placeOutOfView_asksTheSettingOfItsActivity()
+    {
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        const auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->activities->setActivities({home, work});
+        world->enterActivity(work);
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString zone = layout->zones().at(1)->id().toString();
+        PhosphorEngineRuntime::Settings* const settings = world->useAllModes(layout);
+        world->assignModes(layout->id().toString());
+        world->pushWindow();
+        world->runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+        settle();
+        world->enterActivity(home);
+        QVERIFY(settings->setDisabledActivities(PhosphorZones::AssignmentEntry::Mode::Snapping,
+                                                {kScreen + QLatin1Char('/') + home}));
+        settle();
+        world->pushWindow(2);
+        settle();
+        world->enterActivity(work);
+        world->showDesktop(2);
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+    }
+
+    // The window goes from one activity to two others, and one of them shows.
+    void zoneGoesToEachNewActivity()
+    {
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        const QString play = QStringLiteral("play");
+        const auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->activities->setActivities({home, work, play});
+        world->enterActivity(play);
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString zone = layout->zones().at(1)->id().toString();
+        world->useAllModes(layout);
+        world->assignModes(layout->id().toString());
+        world->pushWindow(1, false, {}, false, false, play);
+        world->runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+        settle();
+        world->enterActivity(home);
+        world->pushWindow(1, false, {}, false, false, home, {home, work});
+        settle();
+        for (const QString& activity : {home, work}) {
+            world->enterActivity(activity);
+            QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+        }
+    }
+
     // The window has a zone on the desktop where it floats in a tiling mode. The activity gets known late.
     void floatBesideAZone_staysWithTheLateActivity_data()
     {
@@ -5956,6 +6042,24 @@ private Q_SLOTS:
                                                                                       {Model::Enter, 0, 1}};
         QTest::newRow("a zone goes to another desktop in an activity out of view")
             << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Enter, 0, 1}, {Model::Move, 0, 1}, {Model::Show, 0, 1}};
+        QTest::newRow("after a restart, a window keeps the place that it has in the activity where it goes")
+            << QList<Model::Step>{{Model::Snap, 0, 0},  {Model::Enter, 0, 1},   {Model::Snap, 0, 1},
+                                  {Model::Enter, 0, 0}, {Model::Restart, 0, 0}, {Model::MoveActivity, 0, 2},
+                                  {Model::Enter, 0, 1}};
+        QTest::newRow("a zone goes to an activity out of view while the screen tiles") << QList<Model::Step>{
+            {Model::Snap, 0, 0},    {Model::Show, 0, 1},  {Model::Mode, 0, 1}, {Model::MoveActivity, 0, 2},
+            {Model::Restart, 0, 0}, {Model::Enter, 0, 1}, {Model::Show, 0, 0}};
+        QTest::newRow("a float goes to an activity out of view while the screen tiles") << QList<Model::Step>{
+            {Model::Snap, 0, 0},         {Model::Float, 0, 0},   {Model::Show, 0, 1},  {Model::Mode, 0, 1},
+            {Model::MoveActivity, 0, 2}, {Model::Restart, 0, 0}, {Model::Enter, 0, 1}, {Model::Show, 0, 0}};
+        QTest::newRow("after a restart, a zone of an activity out of view goes to another desktop")
+            << QList<Model::Step>{{Model::Snap, 0, 0},  {Model::Enter, 0, 1},   {Model::Snap, 0, 1},
+                                  {Model::Enter, 0, 0}, {Model::Restart, 0, 0}, {Model::Move, 0, 1},
+                                  {Model::Enter, 0, 1}, {Model::Show, 0, 1}};
+        QTest::newRow("after a restart, a float of an activity out of view goes to another desktop")
+            << QList<Model::Step>{{Model::Snap, 0, 0},  {Model::Enter, 0, 1}, {Model::Snap, 0, 1},
+                                  {Model::Float, 0, 0}, {Model::Enter, 0, 0}, {Model::Restart, 0, 0},
+                                  {Model::Move, 0, 1},  {Model::Enter, 0, 1}, {Model::Show, 0, 1}};
         QTest::newRow("only the desktop with a zone gives it to the other activity")
             << QList<Model::Step>{{Model::Span, 0, 1},
                                   {Model::Snap, 0, 0},
