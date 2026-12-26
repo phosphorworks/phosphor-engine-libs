@@ -459,6 +459,18 @@ public Q_SLOTS:
     void setFrameGeometry(const QString& windowId, int x, int y, int width, int height);
 
     /**
+     * Report a new frame of a window that did not move: its content is where it was, and only its border changed.
+     *
+     * A compositor whose border depends on the state of the window calls this in place of setFrameGeometry(). Else the
+     * new frame of a window that just left its tile counts as a place that the user gave it. A compositor that has
+     * the same border in each state needs only setFrameGeometry().
+     *
+     * @param windowId Window identifier
+     * @param x/y/width/height Current frame geometry in compositor coordinates
+     */
+    void restateFrameGeometry(const QString& windowId, int x, int y, int width, int height);
+
+    /**
      * Notify the daemon that a tiled window finished an interactive resize.
      *
      * Called by the compositor plugin from windowFinishUserMovedResized when
@@ -1591,6 +1603,16 @@ public:
     /// Return true when the engine emits a restore request.
     bool restoreValidatedPreTileGeometry(const QString& windowId, const QString& screenId);
 
+    /// Save the places of the floats in view on @p screenIds that are on more
+    /// than one desktop or activity, before a different one comes into view. A
+    /// window has one frame for all of them.
+    void recordFloatsInView(const QStringList& screenIds);
+    /// Give the floats in view on @p screenIds their places back, where the
+    /// frame is that of a tile or a zone of the desktop or activity that was
+    /// in view before. A window that is minimized or fills the screen gets it
+    /// when that ends. Snapping moves its own floats.
+    void placeFloatsInView(const QStringList& screenIds);
+
     /// Resolve a compositor-reported screen ID (connector name, EDID ID or virtual screen ID) for @p windowId.
     QString resolveScreenIdForContext(const QString& screenId, const QString& windowId = QString()) const;
 
@@ -2363,6 +2385,8 @@ private:
     QString freeWindowScreen(const QString& windowId) const;
     /// Stores the frame of a window, and tells when it puts a free window on a different screen.
     void storeFrameGeometry(const QString& shadowId, const QRect& frame);
+    /// The report of a frame. @p isMoved tells that the content moved too, and not only the border changed.
+    void takeFrameGeometry(const QString& windowId, const QRect& frame, bool isMoved);
     /// The row of a free window: no zone, on the screen that shows it.
     PhosphorProtocol::WindowStateEntry freeWindowRow(const QString& windowId,
                                                      const QString& changeType = QString()) const;
@@ -2476,6 +2500,8 @@ private:
     /// for its size, so the size does not count. A compositor can leave out the
     /// report of a rect that a newer one replaced, so an answer has a time limit.
     bool isLateAnswer(const QString& shadowId, const QRect& frame) const;
+    /// Whether the client can still answer a tile or a zone that it got.
+    bool isAnswerDue(const QString& shadowId) const;
     /// Whether @p frame is a free position in the record of the window.
     bool isRecordedFree(const QString& shadowId, const QRect& frame) const;
 
@@ -2767,6 +2793,17 @@ private:
         PhosphorEngine::PlacementStateKey key;
     };
     QHash<QString, QList<SuspendedPlace>> m_suspendedPlaces;
+    /// The floats that @p engine shows on @p screenId and that are on more than
+    /// one desktop or activity.
+    QStringList spanningFloats(const PhosphorEngine::PlacementEngineBase* engine, const QString& screenId) const;
+    /// Send the float to its own place.
+    void placeFloat(const QString& windowId, const QString& screenId);
+    /// Save the place of a float before it is minimized or fills the screen.
+    void recordFloatBeforeState(const QString& windowId);
+    /// The end of a minimize or of a state that fills the screen.
+    void placeOwedFloat(const QString& windowId);
+    /// The screen of each float that placeFloatsInView() could not place yet.
+    QHash<QString, QString> m_owedFloatPlaces;
 };
 
 } // namespace PhosphorEngineRuntime

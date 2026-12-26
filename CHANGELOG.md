@@ -377,6 +377,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: a window on a tiling screen forgets its zone or float from before the tiling when the user
   drops it on another screen. Before, the drop treated it as a window of the snapping mode, and could end a float. The
   end of the zone is announced with `windowZoneChanged()`, and then with `windowStateChanged()` (`screen_changed`).
+- `phosphor-engine-runtime`: a window that floats on one desktop or activity and has a tile or a zone on another gets its
+  place back when the one where it floats comes into view. Before, it stayed at the place and size of the tile or zone.
+  A compositor whose border depends on the state of a window reports a frame where only the border changed with the new
+  `WindowTracker::restateFrameGeometry()`.
 - `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
   and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
   `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.

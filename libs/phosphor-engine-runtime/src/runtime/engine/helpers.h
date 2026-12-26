@@ -73,6 +73,20 @@ inline void reconcileMembershipsForScreens(TilingService* adaptor, const QString
     }
 }
 
+/// Give the floats that came into view their places back. The compositor judges
+/// a place by the screens that it knows as managed, so it goes out after them.
+inline void placeFloatsBehindAnnounce(TilingService* adaptor, WindowTracker* tracker, const QStringList& screenIds)
+{
+    if (!adaptor || !tracker) {
+        return;
+    }
+    adaptor->runBehindScreensAnnounce([guard = QPointer<WindowTracker>(tracker), screenIds] {
+        if (guard) {
+            guard->placeFloatsInView(screenIds);
+        }
+    });
+}
+
 inline DisabledReason toDaemonDisabledReason(PhosphorContext::DisabledReason reason)
 {
     switch (reason) {

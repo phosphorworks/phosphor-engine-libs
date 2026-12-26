@@ -1066,8 +1066,11 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             const bool floating = currentState->isFloating(windowId);
             if (floating) {
                 Q_EMIT windowFloatingChanged(windowId, true, screenId);
-                const bool minimized = m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
-                if (!minimized && m_windowTracker && frameLeftByManagement(windowId)) {
+                // Such a window gets its place when the state ends.
+                const bool isHiddenOrFilled = m_windowRegistry
+                    && (m_windowRegistry->minimizedState(windowId).value_or(false)
+                        || m_windowRegistry->fillsOutputState(windowId).value_or(false));
+                if (!isHiddenOrFilled && m_windowTracker && frameLeftByManagement(windowId)) {
                     if (const auto back = m_windowTracker->validatedUnmanagedGeometry(windowId, screenId);
                         back && back->isValid()) {
                         Q_EMIT restatementGeometryRequested(windowId, back->x(), back->y(), back->width(),
