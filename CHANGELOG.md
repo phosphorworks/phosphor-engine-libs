@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   with it.
 - `LayoutRegistry::assignsMode()` tells whether a rule or an assignment gives a context its engine mode. It is false when
   the mode comes from the default. A shell can so keep the choice of a monitor that comes on.
+- `phosphor-zones`, `phosphor-engine-runtime`: `LayoutComputeService::isIdle()` and `EngineRuntime::isLayoutComputeIdle()`
+  say whether each layout that was asked for is computed.
 - `phosphor-placement-ipc`: `assignments.choose(screen, desktop, activity, mode, layout)` gives one desktop the mode
   that the user picks in a shell, as `chooseMode()` does. The detail of a refusal has the same `reason`. The minor
   version of the interface is 3. `placement.toggleTiling` turns a desktop on that is off. Its error now has

@@ -50,6 +50,9 @@
 #include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/Zone.h>
 
+#include <QAbstractEventDispatcher>
+#include <QThread>
+#include <QDeadlineTimer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QGuiApplication>
@@ -323,6 +326,39 @@ PhosphorScreens::VirtualScreenConfig twoParts(const QString& screenId)
 }
 
 /// A started headless runtime over three desktops, and the backend it owns.
+/// The runtimes that run now, for settle().
+QList<const EngineRuntime*>& liveRuntimes()
+{
+    static QList<const EngineRuntime*> runtimes;
+    return runtimes;
+}
+
+/// Runs the event loop until no work is left: no event, no timer that is due, and no zone geometry that a thread
+/// computes. A timer with a time of its own does not count. A test that needs one waits for its effect.
+void settle()
+{
+    const QDeadlineTimer limit(5000);
+    for (int quietTurns = 0; quietTurns < 3 && !limit.hasExpired();) {
+        const bool hadWork = QCoreApplication::eventDispatcher()->processEvents(QEventLoop::AllEvents);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const bool isIdle = std::ranges::all_of(liveRuntimes(), &EngineRuntime::isLayoutComputeIdle);
+        if (!isIdle) {
+            QThread::yieldCurrentThread();
+        }
+        quietTurns = hadWork || !isIdle ? 0 : quietTurns + 1;
+    }
+    QVERIFY(!limit.hasExpired());
+}
+
+/// The delays that a test gives to the minimize policy.
+constexpr int kPolicyDelayMs = 20;
+
+void waitForPolicy()
+{
+    QTest::qWait(2 * kPolicyDelayMs);
+    settle();
+}
+
 struct World
 {
     RemovableDesktopBackend* desktops = nullptr;
@@ -342,10 +378,12 @@ struct World
         platform.desktops = std::move(backend);
         platform.useGeometrySensors = false;
         runtime = std::make_unique<EngineRuntime>(std::move(platform));
+        liveRuntimes().append(runtime.get());
     }
 
     ~World()
     {
+        liveRuntimes().removeOne(runtime.get());
         if (started) {
             runtime->stop();
         }
@@ -407,7 +445,7 @@ struct World
                              }
                          });
         change();
-        QTest::qWait(50);
+        settle();
         return frames;
     }
 
@@ -689,14 +727,14 @@ private Q_SLOTS:
         const QString second = QStringLiteral("autotile:grid");
         layouts->assignLayoutById(kScreen, 1, QString(), first);
         layouts->assignLayoutById(kScreen, 2, QString(), second);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(layouts->assignmentIdForScreen(kScreen, 1, QString()), first);
 
         QSignalSpy applied(world.runtime->layoutService(), &LayoutService::assignmentChangesApplied);
         QVERIFY(world.addRule(PhosphorEngineRules::ActionType::Float, {}));
         QVERIFY(world.desktops->removeDesktopNow(desktopId(1)));
         QCOMPARE(layouts->assignmentIdForScreen(kScreen, 1, QString()), second);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(applied.count(), 0);
     }
 
@@ -732,14 +770,14 @@ private Q_SLOTS:
                                   scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 2, QString(), QStringLiteral("autotile:bsp"));
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
 
         settings->setDefaultLayoutId(after->id().toString());
         QSignalSpy batches(world.tracker(), &WindowTracker::applyGeometriesBatch);
         settings->setAutotileEnabled(false);
         QVERIFY(world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
-        QTest::qWait(50);
+        settle();
         QCOMPARE(batches.count(), scrolls ? 0 : 1);
         QCOMPARE(zone(), scrolls ? zoneBefore : after->zones().constFirst()->id().toString());
     }
@@ -809,7 +847,7 @@ private Q_SLOTS:
         PhosphorPlacement::WindowTrackingService* const windows = world.tracker()->service();
         layouts->assignLayoutById(kScreen, 1, QString(), inView);
         desktops->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(2, false, span);
         const QRect freeFrame(100, 100, 800, 600);
         windows->recordFreeGeometry(kWindowId, kScreen, freeFrame, true);
@@ -822,17 +860,17 @@ private Q_SLOTS:
                 layouts->assignLayoutById(kScreen, desktop, QString(), outOfView);
             }
         }
-        QTest::qWait(50);
+        settle();
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
         const PhosphorEngine::PlacementEngineBase* tiling = world.runtime->autotileEngine();
         if (scrolls) {
             tiling = world.runtime->scrollEngine();
         }
-        QTest::qWait(50);
+        settle();
         QVERIFY(tiling->stateForContext(kScreen, 2, QString()));
         QCOMPARE(tiling->stateForContext(kScreen, 2, QString())->tiledWindowCount(), 1);
         desktops->updateScreenDesktop(kScreen, 1);
-        QTest::qWait(50);
+        settle();
         if (minimized) {
             world.pushWindow(2, true, span);
         }
@@ -922,7 +960,7 @@ private Q_SLOTS:
         layouts->assignLayoutById(kScreen, 2, QString(),
                                   scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
         desktops->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         QStringList ids;
         for (const QString& instance : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
             ids.append(kAppId + QLatin1Char('|') + instance);
@@ -930,18 +968,18 @@ private Q_SLOTS:
                                                static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
             world.tracker()->setFrameGeometry(ids.constLast(), 100, 100, 800, 600);
             world.runtime->tilingService()->windowOpened(ids.constLast(), kScreen, 0, 0);
-            QTest::qWait(20);
+            settle();
         }
-        QTest::qWait(50);
+        settle();
         const QStringList order = before->managedWindowOrder(kScreen);
         QCOMPARE(order.size(), 3);
         desktops->updateScreenDesktop(kScreen, 1);
-        QTest::qWait(50);
+        settle();
 
         QSignalSpy released(world.runtime->tilingService(),
                             &PhosphorEngineRuntime::TilingService::windowsReleasedFromTiling);
         layouts->assignLayoutById(kScreen, 2, QString(), after);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!before->stateForContext(kScreen, 2, QString()));
         QCOMPARE(released.count(), 1);
         QStringList releasedIds = released.at(0).at(0).toStringList();
@@ -949,12 +987,12 @@ private Q_SLOTS:
         QCOMPARE(releasedIds, ids);
 
         desktops->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         // In another order than the one before.
         for (auto it = order.crbegin(); it != order.crend(); ++it) {
             world.runtime->tilingService()->windowOpened(*it, kScreen, 0, 0);
         }
-        QTest::qWait(50);
+        settle();
         const bool runs = after != QLatin1String("autotile:none");
         QCOMPARE(other->managedWindowOrder(kScreen), runs ? order : QStringList());
     }
@@ -987,19 +1025,19 @@ private Q_SLOTS:
         const PhosphorEngine::PlacementEngineBase* const second = scrollsFirst ? tiling : scrolling;
         const auto show = [desktops](int desktop) {
             desktops->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         layouts->assignLayoutById(kScreen, 1, QString(),
                                   scrollsFirst ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 2, QString(),
                                   scrollsFirst ? QStringLiteral("autotile:bsp") : QStringLiteral("scrolling:"));
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         if (floats) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-            QTest::qWait(50);
+            settle();
         }
         const PhosphorEngine::IPlacementState* const onFirst = first->stateForContext(kScreen, 1, QString());
         QVERIFY(onFirst);
@@ -1022,7 +1060,7 @@ private Q_SLOTS:
         const QString tiles = world.runtime->tilingService()->currentTilesJson(kScreen);
         QVERIFY(floats || tiles.contains(kWindowId));
         world.pushWindow(1);
-        QTest::qWait(50);
+        settle();
         const PhosphorEngine::IPlacementState* const left = second->stateForContext(kScreen, 2, QString());
         QCOMPARE(left && left->containsWindow(kWindowId), false);
         QVERIFY(first->stateForContext(kScreen, 1, QString())->containsWindow(kWindowId));
@@ -1052,19 +1090,19 @@ private Q_SLOTS:
         const QString scrolls = QStringLiteral("scrolling:");
         layouts->assignLayoutById(kScreen, 1, QString(), scrollsFirst ? scrolls : tiles);
         layouts->assignLayoutById(kScreen, 2, QString(), scrollsFirst ? tiles : scrolls);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         for (const int desktop : {1, 2, 1}) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-            QTest::qWait(50);
+            settle();
         }
         const QSignalSpy told(world.tracker(), &WindowTracker::windowFloatingChanged);
         world.pushWindow(1);
-        QTest::qWait(50);
+        settle();
         QVERIFY(first->stateForContext(kScreen, 1, QString())->isFloating(kWindowId));
         QVERIFY(world.tracker()->service()->isWindowFloating(kWindowId));
         QCOMPARE(told.count(), 0);
@@ -1115,31 +1153,31 @@ private Q_SLOTS:
         };
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         layouts->assignLayoutById(kScreen, 1, QString(), minimizedOn);
         layouts->assignLayoutById(kScreen, 2, QString(), restoredOn);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         if (hadPlace) {
             show(2);
             show(1);
         }
         if (userFloat) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-            QTest::qWait(50);
+            settle();
         }
         world.pushWindow(1, true, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(floatsOn(1), std::optional(true));
 
         show(2);
         world.pushWindow(1, false, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(floatsOn(2), std::optional(false));
         QCOMPARE(world.tracker()->service()->isWindowFloating(kWindowId), false);
         show(1);
@@ -1171,23 +1209,23 @@ private Q_SLOTS:
         }
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         for (const int desktop : {1, 2, 3}) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), mode);
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2, 3});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, true, {1, 2, 3});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         show(2);
         show(restoredOn);
         world.pushWindow(1, false, {1, 2, 3});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-        QTest::qWait(50);
+        settle();
         for (const int desktop : {1, 2, 3}) {
             show(desktop);
             const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, desktop, QString());
@@ -1215,30 +1253,30 @@ private Q_SLOTS:
             scrolls ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         for (const int desktop : {1, 2}) {
             world.runtime->layoutManager()->assignLayoutById(
                 kScreen, desktop, QString(), scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         show(2);
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         show(1);
         world.pushWindow(1, true, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         QVERIFY(engine->isModeSpecificFloated(kWindowId));
         // The float of the minimize is not one of the user, although the record names that of desktop 2.
         const auto minimized = engine->capturePlacement(kWindowId);
         QVERIFY(minimized && !minimized->slotFor(engine->engineId()).isUserFloat());
         show(2);
         world.pushWindow(1, false, {1, 2});
-        QTest::qWait(50);
+        settle();
         QVERIFY(!engine->stateForContext(kScreen, 1, QString())->isFloating(kWindowId));
         QVERIFY(engine->stateForContext(kScreen, 2, QString())->isFloating(kWindowId));
         QVERIFY(engine->isModeSpecificFloated(kWindowId));
@@ -1278,7 +1316,7 @@ private Q_SLOTS:
         world.tracker()->setMinimizeFloatPolicy(isPolicy, 0, 0);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const auto modeOf = [&](int desktop) {
             return desktop == 1 ? minimizedOn : floatsOn;
@@ -1304,17 +1342,17 @@ private Q_SLOTS:
                 // The compositor announces a window that no tiling engine has.
                 world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
             }
-            QTest::qWait(50);
+            settle();
         };
         for (const int desktop : {1, 2}) {
             if (!modeOf(desktop).isEmpty()) {
                 world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), modeOf(desktop));
             }
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         const bool hasNeighbor = !minimizedOn.isEmpty();
         if (hasNeighbor) {
             // It fills the space while the window is minimized.
@@ -1323,7 +1361,7 @@ private Q_SLOTS:
                                                QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
             world.tracker()->setFrameGeometry(neighbor, 0, 0, 800, 600);
             world.runtime->tilingService()->windowOpened(neighbor, kScreen, 0, 0);
-            QTest::qWait(50);
+            settle();
             QCOMPARE(stateOn(1)->tiledWindowCount(), 2);
         }
         place(1);
@@ -1332,7 +1370,7 @@ private Q_SLOTS:
         place(2);
         QCOMPARE(isFloatingOn(2), std::optional(false));
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(isFloatingOn(2), std::optional(true));
         show(1);
         QCOMPARE(isFloatingOn(1), std::optional(false));
@@ -1342,7 +1380,7 @@ private Q_SLOTS:
         if (!isPolicy) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
         }
-        QTest::qWait(50);
+        settle();
         QCOMPARE(isFloatingOn(1), std::optional(true));
         QVERIFY(!hasNeighbor || stateOn(1)->tiledWindowCount() == 1);
         QCOMPARE(isFloatingOn(2), std::optional(true));
@@ -1352,9 +1390,9 @@ private Q_SLOTS:
         // The compositor asks again while the window floats.
         for (int i = 0; !isPolicy && i < 3; ++i) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-            QTest::qWait(20);
+            settle();
         }
-        QTest::qWait(50);
+        settle();
         QCOMPARE(isFloatingOn(2), std::optional(true));
         QVERIFY(world.tracker()->isWindowFloating(kWindowId));
         // It is no float of the minimize that a restart of the compositor would leave out.
@@ -1368,7 +1406,7 @@ private Q_SLOTS:
 
         // The user ends the float.
         world.tracker()->setWindowFloating(kWindowId, false);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(isFloatingOn(2), std::optional(false));
         QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
     }
@@ -1393,7 +1431,7 @@ private Q_SLOTS:
         world.tracker()->setMinimizeFloatPolicy(false, 0, 0);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const auto stateOn = [&](int desktop) {
             return static_cast<const PhosphorSnapEngine::SnapState*>(
@@ -1401,12 +1439,12 @@ private Q_SLOTS:
         };
         const auto requestFloat = [&](bool floating) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, floating);
-            QTest::qWait(50);
+            settle();
         };
         const QString zoneId = layout->zones().at(1)->id().toString();
         world.pushWindow(1, false, {1, 2});
         world.runtime->snapService()->windowSnapped(kWindowId, zoneId, kScreen);
-        QTest::qWait(50);
+        settle();
         show(2);
         world.runtime->snapService()->windowSnapped(kWindowId, zoneId, kScreen);
         requestFloat(true);
@@ -1426,7 +1464,7 @@ private Q_SLOTS:
         }
         if (desktops != QList<int>{1, 2}) {
             world.pushWindow(desktops.first(), true, desktops);
-            QTest::qWait(50);
+            settle();
         }
         if (desktops.contains(3)) {
             QVERIFY(stateOn(3) && stateOn(3)->isMinimizeFloat(kWindowId));
@@ -1485,7 +1523,7 @@ private Q_SLOTS:
         world.tracker()->setMinimizeFloatPolicy(false, 0, 0);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const PhosphorEngine::PlacementEngineBase* engine = world.tracker()->snapEngine();
         if (windowMode == QLatin1String("scrolling:")) {
@@ -1500,7 +1538,7 @@ private Q_SLOTS:
         };
         const auto requestFloat = [&](bool floating) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, floating);
-            QTest::qWait(50);
+            settle();
         };
         // The window is on desktops 2 and 3, and it floats on 3.
         for (const int desktop : {2, 3}) {
@@ -1514,13 +1552,13 @@ private Q_SLOTS:
         const auto place = [&] {
             if (windowMode.isEmpty()) {
                 world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
-                QTest::qWait(50);
+                settle();
             }
         };
         show(2);
         world.pushWindow(2, false, {2, 3});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         place();
         show(3);
         place();
@@ -1576,25 +1614,25 @@ private Q_SLOTS:
         if (!mode.isEmpty()) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), mode);
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1);
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         if (mode.isEmpty()) {
             world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
         }
         QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
         world.pushWindow(1, true);
         world.tracker()->setWindowFloating(kWindowId, true);
-        QTest::qWait(50);
+        settle();
         QVERIFY(world.tracker()->isWindowFloating(kWindowId));
         world.pushWindow(1, false);
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-        QTest::qWait(50);
+        settle();
         QVERIFY(world.tracker()->isWindowFloating(kWindowId));
         QVERIFY(world.tracker()->getFloatingWindows().contains(kWindowId));
         world.tracker()->setWindowFloating(kWindowId, false);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
     }
 
@@ -1615,17 +1653,17 @@ private Q_SLOTS:
         world.tracker()->setMinimizeFloatPolicy(false, 0, 0);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         if (!mode.isEmpty()) {
             for (const int desktop : {1, 2}) {
                 world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), mode);
             }
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         for (const int desktop : {2, 1}) {
             show(desktop);
             if (mode.isEmpty()) {
@@ -1635,11 +1673,11 @@ private Q_SLOTS:
         world.pushWindow(1, true, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
         world.tracker()->setWindowFloating(kWindowId, true);
-        QTest::qWait(50);
+        settle();
         show(2);
         world.pushWindow(1, false, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
         show(1);
         QVERIFY(world.tracker()->isWindowFloating(kWindowId));
@@ -1664,31 +1702,31 @@ private Q_SLOTS:
         world.tracker()->setMinimizeFloatPolicy(false, 0, 0);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const auto setMode = [&world](int desktop, const QString& id) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), id);
-            QTest::qWait(50);
+            settle();
         };
         setMode(1, mode);
         setMode(2, mode);
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         show(2);
         world.tracker()->setWindowFloating(kWindowId, true);
-        QTest::qWait(50);
+        settle();
         show(1);
         setMode(2, layout->id().toString());
         world.pushWindow(1, true, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         setMode(2, mode);
         show(2);
         show(1);
         world.pushWindow(1, false, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!world.tracker()->isWindowFloating(kWindowId));
         show(2);
         QVERIFY(world.tracker()->isWindowFloating(kWindowId));
@@ -1714,18 +1752,18 @@ private Q_SLOTS:
         }
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         for (const int desktop : {1, 2}) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), mode);
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 300, 200);
-        QTest::qWait(50);
+        settle();
         show(2);
         world.tracker()->setWindowFloating(kWindowId, true);
-        QTest::qWait(50);
+        settle();
         show(1);
         QCOMPARE(engine->windowMinimumSize(kWindowId), QSize(300, 200));
         bool toldFloating = false;
@@ -1736,12 +1774,12 @@ private Q_SLOTS:
                     }
                 });
         world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), layout->id().toString());
-        QTest::qWait(50);
+        settle();
         QCOMPARE(engine->windowMinimumSize(kWindowId), QSize(300, 200));
         QVERIFY(engine->isModeSpecificFloated(kWindowId));
         // A window without a zone comes back from scrolling as a float of snapping.
         world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!toldFloating);
         show(2);
         QVERIFY(toldFloating);
@@ -1767,17 +1805,17 @@ private Q_SLOTS:
         for (const int desktop : {1, 2}) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), mode);
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, true, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         const QString renamed = world.screens->connectSameModel();
-        QTest::qWait(50);
+        settle();
         const PhosphorEngine::IPlacementState* const state = engine->stateForContext(renamed, 1, QString());
         QVERIFY(state && state->isFloating(kWindowId));
         world.pushWindow(1, false, {1, 2});
@@ -1795,22 +1833,22 @@ private Q_SLOTS:
         const PhosphorEngine::PlacementEngineBase* const engine = world.runtime->scrollEngine();
         const auto setMode = [&world](int desktop, const QString& id) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), id);
-            QTest::qWait(50);
+            settle();
         };
         setMode(1, QStringLiteral("scrolling:"));
         setMode(2, QStringLiteral("scrolling:"));
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         world.tracker()->setWindowFloating(kWindowId, true);
-        QTest::qWait(50);
+        settle();
         setMode(2, layout->id().toString());
         QVERIFY(world.addRule(PhosphorEngineRules::ActionType::Float, {}));
         setMode(2, QStringLiteral("scrolling:"));
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         const auto placement = engine->capturePlacement(kWindowId);
         QVERIFY(placement && placement->virtualDesktop == 2);
         QVERIFY(placement->slotFor(engine->engineId()).isUserFloat());
@@ -1853,23 +1891,23 @@ private Q_SLOTS:
         for (const int desktop : {1, 2}) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), mode);
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(floatsOn(1), std::optional(false));
         QCOMPARE(floatsOn(2), std::optional(true));
         if (!isInView) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 1);
-            QTest::qWait(50);
+            settle();
         }
         world.runtime->layoutManager()->assignLayoutById(
             kScreen, 2, QString(), world.runtime->layoutManager()->layouts().first()->id().toString());
-        QTest::qWait(50);
+        settle();
         QCOMPARE(floatsOn(2), std::nullopt);
         QCOMPARE(floatsOn(1), std::optional(false));
         // The prune of a desktop that goes away asks for these.
@@ -1877,19 +1915,19 @@ private Q_SLOTS:
         if (hasLeft) {
             for (const QList<int>& desktops : {QList<int>{1}, QList<int>{1, 2}}) {
                 world.pushWindow(1, false, desktops);
-                QTest::qWait(50);
+                settle();
             }
         }
         world.runtime->layoutManager()->assignLayoutById(kScreen, 2, QString(), mode);
-        QTest::qWait(50);
+        settle();
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         if (isFocusFirst) {
             world.runtime->tilingService()->notifyWindowFocused(kWindowId, kScreen);
-            QTest::qWait(50);
+            settle();
         }
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         // The place on a desktop that the window left is gone.
         QCOMPARE(floatsOn(2), std::optional(!hasLeft));
         QCOMPARE(engine->isModeSpecificFloated(kWindowId), !hasLeft);
@@ -1924,27 +1962,27 @@ private Q_SLOTS:
             }
             const auto show = [&world](int desktop) {
                 world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-                QTest::qWait(50);
+                settle();
             };
             const auto assign = [&world](int desktop, const QString& id) {
                 world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), id);
-                QTest::qWait(50);
+                settle();
             };
             assign(1, mode);
             assign(2, layout->id().toString());
             world.pushWindow(1, false, {1, 2});
             show(2);
             world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
-            QTest::qWait(50);
+            settle();
             assign(2, mode);
             world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-            QTest::qWait(50);
+            settle();
             show(1);
             world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-            QTest::qWait(50);
+            settle();
             if (floats == 1) {
                 world.tracker()->setWindowFloating(kWindowId, true);
-                QTest::qWait(50);
+                settle();
             }
             show(2);
             const PhosphorEngine::IPlacementState* const first = engine->stateForContext(kScreen, 1, QString());
@@ -2003,20 +2041,20 @@ private Q_SLOTS:
         }
         const auto assign = [&](const QString& screenId, int desktop, const QString& id) {
             world.runtime->layoutManager()->assignLayoutById(screenId, desktop, QString(), id);
-            QTest::qWait(50);
+            settle();
         };
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         assign(kScreen, 1, mode);
         assign(kScreen, 3, mode);
         world.pushWindow(1, false, {1, 3});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         show(3);
         world.tracker()->setWindowFloating(kWindowId, true);
-        QTest::qWait(50);
+        settle();
         show(1);
         assign(kScreen, 3, layout->id().toString());
         QVERIFY(!engine->stateForContext(kScreen, 3, QString()));
@@ -2028,15 +2066,15 @@ private Q_SLOTS:
             QVERIFY(world.removeDesktop(2));
             world.pushWindow(1, false, {1, 2});
         }
-        QTest::qWait(50);
+        settle();
         // The desktop has the mode again, and the window gets its place there.
         const PhosphorEngine::IPlacementState* const first = engine->stateForContext(screenId, 1, QString());
         QVERIFY(first && first->containsWindow(kWindowId));
         assign(screenId, desktop, mode);
         world.runtime->virtualDesktopManager()->updateScreenDesktop(screenId, desktop);
-        QTest::qWait(50);
+        settle();
         world.runtime->tilingService()->windowOpened(kWindowId, screenId, 0, 0);
-        QTest::qWait(50);
+        settle();
         const PhosphorEngine::IPlacementState* const state = engine->stateForContext(screenId, desktop, QString());
         QVERIFY(state && state->isFloating(kWindowId));
     }
@@ -2073,27 +2111,27 @@ private Q_SLOTS:
         };
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), mode);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         if (isFloat) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-            QTest::qWait(50);
+            settle();
         }
         QCOMPARE(floatsOn(1), std::optional(isFloat));
         show(2);
         world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(floatsOn(1), std::optional(isFloat));
         world.runtime->layoutManager()->assignLayoutById(kScreen, 2, QString(), mode);
-        QTest::qWait(50);
+        settle();
         // The compositor announces the windows of a screen again after such a change.
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(floatsOn(2), std::optional(false));
         QCOMPARE(floatsOn(1), std::optional(isFloat));
         show(1);
@@ -2119,26 +2157,26 @@ private Q_SLOTS:
             scrolls ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         for (const int desktop : {1, 2}) {
             world.runtime->layoutManager()->assignLayoutById(
                 kScreen, desktop, QString(), scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2, 3});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         show(3);
         QVERIFY(!engine->isActiveOnScreen(kScreen));
         world.pushWindow(1, true, {1, 2, 3});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         show(2);
         show(1);
         world.pushWindow(1, false, {1, 2, 3});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-        QTest::qWait(50);
+        settle();
         for (const int desktop : {1, 2}) {
             show(desktop);
             const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, desktop, QString());
@@ -2157,18 +2195,18 @@ private Q_SLOTS:
         world.tracker()->setMinimizeFloatPolicy(true, 0, 0);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
         for (const int desktop : {2, 3}) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), QStringLiteral("scrolling:"));
         }
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2, 3});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         const auto floatsOn = [](const PhosphorEngine::PlacementEngineBase* engine, int desktop) {
             const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, desktop, QString());
             return state && state->isFloating(kWindowId);
@@ -2180,12 +2218,12 @@ private Q_SLOTS:
         QVERIFY(!floatsOn(scrolling, 2));
         QVERIFY(!floatsOn(scrolling, 3));
         world.pushWindow(1, true, {1, 2, 3});
-        QTest::qWait(50);
+        settle();
         QVERIFY(floatsOn(scrolling, 2));
         show(3);
         show(2);
         world.pushWindow(1, false, {1, 2, 3});
-        QTest::qWait(100);
+        settle();
         QVERIFY(!floatsOn(scrolling, 2));
         QVERIFY(floatsOn(world.runtime->autotileEngine(), 1));
     }
@@ -2214,17 +2252,17 @@ private Q_SLOTS:
         const PhosphorZones::Layout* const layout = world.addColumns(2);
         world.useAllModes(layout);
         const bool isDebounce = when == QLatin1String("debounce");
-        world.tracker()->setMinimizeFloatPolicy(true, isDebounce ? 100 : 0, 100);
+        world.tracker()->setMinimizeFloatPolicy(true, isDebounce ? kPolicyDelayMs : 0, kPolicyDelayMs);
         if (!mode.isEmpty()) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), mode);
-            QTest::qWait(50);
+            settle();
         }
         world.pushWindow();
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
         if (mode.isEmpty()) {
             world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
         }
-        QTest::qWait(50);
+        settle();
         const auto floats = [&world] {
             return world.tracker()->isWindowFloating(kWindowId);
         };
@@ -2236,13 +2274,13 @@ private Q_SLOTS:
             world.pushWindow(1, false);
             QVERIFY(floats());
         }
-        world.tracker()->setMinimizeFloatPolicy(false, 0, 100);
+        world.tracker()->setMinimizeFloatPolicy(false, 0, kPolicyDelayMs);
         if (when == QLatin1String("minimized again in the grace")) {
             world.pushWindow(1, true);
         }
-        QTest::qWait(200);
+        waitForPolicy();
         world.pushWindow(1, false);
-        QTest::qWait(200);
+        waitForPolicy();
         QVERIFY(!floats());
         QVERIFY(!world.tracker()->service()->isSuspensionFloat(kWindowId));
         const PhosphorEngine::PlacementEngineBase* engine = world.tracker()->snapEngine();
@@ -2257,7 +2295,7 @@ private Q_SLOTS:
         }
 
         world.pushWindow(1, true);
-        QTest::qWait(150);
+        waitForPolicy();
         QVERIFY(!floats());
     }
 
@@ -2286,7 +2324,7 @@ private Q_SLOTS:
         world.tracker()->setMinimizeFloatPolicy(true, 0, 0);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const PhosphorEngine::PlacementEngineBase* engine = world.tracker()->snapEngine();
         if (!mode.isEmpty()) {
@@ -2302,7 +2340,7 @@ private Q_SLOTS:
         if (mode.isEmpty()) {
             world.runtime->snapService()->windowSnapped(kWindowId, zoneId, kScreen);
         }
-        QTest::qWait(50);
+        settle();
         const auto hasPlace = [&] {
             const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, 2, QString());
             return state && state->containsWindow(kWindowId) && !state->isFloating(kWindowId);
@@ -2317,18 +2355,18 @@ private Q_SLOTS:
             show(1);
         }
         world.pushWindow(2, true, {}, false, isFullscreen);
-        QTest::qWait(50);
+        settle();
         if (when == QLatin1String("out of view")) {
             show(2);
         } else if (when == QLatin1String("the user ends its float")) {
             world.tracker()->setWindowFloating(kWindowId, true);
             world.tracker()->setWindowFloating(kWindowId, false);
-            QTest::qWait(50);
+            settle();
         }
         QVERIFY(!hasPlace());
 
         world.pushWindow(2, false, {}, false, isFullscreen);
-        QTest::qWait(50);
+        settle();
         QVERIFY(hasPlace());
         QVERIFY(!world.tracker()->service()->isSuspensionFloat(kWindowId));
         if (mode.isEmpty()) {
@@ -2345,7 +2383,7 @@ private Q_SLOTS:
         for (const bool scrollsFirst : {false, true}) {
             const char* const first = scrollsFirst ? "scrolls" : "tiles";
             QTest::addRow("%s, restored on the other desktop", first) << scrollsFirst << 0 << false;
-            QTest::addRow("%s, the desktop changes in the grace", first) << scrollsFirst << 100 << true;
+            QTest::addRow("%s, the desktop changes in the grace", first) << scrollsFirst << kPolicyDelayMs << true;
         }
     }
 
@@ -2367,22 +2405,22 @@ private Q_SLOTS:
         const QString scrolls = QStringLiteral("scrolling:");
         layouts->assignLayoutById(kScreen, 1, QString(), scrollsFirst ? scrolls : tiles);
         layouts->assignLayoutById(kScreen, 2, QString(), scrollsFirst ? tiles : scrolls);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, true, {1, 2});
-        QTest::qWait(50);
+        settle();
         QVERIFY(first->stateForContext(kScreen, 1, QString())->isFloating(kWindowId));
         if (leavesInTheGrace) {
             world.pushWindow(1, false, {1, 2});
         }
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
         if (!leavesInTheGrace) {
-            QTest::qWait(50);
+            settle();
             world.pushWindow(1, false, {1, 2});
         }
-        QTest::qWait(200);
+        waitForPolicy();
         for (const PhosphorEngine::IPlacementState* const state :
              {first->stateForContext(kScreen, 1, QString()), second->stateForContext(kScreen, 2, QString())}) {
             QVERIFY(state);
@@ -2400,22 +2438,22 @@ private Q_SLOTS:
         world.useAllModes(world.addColumns(2));
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
         layouts->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 2, QString(), QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 3, QString(), QStringLiteral("scrolling:"));
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2, 3});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         show(3);
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
         world.pushWindow(1, true, {1, 2, 3});
         show(2);
         world.pushWindow(1, false, {1, 2, 3});
-        QTest::qWait(50);
+        settle();
         const PhosphorEngine::IPlacementState* const inView = world.runtime->autotileEngine()->stateForScreen(kScreen);
         QVERIFY(inView);
         QVERIFY(inView->containsWindow(kWindowId));
@@ -2437,21 +2475,21 @@ private Q_SLOTS:
         World world;
         QVERIFY(world.start());
         world.useAllModes(world.addColumns(2));
-        world.tracker()->setMinimizeFloatPolicy(true, 0, 100);
+        world.tracker()->setMinimizeFloatPolicy(true, 0, kPolicyDelayMs);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
         layouts->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 2, QString(), QStringLiteral("scrolling:"));
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         if (wasMinimized) {
             world.pushWindow(1, true, {1, 2});
-            QTest::qWait(50);
+            settle();
             world.pushWindow(1, false, {1, 2});
             // As when the user floats the window in the grace.
             world.tracker()->service()->clearSuspensionFloat(kWindowId);
@@ -2459,16 +2497,16 @@ private Q_SLOTS:
             world.tracker()->service()->markSuspensionFloat(kWindowId);
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
         }
-        QTest::qWait(200);
+        waitForPolicy();
         const auto floatsOnFirst = [&world] {
             return world.runtime->autotileEngine()->stateForContext(kScreen, 1, QString())->isFloating(kWindowId);
         };
         QVERIFY(floatsOnFirst());
         show(2);
         world.pushWindow(1, true, {1, 2});
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
-        QTest::qWait(200);
+        waitForPolicy();
         QVERIFY(floatsOnFirst());
     }
 
@@ -2483,17 +2521,17 @@ private Q_SLOTS:
         layouts->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 2, QString(), QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 3, QString(), QStringLiteral("scrolling:"));
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2, 3});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         for (const int desktop : {3, 1}) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         }
         QVERIFY(world.runtime->scrollEngine()->stateForContext(kScreen, 3, QString())->containsWindow(kWindowId));
         QVERIFY(world.removeDesktop(1));
-        QTest::qWait(50);
+        settle();
         const PhosphorEngine::IPlacementState* const inView = world.runtime->autotileEngine()->stateForScreen(kScreen);
         QVERIFY(inView);
         QVERIFY(inView->containsWindow(kWindowId));
@@ -2521,7 +2559,7 @@ private Q_SLOTS:
         world.useAllModes(layout);
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const PhosphorEngine::PlacementEngineBase* const tiling = world.runtime->autotileEngine();
         const PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
@@ -2541,10 +2579,10 @@ private Q_SLOTS:
                                   snapsSecond        ? layout->id().toString()
                                       : scrollsFirst ? tiles
                                                      : scrolls);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {}, true);
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         QVERIFY(hasTile(first, 1));
         for (int round = 0; round < 2; ++round) {
             show(2);
@@ -2586,22 +2624,22 @@ private Q_SLOTS:
         layouts->assignLayoutById(kScreen, 1, QString(), mode);
         layouts->assignLayoutById(kScreen, 2, QString(), mode);
         layouts->assignLayoutById(kScreen, 3, QString(), layout->id().toString());
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {}, true);
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         show(2);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(engine->stickyPinnedDesktopForScreen(kScreen), 1);
         QVERIFY(holds(1));
         layouts->assignLayoutById(kScreen, 1, QString(), layout->id().toString());
-        QTest::qWait(50);
+        settle();
         QVERIFY(holds(1));
         show(3);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!holds(1));
         show(1);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!holds(1));
     }
 
@@ -2628,14 +2666,14 @@ private Q_SLOTS:
         PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const auto open = [&world](const QStringList& ids) {
             for (const QString& id : ids) {
                 world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
-                QTest::qWait(20);
+                settle();
             }
-            QTest::qWait(50);
+            settle();
         };
         PhosphorEngine::PlacementEngineBase* const engine =
             scrolls ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
@@ -2644,7 +2682,7 @@ private Q_SLOTS:
         show(1);
         layouts->assignLayoutById(kScreen, 1, QString(), scrolls ? strip : tiles);
         layouts->assignLayoutById(kScreen, 2, QString(), scrolls ? strip : tiles);
-        QTest::qWait(50);
+        settle();
         QStringList ids;
         for (const QString& instance : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
             ids.append(kAppId + QLatin1Char('|') + instance);
@@ -2663,7 +2701,7 @@ private Q_SLOTS:
 
         const QString otherMode = scrolls ? tiles : strip;
         layouts->assignLayoutById(kScreen, 2, QString(), snapsAfter ? layout->id().toString() : otherMode);
-        QTest::qWait(50);
+        settle();
         // The compositor announces released windows again, in an order of its own.
         const QStringList again(order.crbegin(), order.crend());
         if (!snapsAfter) {
@@ -2686,7 +2724,7 @@ private Q_SLOTS:
         PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const auto open = [&world](const QString& instance) {
             const QString id = kAppId + QLatin1Char('|') + instance;
@@ -2697,13 +2735,13 @@ private Q_SLOTS:
                 {{QString(MetaKey::IsSticky), true}, {QString(MetaKey::IsMinimized), false}});
             world.tracker()->setFrameGeometry(id, 100, 100, 800, 600);
             world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
-            QTest::qWait(50);
+            settle();
             return id;
         };
         show(1);
         layouts->assignLayoutById(kScreen, 1, QString(), QStringLiteral("scrolling:"));
         layouts->assignLayoutById(kScreen, 2, QString(), layout->id().toString());
-        QTest::qWait(50);
+        settle();
         const QString a = open(QStringLiteral("a"));
         const QString b = open(QStringLiteral("b"));
         const QString c = open(QStringLiteral("c"));
@@ -2712,7 +2750,7 @@ private Q_SLOTS:
         show(1);
         QCOMPARE(scrolling->managedWindowOrder(kScreen), (QStringList{a, b, c}));
         world.runtime->tilingService()->windowClosed(a);
-        QTest::qWait(50);
+        settle();
         open(QStringLiteral("a"));
         QCOMPARE(scrolling->managedWindowOrder(kScreen), (QStringList{b, c, a}));
     }
@@ -2737,22 +2775,22 @@ private Q_SLOTS:
             scrolls ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
         const auto show = [&world](int desktop) {
             world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         layouts->assignLayoutById(kScreen, 1, QString(),
                                   scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 2, QString(), layout->id().toString());
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, true, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        QTest::qWait(50);
+        settle();
         show(2);
         world.pushWindow(1, false, {1, 2});
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
-        QTest::qWait(50);
+        settle();
         show(1);
         const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, 1, QString());
         QVERIFY(state);
@@ -2768,19 +2806,19 @@ private Q_SLOTS:
         world.useAllModes(world.addColumns(2));
         layouts->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
         layouts->assignLayoutById(kScreen, 2, QString(), QStringLiteral("scrolling:"));
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, false, {1, 2});
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, true, {1, 2});
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         const PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
         const PhosphorEngine::IPlacementState* const before = scrolling->stateForContext(kScreen, 2, QString());
         QCOMPARE(before && before->containsWindow(kWindowId), false);
 
         world.pushWindow(1, false, {1, 2});
-        QTest::qWait(50);
+        settle();
         const PhosphorEngine::IPlacementState* const strip = scrolling->stateForContext(kScreen, 2, QString());
         QVERIFY(strip);
         QVERIFY(strip->containsWindow(kWindowId));
@@ -2817,7 +2855,7 @@ private Q_SLOTS:
         layouts->assignLayoutById(kScreen, 1, QString(),
                                   scrolls ? QStringLiteral("autotile:bsp") : QStringLiteral("scrolling:"));
         desktops->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(2);
         world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
         if (snapFloat) {
@@ -2826,16 +2864,16 @@ private Q_SLOTS:
         }
         layouts->assignLayoutById(kScreen, 2, QString(),
                                   scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
-        QTest::qWait(50);
+        settle();
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(windows->isWindowFloating(kWindowId), false);
         if (!snapFloat) {
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
             QVERIFY(windows->isWindowFloating(kWindowId));
         }
         desktops->updateScreenDesktop(kScreen, 1);
-        QTest::qWait(50);
+        settle();
 
         if (!hasPosition) {
             windows->clearFreeGeometry(kWindowId);
@@ -2849,14 +2887,14 @@ private Q_SLOTS:
         } else {
             settings->setAutotileEnabled(false);
         }
-        QTest::qWait(50);
+        settle();
         QCOMPARE(windows->isWindowFloating(kWindowId), snapFloat);
         QVERIFY(!floats.isEmpty());
         QCOMPARE(floats.constLast().at(1).toBool(), snapFloat);
         if (!snapFloat) {
             QCOMPARE(windows->zoneForWindow(kWindowId), layout->zones().at(1)->id().toString());
             desktops->updateScreenDesktop(kScreen, 2);
-            QTest::qWait(50);
+            settle();
             floats.clear();
             world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
             QCOMPARE(floats.count(), 1);
@@ -2889,7 +2927,7 @@ private Q_SLOTS:
         layouts->assignLayoutById(kScreen, 2, QString(),
                                   scrolledBefore ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
         desktops->updateScreenDesktop(kScreen, 2);
-        QTest::qWait(50);
+        settle();
         QStringList ids;
         for (const QString& instance : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
             const QString id = kAppId + QLatin1Char('|') + instance;
@@ -2899,38 +2937,38 @@ private Q_SLOTS:
             world.tracker()->setFrameGeometry(id, 100, 100, 800, 600);
             world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
         }
-        QTest::qWait(50);
+        settle();
         if (scrolledBefore) {
             // The mode changes out of view.
             desktops->updateScreenDesktop(kScreen, 1);
-            QTest::qWait(50);
+            settle();
             layouts->assignLayoutById(kScreen, 2, QString(), QStringLiteral("autotile:bsp"));
-            QTest::qWait(50);
+            settle();
             desktops->updateScreenDesktop(kScreen, 2);
             for (const QString& id : std::as_const(ids)) {
                 world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
             }
-            QTest::qWait(50);
+            settle();
         }
         QVERIFY(QMetaObject::invokeMethod(tiling, "swapWindows", ids.at(0), ids.at(2)));
-        QTest::qWait(50);
+        settle();
         const QStringList order{ids.at(2), ids.at(1), ids.at(0)};
         QCOMPARE(tiling->managedWindowOrder(kScreen), order);
         desktops->updateScreenDesktop(kScreen, 1);
-        QTest::qWait(50);
+        settle();
 
         settings->setScrollingEnabled(!scrolledBefore);
         settings->setAutotileEnabled(false);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!tiling->stateForContext(kScreen, 2, QString()));
         settings->setScrollingEnabled(true);
         settings->setAutotileEnabled(true);
-        QTest::qWait(50);
+        settle();
         desktops->updateScreenDesktop(kScreen, 2);
         for (const QString& id : std::as_const(ids)) {
             world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
         }
-        QTest::qWait(50);
+        settle();
         QCOMPARE(tiling->managedWindowOrder(kScreen), order);
     }
 
@@ -2973,18 +3011,18 @@ private Q_SLOTS:
         PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
         const auto show = [desktops](int desktop) {
             desktops->updateScreenDesktop(kScreen, desktop);
-            QTest::qWait(50);
+            settle();
         };
         const auto assign = [layouts](const QString& mode) {
             layouts->assignLayoutById(kScreen, 2, QString(), mode);
-            QTest::qWait(50);
+            settle();
         };
         const auto open = [&world](const QStringList& ids) {
             for (const QString& id : ids) {
                 world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
-                QTest::qWait(20);
+                settle();
             }
-            QTest::qWait(50);
+            settle();
         };
         QStringList ids;
         for (const QString& instance :
@@ -3006,7 +3044,7 @@ private Q_SLOTS:
         } else {
             open({closed});
             world.runtime->tilingService()->windowClosed(closed);
-            QTest::qWait(50);
+            settle();
         }
         show(1);
         if (isInOneTurn) {
@@ -3036,7 +3074,7 @@ private Q_SLOTS:
         } else {
             settings->setScrollingEnabled(false);
         }
-        QTest::qWait(50);
+        settle();
         QVERIFY(!tiling->stateForContext(kScreen, 2, QString()));
         QVERIFY(!scrolling->stateForContext(kScreen, 2, QString()));
         settings->setAutotileEnabled(true);
@@ -3087,7 +3125,7 @@ private Q_SLOTS:
         };
         QCOMPARE(zones(), ids(before, held));
         world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
-        QTest::qWait(50);
+        settle();
         QVERIFY(!world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
 
         settings->setDefaultLayoutId(after->id().toString());
@@ -3125,15 +3163,15 @@ private Q_SLOTS:
         windows->recordFreeGeometry(kWindowId, kScreen, freeFrame, true);
         world.runtime->snapService()->windowSnapped(kWindowId, before->zones().at(1)->id().toString(), kScreen);
         world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
-        QTest::qWait(50);
+        settle();
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.pushWindow(1, true);
         QCOMPARE(windows->validatedUnmanagedGeometry(kWindowId, kScreen), std::optional<QRect>(freeFrame));
 
         settings->setDefaultLayoutId(after->id().toString());
         settings->setAutotileEnabled(false);
-        QTest::qWait(50);
+        settle();
         QVERIFY(world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
         QVERIFY(!windows->isWindowSnapped(kWindowId));
         QCOMPARE(windows->validatedUnmanagedGeometry(kWindowId, kScreen), std::optional<QRect>(freeFrame));
@@ -3151,10 +3189,10 @@ private Q_SLOTS:
         const QString zone = layout->zones().at(1)->id().toString();
         world.runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
         settings->setSnappingEnabled(false);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
         QVERIFY(world.tracker()->service()->isWindowFloating(kWindowId));
 
@@ -3178,16 +3216,16 @@ private Q_SLOTS:
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
         world.pushWindow(2);
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
-        QTest::qWait(50);
+        settle();
         // Tiling off and on keeps the order of the desktop.
         settings->setAutotileEnabled(false);
-        QTest::qWait(50);
+        settle();
         settings->setAutotileEnabled(true);
-        QTest::qWait(50);
+        settle();
         QCOMPARE(layouts->assignmentIdForScreen(kScreen, 2, QString()), QStringLiteral("autotile:bsp"));
         settings->setSnappingEnabled(false);
         world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 1);
-        QTest::qWait(50);
+        settle();
         QVERIFY(!world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
         PhosphorPlacement::WindowTrackingService* const windows = world.tracker()->service();
         const QRect freeFrame(100, 100, 800, 600);
@@ -3382,7 +3420,7 @@ private Q_SLOTS:
         world.useAllModes(world.addColumns(2));
         PhosphorEngineRuntime::LayoutService* const layouts = world.runtime->layoutService();
         PhosphorEngineRuntime::RuleService* const rules = world.runtime->ruleService();
-        QTest::qWait(100);
+        settle();
         QCOMPARE(layouts->getModeForScreenDesktop(kScreen, 2), 0);
 
         QSignalSpy announced(layouts, &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
@@ -3390,7 +3428,7 @@ private Q_SLOTS:
             return rules->addRule(QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact)));
         };
         const auto announcedDesktops = [&announced] {
-            QTest::qWait(100);
+            settle();
             QList<int> desktops;
             for (const QList<QVariant>& signal : std::as_const(announced)) {
                 if (signal.at(0).toString() == kScreen) {
@@ -3461,7 +3499,7 @@ private Q_SLOTS:
         // A rule for a window changes no desktop, also not one that is new.
         world.desktops->appendDesktopNow();
         QTRY_COMPARE(world.runtime->virtualDesktopManager()->desktopCount(), 4);
-        QTest::qWait(100);
+        settle();
         announced.clear();
         QVERIFY(world.addRule(PhosphorEngineRules::ActionType::Float, {}));
         QCOMPARE(announcedDesktops(), QList<int>());
@@ -3481,7 +3519,7 @@ private Q_SLOTS:
         const QString left = connector + QStringLiteral("/vs:0"), right = connector + QStringLiteral("/vs:1");
         QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), (QStringList{left, right}));
         QVERIFY(PhosphorScreens::ScreenIdentity::variantsFor(left).contains(connector));
-        QTest::qWait(100);
+        settle();
 
         QSignalSpy announced(world.runtime->layoutService(),
                              &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
@@ -3491,7 +3529,7 @@ private Q_SLOTS:
                 QStringLiteral("Off"), screenId, desktop, QString(), QStringLiteral("snapping"), 1000000);
             world.runtime->ruleService()->addRule(
                 QString::fromUtf8(QJsonDocument(off.toJson()).toJson(QJsonDocument::Compact)));
-            QTest::qWait(100);
+            settle();
             QStringList screens;
             for (const QList<QVariant>& signal : std::as_const(announced)) {
                 screens.append(signal.at(0).toString());
@@ -3529,10 +3567,10 @@ private Q_SLOTS:
                                          .arg(isOff ? QStringLiteral(" off") : QString()));
                 });
         const auto choose = [&](Mode mode) {
-            QTest::qWait(100);
+            settle();
             announced.clear();
             const bool isChosen = layouts->chooseMode(kScreen, 3, QString(), static_cast<int>(mode)).has_value();
-            QTest::qWait(100);
+            settle();
             return isChosen;
         };
         const auto once = [&] {
@@ -3577,13 +3615,13 @@ private Q_SLOTS:
         };
         const QSignalSpy announced(layouts, &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
         const auto choose = [&](const QString& screenId, Mode mode) {
-            QTest::qWait(100);
+            settle();
             const qsizetype first = announced.count();
             QStringList screens;
             if (!layouts->chooseMode(screenId, 3, QString(), static_cast<int>(mode))) {
                 screens.append(QStringLiteral("refused"));
             }
-            QTest::qWait(100);
+            settle();
             for (const QList<QVariant>& signal : announced.sliced(first)) {
                 screens.append(signal.at(0).toString());
             }
@@ -3621,14 +3659,14 @@ private Q_SLOTS:
         world.useAllModes(world.addColumns(2));
         PhosphorEngineRuntime::LayoutService* const layouts = world.runtime->layoutService();
         PhosphorEngineRuntime::RuleService* const rules = world.runtime->ruleService();
-        QTest::qWait(100);
+        settle();
 
         QSignalSpy signalsSent(layouts, &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
         const auto add = [rules](const PhosphorRules::Rule& rule) {
             return rules->addRule(QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact)));
         };
         const auto announced = [&signalsSent] {
-            QTest::qWait(100);
+            settle();
             Contexts contexts;
             for (const QList<QVariant>& signal : std::as_const(signalsSent)) {
                 const QPair<QString, int> context(signal.at(0).toString(), signal.at(2).toInt());
@@ -3676,7 +3714,7 @@ private Q_SLOTS:
         QVERIFY(add(Bridge::makeAssignmentRule(QStringLiteral("Tiles"), kScreen, 3, here, QStringLiteral("autotile"),
                                                QString(), QStringLiteral("bsp"), 1000000, QString())));
         registry->assignLayout(kScreen, 3, QStringLiteral("another-activity"), world.addColumns(3));
-        QTest::qWait(100);
+        settle();
         QVERIFY(!signalsSent.isEmpty());
         QCOMPARE(signalsSent.last().at(0).toString(), kScreen);
         QCOMPARE(signalsSent.last().at(2).toInt(), 3);
@@ -3694,11 +3732,11 @@ private Q_SLOTS:
             registry->assignLayoutById(kScreen, 0, QString(), QStringLiteral("autotile:columns"));
         }
         QVERIFY(registry->hasSessionAssignment(kScreen, 0, QString()));
-        QTest::qWait(100);
+        settle();
         signalsSent.clear();
         QVERIFY(add(Bridge::makeAssignmentRule(QStringLiteral("Tiles"), kScreen, 0, work, QStringLiteral("autotile"),
                                                QString(), QStringLiteral("bsp"), 1000000, QString())));
-        QTest::qWait(100);
+        settle();
         QVERIFY(!registry->hasSessionAssignment(kScreen, 0, QString()));
         QVERIFY(registry->assignmentIdForScreen(kScreen, 0, work)
                 != registry->assignmentIdForScreen(kScreen, 0, QString()));
@@ -3713,7 +3751,7 @@ private Q_SLOTS:
 
         QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreen, twoParts(kScreen)));
         QTRY_VERIFY(!world.runtime->screenManager()->effectiveScreenIds().contains(kScreen));
-        QTest::qWait(100);
+        settle();
         signalsSent.clear();
         QVERIFY(add(off(kScreen, 3)));
         QCOMPARE(announced(),
