@@ -6060,6 +6060,11 @@ private Q_SLOTS:
             << QList<Model::Step>{{Model::Snap, 0, 0},  {Model::Enter, 0, 1}, {Model::Snap, 0, 1},
                                   {Model::Float, 0, 0}, {Model::Enter, 0, 0}, {Model::Restart, 0, 0},
                                   {Model::Move, 0, 1},  {Model::Enter, 0, 1}, {Model::Show, 0, 1}};
+        QTest::newRow("the activity in view gives its zone to the new activity")
+            << QList<Model::Step>{{Model::Enter, 0, 1},
+                                  {Model::Snap, 0, 1},
+                                  {Model::AddActivity, 0, 0},
+                                  {Model::MoveActivity, 0, 3}};
         QTest::newRow("only the desktop with a zone gives it to the other activity")
             << QList<Model::Step>{{Model::Span, 0, 1},
                                   {Model::Snap, 0, 0},
