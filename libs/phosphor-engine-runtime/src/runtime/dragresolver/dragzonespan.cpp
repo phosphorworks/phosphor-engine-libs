@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/DragResolver.h>
+#include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QUuid>
+#include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/Zone.h>
 #include <PhosphorEngineRuntime/Interfaces.h>
@@ -213,6 +216,105 @@ void DragResolver::applySingleZoneTarget(PhosphorZones::Zone* zone, QScreen* scr
     m_currentZoneGeometry = GeometryUtils::getZoneGeometryForScreen(m_screenManager, zone, screen, screenId, layout,
                                                                     m_settings, m_layoutManager);
     m_currentMultiZoneGeometry = QRect();
+}
+
+void DragResolver::dismissZoneSelector()
+{
+    if (m_zoneSelectorShown) {
+        m_zoneSelectorShown = false;
+        m_zoneSelectorShownOn.clear();
+        m_overlayService->hideZoneSelector();
+        m_overlayService->clearSelectedZone();
+    }
+}
+
+void DragResolver::aimAtRelease(int x, int y)
+{
+    if (m_snapCancelled || (x == m_lastTickCursorX && y == m_lastTickCursorY)) {
+        return;
+    }
+    const ScreenResolution release = resolveScreenAt(QPointF(x, y));
+    // On a screen that an engine runs, settleDragInsertPreviewAt() aims the preview at the release.
+    if (release.screenId.isEmpty() || dragInsertEngineFor(release.screenId)) {
+        return;
+    }
+    // The keys and buttons of the last tick decide, because they can go up just before the release.
+    if (m_aimsBySpan) {
+        handleZoneSpanModifier(x, y);
+    } else if (m_aimsByTrigger
+               || resolveDropProxyAt(release.qscreen, release.screenId, x, y).hit != DropProxyRegistry::Hit::Outside) {
+        dismissZoneSelector();
+        handleMultiZoneModifier(x, y);
+    } else if (m_aimsAtDropProxy) {
+        clearZoneTarget();
+    }
+}
+
+void DragResolver::aimAcrossScreens(const QString& windowId, int x, int y, int modifiers, int mouseButtons)
+{
+    using PhosphorProtocol::DragBypassReason;
+    // After Escape and the key again, a live preview keeps dragMoved() from clearing m_snapCancelled. The tick for the
+    // release clears it when the key is down.
+    const bool isEscaped = m_snapCancelled && !m_triggerReleasedAfterCancel;
+    if (windowId != m_draggedWindowId || m_currentDragPolicy.bypassReason == DragBypassReason::None || isEscaped) {
+        return;
+    }
+    if (!m_hasDragTick && m_originalGeometry.contains(x, y)) {
+        // A click with the move key also starts a move. On a window that lies across two screens, it is not a drop.
+        return;
+    }
+    const ScreenResolution release = resolveScreenAt(QPointF(x, y));
+    if (release.screenId.isEmpty() || dragInsertEngineFor(release.screenId)
+        || PhosphorScreens::ScreenIdentity::screensMatch(m_currentDragPolicy.screenId, release.screenId)) {
+        return;
+    }
+    const PhosphorProtocol::DragPolicy policy = m_currentDragPolicy;
+    const bool isReorder = m_dragReorderActive;
+    {
+        const QScopedValueRollback<bool> atRelease(m_isAtRelease, true);
+        updateDragCursor(windowId, x, y, m_hasDragTick ? m_lastTickModifiers : modifiers,
+                         m_hasDragTick ? m_lastTickMouseButtons : mouseButtons);
+    }
+    if (m_currentDragPolicy.bypassReason != DragBypassReason::None || m_currentZoneId.isEmpty()) {
+        // No zone, so the compositor floats the window as the policy that it knows says.
+        m_currentDragPolicy = policy;
+        m_dragReorderActive = isReorder;
+    }
+}
+
+bool DragResolver::isLastTickAt(const QPoint& release) const
+{
+    // Without a tick, the last one is from another drag, and there is nothing to aim again.
+    return !m_hasDragTick || release == QPoint(m_lastTickCursorX, m_lastTickCursorY);
+}
+
+void DragResolver::aimSelectorAtRelease(const QString& screenId, const QPoint& release)
+{
+    if (!m_zoneSelectorShown || isLastTickAt(release)) {
+        return;
+    }
+    if (PhosphorScreens::ScreenIdentity::screensMatch(m_zoneSelectorShownOn, screenId)) {
+        // It is open there, so this moves its selection or closes it.
+        checkZoneSelectorTrigger(release.x(), release.y());
+    } else {
+        dismissZoneSelector();
+    }
+}
+
+void DragResolver::aimPreviewAtRelease(PhosphorEngine::IPlacementEngine* engine, const QString& screenId,
+                                       const QPoint& release)
+{
+    using PhosphorScreens::ScreenIdentity::screensMatch;
+    // The automatic scroll of a strip sets the target itself, and a selection in the popup goes before the pointer.
+    if (!engine || isLastTickAt(release) || engine->dragAutoScrollActive()
+        || !screensMatch(engine->dragInsertPreviewScreenId(), screenId)
+        || (m_overlayService && m_overlayService->hasSelectedStripTarget()
+            && screensMatch(m_overlayService->selectedStripTargetScreenId(), screenId))) {
+        return;
+    }
+    if (const auto target = engine->computeDragInsertTargetAtPoint(screenId, release); target.isValid()) {
+        engine->updateDragInsertPreview(target);
+    }
 }
 
 void DragResolver::clearZoneTarget()

@@ -421,6 +421,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
     m_lastTickCursorY = cursorY;
     m_lastTickModifiers = static_cast<int>(mods);
     m_lastTickMouseButtons = mouseButtons;
+    m_hasDragTick = true;
     // beginDrag starts the clock before any tick can arrive; the guard only
     // keeps a tick on an unstarted clock (nothing legitimate) from reading
     // an undefined elapsed value.
@@ -603,6 +604,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
         m_dragInsertToggled = insertDecision.nextToggled;
         m_dragInsertToggledInsert = insertDecision.nextToggledInsert;
         const bool insertHeld = insertDecision.active;
+        m_insertsByTrigger = insertHeld;
 
         // Journal diagnostic, AFTER the resolve so it reports what the
         // block actually acts on. One line on the first tick (the block's
@@ -1033,19 +1035,18 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
         }
     }
 
+    m_aimsByTrigger = activationActive;
+    m_aimsBySpan = activationActive && zoneSpanModifierHeld && m_settings->zoneSpanEnabled();
+    m_aimsAtDropProxy = overSnappingDropProxy;
+
     // Mutual exclusion: overlay (modifier-triggered) and zone selector (edge-triggered)
     // cannot be active simultaneously. Modifier takes priority as an explicit user action.
     // Priority: zone span > proximity snap (always active) > none
     if (activationActive || overSnappingDropProxy) {
         // Modifier or drop proxy active: overlay takes priority — dismiss zone selector if open
-        if (m_zoneSelectorShown) {
-            m_zoneSelectorShown = false;
-            m_zoneSelectorShownOn.clear();
-            m_overlayService->hideZoneSelector();
-            m_overlayService->clearSelectedZone();
-        }
+        dismissZoneSelector();
 
-        if (activationActive && zoneSpanModifierHeld && m_settings->zoneSpanEnabled()) {
+        if (m_aimsBySpan) {
             handleZoneSpanModifier(cursorX, cursorY);
         } else {
             // Transitioning away from zone span: clear painted zones
@@ -1063,7 +1064,9 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
             m_paintedZoneIds.clear();
         }
         clearOverlayForTriggerRelease();
-        checkZoneSelectorTrigger(cursorX, cursorY);
+        if (!m_isAtRelease) {
+            checkZoneSelectorTrigger(cursorX, cursorY);
+        }
     }
 
     // Emit zone geometry during drag (effect applies only on release; overlay uses for highlight)

@@ -240,6 +240,8 @@ public Q_SLOTS:
      *     uncanceled drop on its own screen to notifyDragOutUnsnap
      *   - engine-owned screen bypass → NoOp when a drag-insert preview on the
      *     release screen commits, else ApplyFloat at the release cursor
+     *   - any bypass whose last report was on another screen, and the release
+     *     gives a zone on a snapping screen → ApplySnap
      *   - snapping_disabled / context_disabled / layout_suppressed bypass →
      *     NoOp, or NotifyDragOutUnsnap for a snapped window dropped on another
      *     screen
@@ -740,6 +742,17 @@ private:
     void applySingleZoneTarget(PhosphorZones::Zone* zone, QScreen* screen, const QString& screenId,
                                PhosphorZones::Layout* layout);
     void clearZoneTarget();
+    /// The zone at the position of the release. The last report before it can be missing or from another place.
+    void aimAtRelease(int x, int y);
+    /// A release on a screen without an engine, after a last report on a screen with another policy. The policy of the
+    /// release screen applies only when the release gives a zone.
+    void aimAcrossScreens(const QString& windowId, int x, int y, int modifiers, int mouseButtons);
+    /// The selector that is open, at the position of the release
+    void aimSelectorAtRelease(const QString& screenId, const QPoint& release);
+    /// The preview of a tiling or scrolling engine, at the position of the release
+    void aimPreviewAtRelease(PhosphorEngine::IPlacementEngine* engine, const QString& screenId, const QPoint& release);
+    [[nodiscard]] bool isLastTickAt(const QPoint& release) const;
+    void dismissZoneSelector();
     // The owner of each proxy is stored by the registry itself, in the same
     // slot as the proxy, so a retirement cannot disagree about which output
     // it describes.
@@ -920,6 +933,13 @@ private:
     int m_lastTickCursorY = 0;
     int m_lastTickModifiers = 0;
     int m_lastTickMouseButtons = 0;
+    // What gave the last tick its zone: the trigger, or a drop proxy without one.
+    bool m_aimsByTrigger = false;
+    bool m_aimsBySpan = false;
+    bool m_insertsByTrigger = false; ///< Else only a drop proxy asks an engine for the preview
+    bool m_aimsAtDropProxy = false;
+    bool m_hasDragTick = false; ///< This drag had a tick, so the last tick is one of its own
+    bool m_isAtRelease = false; ///< The tick is for the release, which opens no zone selector
     // Drag-to-reorder mode is active for the cursor's current ENGINE screen
     // (autotile or scrolling): cached so per-tick dragMoved work (60+ Hz)
     // doesn't re-query settings + engine per cursor update. Seeded at

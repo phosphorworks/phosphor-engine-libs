@@ -514,6 +514,10 @@ bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QSt
 
     if (m_dragExternallyCancelled || m_dragInsertCancelled) {
         cancelDragInsertIfActive();
+        if (!m_dragExternallyCancelled) {
+            // Escape ends the insert, but the selector can open again after it.
+            aimSelectorAtRelease(releaseScreenId, QPoint(cursorX, cursorY));
+        }
         return false;
     }
 
@@ -590,7 +594,15 @@ bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QSt
         }
     }
 
+    if (engine && m_dropProxyTargetActive && !m_insertsByTrigger) {
+        // Only the drop proxy asked for the preview, and the release is outside of it.
+        engine->cancelDragInsertPreview(/*dragStillActive=*/false);
+        clearScrollDropIndicator();
+        engine = nullptr;
+    }
     clearDropProxyTargetCache();
+    aimSelectorAtRelease(releaseScreenId, QPoint(cursorX, cursorY));
+    aimPreviewAtRelease(engine, releaseScreenId, QPoint(cursorX, cursorY));
 
     // The strip popup's stored target, when it names the RELEASE screen. It
     // outranks the cursor-derived target: the popup highlight was the last
@@ -1100,6 +1112,11 @@ void DragResolver::resetDragState(bool keepEscapeShortcut)
     m_isMultiZoneMode = false;
     m_currentMultiZoneGeometry = QRect();
     m_paintedZoneIds.clear();
+    m_aimsByTrigger = false;
+    m_aimsBySpan = false;
+    m_insertsByTrigger = false;
+    m_hasDragTick = false;
+    m_aimsAtDropProxy = false;
     m_snapCancelled = false;
     m_triggerReleasedAfterCancel = false;
     m_activationToggled = false;

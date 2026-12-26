@@ -694,6 +694,22 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         return outcome;
     }
 
+    if (!cancelled) {
+        aimAcrossScreens(windowId, cursorX, cursorY, modifiers, mouseButtons);
+    }
+    // A drop on the drop proxy of a snapping screen needs no trigger, and the
+    // release can be the first report of the pointer there. A zone does not get
+    // this, because a move that ends before its first report can be a click.
+    if (!cancelled && m_draggedWindowId.isEmpty() && m_pendingSnapDragWindowId == windowId
+        && m_dropProxies.count() > 0) {
+        const ScreenResolution release = resolveScreenAt(QPointF(cursorX, cursorY));
+        if (!dragInsertEngineFor(release.screenId)
+            && resolveDropProxyAt(release.qscreen, release.screenId, cursorX, cursorY).hit
+                != DropProxyRegistry::Hit::Outside) {
+            updateDragCursor(windowId, cursorX, cursorY, modifiers, mouseButtons);
+        }
+    }
+
     // Pending snap-path drag that never activated. Mirrors the historical
     // effect-side behavior where the deferred drag-started notification
     // never latched, so the drag-stopped path short-circuited without a
@@ -984,6 +1000,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
     // left an empty zoneId on the outcome — rejected post-Phase-1B by
     // PhosphorProtocol::DragOutcome::validationError).
 
+    aimAtRelease(cursorX, cursorY);
     int sx = 0, sy = 0, sw = 0, sh = 0;
     bool shouldApply = false;
     bool restoreSizeOnly = false;
