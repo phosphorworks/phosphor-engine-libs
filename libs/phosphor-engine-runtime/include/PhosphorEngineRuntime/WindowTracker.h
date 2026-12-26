@@ -3,10 +3,9 @@
 
 // The window tracker: window-zone tracking, the compositor's reports about
 // windows and screens, and the float, restore and evacuee policy built on them.
-// Plain C++ and Qt signals. The D-Bus surface is WindowTrackingAdaptor
-// (dbus/windowtrackingadaptor.h), a thin binding that admits the caller and
-// forwards to this class, so a host that runs the engines in process calls
-// this directly.
+// Plain C++ and Qt signals. Transport-agnostic service exposed through
+// phosphor-placement-ipc or direct in-process host calls. The transport
+// layer admits the caller before forwarding to this class.
 
 #pragma once
 
@@ -89,10 +88,9 @@ class WindowLifecycleRelay;
 /**
  * @brief Window-zone tracking and the compositor's window reports
  *
- * Served on the bus as org.phosphor_works.Placement.WindowTracking by
- * WindowTrackingAdaptor, which admits compositor-only reports and forwards.
- * A direct call here is trusted: it is the daemon's own, or the adaptor's
- * after admission.
+ * Transport-agnostic service behind the WindowTracking surface. The
+ * transport layer admits compositor-only reports before forwarding. A
+ * direct call here is trusted from the host or after transport admission.
  */
 class PHOSPHORENGINERUNTIME_EXPORT WindowTracker : public QObject, public PhosphorSnapEngine::INavigationStateProvider
 {

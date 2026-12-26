@@ -60,7 +60,6 @@
 #include <PhosphorEngineRuntime/RuntimeI18n.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/SettingsConfigStore.h>
-#include <PhosphorScreens/DBusScreenAdaptor.h>
 #include <PhosphorScreens/Swapper.h>
 #include <PhosphorScreens/NoOpPanelSource.h>
 #include <PhosphorEngineRuntime/ShaderRegistry.h>

@@ -108,11 +108,12 @@ Q_SIGNALS:
     void bridgeRegistered(const QString& compositorName, const QString& version, const QStringList& capabilities);
     void modifierStateChanged(int modifiers, int mouseButtons);
 
-    /// Screen interface signals matching DBusScreenAdaptor's effective-screen-ID signatures.
+    /// Screen interface signals carrying effective screen IDs.
     void screenAdded(const QString& screenId);
     void screenRemoved(const QString& screenId);
     void screenGeometryChanged(const QString& screenId);
     void availableGeometryChanged(const QString& screenId);
+    /// Carries the physical screen ID whose virtual screen split changed.
     void virtualScreensChanged(const QString& physicalScreenId);
 
 private:

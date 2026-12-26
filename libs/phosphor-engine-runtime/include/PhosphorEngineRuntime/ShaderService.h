@@ -15,7 +15,8 @@ class ShaderRegistry;
 /**
  * @brief Shader management: the service behind org.phosphor_works.Placement.Shader
  *
- * Bound to D-Bus by ShaderAdaptor (dbus/shaderadaptor.h).
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls.
  *
  * Exposes shader metadata, compilation lifecycle, and user shader directory
  * monitoring. All methods delegate to ShaderRegistry.

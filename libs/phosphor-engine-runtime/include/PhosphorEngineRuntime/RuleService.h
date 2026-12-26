@@ -22,7 +22,8 @@ namespace PhosphorEngineRuntime {
 /**
  * @brief The unified Rule store's service, behind org.phosphor_works.Placement.Rules
  *
- * Bound to D-Bus by RuleAdaptor (dbus/ruleadaptor.h).
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls.
  *
  * Hand-written (no @c .xml codegen) like every other adaptor in this
  * codebase. The settings app / KCM talks to this adaptor for the daemon's

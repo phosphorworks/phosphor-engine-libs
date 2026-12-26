@@ -24,8 +24,8 @@ namespace PhosphorEngineRuntime {
  * @brief The scrolling placement engine's service, behind
  *        org.phosphor_works.Placement.Scrolling
  *
- * Bound to D-Bus by ScrollingAdaptor (dbus/scrollingadaptor.h), which also
- * admits the compositor-only reports.
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls. The transport layer admits compositor-only reports.
  *
  * The scroll-SPECIFIC wire surface: the scrolling screen set the KWin effect
  * uses as its Mode-stamp discriminator, the strip-preview snapshot (with the
@@ -518,9 +518,9 @@ public Q_SLOTS:
      * width setters: this is a RECONCILIATION call, and a refusal would leave
      * the strip's flag permanently disagreeing with a client that has already
      * left fullscreen. The engine's own lookup rejects an untracked window.
-     * Compositor-only all the same: any bus caller but the registered bridge
-     * is answered with AccessDenied by ScrollingAdaptor (DbusHelpers::admitCompositorReport), as
-     * for reapplyWindowGeometry, reportCommittedSize and
+     * Compositor-only all the same. The transport layer admits only the
+     * registered compositor bridge and rejects every other caller with
+     * AccessDenied, as for reapplyWindowGeometry, reportCommittedSize and
      * setWindowFullscreenFloat.
      *
      * @param windowId Window whose flag to clear; an empty string is ignored
@@ -539,9 +539,9 @@ public Q_SLOTS:
      * context not in view only loses the memory, and is re-carried when that
      * context is shown. Silent no-op for an unknown window, same wire-boundary
      * policy as clearWindowedFullscreen: a repair call, so neither
-     * ownership- nor context-gated, but compositor-only: any bus caller but
-     * the registered bridge is answered with AccessDenied
-     * (ScrollingAdaptor runs DbusHelpers::admitCompositorReport).
+     * ownership- nor context-gated, and compositor-only. The transport layer
+     * admits only the registered compositor bridge and rejects every other
+     * caller with AccessDenied.
      *
      * @param windowId Window to re-emit; an empty string is ignored
      */
@@ -571,9 +571,9 @@ public Q_SLOTS:
      * wire-boundary policy as clearWindowedFullscreen: neither ownership- nor
      * context-gated, since it reports what the client has already done.
      *
-     * Refused HERE only for a caller other than the registered compositor
-     * bridge (ScrollingAdaptor answers it with AccessDenied, DbusHelpers::admitCompositorReport),
-     * a null engine, an empty id or a non-positive size. The engine repeats
+     * The transport layer rejects any caller other than the registered
+     * compositor bridge with AccessDenied. This method refuses only a null
+     * engine, an empty id or a non-positive size. The engine repeats
      * the size check (QSize::isEmpty) and owns every
      * other refusal: an interactive move, an unknown, floating or
      * maximized-to-edges window, minimum sizes off, and an offer that is not

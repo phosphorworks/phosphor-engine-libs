@@ -31,9 +31,9 @@ namespace PhosphorEngineRuntime {
  * @brief The high-level convenience API: the service behind
  *        org.phosphor_works.Placement.Control
  *
- * Bound to D-Bus by ControlAdaptor (dbus/controladaptor.h), which also
- * carries the two members that are about the process rather than placement:
- * the support report and quit.
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls. Process lifecycle operations such as quit and
+ * support reports live in the host transport layer.
  *
  * Thin facade over existing adaptors for third-party integrations and scripts.
  * Provides one-call operations, API version negotiation, and a complete

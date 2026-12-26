@@ -61,9 +61,8 @@ class ISettings;
  * @brief Layout management: the service behind
  *        org.phosphor_works.Placement.LayoutRegistry
  *
- * PhosphorZones::Layout CRUD and assignment operations. Bound to D-Bus by
- * LayoutAdaptor (dbus/layoutadaptor.h), which wraps layoutPropertyChanged's
- * value in a QDBusVariant for the bus.
+ * PhosphorZones::Layout CRUD and assignment operations. Transport-agnostic
+ * service exposed through phosphor-placement-ipc or in-process host calls.
  */
 class PHOSPHORENGINERUNTIME_EXPORT LayoutService : public QObject
 {

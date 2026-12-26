@@ -81,9 +81,9 @@ struct SettingsFile
  * @brief Settings read/write operations: the service behind
  *        org.phosphor_works.Placement.Settings
  *
- * Bound to D-Bus by SettingsAdaptor (dbus/settingsadaptor.h), which converts
- * between QDBusVariant / QDBusArgument and plain QVariant and turns a refusal
- * here into a D-Bus error.
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls. The transport layer handles wire conversion and
+ * error replies.
  *
  * Uses registry pattern for setSetting.
  */
@@ -256,9 +256,9 @@ public Q_SLOTS:
      * @param category "autotile" | "scrolling" | "snapping" | "zoneSelector" | "scrollingZoneSelector". NOTE:
      * "snapping" is READ-ONLY (it projects the config's per-monitor gaps), so a write to it is rejected and does
      * nothing. Write those through "autotile".
-     * @param values   Map of key -> value. QDBusArgument-wrapped values
-     *                 from the wire are unwrapped via DBusVariantUtils
-     *                 before reaching the setter.
+     * @param values   Map of key to plain QVariant value. The transport
+     *                 layer unwraps wire-encoded values before calling this
+     *                 setter.
      * @return true if the category was recognized and writable, and the batch ran; false if
      *         the category was unknown, or is the read-only "snapping" projection. (There is
      *         no longer any concrete-backend check — the dispatch runs against ISettings.)

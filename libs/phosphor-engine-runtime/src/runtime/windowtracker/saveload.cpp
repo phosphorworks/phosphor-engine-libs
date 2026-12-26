@@ -31,10 +31,10 @@
 namespace PhosphorEngineRuntime {
 
 namespace {
-/// The largest width or height a loaded ScreenPixelSizes entry may carry: the
-/// same bound DBusScreenAdaptor::setPixelSizeFromKWin holds a compositor report
-/// to, so no seed can claim a size no report could have. Also the limit of each
-/// number of a loaded ManagedFrames entry.
+/// Maximum width or height of a loaded ScreenPixelSizes entry.
+/// EnginePlacementTransport holds compositor pixel-size reports to this bound,
+/// so no seed claims an unreachable size. Also bounds each number of a loaded
+/// ManagedFrames entry.
 constexpr int MaxScreenPixelExtent = 65535;
 } // namespace
 

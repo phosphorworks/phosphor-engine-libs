@@ -24,7 +24,8 @@ namespace PhosphorEngineRuntime {
  * @brief The autotile placement engine's service, behind
  *        org.phosphor_works.Placement.Autotile
  *
- * Bound to D-Bus by AutotileAdaptor (dbus/autotileadaptor.h).
+ * Transport-agnostic service exposed through phosphor-placement-ipc or
+ * in-process host calls.
  *
  * The autotile-SPECIFIC wire surface, sibling to org.phosphor_works.Placement.Scrolling:
  * algorithm selection, master-area ratio/count, master promote/demote,
