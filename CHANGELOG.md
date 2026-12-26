@@ -236,6 +236,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
     one without a saved zone starts as a tile.
   - A float in tiling or scrolling no longer takes the zone to which a float of snapping on that desktop goes back.
   - `SnapEngine::isUserFloat()` and `WindowTracker::isUnchosenFloat()` tell who made a float.
+- `phosphor-snap-engine`: `SnapEngine::ShouldRestorePredicate` gets the activity as a third argument. The engine asks it
+  for activities out of view too.
 - `phosphor-engine-runtime`: a wrong value in `config.json` keeps the value from before, or the default at the start.
   Before, it took the default or the nearest limit, and the next save removed it from the file. Now the entry stays in
   the file until the user corrects it or changes that setting in a program. The settings of one screen and the splits
@@ -448,6 +450,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-snap-engine`: a window that goes to a hidden activity takes its zone along at once. Before, the zone waited in
   memory until the activity was shown, so a restart lost it. A place in a hidden activity also goes along when the window
   goes to another desktop. A desktop where the window had no place gets none from another desktop.
+- `phosphor-snap-engine`: after a restart, a window that moves keeps its zones and floats in the activities that did not
+  show yet. Before, the move could end them or write another zone over them. A window that goes to several activities gets
+  its place in each of them.
 - `phosphor-engine`: a window whose last place was in a removed activity has no zone and no float after a restart.
   Before, it got the zone of the removed activity in another one.
 - `phosphor-engine-runtime`: a window does not get the zone of a removed desktop that tiled. Before, a restart could give
