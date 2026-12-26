@@ -445,8 +445,11 @@ UnfloatResult SnapEngine::resolveUnfloatGeometry(const QString& windowId, const 
             // the unfloat lands on; with none, the window was unsnapped on
             // this desktop and there is nothing to return it to.
             QStringList recordZones = slot.zoneIds;
-            if (m_states.membershipsForWindow(canonicalWindowId(windowId)).size() > 1) {
-                recordZones = slot.zonesByDesktop.value(currentKeyForScreen(fallbackScreen).desktop);
+            if (!slot.placeByContext.isEmpty()
+                || m_states.membershipsForWindow(canonicalWindowId(windowId)).size() > 1) {
+                const PhosphorEngine::PlacementStateKey here = currentKeyForScreen(fallbackScreen);
+                const auto place = slot.placeIn({here.desktop, here.activity});
+                recordZones = place ? place->zoneIds : slot.zonesIn({here.desktop, here.activity});
             }
             if (!recordZones.isEmpty()
                 && (slot.state == WindowPlacement::stateFloating() || slot.state == WindowPlacement::stateSnapped())) {

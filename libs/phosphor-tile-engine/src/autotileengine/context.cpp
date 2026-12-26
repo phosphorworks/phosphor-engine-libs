@@ -353,10 +353,20 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
         if (allSticky) {
             if (phase == PhosphorEngine::StickyPinPhase::Acquire && !m_context.hasStickyPin(screenId)
                 && !hasStateOnOtherDesktop(m_states.states(), screenId, key.desktop)
-                && !m_states.hasUserFloatOnOtherDesktop(screenId, key.desktop)) {
+                && !m_states.hasOtherUserFloat(key, [this](const QString& wid, const auto& held) {
+                       return userFloatIn(wid, held);
+                   })) {
                 // Pin to current effective desktop (which is the desktop where
                 // the PhosphorTiles::TilingState actually lives).
                 m_context.setStickyPin(screenId, key.desktop);
+                // This desktop tells for all of them from now on.
+                for (const QString& wid : tiled + floating) {
+                    const auto isOther = [&key](const PhosphorEngine::PlacementStateKey& other) {
+                        return other.screenId == key.screenId && other.desktop != key.desktop;
+                    };
+                    m_states.forgetUserFloats(wid, isOther);
+                    forgetRecordedUserFloats(m_windowTracker, wid, engineId(), isOther);
+                }
                 // Every other desktop has the tiles of the pinned one now.
                 queuePlacementChanged(screenId);
                 qCInfo(PhosphorTileEngine::lcTileEngine)
@@ -611,10 +621,11 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         // this window (relogin restores go through insertWindow's take()).
                         // The record of a window that floats on another desktop
                         // can be the one of that float.
-                        const bool floatsAgain = takeUserFloat(windowId, stateKey);
-                        if (floatsAgain) {
+                        const std::optional<bool> userFloat =
+                            takeUserFloat(windowId, stateKey, decltype(m_states)::Arrival::NewPlace);
+                        if (userFloat.value_or(false)) {
                             ts->setFloating(windowId, true);
-                        } else if (m_windowTracker && !floatsOnOtherContext(windowId, stateKey)) {
+                        } else if (m_windowTracker && userFloat.value_or(!floatsOnOtherContext(windowId, stateKey))) {
                             const auto rec = m_windowTracker->placementStore().peekExact(windowId);
                             if (rec
                                 && rec->slotFor(engineId()).state == PhosphorEngine::WindowPlacement::stateFloating()) {
@@ -689,7 +700,7 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
     {
         TilingStateKey key;
         bool isTile = false;
-        bool isUserFloat = false;
+        std::optional<bool> isUserFloat;
     };
     QHash<QString, ReleasedPlace> releasedPlaces;
     // Only prune states that match the current desktop/activity AND whose screen
@@ -715,12 +726,9 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
             // toggle-off/on round trip keeps the user's manual tile adjustments
             // instead of laying out from scratch.
             stashScriptState(key, state);
-            for (const QString& windowId : state->tiledWindows()) {
-                releasedPlaces.insert(windowId, {key, true, false});
-            }
-            const QStringList userFloats = userFloatsIn(key);
-            for (const QString& windowId : state->floatingWindows()) {
-                releasedPlaces.insert(windowId, {key, false, userFloats.contains(windowId)});
+            const auto userFloats = userFloatsOfContext(key);
+            for (auto it = userFloats.constBegin(); it != userFloats.constEnd(); ++it) {
+                releasedPlaces.insert(it.key(), {key, !state->isFloating(it.key()), it.value()});
             }
             if (releaseScreenStateForTeardown(key, state, releasedWindows)) {
                 placementChangedScreens.insert(key.screenId);
@@ -754,8 +762,8 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
         dropFromReleasedContext(windowId, place.key);
         if (!m_states.hasWindow(windowId)) {
             forgetReleasedWindowValues(windowId, place.isTile);
-        } else if (place.isUserFloat) {
-            m_states.keepUserFloat(windowId, place.key);
+        } else {
+            m_states.keepUserFloat(windowId, place.key, place.isUserFloat);
         }
     }
 

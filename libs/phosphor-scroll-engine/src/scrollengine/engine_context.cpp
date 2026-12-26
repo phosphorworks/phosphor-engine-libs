@@ -635,7 +635,10 @@ void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey&
     // but the seeds and the tab strips of the screen belong to the desktop in
     // view, so releaseScreenState is not for this.
     const QStringList windows = state->managedWindows();
-    const QStringList userFloats = state->userFloats();
+    QHash<QString, std::optional<bool>> userFloats;
+    for (const QString& windowId : windows) {
+        userFloats.insert(windowId, userFloatIn(windowId, key));
+    }
     stashStripStructure(key, state, stripAxisForScreen(key.screenId).axis());
     if (m_windowTracker) {
         for (const QString& windowId : windows) {
@@ -663,8 +666,8 @@ void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey&
     m_states.removeWindowsIf([&isReleased](const QString&, const PhosphorEngine::PlacementStateKey& other) {
         return isReleased(other);
     });
-    for (const QString& windowId : userFloats) {
-        m_states.keepUserFloat(windowId, key);
+    for (auto it = userFloats.constBegin(); it != userFloats.constEnd(); ++it) {
+        m_states.keepUserFloat(it.key(), key, it.value());
     }
     pruneContextKeyedScreenArms(isReleased);
     // No release tells of a window that another desktop holds, so its float marker ends here with its last float.
@@ -1076,6 +1079,9 @@ void ScrollEngine::recordSurvivingPlacement(const QString& windowId)
         return;
     }
     if (auto record = capturePlacementIn(windowId, home, homeKey)) {
+        // The store can have the new desktop numbers already, and the keys
+        // here the old ones. The store keeps the floats that it has.
+        record->engines[engineId()].placeByContext.clear();
         m_windowTracker->placementStore().record(*record);
     }
 }

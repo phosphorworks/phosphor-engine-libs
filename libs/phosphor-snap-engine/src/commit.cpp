@@ -366,7 +366,7 @@ PhosphorProtocol::WindowGeometryList SnapEngine::applyBatchAssignments(const QVe
                     if (clearGlobalLastUsedIfRemoved(removed) || lastUsedCleared) {
                         m_windowTracker->markLastUsedZoneDirty();
                     }
-                    m_windowTracker->forgetDesktopZones(canonical, engineId(), entry.virtualDesktop);
+                    m_windowTracker->forgetDesktopZones(canonical, engineId(), entry.virtualDesktop, key.activity);
                 }
             } else {
                 uncommitSnap(entry.windowId);
