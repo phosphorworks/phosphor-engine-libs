@@ -333,15 +333,15 @@ QJsonObject ScrollEngine::serializeStripState() const
         obj.insert(kBlueprintCursor(), stash.blueprintCursor);
         return obj;
     };
-    // Every window id that is LIVE on some strip right now. Writing the stash
+    // Every window id that is LIVE on some strip right now, with its screen. Writing the stash
     // first and the live strips second makes a live strip win its own KEY, but
     // a window that migrated screen or desktop after a mode exit is duplicated
     // across two DIFFERENT keys, which is not a collision and so is not
-    // resolved by write order at all. restoreStripState's cross-key dedup then
-    // keeps whichever key it meets first — alphabetical by "screen|desktop|
-    // activity", not newest — so a stale stash tile could displace the
-    // authoritative live one and restore the window to its old screen's slot.
+    // resolved by write order at all. restoreStripState stages both, so a stale
+    // stash tile could restore the window to the slot of a screen that it left.
     // Dropping the stale copy at WRITE time removes the ambiguity entirely.
+    // A window on several desktops has a column on each. The copy for another
+    // desktop of the same screen is not stale while the window is on it.
     // One buildStashFromState walk per state: the snapshots feed both the
     // live-id sweep below and the output loop at the end.
     const auto& states = m_states.states();
@@ -368,7 +368,7 @@ QJsonObject ScrollEngine::serializeStripState() const
     }
     QHash<PhosphorEngine::PlacementStateKey, StashedStrip> liveStrips;
     liveStrips.reserve(states.size());
-    QSet<QString> liveWindowIds;
+    QHash<QString, QString> liveWindowIds;
     for (auto it = states.cbegin(); it != states.cend(); ++it) {
         // Hold the iterator in a named local rather than binding the
         // reference straight off insert(...).value(): the returned iterator
@@ -383,7 +383,7 @@ QJsonObject ScrollEngine::serializeStripState() const
         const StashedStrip& live = inserted.value();
         for (const StashedColumn& col : live.columns) {
             for (const StashedTile& tile : col.tiles) {
-                liveWindowIds.insert(tile.windowId);
+                liveWindowIds.insert(tile.windowId, it.key().screenId);
             }
         }
         // FLOATING windows are live too, but buildStashFromState walks only
@@ -393,7 +393,7 @@ QJsonObject ScrollEngine::serializeStripState() const
         // same-app window at the next login.
         const QStringList floating = it.value()->floatingWindows();
         for (const QString& windowId : floating) {
-            liveWindowIds.insert(windowId);
+            liveWindowIds.insert(windowId, it.key().screenId);
         }
     }
     // Reverse-map residue too: a window tracked in neither the strip nor
@@ -404,7 +404,9 @@ QJsonObject ScrollEngine::serializeStripState() const
     // guard against.
     // One entry per window however many states hold it.
     for (const QString& trackedId : m_states.trackedWindowIds()) {
-        liveWindowIds.insert(trackedId);
+        if (!liveWindowIds.contains(trackedId)) {
+            liveWindowIds.insert(trackedId, m_states.membershipsForWindow(trackedId).value(0).screenId);
+        }
     }
     // A drag-insert preview's dragged window is DETACHED — in no strip and
     // in no stash — but it is emphatically live, and without this a save
@@ -412,19 +414,20 @@ QJsonObject ScrollEngine::serializeStripState() const
     // hand its slot to a cross-session claim. (Its own slot is still absent
     // from this save; a drop that never lands because the session ends
     // mid-drag is inherently unrecoverable aim.)
-    if (m_dragInsertPreview) {
-        liveWindowIds.insert(m_dragInsertPreview->windowId);
+    if (m_dragInsertPreview && !liveWindowIds.contains(m_dragInsertPreview->windowId)) {
+        liveWindowIds.insert(m_dragInsertPreview->windowId, QString());
     }
     // Stash entries first (mode-round-trip structure not yet re-adopted),
     // live strips second so a live strip also wins its own key.
     //
     // The live sweep above only resolves stash-vs-LIVE. Two STASH entries can
     // name the same window as well — a window that left mode A on one screen
-    // and later left mode A on another — and restoreStripState's reader-side
-    // dedup is first-wins in QJsonObject key order, i.e. alphabetical by
-    // "screen|desktop|activity", which has nothing to do with recency. So the
-    // stashes are walked NEWEST FIRST and a window is written at most once:
+    // and later left mode A on another — and restoreStripState stages both. So
+    // the stashes are walked NEWEST FIRST and a window is written at most once:
     // the entry that saw it last is the one whose structure it belongs to.
+    // Here too, a window has one column for each desktop of the screen that
+    // it is on. A window that is not back yet has no known desktops, so all
+    // its columns on the screen stay.
     QList<PhosphorEngine::PlacementStateKey> stashKeys = m_stripStash.keys();
     std::sort(stashKeys.begin(), stashKeys.end(),
               [this](const PhosphorEngine::PlacementStateKey& a, const PhosphorEngine::PlacementStateKey& b) {
@@ -437,7 +440,27 @@ QJsonObject ScrollEngine::serializeStripState() const
                   // so the written order is deterministic across runs.
                   return keyToString(a) < keyToString(b);
               });
-    QSet<QString> writtenWindowIds;
+    QHash<QString, QString> writtenWindowIds;
+    const auto isLiveElsewhere = [&](const QString& windowId, const PhosphorEngine::PlacementStateKey& key) {
+        const auto seen = liveWindowIds.constFind(windowId);
+        if (seen == liveWindowIds.cend()) {
+            return false;
+        }
+        // A key from before the activity was known is that of the same place.
+        const bool isHere = std::ranges::any_of(m_states.membershipsForWindow(windowId), [&key](const auto& held) {
+            return held.desktop == key.desktop
+                && (held.activity == key.activity || held.activity.isEmpty() || key.activity.isEmpty());
+        });
+        return *seen != key.screenId || isHere || !reportedSpan(windowId).coversKey(key);
+    };
+    const auto isWrittenElsewhere = [&](const QString& windowId, const PhosphorEngine::PlacementStateKey& key) {
+        const auto written = writtenWindowIds.constFind(windowId);
+        if (written == writtenWindowIds.cend()) {
+            return false;
+        }
+        const PhosphorEngine::DesktopSpan span = reportedSpan(windowId);
+        return *written != key.screenId || (span.known && !span.coversKey(key));
+    };
     // Staged rather than written straight to `out`: a key can hold BOTH an
     // unconsumed stash and a live strip. Three windows leave scrolling and are
     // stashed at K, two of them re-announce, restoreFromStripStash holds the
@@ -468,8 +491,8 @@ QJsonObject ScrollEngine::serializeStripState() const
             continue;
         }
         for (auto colIt = pruned.columns.begin(); colIt != pruned.columns.end();) {
-            colIt->tiles.removeIf([&liveWindowIds, &writtenWindowIds](const StashedTile& tile) {
-                return liveWindowIds.contains(tile.windowId) || writtenWindowIds.contains(tile.windowId);
+            colIt->tiles.removeIf([&](const StashedTile& tile) {
+                return isLiveElsewhere(tile.windowId, key) || isWrittenElsewhere(tile.windowId, key);
             });
             colIt = colIt->tiles.isEmpty() ? pruned.columns.erase(colIt) : std::next(colIt);
         }
@@ -478,7 +501,7 @@ QJsonObject ScrollEngine::serializeStripState() const
         }
         for (const StashedColumn& col : std::as_const(pruned.columns)) {
             for (const StashedTile& tile : col.tiles) {
-                writtenWindowIds.insert(tile.windowId);
+                writtenWindowIds.insert(tile.windowId, key.screenId);
             }
         }
         prunedStashes.insert(key, pruned);
@@ -517,23 +540,6 @@ QJsonObject ScrollEngine::serializeStripState() const
 void ScrollEngine::restoreStripState(const QJsonObject& state)
 {
     int restored = 0;
-    // A window id may appear in exactly ONE staged tile per (screen,
-    // activity), across every key. restoreFromStripStash completes an entry
-    // when the count of distinct consumed ids reaches its tile count, so a
-    // repeat inside one key makes that entry permanently unconsumable (it is
-    // then re-consulted on every later open of the context). A repeat across
-    // keys that differ in SCREEN or activity is not hypothetical —
-    // serializeStripState legitimately writes a live strip for one key beside
-    // an un-consumed stash for another that still lists the same window — and
-    // would let two contexts stage it, so whichever announces second splices
-    // it into a second strip. A repeat across keys that differ only in
-    // DESKTOP is a window present on several desktops with a column in each,
-    // and every one of those stages: the membership pass re-adopts it on
-    // each desktop and the stash restore hands it its remembered slot there.
-    QSet<QString> claimedWindowIds;
-    const auto claimKeyFor = [](const QString& windowId, const PhosphorEngine::PlacementStateKey& key) {
-        return windowId + QLatin1Char('\x1f') + key.screenId + QLatin1Char('\x1f') + key.activity;
-    };
     for (auto it = state.constBegin(); it != state.constEnd(); ++it) {
         // Count cap (see enginelimits.h): the numerics below are all
         // bounded at this boundary; the counts must be too, or a corrupt
@@ -578,6 +584,15 @@ void ScrollEngine::restoreStripState(const QJsonObject& state)
         // Absent reads Horizontal, and an out-of-range int degrades the same
         // way rather than inventing an axis.
         stash.axis = PhosphorProtocol::scrollAxisFromInt(obj.value(kAxis()).toInt(0));
+        // A window has at most ONE tile in an entry. restoreFromStripStash
+        // completes an entry when the count of distinct consumed ids reaches
+        // its tile count, so a repeat makes that entry permanently
+        // unconsumable (it is then re-consulted on every later open of the
+        // context). A repeat in ANOTHER entry stays: a window on several
+        // desktops has a column on each. A column on a screen, a desktop or
+        // an activity that the window left goes when the window arrives (see
+        // insertOpenedWindow).
+        QSet<QString> stagedWindowIds;
         const QJsonArray columns = obj.value(kColumns()).toArray();
         for (const QJsonValue& colVal : columns) {
             if (stash.columns.size() >= kMaxRestoredColumnsPerKey) {
@@ -642,14 +657,14 @@ void ScrollEngine::restoreStripState(const QJsonObject& state)
                     continue;
                 }
                 tile.stagedFromPersistence = true;
-                if (!tile.windowId.isEmpty() && !claimedWindowIds.contains(claimKeyFor(tile.windowId, key))) {
-                    claimedWindowIds.insert(claimKeyFor(tile.windowId, key));
+                if (!tile.windowId.isEmpty() && !stagedWindowIds.contains(tile.windowId)) {
+                    stagedWindowIds.insert(tile.windowId);
                     col.tiles.append(tile);
                 }
             }
             if (!col.tiles.isEmpty()) {
                 // The column's active tile (a tabbed column's shown tab) can
-                // be dropped above by the per-tile lease or the cross-key
+                // be dropped above by the per-tile lease or the
                 // duplicate filter. A dangling id would point the tab
                 // re-assert at a window this key never stages, so clear it
                 // and let the arrival order decide, as it did before.
@@ -690,7 +705,7 @@ void ScrollEngine::restoreStripState(const QJsonObject& state)
             li = lj;
         }
         // The focus is read from JSON before the tiles are filtered, and the
-        // cross-key duplicate claim above can drop the very tile it names. A
+        // lease or the duplicate filter above can drop the very tile it names. A
         // stash whose focus belongs to no surviving tile never hands the focus
         // over on restore, so the round trip silently re-anchors on whichever
         // window arrives first — the regression the focus carry exists to fix.
@@ -719,9 +734,9 @@ void ScrollEngine::restoreStripState(const QJsonObject& state)
         // after in-session stashes exist (the persistence delegate calls it
         // from every loadState()). A counter stamp taken then would be HIGHER
         // than a genuinely newer mode-exit stash and win the newest-first
-        // cross-key dedup — the exact inversion the stamp exists to prevent.
+        // dedup of the save — the exact inversion the stamp exists to prevent.
         // serializeStripState treats equal stamps as key-ordered, which is
-        // fine here: the write side already deduped windows across the keys
+        // fine here: the write side already deduped windows across the screens
         // of one snapshot.
         stash.sequence = 0;
         // Open the fuzzy-claim grace: this staging is exactly the moment a

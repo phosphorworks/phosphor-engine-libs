@@ -1605,6 +1605,11 @@ private:
     bool restoreFromStripStash(ScrollState* state, const PhosphorEngine::PlacementStateKey& key,
                                const QString& windowId, const ScrollLayoutParams& params, int minWidth, int minHeight,
                                bool* outFocused = nullptr);
+    /// @p windowId arrived at @p key. This gives it its stashed tiles on the other desktops of that screen, where it is
+    /// itself: they do not age, and no other window of the app can claim them. @p savedId is the id from the last
+    /// session, when the window claimed a tile with it.
+    void claimStashedTilesOnOtherDesktops(const PhosphorEngine::PlacementStateKey& key, const QString& windowId,
+                                          const QString& savedId = {});
     /// The stashed tile restoreFromStripStash claims for @p windowId: its column and tile index, and, for a
     /// cross-session claim by app id, the stashed id the claim renames (empty for an exact-id match).
     struct StashTileMatch

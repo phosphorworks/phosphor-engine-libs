@@ -33,16 +33,6 @@ QString translateOntoOutput(const QString& screenId, const QString& returnedPhys
     return screen == returnedPhysical || !mgr || mgr->screenGeometry(screen).isValid() ? screen : returnedPhysical;
 }
 
-/// Whether @p stash has a tile for @p windowId. Floats are never tiles there.
-bool stashHoldsTile(const StashedStrip& stash, const QString& windowId)
-{
-    return std::any_of(stash.columns.cbegin(), stash.columns.cend(), [&windowId](const StashedColumn& column) {
-        return std::any_of(column.tiles.cbegin(), column.tiles.cend(), [&windowId](const StashedTile& tile) {
-            return tile.windowId == windowId;
-        });
-    });
-}
-
 } // namespace
 
 bool ScrollEvacueePark::owes(const QString& windowId) const
@@ -369,7 +359,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
             // arrives: the context entry may go below once every window is
             // granted (F1097).
             const auto stashIt = m_stripStash.constFind(key);
-            if (seat != Seat::Tile || (stashIt != m_stripStash.cend() && stashHoldsTile(*stashIt, canonical))) {
+            if (seat != Seat::Tile || (stashIt != m_stripStash.cend() && stashIt->holdsTile(canonical))) {
                 m_evacueePark->grants[key].insert(canonical, seat);
             }
             seated = true;
@@ -454,7 +444,7 @@ void ScrollEngine::dropParked(const QString& windowId, const QString& physicalSc
     // the stash before the tiles it still owes are claimed.
     const auto markConsumed = [this, &canonical](const PhosphorEngine::PlacementStateKey& key) {
         const auto stashIt = m_stripStash.constFind(key);
-        if (stashIt != m_stripStash.cend() && stashHoldsTile(*stashIt, canonical)) {
+        if (stashIt != m_stripStash.cend() && stashIt->holdsTile(canonical)) {
             m_stripStashConsumed[key].insert(canonical);
         }
     };

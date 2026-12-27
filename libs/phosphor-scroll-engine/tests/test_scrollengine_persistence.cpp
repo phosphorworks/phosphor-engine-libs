@@ -1388,43 +1388,28 @@ void TestScrollEnginePersistence::restoreDropsMalformedKeysAndBoundsAnchor()
 
 void TestScrollEnginePersistence::restoreStagesADuplicateWindowIdOnlyOnce()
 {
-    // The cross-key claimedWindowIds dedup: two persisted keys both listing
-    // the same window must stage it exactly once, or whichever context
-    // announces second splices the window into a second strip.
+    // A file that names a window twice in one strip stages it once, or the
+    // entry never completes.
     QObject owner;
     ScrollEngine* engine1 = makeProviderEngine(&owner, {kS1});
     engine1->setCurrentDesktopForScreen(kS1, 1);
     engine1->windowOpened(QStringLiteral("app|d"), kS1, 0, 0);
     engine1->windowOpened(QStringLiteral("app|e"), kS1, 0, 0);
-    engine1->windowFocused(QStringLiteral("app|d"), kS1);
-    engine1->consumeWindowIntoColumn(kS1); // e stacks on d
     const QJsonObject blob = engine1->serializeStripState();
-    const QString key1 = QStringLiteral("S1|1|");
-    QVERIFY(blob.contains(key1));
+    const QString key = QStringLiteral("S1|1|");
+    const QLatin1String columnsKey("columns");
+    QJsonObject strip = blob.value(key).toObject();
+    QJsonArray columns = strip.value(columnsKey).toArray();
+    QCOMPARE(columns.size(), 2);
+    columns.append(columns.first());
+    strip.insert(columnsKey, columns);
     QJsonObject dup = blob;
-    dup.insert(QStringLiteral("S1|2|"), blob.value(key1)); // same windows, second key
+    dup.insert(key, strip);
 
     ScrollEngine* engine2 = makeProviderEngine(&owner, {kS1});
     engine2->setCurrentDesktopForScreen(kS1, 1);
     engine2->restoreStripState(dup);
-    // Claim on desktop 1 (iteration order between the two keys is
-    // QJsonObject's, so assert the INVARIANT rather than which key won: the
-    // window is claimed by exactly one context, and the other stages
-    // nothing for it).
-    engine2->windowOpened(QStringLiteral("app|d"), kS1, 0, 0);
-    engine2->windowOpened(QStringLiteral("app|e"), kS1, 0, 0);
-    const int col1d = engine2->columnIndexForWindow(kS1, QStringLiteral("app|d"));
-    QVERIFY(col1d >= 0);
-    // Switch context; a second claim of the SAME ids must not resurrect the
-    // duplicate staging (the windows are live in desktop 1's strip, so a
-    // re-open here is the splice the dedup exists to prevent).
-    engine2->setCurrentDesktopForScreen(kS1, 2);
-    engine2->windowOpened(QStringLiteral("app|d"), kS1, 0, 0);
-    ScrollState* d2 = stateFor(engine2, kS1);
-    QVERIFY(d2);
-    // Desktop 2's strip holds d as a FRESH single tile (default placement),
-    // not the staged two-window stack: e must not be pulled in beside it.
-    QVERIFY(!d2->strip().containsWindow(QStringLiteral("app|e")));
+    QCOMPARE(engine2->serializeStripState().value(key).toObject().value(columnsKey).toArray().size(), 2);
 }
 
 void TestScrollEnginePersistence::restoreFocusFallsBackToASurvivingTile()

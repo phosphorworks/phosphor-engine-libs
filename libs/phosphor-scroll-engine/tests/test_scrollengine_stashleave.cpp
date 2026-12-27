@@ -243,6 +243,256 @@ private Q_SLOTS:
         QCOMPARE(savedIds(engine, 1), (QStringList{kA, kC}));
     }
 
+    // a is on desktops 1 and 2, with a wide column on desktop 2 only. A restart
+    // keeps the column of each desktop, also when only desktop 1 shows before
+    // the next ones, and when each login gives the window a new id.
+    void restartKeepsTheColumnOnEachDesktop_data()
+    {
+        QTest::addColumn<int>("restarts");
+        QTest::addColumn<bool>("hasNewIds");
+        QTest::newRow("one restart") << 1 << false;
+        QTest::newRow("four restarts") << 4 << false;
+        QTest::newRow("one login") << 1 << true;
+        QTest::newRow("four logins") << 4 << true;
+    }
+
+    void restartKeepsTheColumnOnEachDesktop()
+    {
+        QFETCH(const int, restarts);
+        QFETCH(const bool, hasNewIds);
+        QObject owner;
+        QString instance = QStringLiteral("a");
+        ScrollEngine* engine = onTwoDesktops(&owner, instance);
+
+        for (int login = 1; login <= restarts; ++login) {
+            const QJsonObject blob = engine->serializeStripState();
+            if (hasNewIds) {
+                instance = QStringLiteral("a%1").arg(login);
+            }
+            engine = makeProviderEngine(&owner, {kS1});
+            engine->setWindowRegistry(registryWith(&owner, instance, {1, 2}));
+            engine->setCurrentDesktopForScreen(kS1, 1);
+            engine->restoreStripState(blob);
+            engine->windowOpened(QStringLiteral("app|") + instance, kS1, 0, 0);
+        }
+
+        const QString a = QStringLiteral("app|") + instance;
+        QCOMPARE(Ax::mainLen(engine->lastManagedRect(a)), kDefaultMain);
+        // The user goes to desktop 2 long after the login.
+        engine->setFuzzyClaimGraceMsForTesting(0);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileDesktopMemberships(kS1, spanOn({1, 2}));
+        QTRY_COMPARE(Ax::mainLen(engine->lastManagedRect(a)), kWidenedMain);
+    }
+
+    // Both desktops of a leave scrolling. A save keeps the column of each one.
+    void saveInAnotherModeKeepsTheColumnOnEachDesktop()
+    {
+        QObject owner;
+        ScrollEngine* engine = onTwoDesktops(&owner, QStringLiteral("a"));
+        engine->setActiveScreens({});
+
+        QCOMPARE(savedIds(engine, 1), QStringList{kA});
+        QCOMPARE(savedIds(engine, 2), QStringList{kA});
+    }
+
+    // a is on desktop 1 only when it comes back after a restart. It gives up
+    // the column that waits on desktop 2.
+    void restartGivesUpTheColumnOfALeftDesktop()
+    {
+        QObject owner;
+        const QJsonObject blob = onTwoDesktops(&owner, QStringLiteral("a"))->serializeStripState();
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        PhosphorEngine::WindowRegistry* const registry = registryWith(&owner, QStringLiteral("a"), {1});
+        engine->setWindowRegistry(registry);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->restoreStripState(blob);
+        engine->windowOpened(kA, kS1, 0, 0);
+
+        QCOMPARE(savedIds(engine, 1), QStringList{kA});
+        QCOMPARE(savedIds(engine, 2), QStringList{});
+
+        // Later the user moves it to desktop 2. It starts there as a new column.
+        registry->upsert(QStringLiteral("a"), onDesktops({2}));
+        engine->reconcileWindowMemberships(kA, spanOn({2}));
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->windowOpened(kA, kS1, 0, 0);
+        QCOMPARE(Ax::mainLen(engine->lastManagedRect(kA)), kDefaultMain);
+    }
+
+    // a is too large for a column when it comes back, so it floats on desktop
+    // 1. Its column on desktop 2 waits for it all the same, for as many
+    // restarts as the user likes. When a left desktop 2, the column goes.
+    void floatThatArrivesDecidesForTheOtherColumn()
+    {
+        for (const bool isOnSecond : {true, false}) {
+            QObject owner;
+            ScrollEngine* engine = onTwoDesktops(&owner, QStringLiteral("a"));
+            for (int restart = 0; restart < 5; ++restart) {
+                const QJsonObject blob = engine->serializeStripState();
+                engine = makeProviderEngine(&owner, {kS1});
+                engine->setWindowRegistry(
+                    registryWith(&owner, QStringLiteral("a"), isOnSecond ? QList<int>{1, 2} : QList<int>{1}));
+                engine->setCurrentDesktopForScreen(kS1, 1);
+                engine->restoreStripState(blob);
+                engine->windowOpened(kA, kS1, 9000, 9000);
+                QCOMPARE(engine->columnIndexForWindow(kS1, kA), -1);
+            }
+            // A closed window is live nowhere, so the save shows each waiting column.
+            engine->windowClosed(kA);
+            QCOMPARE(savedIds(engine, 2), isOnSecond ? QStringList{kA} : QStringList{});
+        }
+    }
+
+    // a is on all desktops, and the only window. Its column waits on desktop
+    // 2, so the screen does not keep the strip of desktop 1 when it goes there.
+    void columnThatWaitsPreventsTheStickyPin()
+    {
+        QObject owner;
+        const QJsonObject blob = onTwoDesktops(&owner, QStringLiteral("a"))->serializeStripState();
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setWindowRegistry(registryWith(&owner, QStringLiteral("a"), {1, 2}));
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->restoreStripState(blob);
+        engine->windowOpened(kA, kS1, 0, 0);
+        engine->updateStickyScreenPins(
+            [](const QString&) {
+                return true;
+            },
+            PhosphorEngine::StickyPinPhase::Acquire);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileDesktopMemberships(kS1, spanOn({}, /*sticky=*/true));
+        QTRY_COMPARE(Ax::mainLen(engine->lastManagedRect(kA)), kWidenedMain);
+    }
+
+    // The compositor did not tell the desktops of a yet. The save then keeps
+    // only the column that a has now.
+    void saveOfAWindowOnUnknownDesktopsKeepsItsLiveColumn()
+    {
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(kA, kS1, 0, 0);
+        engine->setActiveScreens({});
+        QCOMPARE(savedIds(engine, 1), QStringList{kA});
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->setActiveScreens({kS1});
+        engine->windowOpened(kA, kS1, 0, 0);
+
+        QCOMPARE(savedIds(engine, 1), QStringList{});
+        QCOMPARE(savedIds(engine, 2), QStringList{kA});
+    }
+
+    // The app of a starts late, or not at all in a session. A save keeps the
+    // columns of all desktops for it.
+    void saveBeforeTheWindowIsBackKeepsEachColumn()
+    {
+        QObject owner;
+        const QJsonObject blob = onTwoDesktops(&owner, QStringLiteral("a"))->serializeStripState();
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setWindowRegistry(new PhosphorEngine::WindowRegistry(&owner));
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->restoreStripState(blob);
+
+        QCOMPARE(savedIds(engine, 1), QStringList{kA});
+        QCOMPARE(savedIds(engine, 2), QStringList{kA});
+    }
+
+    // Desktop 2 has b and a wide a, and a is on desktop 1 too. After a login,
+    // the first window takes the column of b there and that of a on desktop 1.
+    // The column of a on desktop 2 is left for the second window.
+    void loginLeavesTheOtherColumnToTheNextWindow()
+    {
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        PhosphorEngine::WindowRegistry* registry = registryWith(&owner, QStringLiteral("a"), {1, 2});
+        registry->upsert(QStringLiteral("b"), onDesktops({2}));
+        engine->setWindowRegistry(registry);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->windowOpened(kB, kS1, 0, 0);
+        engine->windowOpened(kA, kS1, 0, 0);
+        engine->windowFocused(kA, kS1);
+        engine->adjustColumnWidth(10.0, kS1);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->reconcileWindowMemberships(kA, spanOn({1, 2}));
+        QCOMPARE(savedIds(engine, 1), QStringList{kA});
+        QCOMPARE(savedIds(engine, 2), (QStringList{kB, kA}));
+        const QJsonObject blob = engine->serializeStripState();
+
+        engine = makeProviderEngine(&owner, {kS1});
+        registry = registryWith(&owner, QStringLiteral("c"), {1, 2});
+        registry->upsert(QStringLiteral("d"), onDesktops({2}));
+        engine->setWindowRegistry(registry);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->restoreStripState(blob);
+        engine->windowOpened(kC, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->reconcileWindowMemberships(kC, spanOn({1, 2}));
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->windowOpened(kD, kS1, 0, 0);
+
+        QCOMPARE(savedIds(engine, 2), (QStringList{kC, kD}));
+        QCOMPARE(Ax::mainLen(engine->lastManagedRect(kD)), kWidenedMain);
+    }
+
+    // a is on desktops 1 and 2, b on 2 and 3, and b is wide on 2. After a
+    // login, a window on all three takes the column of a on desktop 1 and
+    // that of b on desktop 3. It gets one column on desktop 2 for that. The
+    // other one there is left for the next window.
+    void loginGivesOneColumnForEachDesktop()
+    {
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        PhosphorEngine::WindowRegistry* registry = registryWith(&owner, QStringLiteral("a"), {1, 2});
+        registry->upsert(QStringLiteral("b"), onDesktops({2, 3}));
+        engine->setWindowRegistry(registry);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(kA, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileWindowMemberships(kA, spanOn({1, 2}));
+        engine->windowOpened(kB, kS1, 0, 0);
+        engine->windowFocused(kB, kS1);
+        engine->adjustColumnWidth(10.0, kS1);
+        engine->setCurrentDesktopForScreen(kS1, 3);
+        engine->reconcileWindowMemberships(kB, spanOn({2, 3}));
+        QCOMPARE(savedIds(engine, 2), (QStringList{kA, kB}));
+        const QJsonObject blob = engine->serializeStripState();
+
+        engine = makeProviderEngine(&owner, {kS1});
+        registry = registryWith(&owner, QStringLiteral("c"), {1, 2, 3});
+        registry->upsert(QStringLiteral("d"), onDesktops({2}));
+        engine->setWindowRegistry(registry);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->restoreStripState(blob);
+        engine->windowOpened(kC, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, 3);
+        engine->reconcileWindowMemberships(kC, spanOn({1, 2, 3}));
+        QCOMPARE(savedIds(engine, 2), (QStringList{kC, kB}));
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->windowOpened(kD, kS1, 0, 0);
+        QCOMPARE(Ax::mainLen(engine->lastManagedRect(kD)), kWidenedMain);
+    }
+
+    // After a login, two windows of the app stand in for a: one on desktop 1
+    // and one on desktop 2. Each takes the column of its own desktop.
+    void loginGivesEachColumnToTheWindowOnItsDesktop()
+    {
+        QObject owner;
+        const QJsonObject blob = onTwoDesktops(&owner, QStringLiteral("a"))->serializeStripState();
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        PhosphorEngine::WindowRegistry* const registry = registryWith(&owner, QStringLiteral("b"), {1});
+        registry->upsert(QStringLiteral("c"), onDesktops({2}));
+        engine->setWindowRegistry(registry);
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->restoreStripState(blob);
+        engine->windowOpened(kB, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->windowOpened(kC, kS1, 0, 0);
+
+        QCOMPARE(Ax::mainLen(engine->lastManagedRect(kB)), kDefaultMain);
+        QCOMPARE(Ax::mainLen(engine->lastManagedRect(kC)), kWidenedMain);
+    }
+
     // The move-column-to-workspace verb. a and b share a widened column on
     // desktop 1; the verb records the column for desktop 2 and releases each
     // window, and each re-arrives on its own once S1 shows desktop 2. They
@@ -1089,6 +1339,41 @@ private:
             engine->windowOpened(windowId, kS1, 0, 0);
         }
         engine->windowFocused(kB, kS1);
+        engine->adjustColumnWidth(10.0, kS1);
+        return engine;
+    }
+
+    /// Metadata of a window on @p desktops.
+    static PhosphorEngine::WindowMetadata onDesktops(const QList<int>& desktops)
+    {
+        PhosphorEngine::WindowMetadata meta;
+        meta.appId = QStringLiteral("app");
+        meta.virtualDesktop = desktops.first();
+        meta.virtualDesktops = desktops.size() > 1 ? desktops : QList<int>{};
+        return meta;
+    }
+
+    /// A registry where @p instance is on @p desktops.
+    static PhosphorEngine::WindowRegistry* registryWith(QObject* owner, const QString& instance,
+                                                        const QList<int>& desktops)
+    {
+        auto* const registry = new PhosphorEngine::WindowRegistry(owner);
+        registry->upsert(instance, onDesktops(desktops));
+        return registry;
+    }
+
+    /// @p instance on desktops 1 and 2 of S1, with a wide column on desktop 2,
+    /// which shows.
+    static ScrollEngine* onTwoDesktops(QObject* owner, const QString& instance)
+    {
+        const QString windowId = QStringLiteral("app|") + instance;
+        ScrollEngine* const engine = makeProviderEngine(owner, {kS1});
+        engine->setWindowRegistry(registryWith(owner, instance, {1, 2}));
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(windowId, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileDesktopMemberships(kS1, spanOn({1, 2}));
+        engine->windowFocused(windowId, kS1);
         engine->adjustColumnWidth(10.0, kS1);
         return engine;
     }
