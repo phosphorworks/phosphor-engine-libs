@@ -540,11 +540,11 @@ bool WindowTracker::isFirstTilingPlacement(const PhosphorProtocol::WindowOpenedE
         return true;
     }
     // A tiling engine has the window before its record is there, which can wait
-    // for the next save. The snap channel does not read this: its first pass
-    // applies the rule for a snapping screen after a tiling engine took the
-    // window.
+    // for the next save. It can also hold the window in a context that is not
+    // in view. The snap channel does not read this: its first pass applies the
+    // rule for a snapping screen after a tiling engine took the window.
     for (const PhosphorEngine::PlacementEngineBase* const engine : {m_autotileEngine.data(), m_scrollEngine.data()}) {
-        if (engine && !engine->heldScreenForWindow(entry.windowId).isEmpty()) {
+        if (engine && engine->heldKeyForWindow(entry.windowId)) {
             return false;
         }
     }
