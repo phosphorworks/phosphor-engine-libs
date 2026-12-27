@@ -16,6 +16,8 @@ ConfigMigrationHost& installedConfigMigrationHost()
     return host;
 }
 
+bool (*s_conversionIsDue)(const QJsonObject& config) = nullptr;
+
 /// Set when something read the schema version. A host installed after that
 /// comes too late: a schema or a backend already took the old version.
 std::atomic<bool> s_versionRead{false};
@@ -36,6 +38,16 @@ void setConfigMigrationHost(const ConfigMigrationHost& host)
                             << "is not between 0 and the schema version" << host.schemaVersion;
     }
     installedConfigMigrationHost() = host;
+}
+
+void setConversionCheck(bool (*isDue)(const QJsonObject& config))
+{
+    s_conversionIsDue = isDue;
+}
+
+bool (*conversionCheck())(const QJsonObject& config)
+{
+    return s_conversionIsDue;
 }
 
 const ConfigMigrationHost& configMigrationHost()

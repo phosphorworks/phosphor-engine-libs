@@ -178,6 +178,7 @@ public:
     {
         return m_configUnreadable;
     }
+    bool configWaitsForConversion() const override;
     const QObject* lifetimeObject() const override
     {
         return this;
@@ -361,6 +362,7 @@ private:
     /// turn; onExternalSettingsChanged clears it, since it adopts a superset.
     bool m_editorAdoptionQueued = false;
     bool m_configUnreadable = false;
+    bool m_configWaitsForConversion = false;
     /// The quarantine copies of config.json that existed when it was found
     /// unreadable, so onDaemonReady can tell which one a daemon start made.
     QHash<QString, QDateTime> m_quarantineCopiesWhenUnreadable;

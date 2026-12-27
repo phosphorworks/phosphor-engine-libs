@@ -235,6 +235,13 @@ void PlacementChrome::refreshConfigNotice()
         m_configNotice->setDetail(QString());
         return;
     }
+    if (m_sources.configFile.waitsForConversion()) {
+        m_configNotice->setText(PlacementI18n::tr("Your old settings could not be converted"));
+        m_configNotice->setDetail(
+            PlacementI18n::tr("You see the defaults, and changes are not saved. Your old settings are safe. Log out "
+                              "and log in again to try again."));
+        return;
+    }
     m_configNotice->setText(PlacementI18n::tr("The settings file cannot be read."));
     m_configNotice->setDetail(PlacementI18n::tr("%1 cannot be read, so these pages may not show your settings and "
                                                 "changes kept in that file cannot be saved. Repair that file to "
@@ -287,8 +294,11 @@ void PlacementChrome::onResetFailed(const QString& page, const QString& reason)
         return;
     }
     if (reason == SettingsSession::ReasonConfigUnreadable) {
-        notify(PlacementI18n::tr("Nothing was reset because %1 cannot be read. Repair that file, then try again.")
-                   .arg(m_sources.configFile.path()));
+        notify(m_sources.configFile.waitsForConversion()
+                   ? PlacementI18n::tr(
+                         "Your old settings could not be converted yet. Log out and log in again to try again.")
+                   : PlacementI18n::tr("Nothing was reset because %1 cannot be read. Repair that file, then try again.")
+                         .arg(m_sources.configFile.path()));
         return;
     }
     notify(named ? PlacementI18n::tr("Could not reach the placement service, so %1 was left unchanged.").arg(title)
@@ -312,9 +322,12 @@ void PlacementChrome::onWriteFailed(const QString& reason)
     // "Some": the parts of a Save outside the config file (assignments,
     // quick slots, rules) still go through.
     if (reason == SettingsSession::ReasonConfigUnreadable) {
-        notify(PlacementI18n::tr("Some of your settings were not saved because %1 cannot be read. Repair that file, "
-                                 "then save again.")
-                   .arg(m_sources.configFile.path()));
+        notify(m_sources.configFile.waitsForConversion()
+                   ? PlacementI18n::tr(
+                         "Your old settings could not be converted yet. Log out and log in again to try again.")
+                   : PlacementI18n::tr("Some of your settings were not saved because %1 cannot be read. Repair that "
+                                       "file, then save again.")
+                         .arg(m_sources.configFile.path()));
         return;
     }
     notify(PlacementI18n::tr("Some of your settings could not be saved. Try again."));

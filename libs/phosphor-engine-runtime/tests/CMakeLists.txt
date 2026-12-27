@@ -87,6 +87,9 @@ phosphorengineruntime_add_test(test_outside_rule_edit)
 target_link_libraries(test_outside_rule_edit
     PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorPlacement::PhosphorPlacement PhosphorRules::PhosphorRules
             PhosphorZones::PhosphorZones)
+phosphorengineruntime_add_test(test_conversion_elsewhere)
+target_link_libraries(test_conversion_elsewhere PRIVATE PhosphorEngineRules::PhosphorEngineRules
+                                                        PhosphorRules::PhosphorRules PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_interactive_resize)
 target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine
                                                       PhosphorScrollEngine::PhosphorScrollEngine)

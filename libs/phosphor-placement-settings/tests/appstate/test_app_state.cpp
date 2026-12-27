@@ -77,6 +77,10 @@ struct FakeSession : QObject, ISettingsSession
     {
         return QStringLiteral("/home/u/.config/app/config.json");
     }
+    bool configWaitsForConversion() const override
+    {
+        return false;
+    }
     bool configUnreadable() const override
     {
         return true;

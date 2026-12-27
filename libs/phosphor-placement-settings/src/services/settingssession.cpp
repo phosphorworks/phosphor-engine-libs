@@ -63,6 +63,7 @@ SettingsSession::SettingsSession(const Services& services, QObject* parent)
     // could move the file aside in between, and its copy must not count as
     // one that was already there.
     m_configUnreadable = m_s.settings->configUnreadable();
+    m_configWaitsForConversion = m_s.settings->configWaitsForConversion();
     if (m_configUnreadable) {
         m_quarantineCopiesWhenUnreadable = quarantineCopyStamps(m_s.settings->configFilePath());
     }
@@ -196,6 +197,11 @@ void SettingsSession::adoptImportedFiles()
     m_pendingExternalReload = false;
     adoptOnDiskState();
     setNeedsSave(false);
+}
+
+bool SettingsSession::configWaitsForConversion() const
+{
+    return m_s.settings->configWaitsForConversion();
 }
 
 QString SettingsSession::configFilePath() const

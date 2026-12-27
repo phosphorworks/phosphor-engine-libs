@@ -99,6 +99,21 @@ struct ConfigMigrationHost
 /// the version that it was built with, so a host installed after something
 /// read the version logs a warning.
 PHOSPHORENGINERUNTIME_EXPORT void setConfigMigrationHost(const ConfigMigrationHost& host);
+/// Install the answer whether ensureConfig must still convert older settings of
+/// the user, for example a config file of an earlier format. @p config is the
+/// document of the runtime's config file, or empty when that file does not
+/// exist. While it returns true, the runtime shows the defaults and writes no
+/// config, no rules and no quick layouts, because new files would hide the old
+/// settings from the next start. The runtime checks the schema version itself.
+/// When @p config has no version, return true only when ensureConfig failed on
+/// that file. A user can also make such a file by hand while the program runs,
+/// and it applies.
+/// Call it at the place of setConfigMigrationHost(). Null, the default, when a
+/// conversion has no other parts. Not a member of ConfigMigrationHost, because
+/// programs that were built against 0.3.0 give a host of the old size.
+PHOSPHORENGINERUNTIME_EXPORT void setConversionCheck(bool (*isDue)(const QJsonObject& config));
+/// The installed answer, or null.
+PHOSPHORENGINERUNTIME_EXPORT bool (*conversionCheck())(const QJsonObject& config);
 /// The installed history. Version 1 and no migration when the host set none.
 PHOSPHORENGINERUNTIME_EXPORT const ConfigMigrationHost& configMigrationHost();
 /// The schema version of the installed history.

@@ -337,6 +337,10 @@ public:
     /// then does the same. RuleLookups::install sets it to ask the daemon
     /// (windowRulesHeldOnRenumber). Without one, the window rules move.
     void setWindowRulesHeldProvider(std::function<bool()> provider);
+    /// Whether the settings still wait for their conversion, so that nothing
+    /// may save the rules. asyncCommit then refuses. RuleLookups::install sets
+    /// it from Settings::configWaitsForConversion.
+    void setConversionWaitProvider(std::function<bool()> provider);
 
     // ── Rule CRUD, keyed by UUID, never by index ──────────────────────────
 
@@ -704,6 +708,8 @@ private:
     std::optional<QList<PhosphorRules::Rule>> m_daemonRulesWhileDirty;
     /// See setWindowRulesHeldProvider.
     std::function<bool()> m_windowRulesHeld;
+    /// See setConversionWaitProvider.
+    std::function<bool()> m_waitsForConversion;
     static DaemonCalls withDefaults(DaemonCalls calls);
     DaemonCalls m_daemonCalls;
     /// The set that the setAllRules push on the wire sends, moved by every

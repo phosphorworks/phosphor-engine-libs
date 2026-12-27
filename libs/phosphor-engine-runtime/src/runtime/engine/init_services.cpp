@@ -342,23 +342,37 @@ void EngineRuntime::initLayoutAndSettingsWiring()
 
     // Recalculate zone geometries for ALL layouts so that fixed-mode zones
     // have correct normalized coordinates for preview rendering (KCM, OSD, selector).
-    const QString primaryId = Utils::primaryScreenId(m_screenManager.get());
-    QScreen* const primary =
-        primaryId.isEmpty() ? Utils::primaryScreen() : m_screenManager->physicalScreenFor(primaryId).qscreen;
-    if (!primaryId.isEmpty() || primary) {
-        const qreal primaryScale = PhosphorZones::GeometryUtils::screenScale(m_screenManager.get(), primaryId, primary);
-        for (PhosphorZones::Layout* layout : m_layoutManager->layouts()) {
-            QRectF geom = !primaryId.isEmpty()
-                ? GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primaryId)
-                : QRectF{};
-            if (!geom.isValid() && primary) {
-                geom = GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primary);
-            }
-            if (geom.isValid()) {
-                PhosphorZones::LayoutComputeService::recalculateSync(layout, geom, primaryScale);
+    const auto recalculateAllLayouts = [this] {
+        const QString primaryId = Utils::primaryScreenId(m_screenManager.get());
+        QScreen* const primary =
+            primaryId.isEmpty() ? Utils::primaryScreen() : m_screenManager->physicalScreenFor(primaryId).qscreen;
+        if (!primaryId.isEmpty() || primary) {
+            const qreal primaryScale =
+                PhosphorZones::GeometryUtils::screenScale(m_screenManager.get(), primaryId, primary);
+            for (PhosphorZones::Layout* layout : m_layoutManager->layouts()) {
+                QRectF geom = !primaryId.isEmpty()
+                    ? GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primaryId)
+                    : QRectF{};
+                if (!geom.isValid() && primary) {
+                    geom = GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primary);
+                }
+                if (geom.isValid()) {
+                    PhosphorZones::LayoutComputeService::recalculateSync(layout, geom, primaryScale);
+                }
             }
         }
-    }
+    };
+    recalculateAllLayouts();
+
+    // Another program can convert the older settings while this one runs. Its layouts come from before then.
+    m_layoutSettingsWiringConnections.append(
+        connect(m_settings.get(), &Settings::configUnreadableChanged, this, [this, recalculateAllLayouts] {
+            if (m_layoutManager->readAfterConversion()) {
+                recalculateAllLayouts();
+                // It follows the edits of each layout object, and these are new.
+                m_overlayService->setLayoutManager(m_layoutManager.get());
+            }
+        }));
 
     // Configure overlay service with settings, layout manager, and default
     // layout. ShaderRegistry is wired via the ctor, so every overlay path

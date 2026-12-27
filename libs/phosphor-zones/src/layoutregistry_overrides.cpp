@@ -31,9 +31,19 @@ void LayoutRegistry::saveAutotileOverrides(const QString& algorithmId, const QJs
     // algorithm collapses back to its defaults rather than persisting an empty
     // object.
     m_layoutSettings.setSettingsFor(PhosphorLayout::LayoutId::makeAutotileId(algorithmId), overrides);
-    if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+    if (!writeLayoutSettings(m_layoutSettings)) {
         qCWarning(lcZonesLib) << "Failed to persist autotile overrides for" << algorithmId;
     }
+}
+
+bool LayoutRegistry::writeLayoutSettings(const LayoutSettingsStore& settings)
+{
+    const QString path = layoutSettingsFilePath();
+    if (!mayWriteFiles()) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: not writing" << path << "yet, because its conversion is still due";
+        return false;
+    }
+    return settings.saveToFile(path);
 }
 
 void LayoutRegistry::seedDefaultLayoutSettingsIfFresh(const QJsonObject& defaults)
@@ -60,7 +70,7 @@ void LayoutRegistry::seedDefaultLayoutSettingsIfFresh(const QJsonObject& default
     // on-disk copy written here is authoritative. A failed write degrades
     // benignly to "everything visible" (logged below), not a crash.
     QDir().mkpath(QFileInfo(settingsPath).absolutePath());
-    if (!m_layoutSettings.saveToFile(settingsPath)) {
+    if (!writeLayoutSettings(m_layoutSettings)) {
         qCWarning(lcZonesLib) << "Failed to seed default layout-settings.json";
     }
 }
