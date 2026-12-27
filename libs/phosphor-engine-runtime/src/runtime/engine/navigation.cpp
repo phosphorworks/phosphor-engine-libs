@@ -710,7 +710,10 @@ void EngineRuntime::emitPendingSnapFloatRestoresForResnapBuffer(bool preserveZon
     QVector<ZoneAssignmentEntry> heldFloatEntries;
     QVector<ZoneAssignmentEntry> zoneEntries;
     for (const ZoneAssignmentEntry& e : std::as_const(m_pendingSnapFloatRestores)) {
-        if (e.targetZoneId == RestoreSentinel) {
+        if (e.targetZoneId != RestoreSentinel && e.restatement && snapOwnsEntryScreen(e)) {
+            // The zone of a window that is new to snapping. No later resnap knows it.
+            floatEntries.append(e);
+        } else if (e.targetZoneId == RestoreSentinel) {
             if (snapOwnsEntryScreen(e)) {
                 floatEntries.append(e);
             } else {
@@ -724,7 +727,8 @@ void EngineRuntime::emitPendingSnapFloatRestoresForResnapBuffer(bool preserveZon
         // Tail-drain mode (updateEngineScreens): the float half is emitted
         // now — floats are excluded from every downstream resnap, so this
         // batch's window set is disjoint from anything a consumer emits
-        // later — but the snap-ZONE half MUST survive for the mode-toggle
+        // later. Only a window that is new to snapping can come again, with
+        // the zone that it gets here — but the snap-ZONE half MUST survive for the mode-toggle
         // and autotile-disable consumers, which feed it into
         // preClaimedZoneIds / the batched restore. Clearing it here was a
         // regression that left previously-floated-then-toggled windows

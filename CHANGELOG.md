@@ -245,6 +245,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine`, `phosphor-snap-engine`, `phosphor-engine-runtime`: a window that comes from tiling or scrolling and
+  was never in a zone of snapping counts as a new window there. Where new windows get a free zone by themselves
+  (`autoAssignAllLayouts` or the option of the layout), it gets the first free zone. That holds for a change of the
+  mode, when the window opens again, and after a restart. Before, it stayed out of the zones.
+  A window that the user floated stays as it was. A zone rule and the zones that windows had before go first. When no
+  zone is free, the last used zone and the overflow setting count as for a new window. A change of the mode sends no
+  window to another desktop or monitor. A window that snapping floated by itself counts as new at a change of the mode.
+  When it opens again or after a restart, it floats as before. A window with a place on a monitor that is away does not
+  count as new at a change of the mode or when it comes from tiling after a restart.
+  After a restart, a new window takes no zone that the record gives to another open window.
+  `SnapEngine::calculateSnapForNewcomer()`, `WindowPlacement::isNewToSnapping()` and
+  `WindowPlacement::isUserFloatInTiling()` are new. `calculateSnapToEmptyZone()` has a new last parameter, `reserved`.
+  Programs that use these libraries need a rebuild.
 - `phosphor-engine-runtime`: `WindowTracker::applyOpenScreenRouting()` has a new last parameter, `isNewWindow`. Programs
   that use the library need a rebuild.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: on a desktop that is new to a window, only its
@@ -401,6 +414,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   during a drag had no cell below the pointer, so a window dropped there floated and did not take the tile.
 - `phosphor-engine-runtime`, `phosphor-placement-ipc`: the tiles of a screen are empty when its last tile went to another
   screen, floats, or is on another desktop. The list had this window until the next layout with a tile.
+- `phosphor-engine-runtime`: a window that floats and has a place on a monitor that is away keeps that place when the
+  other monitor goes from scrolling to snapping. Before, the change of the mode ended it.
 - `phosphor-engine-runtime`: a late announce from the old output leaves a window that scrolling took to another output
   where it is, also before the next save. Before, a window with a rule for its old output went back there.
 - `phosphor-engine-runtime`: a late announce does not run the open rules again for a window that scrolling holds on a

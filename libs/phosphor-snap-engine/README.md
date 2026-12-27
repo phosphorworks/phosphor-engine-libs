@@ -86,7 +86,8 @@ The daemon then sends each screen's events to the engine of that screen. In phos
   the daemon does no bookkeeping.
 - **Auto-assign master toggle.** `autoAssignAllLayouts()` is the override for the whole process. The effective
   behavior is `globalAutoAssign OR layout->autoAssign()`. Autotile screens stop earlier, in `windowOpened`, and never
-  reach this path.
+  reach this path. A window that comes from a tiling engine and never had a zone gets one too, through
+  `calculateSnapForNewcomer()`.
 
 ## Dependencies
 

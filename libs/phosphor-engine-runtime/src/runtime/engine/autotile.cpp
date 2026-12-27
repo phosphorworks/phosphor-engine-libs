@@ -675,7 +675,8 @@ void EngineRuntime::updateEngineScreens()
 
     // Drain the FLOAT half of the restore batch at the tail, for every caller — the leak class was "some caller has
     // no downstream consumer, and the stale batch teleports windows when the NEXT consumer runs". Floats are excluded
-    // from every downstream resnap, so this batch is window-disjoint from whatever a consumer emits later. The
+    // from every downstream resnap, so this batch is window-disjoint from whatever a consumer emits later. The zone
+    // of a window that is new to snapping goes out here too, and a consumer can only repeat it. The
     // snap-ZONE half is PRESERVED: the mode-toggle and autotile-disable consumers run after this recompute and feed it
     // into preClaimedZoneIds and the batched restore — consuming it here strands previously-floated windows off their
     // zones (found the hard way).

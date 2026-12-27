@@ -862,7 +862,19 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
             const bool isFreeInView = isFreeHere && !leftOtherMode && windowNow
                 && isWindowIn(*windowNow, {currentVirtualDesktopForScreen(screenId), currentActivity()});
             const bool opensAsNew = (hadZoneHere || isFreeInView) && !managedRestoreAllowed();
-            if (!restoreZones.isEmpty() || opensAsNew) {
+            // A tiling engine had the window, and snapping never did. Where new
+            // windows get a free zone by themselves, this one does too. A float
+            // of the user stays one, and so does a window that waits for a monitor
+            // that is away.
+            const bool isNewcomer = rec->waiting.isEmpty() && slot.isEmpty() && before.isEmpty()
+                && !rec->isUserFloatInTiling() && !routedIntoForeignMode && m_layoutManager
+                && restoreDesktop == currentVirtualDesktopForScreen(screenId)
+                && fillsFreeZones(m_layoutManager->resolveLayoutForScreen(screenId), sticky)
+                && (!m_shouldRestorePredicate || m_shouldRestorePredicate(screenId, restoreDesktop, currentActivity()));
+            if (isNewcomer) {
+                qCInfo(PhosphorSnapEngine::lcSnapEngine)
+                    << "resolveWindowRestore:" << windowId << "comes from tiling and is new to snapping";
+            } else if (!restoreZones.isEmpty() || opensAsNew) {
                 // A stored snap is subject to BOTH the disabled-context gate and
                 // the managed-restore gate above. Either veto falls the window
                 // through to the normal auto-snap chain rather than re-applying
@@ -1201,7 +1213,14 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
         m_pendingOverflowMoves.remove(canonical);
     }
     if (!leftScreen) {
-        SnapResult result = calculateSnapToEmptyZone(windowId, screenId, sticky);
+        // A sweep can come to this window before one that has a zone in its record.
+        const bool isSweep = reason == PhosphorEngine::RestoreReason::DaemonRestartSweep
+            || reason == PhosphorEngine::RestoreReason::PendingSweep;
+        const QSet<QUuid> reserved = isSweep && m_windowTracker
+            ? zonesOfOtherRecords(windowId, {screenId, currentVirtualDesktopForScreen(screenId), currentActivity()},
+                                  /*keepsZonesForLost=*/true)
+            : QSet<QUuid>{};
+        SnapResult result = calculateSnapToEmptyZone(windowId, screenId, sticky, reserved);
         if (result.shouldSnap) {
             qCInfo(PhosphorSnapEngine::lcSnapEngine)
                 << "resolveWindowRestore: emptyZone matched for" << windowId << "zone=" << result.zoneId;

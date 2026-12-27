@@ -36,9 +36,11 @@
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QSet>
+#include <QUuid>
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -78,6 +80,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
         const QStringList floatsLeft = releasedFromScroll ? scrollFloats(*m_scrollEngine)
             : m_autotileEngine                            ? tileFloats(*m_autotileEngine)
                                                           : QStringList();
+        QHash<PhosphorEngine::PlacementStateKey, QSet<QUuid>> taken;
         for (const QString& windowId : windowIds) {
             // A window parked off an output that went away is not handed back
             // to snapping: it floats where KWin put it, and its parked context
@@ -149,7 +152,8 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // The marker is that of the window. When the window still floats on
             // another desktop, the record that the release wrote tells how it
             // was on this one.
-            bool wasAutotileFloated = releasingEngine->isModeSpecificFloated(windowId);
+            const bool floatedOnAnyDesktop = releasingEngine->isModeSpecificFloated(windowId);
+            bool wasAutotileFloated = floatedOnAnyDesktop;
             if (wasAutotileFloated && floatsLeft.contains(windowId)) {
                 const auto released = wts->placementStore().peekExact(windowId);
                 wasAutotileFloated = released
@@ -165,6 +169,18 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             const PhosphorEngine::PlacementStateKey restoredKey{releasedOn, restored.desktop, restored.activity};
             const bool isHeldBeside = snap && snap->holdsOnlyBeside(windowId, restoredKey);
             const int restoreOn = isHeldBeside ? restored.desktop : releasedDesktop;
+            // A screen released into the tiling opt-out ("autotile:none") runs
+            // no engine, and no float is owned there (user decision
+            // autotile_none_float_owner): the snap float the record and snap's
+            // stores kept from before the screen tiled goes, not restored.
+            const bool optOut = WindowTrackingInternal::isOptOutContext(*m_windowTracker, releasedOn, releasedDesktop,
+                                                                        currentActivity());
+            // The same as for a parked window above, when another engine has the place on the monitor that is away. A
+            // restore here would count as a new place and end that one. A tile or a column does not stay where it is.
+            if (!optOut && wasAutotileFloated && known && !known->waiting.isEmpty()) {
+                clearFloatMarker(*releasingEngine, floatsLeft, windowId);
+                continue;
+            }
             // Without a membership here, a question for the zone gets that of the other context.
             if (snap && known && !m_releasedContext
                 && (isHeldBeside || known->slotFor(snap->engineId()).placeIn(restored))) {
@@ -194,12 +210,6 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // before.
             const PhosphorEngine::EngineSlot snapSlot =
                 rec && known ? known->snapSlotIn(restored) : PhosphorEngine::EngineSlot{};
-            // A screen released into the tiling opt-out ("autotile:none") runs
-            // no engine, and no float is owned there (user decision
-            // autotile_none_float_owner): the snap float the record and snap's
-            // stores kept from before the screen tiled goes, not restored.
-            const bool optOut = WindowTrackingInternal::isOptOutContext(*m_windowTracker, releasedOn, releasedDesktop,
-                                                                        currentActivity());
             if (optOut) {
                 WindowTrackingInternal::dropOptOutFloat(*m_windowTracker, windowId, releasedOn);
             }
@@ -212,6 +222,42 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 WindowTrackingInternal::placeReleasedOnOptOut(*m_windowTracker, windowId, releasedOn,
                                                               hadFreeSpot ? rec->freeGeometryFor(releasedOn) : QRect());
                 continue;
+            }
+            const bool wasMinimized =
+                wts->windowRegistry() && wts->windowRegistry()->minimizedState(windowId).value_or(false);
+            // Outside a recompute the context ends, and nothing takes a zone for it.
+            bool isPlacedAsNew = false;
+            if (!optOut && snap && m_updateEngineScreensInProgress && (!known || known->isNewToSnapping(restored))) {
+                const std::optional<PhosphorEngine::SnapResult> found = snap->calculateSnapForNewcomer(
+                    windowId, restoredKey, taken.value(restoredKey), m_zonesBeforeTileOrder.has_value());
+                // One that floated in its engine, also past the tile limit, is already where the user has it. The
+                // record calls a float past the limit a tile, so the marker of the window decides, also for another
+                // desktop. The float of a minimized tile is not one.
+                isPlacedAsNew = found && (!floatedOnAnyDesktop || wasMinimized)
+                    && (!known
+                        || known->slotFor(releasingEngine->engineId()).state
+                            != PhosphorEngine::WindowPlacement::stateFloating());
+                if (const auto place = found.value_or(PhosphorEngine::SnapResult::noSnap()); place.shouldSnap) {
+                    qCInfo(lcDaemon) << "windowsReleased:" << windowId << "is new to snapping, zones=" << place.zoneIds;
+                    ZoneAssignmentEntry entry;
+                    entry.windowId = windowId;
+                    entry.targetZoneId = place.zoneId;
+                    entry.targetZoneIds = place.zoneIds;
+                    entry.targetGeometry = place.geometry;
+                    entry.targetScreenId = releasedOn;
+                    entry.virtualDesktop = restoreOn;
+                    // The user did not snap it, so its zone is not the last used one. No other entry of the batch is a
+                    // restatement at this time. A recompute sends it with the floats.
+                    entry.restatement = true;
+                    m_pendingSnapFloatRestores.append(entry);
+                    for (const QString& zone : place.zoneIds) {
+                        taken[restoredKey].insert(QUuid::fromString(zone));
+                    }
+                    if (m_zonesBeforeTileOrder) {
+                        m_zonesBeforeTileOrder->append(place.zoneIds);
+                    }
+                    continue;
+                }
             }
             const bool snapFloat = !optOut && snapSlot.state == PhosphorEngine::WindowPlacement::stateFloating();
             // A window SNAPPED in snapping mode, then floated in autotile, keeps its
@@ -228,8 +274,6 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // snap-SNAPPED window that was tiled and then minimized would
             // otherwise take no restore branch at all and unminimize at a stale
             // rect before anything resnaps it.
-            const bool wasMinimized =
-                wts->windowRegistry() && wts->windowRegistry()->minimizedState(windowId).value_or(false);
             const bool snapSnapped = (wasAutotileFloated || wasMinimized)
                 && snapSlot.state == PhosphorEngine::WindowPlacement::stateSnapped() && !snapSlot.zoneIds.isEmpty();
             if (snapFloat) {
@@ -341,7 +385,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     qCWarning(lcDaemon) << "windowsReleased: snap-zone restore for" << windowId
                                         << "failed — zone geometry unresolved for" << snapSlot.zoneIds;
                 }
-            } else if (!optOut && (releasedFromScroll || m_releasedContext) && rec
+            } else if (!optOut && (releasedFromScroll || m_releasedContext || isPlacedAsNew) && rec
                        && snapSlot.state != PhosphorEngine::WindowPlacement::stateSnapped()) {
                 // Tiled-in-strip window with NO snap state to return to: it was
                 // free (never zone-snapped, never explicitly floated) when the
@@ -349,10 +393,11 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 // the buffer resnap will place it — without this it keeps its
                 // strip rect, which can sit entirely off the viewport (the
                 // strip extends past the screen). The same goes for a tile of a
-                // context that is released by itself. Restore the recorded free
+                // context that is released by itself, and for a new window that
+                // found no free zone. Restore the recorded free
                 // geometry, the same source the autotile return trip taps via
-                // buildAutotileRestoreEntries; autotile releases are excluded
-                // here because that path already covers them. Float state is
+                // buildAutotileRestoreEntries; other autotile releases are
+                // excluded here because that path already covers them. Float state is
                 // deliberately NOT set: a free window in snapping mode carries
                 // no explicit float bit.
                 const QString screen = wts->screenForWindow(windowId);

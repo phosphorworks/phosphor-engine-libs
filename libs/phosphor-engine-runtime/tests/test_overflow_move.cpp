@@ -11,10 +11,13 @@
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsService.h>
+#include <PhosphorEngineRuntime/ShortcutManager.h>
 #include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/TilingService.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
@@ -41,6 +44,7 @@
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/Zone.h>
 
 #include <QCoreApplication>
@@ -5258,6 +5262,726 @@ private Q_SLOTS:
         const auto rec = tracker->service()->placementStore().peekExact(window);
         QVERIFY(rec);
         QVERIFY(rec->slotFor(QString(PhosphorEngine::WindowPlacement::autotileEngineId())).isUserFloat());
+    }
+
+    /// A window that comes from tiling or scrolling and was never in a zone of snapping counts as a new one there. It
+    /// gets the first free zone where new windows do, whichever way it comes.
+    void aWindowNewToSnappingGetsAFreeZone_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<QString>("how");
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<int>("zoneNumber"); // 0 is no zone.
+        const QList<std::pair<const char*, int>> cases{
+            {"new", 1},
+            {"new, a sticky window", 1},
+            {"option off", 0},
+            {"zone rule", 2},
+            {"float rule", 0},
+            {"user float", 0},
+            {"a zone before", 2},
+            {"zone 1 is kept", 2},
+            {"no free zone", 0},
+            {"a float in tiling", 0},
+            {"the option of the layout", 1},
+            {"a sticky window that is ignored", 0},
+            {"an automatic float before", 1},
+            {"no free zone, last zone on", 2},
+        };
+        for (const bool isScrolling : {false, true}) {
+            for (const char* const how : {"key", "choice", "open again"}) {
+                for (const auto& [what, zoneNumber] : cases) {
+                    QTest::addRow("%s, %s, %s", isScrolling ? "scrolling" : "autotile", how, what)
+                        << isScrolling << QString::fromLatin1(how) << QString::fromLatin1(what) << zoneNumber;
+                }
+            }
+        }
+    }
+    void aWindowNewToSnappingGetsAFreeZone()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        using PhosphorEngine::WindowPlacement;
+        QFETCH(const bool, isScrolling);
+        QFETCH(const QString, how);
+        QFETCH(const QString, what);
+        QFETCH(int, zoneNumber);
+        World world(1, 1);
+        QVERIFY(world.start());
+        const bool isLayoutOption = what == QStringLiteral("the option of the layout");
+        PhosphorZones::Layout* const layout = world.assignTwoZoneSnapping(kScreenA);
+        const auto zone = [&](int number) {
+            return layout->zoneByNumber(number)->id().toString();
+        };
+        auto* const tracker = world.runtime->windowTracker();
+        auto* const snapping = world.runtime->snapService();
+        const Mode tilingMode = isScrolling ? Mode::Scrolling : Mode::Autotile;
+        const auto choose = [&](Mode mode) {
+            QVERIFY(
+                world.runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode),
+                                                           mode == Mode::Autotile ? QStringLiteral("bsp") : QString()));
+            QCoreApplication::processEvents();
+        };
+        const QString app = QStringLiteral("org.example.routed");
+        const bool isIgnored = what == QStringLiteral("a sticky window that is ignored");
+        const bool isSticky = isIgnored || what == QStringLiteral("new, a sticky window");
+        const auto push = [&](const QString& id, const QString& appId) {
+            const QString window = world.pushWindow(id, appId, QRect(100, 100, 800, 600), 1, isSticky);
+            world.showWindow(id, appId);
+            return window;
+        };
+        if (what == QStringLiteral("zone rule")) {
+            QVERIFY(world.addRule(QString(PhosphorEngineRules::ActionType::SnapToZone),
+                                  {{QString(PhosphorEngineRules::ActionParam::Zones), QJsonArray{2}}}));
+        } else if (what == QStringLiteral("float rule")) {
+            QVERIFY(world.addRule(QString(PhosphorEngineRules::ActionType::Float), {}));
+        }
+
+        // What was in snapping before the screen tiled.
+        const bool wasThere = what == QStringLiteral("user float") || what == QStringLiteral("a zone before");
+        QString window = push(QStringLiteral("now"), app);
+        if (wasThere) {
+            world.openSnapWindow(window, kScreenA);
+            snapping->windowSnapped(window, zone(2), kScreenA);
+            if (what == QStringLiteral("user float")) {
+                tracker->setWindowFloatingForScreen(window, kScreenA, true);
+            }
+        }
+        // Snapping floated it by itself. That is no place at a change of the mode, but it is one for the next open.
+        if (what == QStringLiteral("an automatic float before")) {
+            world.openSnapWindow(window, kScreenA);
+            QVERIFY(tracker->isWindowFloating(window));
+            zoneNumber = how == QStringLiteral("open again") ? 0 : zoneNumber;
+        }
+        const bool usesLastZone = what == QStringLiteral("no free zone, last zone on");
+        if (usesLastZone) {
+            // The user snapped another window of the app, so the last used zone counts for it.
+            const QString older = push(QStringLiteral("older"), app);
+            world.openSnapWindow(older, kScreenA);
+            snapping->windowSnapped(older, zone(2), kScreenA);
+            snapping->recordSnapIntent(older, /*wasUserInitiated=*/true);
+        }
+        QStringList others;
+        const int otherCount = what == QStringLiteral("zone 1 is kept") ? 1
+            : what.startsWith(QStringLiteral("no free zone"))           ? 2
+                                                                        : 0;
+        for (int i = 1; i <= otherCount; ++i) {
+            others.append(push(QStringLiteral("other%1").arg(i), QStringLiteral("org.example.other%1").arg(i)));
+            world.openSnapWindow(others.last(), kScreenA);
+            snapping->windowSnapped(others.last(), zone(i), kScreenA);
+        }
+        choose(tilingMode);
+        world.openAutotileWindow(window, kScreenA);
+        for (const QString& other : std::as_const(others)) {
+            world.openAutotileWindow(other, kScreenA);
+        }
+        if (what == QStringLiteral("a float in tiling")) {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        }
+        world.runtime->settings()->setAutoAssignAllLayouts(what != QStringLiteral("option off") && !isLayoutOption);
+        layout->setAutoAssign(isLayoutOption);
+        world.runtime->settings()->setMoveNewWindowsToLastZone(usesLastZone);
+        if (isIgnored) {
+            world.runtime->settings()->setSnappingStickyWindowHandling(PhosphorEngine::StickyWindowHandling::IgnoreAll);
+        }
+        QCoreApplication::processEvents();
+        const bool floatsInTiling = what == QStringLiteral("a float in tiling") || what == QStringLiteral("float rule");
+        const PhosphorEngine::PlacementEngineBase* const tiling =
+            isScrolling ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
+        QVERIFY(isIn(tiling, kScreenA, window, floatsInTiling));
+        QCOMPARE(tracker->service()->zoneForWindow(window).isEmpty(), what != QStringLiteral("a zone before"));
+
+        if (how == QStringLiteral("key")) {
+            if (isScrolling) {
+                tracker->cursorScreenChanged(kScreenA);
+                Q_EMIT world.runtime->shortcutManager()->toggleAutotileRequested();
+            } else {
+                QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+            }
+            QCoreApplication::processEvents();
+        } else if (how == QStringLiteral("choice")) {
+            choose(Mode::Snapping);
+        } else {
+            tracker->captureWindowPlacement(window, kScreenA, /*fromStateChange=*/true);
+            QVERIFY(tracker->service()->placementStore().peekExact(window));
+            world.runtime->tilingService()->windowClosed(window);
+            tracker->windowClosed(window, kScreenA);
+            QVERIFY(tracker->service()->placementStore().peekExact(window));
+            choose(Mode::Snapping);
+            window = push(QStringLiteral("again"), app);
+            world.openSnapWindow(window, kScreenA, isSticky);
+        }
+        QCOMPARE(world.runtime->layoutManager()->modeForScreen(kScreenA, 1, QString()), Mode::Snapping);
+        QCOMPARE(tracker->service()->zoneForWindow(window), zoneNumber > 0 ? zone(zoneNumber) : QString());
+        for (int i = 1; i <= otherCount; ++i) {
+            QCOMPARE(tracker->service()->zoneForWindow(others.at(i - 1)), zone(i));
+        }
+    }
+
+    /// Three new ones take the two zones in their order, and the last one floats. That holds for each way
+    /// to snapping, also for a desktop out of view.
+    void theWindowsNewToSnappingShareTheFreeZones_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<QString>("how");
+        for (const bool isScrolling : {false, true}) {
+            for (const char* const how : {"key", "choice", "a layout", "mode off", "a desktop out of view"}) {
+                QTest::addRow("%s, %s", isScrolling ? "scrolling" : "autotile", how)
+                    << isScrolling << QString::fromLatin1(how);
+            }
+        }
+    }
+    void theWindowsNewToSnappingShareTheFreeZones()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isScrolling);
+        QFETCH(const QString, how);
+        World world(1, 2);
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.assignTwoZoneSnapping(kScreenA);
+        auto* const tracker = world.runtime->windowTracker();
+        auto* const settings = world.runtime->settings();
+        const Mode tilingMode = isScrolling ? Mode::Scrolling : Mode::Autotile;
+        const bool isHidden = how == QStringLiteral("a desktop out of view");
+        const auto choose = [&](Mode mode, const QString& layoutId = {}) {
+            QVERIFY(
+                world.runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode), layoutId));
+            QCoreApplication::processEvents();
+        };
+        choose(tilingMode, isScrolling ? QString() : QStringLiteral("bsp"));
+        settings->setAutoAssignAllLayouts(true);
+        const auto freeOf = [](int number) {
+            return QRect(100 * number, 100, 800, 600);
+        };
+        QStringList windows;
+        for (int i = 1; i <= 3; ++i) {
+            const QString id = QStringLiteral("window%1").arg(i);
+            const QString app = QStringLiteral("org.example.") + id;
+            windows.append(world.pushWindow(id, app, freeOf(i)));
+            world.showWindow(id, app);
+            tracker->service()->recordFreeGeometry(windows.last(), kScreenA, freeOf(i), true);
+            world.openAutotileWindow(windows.last(), kScreenA);
+        }
+        const QStringList order = (isScrolling ? world.runtime->scrollEngine() : world.runtime->autotileEngine())
+                                      ->managedWindowOrder({kScreenA, 1, QString()});
+        QCOMPARE(order.size(), 3);
+        if (isHidden) {
+            tracker->screenDesktopChanged(kScreenA, 2);
+            QCoreApplication::processEvents();
+        }
+        if (how == QStringLiteral("key") && isScrolling) {
+            tracker->cursorScreenChanged(kScreenA);
+            Q_EMIT world.runtime->shortcutManager()->toggleAutotileRequested();
+        } else if (how == QStringLiteral("key")) {
+            QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+        } else if (how == QStringLiteral("a layout")) {
+            choose(Mode::Snapping, layout->id().toString());
+        } else if (how == QStringLiteral("mode off") && isScrolling) {
+            settings->setScrollingEnabled(false);
+        } else if (how == QStringLiteral("mode off")) {
+            settings->setAutotileEnabled(false);
+        } else {
+            choose(Mode::Snapping);
+        }
+        QCoreApplication::processEvents();
+        for (int i = 0; i < 2; ++i) {
+            const QString zone = layout->zoneByNumber(i + 1)->id().toString();
+            QTRY_COMPARE(tracker->service()->zoneForWindow(order.at(i)), zone);
+        }
+        QVERIFY(tracker->service()->zoneForWindow(order.at(2)).isEmpty());
+        QTRY_VERIFY(tracker->isWindowFloating(order.at(2)));
+        // The windows in the zones keep their free place for a float later.
+        for (const QString& window : order.first(2)) {
+            const auto record = tracker->service()->placementStore().peekExact(window);
+            QVERIFY(record);
+            QCOMPARE(record->freeGeometryFor(kScreenA), freeOf(int(windows.indexOf(window)) + 1));
+        }
+    }
+
+    /// One save gives two monitors their snapping back. The second one does not take the zone of the first one away.
+    void eachMonitorOfOneSaveGivesItsNewWindowAZone_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("autotile") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void eachMonitorOfOneSaveGivesItsNewWindowAZone()
+    {
+        QFETCH(const bool, isScrolling);
+        World world(2, 1);
+        QVERIFY(world.start());
+        QList<PhosphorZones::LayoutRegistry::AssignmentUpdate> updates;
+        QStringList windows;
+        QStringList zones;
+        for (const QString& screen : {kScreenA, kScreenB}) {
+            const PhosphorZones::Layout* const layout = world.assignTwoZoneSnapping(screen);
+            zones.append(layout->zoneByNumber(1)->id().toString());
+            PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+            update.screenId = screen;
+            update.entry.mode = PhosphorZones::AssignmentEntry::Snapping;
+            update.entry.snappingLayout = layout->id().toString();
+            updates.append(update);
+        }
+        world.runtime->settings()->setAutoAssignAllLayouts(true);
+        for (const QString& screen : {kScreenA, kScreenB}) {
+            world.assignTiling(screen, isScrolling);
+            const QString id = QStringLiteral("window%1").arg(windows.size());
+            const QString app = QStringLiteral("org.example.") + id;
+            windows.append(world.pushWindow(id, app, QRect(screen == kScreenA ? 100 : 2700, 100, 800, 600)));
+            world.showWindow(id, app);
+            world.openAutotileWindow(windows.last(), screen);
+        }
+        QVERIFY(world.runtime->layoutService()->applyAssignmentUpdates(updates, /*sessionOnly=*/false));
+        QCoreApplication::processEvents();
+        for (int i = 0; i < windows.size(); ++i) {
+            QCOMPARE(world.runtime->windowTracker()->service()->zoneForWindow(windows.at(i)), zones.at(i));
+        }
+    }
+
+    /// Two windows had a zone, and the screen gets another layout while it tiles. The key of
+    /// autotile gives them the zones in their order, so a new window gets none that they need.
+    void aNewWindowWaitsForTheWindowsOfAnotherLayout_data()
+    {
+        QTest::addColumn<int>("secondZone");
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<QString>("how");
+        for (const bool isScrolling : {false, true}) {
+            for (const char* const how : {"key", "choice", "a layout", "mode off"}) {
+                for (const int secondZone : {3, 1}) {
+                    QTest::addRow("%s, %s, %s", isScrolling ? "scrolling" : "autotile", how,
+                                  secondZone == 3 ? "a zone that the new layout does not have" : "both in one zone")
+                        << secondZone << isScrolling << QString::fromLatin1(how);
+                }
+            }
+        }
+    }
+    void aNewWindowWaitsForTheWindowsOfAnotherLayout()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const int, secondZone);
+        QFETCH(const bool, isScrolling);
+        QFETCH(const QString, how);
+        const bool isInTileOrder = !isScrolling && how == QStringLiteral("key");
+        World world(1, 1);
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const now = world.assignTwoZoneSnapping(kScreenA);
+        PhosphorZones::Layout* const older = world.assignTwoZoneSnapping(kScreenA);
+        auto* const third = new PhosphorZones::Zone(older);
+        third->setZoneNumber(3);
+        third->setRelativeGeometry(QRectF(0.25, 0.25, 0.5, 0.5));
+        older->addZone(third);
+        QStringList windows;
+        for (const int number : {1, secondZone, 0}) {
+            const QString id = QStringLiteral("window%1").arg(windows.size());
+            const QString app = QStringLiteral("org.example.") + id;
+            windows.append(world.pushWindow(id, app, QRect(100, 100, 800, 600)));
+            world.showWindow(id, app);
+            world.runtime->windowTracker()->service()->recordFreeGeometry(windows.last(), kScreenA,
+                                                                          QRect(100, 100, 800, 600), true);
+            if (number > 0) {
+                world.openSnapWindow(windows.last(), kScreenA);
+                world.runtime->snapService()->windowSnapped(windows.last(),
+                                                            older->zoneByNumber(number)->id().toString(), kScreenA);
+            }
+        }
+        const auto tileOver = [&](const PhosphorZones::Layout* layout) {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = isScrolling ? Mode::Scrolling : Mode::Autotile;
+            entry.snappingLayout = layout->id().toString();
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            const bool isSaved =
+                world.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+            QCoreApplication::processEvents();
+            return isSaved;
+        };
+        QVERIFY(tileOver(older));
+        for (const QString& window : std::as_const(windows)) {
+            world.openAutotileWindow(window, kScreenA);
+        }
+        QVERIFY(tileOver(now));
+        world.runtime->settings()->setAutoAssignAllLayouts(true);
+        QCoreApplication::processEvents();
+        if (how == QStringLiteral("key") && isScrolling) {
+            world.runtime->windowTracker()->cursorScreenChanged(kScreenA);
+            Q_EMIT world.runtime->shortcutManager()->toggleAutotileRequested();
+        } else if (how == QStringLiteral("key")) {
+            QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+        } else if (how == QStringLiteral("mode off") && isScrolling) {
+            world.runtime->settings()->setScrollingEnabled(false);
+        } else if (how == QStringLiteral("mode off")) {
+            world.runtime->settings()->setAutotileEnabled(false);
+        } else {
+            const QString layoutId = how == QStringLiteral("a layout") ? now->id().toString() : QString();
+            QVERIFY(world.runtime->layoutService()
+                        ->chooseMode(kScreenA, 1, QString(), static_cast<int>(Mode::Snapping), layoutId)
+                        .has_value());
+        }
+        QCoreApplication::processEvents();
+        QVERIFY(world.snap()->isActiveOnScreen(kScreenA));
+        const auto* const service = world.runtime->windowTracker()->service();
+        const QString first = service->zoneForWindow(windows.at(0));
+        const QString second = service->zoneForWindow(windows.at(1));
+        QVERIFY(PhosphorZones::LayoutUtils::layoutHoldsZones(now, {first}));
+        if (!isInTileOrder) {
+            // These ways go by the number of the zone only, so zone 2 is free.
+            QCOMPARE(first, now->zoneByNumber(1)->id().toString());
+            QVERIFY2(second != third->id().toString(), "The window keeps its zone of the older layout.");
+            QCOMPARE(second, secondZone == 1 ? first : QString());
+            QCOMPARE(service->zoneForWindow(windows.at(2)), now->zoneByNumber(2)->id().toString());
+            return;
+        }
+        QVERIFY(PhosphorZones::LayoutUtils::layoutHoldsZones(now, {second}));
+        QVERIFY(first != second);
+        QCOMPARE(service->zoneForWindow(windows.at(2)), QString());
+    }
+
+    /// A rule floats the window in autotile, and the user moves it. A change to snapping leaves it there.
+    void aWindowThatARuleFloatsStaysWhereItIs()
+    {
+        World world(1, 1);
+        QVERIFY(world.start());
+        world.assignTwoZoneSnapping(kScreenA);
+        QVERIFY(world.addRule(QString(PhosphorEngineRules::ActionType::Float), {}));
+        world.runtime->settings()->setAutoAssignAllLayouts(true);
+        world.assignAutotile(kScreenA);
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.routed");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, kOlderFree);
+        world.showWindow(QStringLiteral("now"), app);
+        tracker->service()->recordFreeGeometry(window, kScreenA, kOlderFree, true);
+        world.openAutotileWindow(window, kScreenA);
+        QVERIFY(world.isAutotileFloating(kScreenA, window));
+        tracker->setFrameGeometry(window, 900, 200, 700, 500);
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+        QCoreApplication::processEvents();
+        for (const auto& move : std::as_const(moves)) {
+            QVERIFY(!move.first().toString().contains(window));
+        }
+        QVERIFY(tracker->service()->zoneForWindow(window).isEmpty());
+    }
+
+    /// The new window floats past the tile limit, so the order of the tiles does not have it. The tile that lost its
+    /// zone does not get the one of the new window.
+    void aNewWindowPastTheTileLimitHasItsZoneAlone()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        World world(1, 1);
+        QVERIFY(world.start());
+        const auto addThird = [](PhosphorZones::Layout* layout) {
+            auto* const zone = new PhosphorZones::Zone(layout);
+            zone->setZoneNumber(3);
+            zone->setRelativeGeometry(QRectF(0.25, 0.25, 0.5, 0.5));
+            layout->addZone(zone);
+        };
+        PhosphorZones::Layout* const now = world.assignTwoZoneSnapping(kScreenA);
+        addThird(now);
+        PhosphorZones::Layout* const older = world.assignTwoZoneSnapping(kScreenA);
+        addThird(older);
+        auto* const settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::Float);
+        QStringList windows;
+        for (const int number : {1, 3, 0}) {
+            const QString id = QStringLiteral("window%1").arg(windows.size());
+            const QString app = QStringLiteral("org.example.") + id;
+            windows.append(world.pushWindow(id, app, QRect(100, 100, 800, 600)));
+            world.showWindow(id, app);
+            if (number > 0) {
+                world.openSnapWindow(windows.last(), kScreenA);
+                world.runtime->snapService()->windowSnapped(windows.last(),
+                                                            older->zoneByNumber(number)->id().toString(), kScreenA);
+            }
+        }
+        const auto tileOver = [&](const PhosphorZones::Layout* layout) {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = Mode::Autotile;
+            entry.snappingLayout = layout->id().toString();
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            QVERIFY(world.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry));
+            QCoreApplication::processEvents();
+        };
+        tileOver(older);
+        for (const QString& window : std::as_const(windows)) {
+            world.openAutotileWindow(window, kScreenA);
+        }
+        QVERIFY(world.isAutotileFloating(kScreenA, windows.at(2)));
+        tileOver(now);
+        settings->setAutoAssignAllLayouts(true);
+        QCoreApplication::processEvents();
+        QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+        QCoreApplication::processEvents();
+        const auto* const service = world.runtime->windowTracker()->service();
+        QCOMPARE(service->zoneForWindow(windows.at(2)), now->zoneByNumber(2)->id().toString());
+        QCOMPARE(service->zoneForWindow(windows.at(0)), now->zoneByNumber(1)->id().toString());
+        QCOMPARE(service->zoneForWindow(windows.at(1)), now->zoneByNumber(3)->id().toString());
+    }
+
+    /// The window floats past the tile limit, the user moves it, and no zone is free. It stays where it is.
+    void aNewWindowPastTheTileLimitStaysWhereItIs_data()
+    {
+        QTest::addColumn<bool>("isOnTwo");
+        QTest::newRow("on one desktop") << false;
+        QTest::newRow("on two desktops") << true;
+    }
+    void aNewWindowPastTheTileLimitStaysWhereItIs()
+    {
+        QFETCH(const bool, isOnTwo);
+        World world(1, 2);
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.assignTwoZoneSnapping(kScreenA);
+        auto* const settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::Float);
+        auto* const tracker = world.runtime->windowTracker();
+        QStringList windows;
+        const auto push = [&] {
+            const QString id = QStringLiteral("window%1").arg(windows.size());
+            const QString app = QStringLiteral("org.example.") + id;
+            windows.append(world.pushWindow(id, app, kOlderFree));
+            if (isOnTwo) {
+                world.showOnDesktops(id, app, {1, 2});
+            } else {
+                world.showWindow(id, app);
+            }
+            tracker->service()->recordFreeGeometry(windows.last(), kScreenA, kOlderFree, true);
+        };
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            for (const QString& window : std::as_const(windows)) {
+                world.openAutotileWindow(window, kScreenA);
+            }
+        };
+        for (const int number : {1, 2}) {
+            push();
+            world.openSnapWindow(windows.last(), kScreenA);
+            world.runtime->snapService()->windowSnapped(windows.last(), layout->zoneByNumber(number)->id().toString(),
+                                                        kScreenA);
+        }
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.snappingLayout = layout->id().toString();
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        QVERIFY(world.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry));
+        // The two tiles are on each desktop before the new window comes, so it is the one past the limit on both.
+        show(1);
+        if (isOnTwo) {
+            show(2);
+            show(1);
+        }
+        push();
+        world.openAutotileWindow(windows.at(2), kScreenA);
+        QVERIFY(world.isAutotileFloating(kScreenA, windows.at(2)));
+        if (isOnTwo) {
+            show(2);
+            QVERIFY(world.isAutotileFloating(kScreenA, windows.at(2)));
+            show(1);
+            QVERIFY(world.isAutotileFloating(kScreenA, windows.at(2)));
+        }
+        settings->setAutoAssignAllLayouts(true);
+        QCoreApplication::processEvents();
+        tracker->setFrameGeometry(windows.at(2), 900, 200, 700, 500);
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+        QCoreApplication::processEvents();
+        QVERIFY(!moves.isEmpty());
+        for (const auto& move : std::as_const(moves)) {
+            QVERIFY(!move.first().toString().contains(windows.at(2)));
+        }
+        QVERIFY(tracker->service()->zoneForWindow(windows.at(2)).isEmpty());
+    }
+
+    /// The window has a place on a monitor that is away, and the monitor that is left goes from tiling to snapping. The
+    /// window gets no zone there, and it goes back to its own zone with that monitor. A window that is new gets one.
+    void aWindowThatWaitsForItsMonitorIsNotNew_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("restarts");
+        QTest::addColumn<bool>("isTileThere");
+        for (const bool isScrolling : {false, true}) {
+            for (const bool restarts : {false, true}) {
+                for (const bool isTileThere : {false, true}) {
+                    QTest::addRow("%s, %s, %s", isScrolling ? "scrolling" : "autotile",
+                                  restarts ? "after a restart" : "live", isTileThere ? "a tile there" : "a zone there")
+                        << isScrolling << restarts << isTileThere;
+                }
+            }
+        }
+    }
+    void aWindowThatWaitsForItsMonitorIsNotNew()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isScrolling);
+        QFETCH(const bool, restarts);
+        QFETCH(const bool, isTileThere);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString away = QStringLiteral("away");
+        const QString fresh = QStringLiteral("fresh");
+        QString window;
+        if (isTileThere) {
+            // The other tiling mode, because the release skips a window that its own engine parked.
+            session.world->assignTiling(kScreenA, !isScrolling);
+            window = session.describe(away, kScreenA);
+            session.world->openAutotileWindow(window, kScreenA);
+        } else {
+            window = session.announce(away, kScreenA);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        const auto choose = [&](Mode mode, const QString& id) {
+            const auto chosen =
+                session.world->runtime->layoutService()->chooseMode(kScreenB, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        QVERIFY(
+            choose(isScrolling ? Mode::Scrolling : Mode::Autotile, isScrolling ? QString() : QStringLiteral("bsp")));
+        session.removeScreenA({window});
+        session.world->openAutotileWindow(window, kScreenB);
+        const QString newWindow = session.describe(fresh, kScreenB);
+        session.world->openAutotileWindow(newWindow, kScreenB);
+        QCOMPARE(session.waiting(window).size(), 1);
+        if (restarts) {
+            // The start gives both monitors their snapping layout.
+            QVERIFY(session.start(true));
+            session.world->runtime->settings()->setAutoAssignAllLayouts(true);
+            session.describeAll({away, fresh}, kScreenB);
+            session.announce(away, kScreenB);
+            session.announce(fresh, kScreenB);
+        } else {
+            session.world->runtime->settings()->setAutoAssignAllLayouts(true);
+            QVERIFY(choose(Mode::Snapping, session.layouts.at(1)));
+        }
+        const auto* const service = session.tracker()->service();
+        QCOMPARE(service->zonesForWindow(window), QStringList());
+        QCOMPARE(service->zonesForWindow(newWindow), QStringList{session.zone(1, 0)});
+        QCOMPARE(session.waiting(window).size(), 1);
+        if (isTileThere) {
+            return;
+        }
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(service->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        QCOMPARE(service->screenForWindow(window), kScreenA);
+    }
+
+    /// The window has a zone on a monitor that is away, and it becomes a column on the monitor that is left. When that
+    /// monitor goes back to snapping, the window goes to its free position and does not stay in the strip.
+    void aColumnThatWaitsForItsMonitorLeavesTheStrip()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("away"), kScreenA);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        session.removeScreenA({window});
+        QCOMPARE(session.waiting(window).size(), 1);
+        const QRect free(2800, 200, 700, 500);
+        session.tracker()->service()->recordFreeGeometry(window, kScreenB, free, true);
+        session.world->runtime->settings()->setAutoAssignAllLayouts(true);
+        const auto choose = [&](Mode mode, const QString& id) {
+            const auto chosen =
+                session.world->runtime->layoutService()->chooseMode(kScreenB, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        QVERIFY(choose(Mode::Scrolling, QString()));
+        session.world->openAutotileWindow(window, kScreenB);
+        QVERIFY(isIn(session.world->runtime->scrollEngine(), kScreenB, window, /*isFloating=*/false));
+        QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        QVERIFY(choose(Mode::Snapping, session.layouts.at(1)));
+        const bool isMoved = std::ranges::any_of(moves, [&](const QList<QVariant>& move) {
+            return move.first().toString().contains(window);
+        });
+        QVERIFY(isMoved);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList());
+    }
+
+    /// A restart gives a window that is new to snapping a free zone too. The window with no zone comes first in the
+    /// sweep.
+    void aWindowNewToSnappingGetsAFreeZoneAfterARestart_data()
+    {
+        QTest::addColumn<QString>("engine");
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<int>("zoneNumber"); // 0 is no zone.
+        for (const QLatin1StringView engine : {PhosphorEngine::WindowPlacement::autotileEngineId(),
+                                               PhosphorEngine::WindowPlacement::scrollingEngineId()}) {
+            for (const auto& [what, zoneNumber] : QList<std::pair<const char*, int>>{{"new", 1},
+                                                                                     {"option off", 0},
+                                                                                     {"user float", 0},
+                                                                                     {"a zone before", 2},
+                                                                                     {"zone 1 is kept", 2},
+                                                                                     {"no free zone", 0}}) {
+                QTest::addRow("%s, %s", engine.data(), what)
+                    << QString(engine) << QString::fromLatin1(what) << zoneNumber;
+            }
+        }
+    }
+    void aWindowNewToSnappingGetsAFreeZoneAfterARestart()
+    {
+        using PhosphorEngine::WindowPlacement;
+        QFETCH(const QString, engine);
+        QFETCH(const QString, what);
+        QFETCH(const int, zoneNumber);
+        World world(1, 1);
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.assignTwoZoneSnapping(kScreenA);
+        const auto zone = [&](int number) {
+            return layout->zoneByNumber(number)->id().toString();
+        };
+        auto* const tracker = world.runtime->windowTracker();
+        world.runtime->settings()->setAutoAssignAllLayouts(what != QStringLiteral("option off"));
+        QCoreApplication::processEvents();
+        QStringList windows;
+        const auto add = [&](const QString& id, bool isFloat, const QString& snapZone) {
+            const QString app = QStringLiteral("org.example.") + id;
+            const QString window = world.pushWindow(id, app, QRect(100, 100, 800, 600));
+            world.showWindow(id, app);
+            WindowPlacement record;
+            record.windowId = window;
+            record.appId = app;
+            record.screenId = kScreenA;
+            record.virtualDesktop = 1;
+            record.freeGeometryByScreen.insert(kScreenA, QRect(300, 300, 700, 500));
+            PhosphorEngine::EngineSlot tile;
+            tile.state = WindowPlacement::stateTiled();
+            record.engines.insert(engine, tile);
+            if (!snapZone.isEmpty()) {
+                PhosphorEngine::EngineSlot slot;
+                slot.state = isFloat ? WindowPlacement::stateFloating() : WindowPlacement::stateSnapped();
+                slot.zoneIds = QStringList{snapZone};
+                record.engines.insert(QString(WindowPlacement::snapEngineId()), slot);
+            }
+            windows.append(window);
+            return tracker->service()->placementStore().record(record);
+        };
+        const bool wasThere = what == QStringLiteral("user float") || what == QStringLiteral("a zone before");
+        QVERIFY(add(QStringLiteral("now"), what == QStringLiteral("user float"), wasThere ? zone(2) : QString()));
+        const int otherCount = what == QStringLiteral("zone 1 is kept") ? 1
+            : what == QStringLiteral("no free zone")                    ? 2
+                                                                        : 0;
+        for (int i = 1; i <= otherCount; ++i) {
+            QVERIFY(add(QStringLiteral("other%1").arg(i), false, zone(i)));
+        }
+        for (const QString& window : std::as_const(windows)) {
+            int x = 0;
+            int y = 0;
+            int w = 0;
+            int h = 0;
+            bool shouldSnap = false;
+            world.runtime->snapService()->resolveWindowRestore(
+                window, kScreenA, false, static_cast<int>(PhosphorEngine::RestoreReason::DaemonRestartSweep), x, y, w,
+                h, shouldSnap);
+            QCoreApplication::processEvents();
+        }
+        const auto* const service = tracker->service();
+        QCOMPARE(service->zoneForWindow(windows.first()), zoneNumber > 0 ? zone(zoneNumber) : QString());
+        QCOMPARE(tracker->isWindowFloating(windows.first()), zoneNumber == 0);
+        for (int i = 1; i <= otherCount; ++i) {
+            QCOMPARE(service->zoneForWindow(windows.at(i)), zone(i));
+        }
     }
 };
 
