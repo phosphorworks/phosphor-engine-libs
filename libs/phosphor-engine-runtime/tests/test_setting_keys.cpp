@@ -10,6 +10,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsService.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorProtocol/ServiceConstants.h>
 
 #include <QDir>
 #include <QSignalSpy>
@@ -181,6 +182,31 @@ private Q_SLOTS:
                  QStringLiteral("animationDuration animationEasingCurve animationMinDistance animationSequenceMode "
                                 "animationStaggerInterval autotilePerAlgorithmSettings decorationProfileTree "
                                 "overlayShaderTree shaderProfileTree"));
+    }
+
+    /// Each gap has its own getter and setter, and a value of the wrong type changes nothing.
+    void gaps()
+    {
+        Settings settings;
+        SettingsService service(&settings);
+        namespace Key = PhosphorProtocol::Service::SettingProperty;
+        constexpr std::array keys{Key::InnerGap,       Key::OuterGap,     Key::OuterGapTop,
+                                  Key::OuterGapBottom, Key::OuterGapLeft, Key::OuterGapRight};
+        QStringList names;
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            names.append(QString(keys[i]));
+            QCOMPARE(service.getSettingSchema(names.last()),
+                     service.getSettingSchema(QStringLiteral("adjacentThreshold"))
+                         .replace(QStringLiteral("adjacentThreshold"), names.last()));
+            QVERIFY2(service.setSetting(names.last(), 11 + static_cast<int>(i)), qPrintable(names.last()));
+        }
+        const QList<int> values{settings.innerGap(),       settings.outerGap(),     settings.outerGapTop(),
+                                settings.outerGapBottom(), settings.outerGapLeft(), settings.outerGapRight()};
+        QCOMPARE(values, (QList<int>{11, 12, 13, 14, 15, 16}));
+        for (qsizetype i = 0; i < names.size(); ++i) {
+            QVERIFY2(!service.setSetting(names[i], QStringLiteral("wide")), qPrintable(names[i]));
+            QCOMPARE(service.getSettings({names[i]}).value(names[i]), QVariant(values[i]));
+        }
     }
 
     /// Direct SettingsService validation and single-key signals for all 12 Editor.* keys.

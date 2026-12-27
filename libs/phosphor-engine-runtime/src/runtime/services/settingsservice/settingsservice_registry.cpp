@@ -244,11 +244,11 @@ void SettingsService::initializeRegistry()
     };                                                                                                                 \
     m_schemas[QStringLiteral(name)] = QStringLiteral("bool");
 
-#define REGISTER_INT_SETTING(name, getter, setter)                                                                     \
-    m_getters[QStringLiteral(name)] = [this]() {                                                                       \
+#define REGISTER_INT_SETTING_KEYED(keyExpr, getter, setter)                                                            \
+    m_getters[keyExpr] = [this]() {                                                                                    \
         return m_settings->getter();                                                                                   \
     };                                                                                                                 \
-    m_setters[QStringLiteral(name)] = [this](const QVariant& v) {                                                      \
+    m_setters[keyExpr] = [this](const QVariant& v) {                                                                   \
         bool ok = false;                                                                                               \
         const int parsed = v.toInt(&ok);                                                                               \
         if (!ok) {                                                                                                     \
@@ -257,7 +257,9 @@ void SettingsService::initializeRegistry()
         m_settings->setter(parsed);                                                                                    \
         return true;                                                                                                   \
     };                                                                                                                 \
-    m_schemas[QStringLiteral(name)] = QStringLiteral("int");
+    m_schemas[keyExpr] = QStringLiteral("int");
+
+#define REGISTER_INT_SETTING(name, getter, setter) REGISTER_INT_SETTING_KEYED(QStringLiteral(name), getter, setter)
 
 // Numeric keys accept out-of-range values and report success while the store
 // validator CLAMPS: deliberate — a clamp lands on the nearest legal value
@@ -272,10 +274,10 @@ void SettingsService::initializeRegistry()
 // would report success, which is indistinguishable from the caller deliberately
 // writing 0.
 //
-// REGISTER_DOUBLE_SETTING_KEYED is the body. @p keyExpr is any QString
+// The _KEYED forms are the bodies. @p keyExpr is any QString
 // expression, so a key whose name is a constant shared with its remote
 // readers (PhosphorProtocol::Service::SettingProperty) registers through that
-// constant. REGISTER_DOUBLE_SETTING is the string-literal form of it.
+// constant. The forms without _KEYED take a string literal.
 #define REGISTER_DOUBLE_SETTING_KEYED(keyExpr, getter, setter)                                                         \
     m_getters[keyExpr] = [this]() {                                                                                    \
         return m_settings->getter();                                                                                   \
@@ -786,29 +788,19 @@ void SettingsService::initializeRegistry()
     // (IZoneGeometrySettings), so they register through m_settings like
     // adjacentThreshold and a non-Settings backend keeps the keys. The
     // setters clamp through the config schema, as setSetting documents.
-    const auto registerGap = [this](QLatin1String key, int (ISettings::*getter)() const,
-                                    void (ISettings::*setter)(int)) {
-        m_getters[QString(key)] = [this, getter]() {
-            return QVariant((m_settings->*getter)());
-        };
-        m_setters[QString(key)] = [this, setter](const QVariant& v) {
-            bool ok = false;
-            const int parsed = v.toInt(&ok);
-            if (!ok) {
-                return false;
-            }
-            (m_settings->*setter)(parsed);
-            return true;
-        };
-        m_schemas[QString(key)] = QStringLiteral("int");
-    };
+    //
+    // They register by name and not through a member pointer. These functions
+    // come from a base class of ISettings that is not its first one. For a
+    // call through a member pointer to such a function, the vptr check of GCC
+    // looks at the address of the base and expects an ISettings there, so a
+    // sanitizer build reports an error in correct code.
     namespace Key = PhosphorProtocol::Service::SettingProperty;
-    registerGap(Key::InnerGap, &ISettings::innerGap, &ISettings::setInnerGap);
-    registerGap(Key::OuterGap, &ISettings::outerGap, &ISettings::setOuterGap);
-    registerGap(Key::OuterGapTop, &ISettings::outerGapTop, &ISettings::setOuterGapTop);
-    registerGap(Key::OuterGapBottom, &ISettings::outerGapBottom, &ISettings::setOuterGapBottom);
-    registerGap(Key::OuterGapLeft, &ISettings::outerGapLeft, &ISettings::setOuterGapLeft);
-    registerGap(Key::OuterGapRight, &ISettings::outerGapRight, &ISettings::setOuterGapRight);
+    REGISTER_INT_SETTING_KEYED(QString(Key::InnerGap), innerGap, setInnerGap)
+    REGISTER_INT_SETTING_KEYED(QString(Key::OuterGap), outerGap, setOuterGap)
+    REGISTER_INT_SETTING_KEYED(QString(Key::OuterGapTop), outerGapTop, setOuterGapTop)
+    REGISTER_INT_SETTING_KEYED(QString(Key::OuterGapBottom), outerGapBottom, setOuterGapBottom)
+    REGISTER_INT_SETTING_KEYED(QString(Key::OuterGapLeft), outerGapLeft, setOuterGapLeft)
+    REGISTER_INT_SETTING_KEYED(QString(Key::OuterGapRight), outerGapRight, setOuterGapRight)
     m_getters[QString(Key::UsePerSideOuterGap)] = [this]() {
         return QVariant(m_settings->usePerSideOuterGap());
     };
@@ -1143,6 +1135,7 @@ void SettingsService::initializeRegistry()
 #undef REGISTER_VALIDATED_STRING_SETTING
 #undef REGISTER_BOOL_SETTING
 #undef REGISTER_INT_SETTING
+#undef REGISTER_INT_SETTING_KEYED
 #undef REGISTER_DOUBLE_SETTING
 #undef REGISTER_DOUBLE_SETTING_KEYED
 #undef REGISTER_COLOR_SETTING
