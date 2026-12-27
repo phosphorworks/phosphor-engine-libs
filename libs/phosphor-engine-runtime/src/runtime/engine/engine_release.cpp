@@ -119,8 +119,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             const QString windowScreen = wts->screenForWindow(windowId);
             if (!windowScreen.isEmpty() && !releasedScreenIds.contains(windowScreen)) {
                 // Window is on a different screen — do NOT touch its state.
-                // It may be on another autotile screen (flag still valid) or
-                // a snap screen (flag already cleared by assignWindowToZones).
+                // It may be on another autotile screen (flag still valid, and
+                // floatsLeft has it) or a snap screen. A split gives a window
+                // that snapping has its new screen before this.
+                clearFloatMarker(*releasingEngine, floatsLeft, windowId);
                 qCDebug(lcDaemon) << "windowsReleased: skipping" << windowId << "on screen" << windowScreen
                                   << "(not in released set)";
                 continue;
