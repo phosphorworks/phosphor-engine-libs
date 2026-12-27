@@ -90,10 +90,17 @@ if(PHOSPHOR_ENGINE_LIBS_TOP_LEVEL)
     kde_clang_format(${PHOSPHOR_ENGINE_LIBS_CLANG_FORMAT_FILES})
 endif()
 
+# A client that talks to the placement host over IPC needs only the placement
+# IPC client types and the rule, zone and engine primitives. This option skips
+# the host runtime, settings control module, shader pack validator and bundled
+# data files. Client packages then avoid file conflicts with host packages.
+option(PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY
+    "Build only the placement IPC client and rule/zone/engine primitives" OFF)
+
 # The libraries' tests build only in this repository's own build, or in a
 # library configured on its own. An app or the workspace superbuild that adds
 # the tree never builds them: each repository runs only its own tests.
-if(BUILD_TESTING AND PHOSPHOR_ENGINE_LIBS_TOP_LEVEL)
+if(BUILD_TESTING AND PHOSPHOR_ENGINE_LIBS_TOP_LEVEL AND NOT PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
     set(PHOSPHOR_ENGINE_LIBS_TESTS ON)
 else()
     set(PHOSPHOR_ENGINE_LIBS_TESTS OFF)
@@ -111,33 +118,40 @@ if(NOT DEFINED QT_MIN_VERSION)
     set(QT_MIN_VERSION "6.11.0")
 endif()
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
-    Concurrent
-    Core
-    DBus
-    Gui
-    Qml
-    Quick
-    QuickControls2
-    ShaderTools
-    Svg
-    WaylandClient
-    Widgets
-)
+if(PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
+        Core
+        Gui
+    )
+else()
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
+        Concurrent
+        Core
+        DBus
+        Gui
+        Qml
+        Quick
+        QuickControls2
+        ShaderTools
+        Svg
+        WaylandClient
+        Widgets
+    )
 
-qt_policy(SET QTP0001 NEW)
-qt_policy(SET QTP0004 NEW)
+    qt_policy(SET QTP0001 NEW)
+    qt_policy(SET QTP0004 NEW)
 
-# The private Qt modules the libraries use (QRhi for the zone overlays, the
-# Wayland QPA plugin through phosphor-libs). Looked up here, once, so each
-# IMPORTED target is visible to every library and consumer.
-# Some distros (Fedora) create these targets inside the public module's
-# Config file instead of shipping standalone ones, hence the TARGET checks.
-foreach(_phosphor_private GuiPrivate ShaderToolsPrivate WaylandClientPrivate)
-    if(NOT TARGET Qt6::${_phosphor_private})
-        find_package(Qt6${_phosphor_private} CONFIG REQUIRED)
-    endif()
-endforeach()
+    # The private Qt modules the libraries use (QRhi for the zone overlays, the
+    # Wayland QPA plugin through phosphor-libs). Looked up here, once, so each
+    # IMPORTED target is visible to every library and consumer.
+    # Some distros (Fedora) create these targets inside the public module's
+    # Config file instead of shipping standalone ones, hence the TARGET checks.
+    foreach(_phosphor_private GuiPrivate ShaderToolsPrivate WaylandClientPrivate)
+        if(NOT TARGET Qt6::${_phosphor_private})
+            find_package(Qt6${_phosphor_private} CONFIG REQUIRED)
+        endif()
+    endforeach()
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # phosphor-libs
@@ -188,24 +202,31 @@ if(PHOSPHOR_ENGINE_LIBS_TESTS)
     endif()
 endif()
 
-add_subdirectory(libs/phosphor-engine-rules)     # the rule action vocabulary of the engines and their host (depends on phosphor-rules only)
-add_subdirectory(libs/phosphor-zones)            # zone primitives + LayoutManager (depends on phosphor-config IBackend, phosphor-screens ScreenIdentity)
-add_subdirectory(libs/phosphor-context-resolver) # frozen-snapshot per-screen mode + disable/lock cascade façade (depends on phosphor-zones for AssignmentEntry::Mode)
-add_subdirectory(libs/phosphor-tiles)            # auto-tiling algorithm primitives (TilingAlgorithm, AlgorithmRegistry, SplitTree)
-# phosphor-workspaces links PhosphorEngine, and the engines link both, so
-# these stay in this order.
-add_subdirectory(libs/phosphor-engine)           # unified placement engine contracts + window registry (SHARED lib)
-add_subdirectory(libs/phosphor-workspaces)       # virtual desktop / workspace management
-add_subdirectory(libs/phosphor-tile-engine)      # autotile placement engine (IAutotileSettings + engine code)
-add_subdirectory(libs/phosphor-snap-engine)      # zone-based snap placement engine
-add_subdirectory(libs/phosphor-scroll-engine)    # niri-style scrolling placement engine (strip model + engine)
-add_subdirectory(libs/phosphor-placement)        # window placement state tracking
-add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones
-add_subdirectory(libs/phosphor-engine-runtime)   # the placement engine runtime a host embeds - depends on the engines, zones, screens, config, animation, layer/overlay/surfaces and zone rendering
-add_subdirectory(libs/phosphor-placement-ipc)    # the placement engine on a phosphor-ipc socket (depends on phosphor-engine-runtime and phosphor-ipc)
-add_subdirectory(libs/phosphor-placement-settings) # the code of the placement settings control module (depends on the engine runtime and zone rendering)
+if(PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
+    add_subdirectory(libs/phosphor-engine-rules)     # rule action vocabulary used by phosphor-zones
+    add_subdirectory(libs/phosphor-zones)            # zone primitives + scrolling templates
+    add_subdirectory(libs/phosphor-engine)           # unified placement engine contracts
+    add_subdirectory(libs/phosphor-placement-ipc)    # client-only placement IPC types and names
+else()
+    add_subdirectory(libs/phosphor-engine-rules)     # the rule action vocabulary of the engines and their host (depends on phosphor-rules only)
+    add_subdirectory(libs/phosphor-zones)            # zone primitives + LayoutManager (depends on phosphor-config IBackend, phosphor-screens ScreenIdentity)
+    add_subdirectory(libs/phosphor-context-resolver) # frozen-snapshot per-screen mode + disable/lock cascade façade (depends on phosphor-zones for AssignmentEntry::Mode)
+    add_subdirectory(libs/phosphor-tiles)            # auto-tiling algorithm primitives (TilingAlgorithm, AlgorithmRegistry, SplitTree)
+    # phosphor-workspaces links PhosphorEngine, and the engines link both, so
+    # these stay in this order.
+    add_subdirectory(libs/phosphor-engine)           # unified placement engine contracts + window registry (SHARED lib)
+    add_subdirectory(libs/phosphor-workspaces)       # virtual desktop / workspace management
+    add_subdirectory(libs/phosphor-tile-engine)      # autotile placement engine (IAutotileSettings + engine code)
+    add_subdirectory(libs/phosphor-snap-engine)      # zone-based snap placement engine
+    add_subdirectory(libs/phosphor-scroll-engine)    # niri-style scrolling placement engine (strip model + engine)
+    add_subdirectory(libs/phosphor-placement)        # window placement state tracking
+    add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones
+    add_subdirectory(libs/phosphor-engine-runtime)   # the placement engine runtime a host embeds - depends on the engines, zones, screens, config, animation, layer/overlay/surfaces and zone rendering
+    add_subdirectory(libs/phosphor-placement-ipc)    # the placement engine on a phosphor-ipc socket (depends on phosphor-engine-runtime and phosphor-ipc)
+    add_subdirectory(libs/phosphor-placement-settings) # the code of the placement settings control module (depends on the engine runtime and zone rendering)
 
-add_subdirectory(tools/phosphor-pack-validate)   # the shader pack checker - depends on zone rendering, surface, animation, pointer and shaders
+    add_subdirectory(tools/phosphor-pack-validate)   # the shader pack checker - depends on zone rendering, surface, animation, pointer and shaders
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Data
@@ -219,24 +240,26 @@ add_subdirectory(tools/phosphor-pack-validate)   # the shader pack checker - dep
 
 set(PHOSPHOR_ENGINE_LIBS_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data" CACHE INTERNAL "")
 
-include("${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorSuite.cmake")
-if(NOT DEFINED KDE_INSTALL_DATADIR)
-    include(GNUInstallDirs)
-    set(KDE_INSTALL_DATADIR ${CMAKE_INSTALL_DATAROOTDIR})
-endif()
+if(NOT PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
+    include("${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorSuite.cmake")
+    if(NOT DEFINED KDE_INSTALL_DATADIR)
+        include(GNUInstallDirs)
+        set(KDE_INSTALL_DATADIR ${CMAKE_INSTALL_DATAROOTDIR})
+    endif()
 
-install(DIRECTORY data/layouts/
-    DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/layouts
-    FILES_MATCHING PATTERN "*.json"
-)
-install(DIRECTORY data/scrolling-templates/
-    DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/scrolling-templates
-    FILES_MATCHING PATTERN "*.json"
-)
-install(DIRECTORY data/algorithms/
-    DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/algorithms
-    FILES_MATCHING PATTERN "*.luau"
-)
+    install(DIRECTORY data/layouts/
+        DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/layouts
+        FILES_MATCHING PATTERN "*.json"
+    )
+    install(DIRECTORY data/scrolling-templates/
+        DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/scrolling-templates
+        FILES_MATCHING PATTERN "*.json"
+    )
+    install(DIRECTORY data/algorithms/
+        DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/algorithms
+        FILES_MATCHING PATTERN "*.luau"
+    )
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Firewalls
@@ -253,34 +276,44 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorEngineFirewalls.cmake")
 
 # The engine libraries, which must not reach Qt6::Qml or Qt6::Quick anywhere
 # in their link closure. Add a new engine library here.
-set(PHOSPHOR_ENGINE_TARGETS
-    PhosphorZones
-    PhosphorSnapEngine
-    PhosphorTileEngine
-    PhosphorScrollEngine
-    PhosphorEngine
-    PhosphorWorkspaces
-    PhosphorWorkspacesPlasma
-    PhosphorPlacement
-    PhosphorPlacementIpc
-    PhosphorPlacementIpcBridge
-)
-phosphor_engine_qml_firewall(${PHOSPHOR_ENGINE_TARGETS})
+if(PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
+    set(PHOSPHOR_ENGINE_TARGETS
+        PhosphorEngineRules
+        PhosphorZones
+        PhosphorEngine
+        PhosphorPlacementIpc
+    )
+    phosphor_engine_qml_firewall(${PHOSPHOR_ENGINE_TARGETS})
+else()
+    set(PHOSPHOR_ENGINE_TARGETS
+        PhosphorZones
+        PhosphorSnapEngine
+        PhosphorTileEngine
+        PhosphorScrollEngine
+        PhosphorEngine
+        PhosphorWorkspaces
+        PhosphorWorkspacesPlasma
+        PhosphorPlacement
+        PhosphorPlacementIpc
+        PhosphorPlacementIpcBridge
+    )
+    phosphor_engine_qml_firewall(${PHOSPHOR_ENGINE_TARGETS})
 
-# The libraries that a settings module plugin may build on: the settings
-# models of the engine runtime and the zone rendering of their previews. They
-# must not reach a target or an include directory of the app that adds this
-# tree. Add the target of each settings module plugin of this tree here.
-set(PHOSPHOR_PLACEMENT_MODULE_TARGETS
-    PhosphorEngineRuntime
-    PhosphorZoneRendering
-    PhosphorPlacementSettings
-    PhosphorPlacementSettingsModule
-)
-if(TARGET PhosphorZoneRenderingQmlShared)
-    list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)
+    # The libraries that a settings module plugin may build on: the settings
+    # models of the engine runtime and the zone rendering of their previews. They
+    # must not reach a target or an include directory of the app that adds this
+    # tree. Add the target of each settings module plugin of this tree here.
+    set(PHOSPHOR_PLACEMENT_MODULE_TARGETS
+        PhosphorEngineRuntime
+        PhosphorZoneRendering
+        PhosphorPlacementSettings
+        PhosphorPlacementSettingsModule
+    )
+    if(TARGET PhosphorZoneRenderingQmlShared)
+        list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)
+    endif()
+    phosphor_placement_module_firewall(${PHOSPHOR_PLACEMENT_MODULE_TARGETS})
 endif()
-phosphor_placement_module_firewall(${PHOSPHOR_PLACEMENT_MODULE_TARGETS})
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     add_subdirectory(tests/firewalls)
@@ -293,7 +326,7 @@ endif()
 if(PHOSPHOR_ENGINE_LIBS_TOP_LEVEL)
     # One precompiled header shared by every test target, phosphor-libs' as
     # well. An app that adds this tree makes the same call itself.
-    if(BUILD_TESTING AND ENABLE_PCH)
+    if(PHOSPHOR_ENGINE_LIBS_TESTS AND ENABLE_PCH)
         include(PhosphorTestPch)
         phosphor_share_test_pch()
     endif()
