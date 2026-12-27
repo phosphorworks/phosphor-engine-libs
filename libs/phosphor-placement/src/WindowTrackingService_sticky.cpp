@@ -49,7 +49,10 @@ void WindowTrackingService::unsnapForFloat(const QString& windowId)
 
     // SnapState::unsnapForFloat saves pre-float state (windowId-keyed) and unassigns.
     auto unassignResult = snapState->unsnapForFloat(windowId);
-    forgetZonesOf(windowId, snapState, floatedDesktop);
+    // The float of a minimize ends with it, so the record keeps the zone. A restart gives it back.
+    if (!isSuspensionFloat(windowId)) {
+        forgetZonesOf(windowId, snapState, floatedDesktop);
+    }
 
     qCInfo(lcPlacement) << "Saved pre-float zones for" << windowId << "->" << zoneIds << "screen:" << screenId;
 
