@@ -6416,6 +6416,85 @@ private Q_SLOTS:
         QCOMPARE(targetsOf(moves, window), isPastLimit ? QList<QRect>{} : QList{kOlderFree});
     }
 
+    /// The compositor ends the float of a minimize a moment after the restore. When the user chose snapping in that
+    /// time, the window is free there already. It gets no zone from that, neither by a rule nor by the setting for one.
+    void aLateEndOfAMinimizeGivesNoZone_data()
+    {
+        QTest::addColumn<bool>("isByRule");
+        QTest::addColumn<bool>("isNew");
+        QTest::addColumn<bool>("hasZone");
+        QTest::addColumn<bool>("isUserFloat");
+        QTest::newRow("the setting, it was free") << false << false << false << false;
+        QTest::newRow("the setting, it is new to snapping") << false << true << false << false;
+        QTest::newRow("the setting, it has a zone") << false << false << true << false;
+        QTest::newRow("the setting, the user floats it") << false << false << false << true;
+        QTest::newRow("a rule, it was free") << true << false << false << false;
+    }
+    void aLateEndOfAMinimizeGivesNoZone()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isByRule);
+        QFETCH(const bool, isNew);
+        QFETCH(const bool, hasZone);
+        QFETCH(const bool, isUserFloat);
+        World world(1, 1);
+        QVERIFY(world.start());
+        PhosphorZones::Layout* const zones = world.assignTwoZoneSnapping(kScreenA);
+        const auto choose = [&](Mode mode, const QString& id) {
+            const auto chosen =
+                world.runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        const QString id = QStringLiteral("now");
+        const QString app = QStringLiteral("org.example.routed");
+        auto* const tracker = world.runtime->windowTracker();
+        if (isNew) {
+            QVERIFY(choose(Mode::Autotile, QStringLiteral("bsp")));
+        }
+        const QString window = world.pushWindow(id, app, kOlderFree);
+        world.showWindow(id, app);
+        if (!isNew) {
+            world.openSnapWindow(window, kScreenA);
+            QCOMPARE(tracker->service()->zonesForWindow(window), QStringList());
+            if (hasZone) {
+                world.snap()->commitSnap(window, zones->zones().constFirst()->id().toString(), kScreenA);
+            }
+            if (isUserFloat) {
+                tracker->setWindowFloating(window, true);
+            }
+            QVERIFY(choose(Mode::Autotile, QStringLiteral("bsp")));
+        }
+        world.openAutotileWindow(window, kScreenA);
+        if (isUserFloat) {
+            // The user tiles it here. In snapping it stays a float of the user.
+            tracker->setWindowFloating(window, false);
+        }
+        QVERIFY(isIn(world.autotile(), kScreenA, window, /*isFloating=*/false));
+        if (isByRule) {
+            QVERIFY(world.addRule(QString(PhosphorEngineRules::ActionType::SnapToZone),
+                                  {{QString(PhosphorEngineRules::ActionParam::Zones), QJsonArray{2}}}));
+        } else {
+            world.runtime->settings()->setSnapUnfloatFallbackToZone(true);
+        }
+        world.showWindow(id, app, /*isMinimized=*/true);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QVERIFY(isIn(world.autotile(), kScreenA, window, /*isFloating=*/true));
+        QVERIFY(tracker->isSuspendedPlace(window, world.autotile()->engineId(), {kScreenA, 1, QString()}));
+        world.showWindow(id, app);
+
+        QVERIFY(choose(Mode::Snapping, zones->id().toString()));
+        const QStringList expected =
+            hasZone ? QStringList{zones->zones().constFirst()->id().toString()} : QStringList();
+        QCOMPARE(tracker->service()->zonesForWindow(window), expected);
+        tracker->setWindowFloatingForScreen(window, kScreenA, false);
+        QCoreApplication::processEvents();
+        QCOMPARE(tracker->service()->zonesForWindow(window), expected);
+        QCOMPARE(world.snap()->isUserFloat(window), isUserFloat);
+        // A later float of the window in autotile is not that of this minimize.
+        QVERIFY(!tracker->isSuspendedPlace(window, world.autotile()->engineId(), {kScreenA, 1, QString()}));
+    }
+
     /// A rule floats the window in autotile, and the user moves it. A change to snapping leaves it there.
     void aWindowThatARuleFloatsStaysWhereItIs_data()
     {
