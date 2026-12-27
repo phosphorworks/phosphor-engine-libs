@@ -5862,6 +5862,15 @@ private Q_SLOTS:
                                   {Model::Show, 0, 1}};
         QTest::newRow("a zone does not outlive its desktop that tiles")
             << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Mode, 0, 2}, {Model::Show, 0, 2}, {Model::Remove, 0, 0}};
+        for (const int mode : {1, 2}) {
+            const char* const name = mode == 1 ? "tiling" : "scrolling";
+            QTest::addRow("after a restart, a zone does not leave a desktop that snaps again, %s", name)
+                << QList<Model::Step>{{Model::Snap, 1, 0},
+                                      {Model::Mode, 0, mode},
+                                      {Model::Restart},
+                                      {Model::Move, 1, 1},
+                                      {Model::Mode, 0, 0}};
+        }
     }
     void chosenSteps_keepTheChoicesOfTheUser()
     {
