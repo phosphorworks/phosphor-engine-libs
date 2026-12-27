@@ -315,8 +315,9 @@ void SnapService::resolveWindowRestore(const QString& busId, const QString& scre
     // RouteToScreen rules never applied (#1315). After a real daemon restart a
     // window that was placed keeps the engine slot in its record, so it is not
     // routed again. This is the gate the tiling channel uses
-    // (isFirstTilingPlacement), but endOpenRouting() does not count here. Read
-    // before the claim below, which writes the record.
+    // (isFirstTilingPlacement), but neither endOpenRouting() nor the hold of a
+    // tiling engine counts here. Read before the claim below, which writes the
+    // record.
     const bool neverPlacedBySnap = !m_adaptor->hasSnapOpenPlacement(windowId);
     const bool firstPlacement = isOpen || (reason == PhosphorEngine::RestoreReason::PendingSweep && neverPlacedBySnap)
         || (reason == PhosphorEngine::RestoreReason::DaemonRestartSweep && neverPlacedBySnap
