@@ -872,8 +872,8 @@ private:
     {
         int zone = -1;
         bool floats = false;
-        /// The engine can lose a place that goes along in, or to, an activity out of view. The place is not compared
-        /// until the user chooses a new one. Remove this mark with that fault.
+        /// The place comes from the fault that hasKnownFault names. It is not compared until the user chooses a new
+        /// one. Remove this mark with that fault.
         bool isKnownFault = false;
         bool isDragged = false; ///< With a float: the user dragged the window out of its zone.
     };
@@ -899,7 +899,8 @@ private:
         QSet<Context> openedAt{};
         /// The tiling modes where the window floated on the last desktop that it left. A tile that it left is gone.
         QSet<QString> floatedIn{};
-        /// A place had the known fault. What the window has where the model knows no place is not compared.
+        /// The window opened where tiling runs, with the zone of a closed one. That zone can show in each activity.
+        /// What the window has where the model knows no place is not compared. Remove this mark with that fault.
         bool hasKnownFault = false;
     };
 
@@ -1264,13 +1265,6 @@ private:
                            QStringList{QString(), QStringLiteral("autotile:bsp"), QStringLiteral("scrolling:")}.at(
                                step.value % 3));
             assignModes();
-            // The end of tiling can give a window the zone that it has in another activity.
-            for (Window& each : m_windows) {
-                each.hasKnownFault |= snaps(m_shown) && !each.places.contains(inView())
-                    && std::ranges::any_of(each.places.keys(), [this](const Context& context) {
-                                          return context.desktop == m_shown && context.mode.isEmpty();
-                                      });
-            }
             announce();
             did(QStringLiteral("mode '%1'").arg(m_modes.value(m_shown)));
             break;
@@ -1297,8 +1291,6 @@ private:
                     return !each.desktops.contains(other) || isInActivity(each);
                 })) {
                 for (Window& each : m_windows) {
-                    // After a restart, a zone can outlive its desktop that tiles, also when the window left it.
-                    each.hasKnownFault |= m_tiledAtStart.contains(other);
                     QList<int> desktops = each.desktops;
                     if (desktops.removeOne(other)) {
                         relocate(each, desktops.isEmpty() ? QList{m_shown} : desktops, each.activity);
@@ -1356,7 +1348,6 @@ private:
             } else {
                 announce();
                 window.places.insert(here, found(window));
-                // The zone of the closed window can show in another activity when this desktop snaps again.
                 window.hasKnownFault = true;
             }
             did(QStringLiteral("reopen"));
@@ -6056,6 +6047,9 @@ private Q_SLOTS:
             << QList<Model::Step>{{Model::Snap, 0, 0},  {Model::Enter, 0, 1},   {Model::Snap, 0, 1},
                                   {Model::Enter, 0, 0}, {Model::Restart, 0, 0}, {Model::Move, 0, 1},
                                   {Model::Enter, 0, 1}, {Model::Show, 0, 1}};
+        QTest::newRow("a float of an activity out of view goes to another desktop") << QList<Model::Step>{
+            {Model::Snap, 0, 0},  {Model::Enter, 0, 1}, {Model::Snap, 0, 1},  {Model::Float, 0, 0},
+            {Model::Enter, 0, 0}, {Model::Move, 0, 1},  {Model::Enter, 0, 1}, {Model::Show, 0, 1}};
         QTest::newRow("after a restart, a float of an activity out of view goes to another desktop")
             << QList<Model::Step>{{Model::Snap, 0, 0},  {Model::Enter, 0, 1}, {Model::Snap, 0, 1},
                                   {Model::Float, 0, 0}, {Model::Enter, 0, 0}, {Model::Restart, 0, 0},
@@ -6064,6 +6058,12 @@ private Q_SLOTS:
             << QList<Model::Step>{{Model::Enter, 0, 1},
                                   {Model::Snap, 0, 1},
                                   {Model::AddActivity, 0, 0},
+                                  {Model::MoveActivity, 0, 3}};
+        QTest::newRow("after a restart, the activity out of view gives its zone to the new activity")
+            << QList<Model::Step>{{Model::Snap, 0, 0},
+                                  {Model::Enter, 0, 1},
+                                  {Model::AddActivity, 0, 0},
+                                  {Model::Restart, 0, 0},
                                   {Model::MoveActivity, 0, 3}};
         QTest::newRow("only the desktop with a zone gives it to the other activity")
             << QList<Model::Step>{{Model::Span, 0, 1},
@@ -6083,6 +6083,8 @@ private Q_SLOTS:
                                                                                      {Model::Float, 0, 48},
                                                                                      {Model::Enter, 1, 7},
                                                                                      {Model::RemoveActivity, 1, 52}};
+        QTest::newRow("a zone stays in its activity when tiling ends in another one")
+            << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Mode, 0, 1}, {Model::Enter, 0, 1}, {Model::Mode, 0, 0}};
         QTest::newRow("a zone does not outlive its desktop that tiles")
             << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Mode, 0, 2}, {Model::Show, 0, 2}, {Model::Remove, 0, 0}};
         for (const int mode : {1, 2}) {
