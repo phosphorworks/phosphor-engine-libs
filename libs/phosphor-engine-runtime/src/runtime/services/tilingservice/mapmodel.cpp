@@ -264,32 +264,70 @@ QList<QPair<QString, QStringList>> TilingService::recordTileBatch(const Phosphor
     return untiledPerScreen;
 }
 
+QString TilingService::lastTiledScreen(const QString& windowId) const
+{
+    for (const auto* const tiled : {&m_lastTiledWindowsPerScreen, &m_knownTiledWindowsPerScreen}) {
+        for (auto it = tiled->cbegin(); it != tiled->cend(); ++it) {
+            if (it.value().contains(windowId)) {
+                return it.key();
+            }
+        }
+    }
+    return {};
+}
+
 void TilingService::forgetTiledWindow(const QString& windowId)
+{
+    dropFromTiledSets(windowId, QString());
+}
+
+void TilingService::forgetTileOffScreen(const QString& windowId, const QString& keptScreenId)
+{
+    if (windowId.isEmpty() || keptScreenId.isEmpty()) {
+        return;
+    }
+    dropFromTiledSets(windowId, keptScreenId);
+    // A batch that waits, or one that the replay gives again, would put the window back on the screen that it left.
+    const QString canonical = m_windowTracker ? m_windowTracker->shadowWindowId(windowId) : windowId;
+    const auto isOldTile = [&](const PhosphorProtocol::TileRequestEntry& entry) {
+        return (entry.windowId == windowId || entry.windowId == canonical)
+            && !PhosphorScreens::ScreenIdentity::screensMatch(entry.screenId, keptScreenId);
+    };
+    for (PhosphorProtocol::TileRequestList& batch : m_tileBatchesHeldForAnnounce) {
+        batch.removeIf(isOldTile);
+    }
+    m_tileBatchesHeldForAnnounce.removeIf([](const PhosphorProtocol::TileRequestList& batch) {
+        return batch.isEmpty();
+    });
+    for (auto it = m_lastTileBatchPerScreen.begin(); it != m_lastTileBatchPerScreen.end();) {
+        it.value().removeIf(isOldTile);
+        if (it.value().isEmpty()) {
+            it = m_lastTileBatchPerScreen.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void TilingService::dropFromTiledSets(const QString& windowId, const QString& keptScreenId)
 {
     if (windowId.isEmpty()) {
         return;
     }
     const QString canonical = m_windowTracker ? m_windowTracker->shadowWindowId(windowId) : windowId;
-    for (auto it = m_lastTiledWindowsPerScreen.begin(); it != m_lastTiledWindowsPerScreen.end();) {
-        it.value().remove(windowId);
-        if (canonical != windowId) {
+    for (auto* const tiled : {&m_lastTiledWindowsPerScreen, &m_knownTiledWindowsPerScreen}) {
+        for (auto it = tiled->begin(); it != tiled->end();) {
+            if (!keptScreenId.isEmpty() && PhosphorScreens::ScreenIdentity::screensMatch(it.key(), keptScreenId)) {
+                ++it;
+                continue;
+            }
+            it.value().remove(windowId);
             it.value().remove(canonical);
-        }
-        if (it.value().isEmpty()) {
-            it = m_lastTiledWindowsPerScreen.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    for (auto it = m_knownTiledWindowsPerScreen.begin(); it != m_knownTiledWindowsPerScreen.end();) {
-        it.value().remove(windowId);
-        if (canonical != windowId) {
-            it.value().remove(canonical);
-        }
-        if (it.value().isEmpty()) {
-            it = m_knownTiledWindowsPerScreen.erase(it);
-        } else {
-            ++it;
+            if (it.value().isEmpty()) {
+                it = tiled->erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 }

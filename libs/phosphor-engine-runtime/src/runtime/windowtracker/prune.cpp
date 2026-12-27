@@ -192,6 +192,9 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
     m_awaitedRects.removeIf([&aliveInstances](const auto& entry) {
         return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.key()));
     });
+    m_droppedFrames.removeIf([&aliveInstances](const QString& windowId) {
+        return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+    });
     m_outputFrames.removeIf([&aliveInstances](const auto& entry) {
         return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.key()));
     });

@@ -115,6 +115,16 @@ public:
         }
     }
 
+    /// A second output of the same model gives the first one a new identifier, before it is there.
+    void setIdentifier(const QString& name, const QString& identifier)
+    {
+        for (PhysicalScreen& screen : m_screens) {
+            if (screen.name == name) {
+                screen.identifier = identifier;
+            }
+        }
+    }
+
 private:
     QVector<PhysicalScreen> m_screens;
 };
@@ -443,6 +453,66 @@ class TestOverflowMove : public QObject
 private:
     QTemporaryDir m_dataDir;
     std::unique_ptr<QTemporaryDir> m_xdgDir;
+
+    // A column that is partly in view can have the center of its frame on the next output. One that is out of view is
+    // below all outputs.
+    static constexpr QRect kFrameOnB{3000, 100, 800, 600};
+    static constexpr QRect kFrameBelow{100, 1441, 800, 600};
+
+    static bool isIn(const PhosphorEngine::PlacementEngineBase* engine, const QString& screenId, const QString& window,
+                     bool isFloating)
+    {
+        const PhosphorEngine::IPlacementState* const state = engine->stateForContext(screenId, 1, QString());
+        return state && state->containsWindow(window) && state->isFloating(window) == isFloating;
+    }
+
+    /// A window in the strip of an output. Qt has one screen here, and it is none of the outputs.
+    struct Column
+    {
+        World world{2, 2};
+        QString app = QStringLiteral("org.example.app");
+        QString instance = QStringLiteral("now");
+        QString window;
+
+        bool open(const QString& screenId, const QRect& frame, bool nextScrolls = true)
+        {
+            if (!world.start()) {
+                return false;
+            }
+            const bool isOnA = screenId == kScreenA;
+            world.assignScrolling(screenId);
+            world.assignTiling(isOnA ? kScreenB : kScreenA, nextScrolls);
+            tracker()->setMinimizeFloatPolicy(true, 0, 0);
+            window = world.pushWindow(instance, app, QRect(isOnA ? 100 : 2700, 100, 800, 600));
+            world.showWindow(instance, app);
+            world.openAutotileWindow(window, screenId);
+            setFrame(frame);
+            return isIn(engine(), screenId, window, false);
+        }
+        PhosphorEngineRuntime::WindowTracker* tracker() const
+        {
+            return world.runtime->windowTracker();
+        }
+        const PhosphorEngine::PlacementEngineBase* engine() const
+        {
+            return world.runtime->scrollEngine();
+        }
+        void setFrame(const QRect& frame) const
+        {
+            tracker()->setFrameGeometry(window, frame.x(), frame.y(), frame.width(), frame.height());
+            QCoreApplication::processEvents();
+        }
+        void setMinimized(bool isMinimized) const
+        {
+            world.showWindow(instance, app, isMinimized);
+            QCoreApplication::processEvents();
+        }
+        void setFloating(bool isFloating) const
+        {
+            tracker()->setWindowFloating(window, isFloating);
+            QCoreApplication::processEvents();
+        }
+    };
 
 private Q_SLOTS:
     void initTestCase()
@@ -2408,6 +2478,385 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QVERIFY(tracker->isWindowFloating(window));
         QVERIFY(!isUsed());
+    }
+
+    void minimizedColumnPastTheEdge_givesItsPlaceAway_data()
+    {
+        QTest::addColumn<QString>("screenId");
+        QTest::addColumn<QRect>("frame");
+        QTest::addColumn<bool>("isHidden");
+        QTest::addColumn<bool>("nextScrolls");
+        for (const bool isHidden : {false, true}) {
+            for (const bool nextScrolls : {true, false}) {
+                const char* const desktop = isHidden ? "a desktop out of view" : "the desktop in view";
+                const char* const next = nextScrolls ? "scrolls" : "tiles";
+                QTest::addRow("on the next output that %s, %s", next, desktop)
+                    << QString(kScreenA) << kFrameOnB << isHidden << nextScrolls;
+                QTest::addRow("below all outputs, the other one %s, %s", next, desktop)
+                    << QString(kScreenB) << kFrameBelow << isHidden << nextScrolls;
+            }
+        }
+    }
+
+    void minimizedColumnPastTheEdge_givesItsPlaceAway()
+    {
+        QFETCH(QString, screenId);
+        QFETCH(QRect, frame);
+        QFETCH(bool, isHidden);
+        QFETCH(bool, nextScrolls);
+        Column column;
+        QVERIFY(column.open(screenId, frame, nextScrolls));
+        if (isHidden) {
+            column.tracker()->screenDesktopChanged(screenId, 2);
+            QCoreApplication::processEvents();
+        }
+        column.setMinimized(true);
+        if (isHidden) {
+            QVERIFY(isIn(column.engine(), screenId, column.window, false));
+            column.tracker()->screenDesktopChanged(screenId, 1);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(isIn(column.engine(), screenId, column.window, true));
+        column.setMinimized(false);
+        QVERIFY(isIn(column.engine(), screenId, column.window, false));
+    }
+
+    // The border of a window can change when it leaves its column. That is no move.
+    void minimizedColumnPastTheEdge_keepsItsOutputWithANewBorder()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        column.setMinimized(true);
+        const QRect grown = kFrameOnB.adjusted(-2, -2, 2, 2);
+        column.tracker()->restateFrameGeometry(column.window, grown.x(), grown.y(), grown.width(), grown.height());
+        column.setMinimized(false);
+        QVERIFY(isIn(column.engine(), kScreenA, column.window, false));
+    }
+
+    void minimizedColumnPastTheEdge_staysWhenItsOutputBeginsToTile()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        column.setMinimized(true);
+        column.world.assignAutotile(kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(column.tracker()->liveScreenForWindow(column.window), kScreenA);
+        column.setMinimized(false);
+        // The new mode has no place for the window. The host announces it on the output that it has there.
+        column.world.openAutotileWindow(column.window, kScreenA);
+        const auto* const tiling = column.world.runtime->autotileEngine();
+        QVERIFY(isIn(tiling, kScreenA, column.window, false));
+        QVERIFY(!isIn(tiling, kScreenB, column.window, false));
+    }
+
+    void columnPastTheEdge_floatsOnItsOwnOutput_data()
+    {
+        QTest::addColumn<bool>("isMinimized");
+        QTest::newRow("shown") << false;
+        QTest::newRow("minimized") << true;
+    }
+
+    void columnPastTheEdge_floatsOnItsOwnOutput()
+    {
+        QFETCH(bool, isMinimized);
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        column.setMinimized(isMinimized);
+        column.setFloating(true);
+        QCOMPARE(column.tracker()->liveScreenForWindow(column.window), kScreenA);
+        QVERIFY(isIn(column.engine(), kScreenA, column.window, true));
+        column.setMinimized(false);
+        column.setFloating(false);
+        QVERIFY(isIn(column.engine(), kScreenA, column.window, false));
+    }
+
+    // The output gets a new id while the window is minimized and its output tiles.
+    void minimizedColumn_followsTheNewIdOfItsOutput()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, QRect(100, 100, 800, 600), /*nextScrolls=*/false));
+        column.setMinimized(true);
+        column.world.assignAutotile(kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(column.tracker()->screenOfStripPlace(column.window), kScreenA);
+        column.tracker()->renameSuspendedPlaces(kScreenA, kScreenB);
+        QCOMPARE(column.tracker()->screenOfStripPlace(column.window), kScreenB);
+    }
+
+    // The other output stops tiling. The column has its frame there, but its place is on its own output.
+    void columnPastTheEdge_staysWhenTheNextOutputStopsTiling()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        auto* const tiling = column.world.runtime->tilingService();
+        const QString restored = QStringLiteral("restoredWindowIds");
+        QCOMPARE(tiling->applyDesktopSwitch({kScreenB}).value(restored).toStringList(), QStringList());
+    }
+
+    // The output of the column itself stops to scroll. The strip is gone, and the frame is still on the other output.
+    void columnPastTheEdge_getsItsFreePlaceWhenItsOutputSnaps()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        column.world.assignTwoZoneSnapping(kScreenA);
+        QCoreApplication::processEvents();
+        auto* const tiling = column.world.runtime->tilingService();
+        const QString restored = QStringLiteral("restoredWindowIds");
+        QCOMPARE(tiling->applyDesktopSwitch({kScreenB}).value(restored).toStringList(), QStringList());
+        QCOMPARE(tiling->applyDesktopSwitch({kScreenA}).value(restored).toStringList(), QStringList{column.window});
+    }
+
+    // The user snaps the only column of an output on the next output. The first output then stops to scroll.
+    void columnSnappedOnTheNextOutput_staysWhenItsOldOutputSnaps_data()
+    {
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<bool>("isFloating");
+        QTest::addColumn<bool>("isHidden");
+        for (const bool isHidden : {false, true}) {
+            const char* const change = isHidden ? "shows another desktop" : "snaps";
+            QTest::addRow("in its zone, the old output %s", change) << false << false << isHidden;
+            QTest::addRow("minimized in its zone, the old output %s", change) << true << false << isHidden;
+            QTest::addRow("out of its zone again, the old output %s", change) << false << true << isHidden;
+        }
+    }
+    void columnSnappedOnTheNextOutput_staysWhenItsOldOutputSnaps()
+    {
+        QFETCH(bool, isMinimized);
+        QFETCH(bool, isFloating);
+        QFETCH(bool, isHidden);
+        Column column;
+        QVERIFY(column.open(kScreenA, QRect(100, 100, 800, 600), /*nextScrolls=*/false));
+        const auto* const layout = column.world.assignTwoZoneSnapping(kScreenB);
+        column.world.snap()->commitSnap(column.window, layout->zones().first()->id().toString(), kScreenB);
+        QCoreApplication::processEvents();
+        column.setFrame(kFrameOnB);
+        QVERIFY(!isIn(column.engine(), kScreenA, column.window, false));
+        column.setMinimized(isMinimized);
+        if (isFloating) {
+            column.world.snap()->uncommitSnap(column.window);
+            QCoreApplication::processEvents();
+        }
+        if (isHidden) {
+            column.tracker()->screenDesktopChanged(kScreenA, 2);
+        } else {
+            column.world.assignTwoZoneSnapping(kScreenA);
+        }
+        QCoreApplication::processEvents();
+        QSignalSpy moved(column.tracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        const QVariantMap result = column.world.runtime->tilingService()->applyDesktopSwitch({kScreenA});
+        for (const QString& list : {QStringLiteral("restoredWindowIds"), QStringLiteral("demotedWindowIds")}) {
+            QVERIFY2(result.contains(list), qPrintable(list));
+            QCOMPARE(result.value(list).toStringList(), QStringList());
+        }
+        QCOMPARE(moved.count(), 0);
+    }
+
+    // The old output has a tile of the window that waits, and one that a client can ask for again.
+    void columnSnappedOnTheNextOutput_leavesNoTileBehind()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, QRect(100, 100, 800, 600), /*nextScrolls=*/false));
+        const auto* const layout = column.world.assignTwoZoneSnapping(kScreenB);
+        auto* const tiling = column.world.runtime->tilingService();
+        const QString tile =
+            QStringLiteral(R"([{"windowId":"%1","x":100,"y":100,"width":800,"height":600,"screenId":"%2"}])")
+                .arg(column.window, kScreenA);
+        tiling->relayTileRequestsJson(tile);
+        QVERIFY(tiling->currentTilesJson(kScreenA).contains(column.window));
+        tiling->notifyEngineScreensChanged(false);
+        tiling->relayTileRequestsJson(tile);
+        QCOMPARE(tiling->pendingHeldTileBatchCount(), 1);
+
+        QSignalSpy tiles(tiling, &PhosphorEngineRuntime::TilingService::windowsTileRequested);
+        column.world.snap()->commitSnap(column.window, layout->zones().first()->id().toString(), kScreenB);
+        QVERIFY(!tiling->currentTilesJson(kScreenA).contains(column.window));
+        QCoreApplication::processEvents();
+        for (const auto& batch : std::as_const(tiles)) {
+            for (const auto& entry : batch.first().value<PhosphorProtocol::TileRequestList>()) {
+                QVERIFY(entry.windowId != column.window);
+            }
+        }
+        QVERIFY(!tiling->currentTilesJson(kScreenA).contains(column.window));
+        column.setFrame(kFrameOnB);
+        column.tracker()->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        const QVariantMap result = tiling->applyDesktopSwitch({kScreenA});
+        QCOMPARE(result.value(QStringLiteral("demotedWindowIds")).toStringList(), QStringList());
+    }
+
+    // Snapping takes the window on the other output without a zone. The window keeps its frame there.
+    void columnFreeOnTheNextOutput_staysWhenItsOldOutputSnaps()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        column.world.assignTwoZoneSnapping(kScreenB);
+        column.world.runtime->scrollEngine()->handoffRelease(column.window);
+        PhosphorEngine::IPlacementEngine::HandoffContext arrival;
+        arrival.windowId = column.window;
+        arrival.toScreenId = kScreenB;
+        column.world.snap()->handoffReceive(arrival);
+        QCoreApplication::processEvents();
+        column.world.assignTwoZoneSnapping(kScreenA);
+        QCoreApplication::processEvents();
+        const QVariantMap result = column.world.runtime->tilingService()->applyDesktopSwitch({kScreenA});
+        QCOMPARE(result.value(QStringLiteral("restoredWindowIds")).toStringList(), QStringList());
+    }
+
+    // A second monitor of the same model comes while the minimize waits. The output has a new id then.
+    void minimizeThatWaits_followsTheNewIdOfItsOutput()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, QRect(100, 100, 800, 600), /*nextScrolls=*/false));
+        column.tracker()->setMinimizeFloatPolicy(true, 2000, 0);
+        column.setMinimized(true);
+        QVERIFY(isIn(column.engine(), kScreenA, column.window, false));
+        const QString newId = kScreenA + QStringLiteral("/DP-1");
+        column.world.screenSource->setIdentifier(QStringLiteral("DP-1"), newId);
+        column.world.screenSource->addScreen(PhysicalScreen{
+            .name = QStringLiteral("DP-3"),
+            .identifier = kScreenA + QStringLiteral("/DP-3"),
+            .geometry = QRect(4480, 0, 2560, 1440),
+            .qscreen = nullptr,
+        });
+        QCoreApplication::processEvents();
+        QVERIFY(isIn(column.engine(), newId, column.window, false));
+        QTRY_VERIFY(isIn(column.engine(), newId, column.window, true));
+        column.setMinimized(false);
+        QVERIFY(isIn(column.engine(), newId, column.window, false));
+    }
+
+    // The output of a minimized column goes away. It comes back with another id, and it tiles now. The
+    // frame of the column is still on the next output.
+    void minimizedColumn_followsTheReturnedOutputThatTiles()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        const QString returnedId = kScreenA + QStringLiteral("/DP-3");
+        column.world.assignAutotile(returnedId);
+        column.setMinimized(true);
+        PhysicalScreen returned = column.world.screenSource->primaryScreen();
+        column.world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = column.window;
+        row.outputUuid = QStringLiteral("uuid-b");
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = false;
+        row.hasS0 = true;
+        row.s0Uuid = QStringLiteral("uuid-a");
+        row.s0ScreenId = kScreenA;
+        QCOMPARE(column.tracker()->reportOutputSettle({row}).constFirst().verdict,
+                 PhosphorProtocol::OutputSettleVerdict::EvacueeFloat);
+
+        returned.identifier = returnedId;
+        column.world.screenSource->addScreen(returned);
+        column.tracker()->seedScreenDesktop(returnedId, 1);
+        QCoreApplication::processEvents();
+        row.outputUuid = QStringLiteral("uuid-a");
+        row.screenId = returnedId;
+        row.sourceScreenId = kScreenB;
+        row.sourceConnected = true;
+        column.tracker()->reportOutputSettle({row});
+        QCoreApplication::processEvents();
+        QCOMPARE(column.tracker()->liveScreenForWindow(column.window), returnedId);
+    }
+
+    void columnDroppedOnTheNextOutput_floatsThere_data()
+    {
+        QTest::addColumn<int>("border");
+        QTest::newRow("the same frame") << 0;
+        QTest::newRow("a new border") << 2;
+    }
+
+    // The mark of the drag is gone before the float, and the strip still holds the window.
+    void columnDroppedOnTheNextOutput_floatsThere()
+    {
+        QFETCH(int, border);
+        Column column;
+        QVERIFY(column.open(kScreenA, QRect(100, 100, 800, 600), /*nextScrolls=*/false));
+        column.tracker()->setInteractiveDragWindow(column.window);
+        column.setFrame(kFrameOnB);
+        column.tracker()->setInteractiveDragWindow(QString());
+        // A new title or a new border reports the frame once more, before the drop counts.
+        const QRect again = kFrameOnB.adjusted(-border, -border, border, border);
+        column.tracker()->restateFrameGeometry(column.window, again.x(), again.y(), again.width(), again.height());
+        QCOMPARE(column.tracker()->liveScreenForWindow(column.window), kScreenB);
+        column.setFloating(true);
+        QVERIFY(isIn(column.world.runtime->autotileEngine(), kScreenB, column.window, true));
+    }
+
+    // The host moves a minimized column to the output that tiles. The window has its place there when it shows again.
+    void minimizedColumn_keepsTheTileOfAnotherOutput()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, kFrameOnB, /*nextScrolls=*/false));
+        column.setMinimized(true);
+        column.tracker()->setWindowFloatingForScreen(column.window, kScreenB, true);
+        QCoreApplication::processEvents();
+        QCOMPARE(column.tracker()->liveScreenForWindow(column.window), kScreenB);
+        column.setMinimized(false);
+        QVERIFY(isIn(column.world.runtime->autotileEngine(), kScreenB, column.window, false));
+        QVERIFY(!column.engine()->heldKeyForWindow(column.window));
+    }
+
+    // A command gives a minimized window a zone on the other output. It has this zone when it shows again.
+    void minimizedColumn_keepsTheZoneOfAnotherOutput()
+    {
+        Column column;
+        QVERIFY(column.open(kScreenA, QRect(100, 100, 800, 600)));
+        const auto* const layout = column.world.assignTwoZoneSnapping(kScreenB);
+        column.setMinimized(true);
+        column.world.snap()->commitSnap(column.window, layout->zones().first()->id().toString(), kScreenB);
+        QCoreApplication::processEvents();
+        column.setFrame(QRect(2560, 0, 960, 1080));
+        QCOMPARE(column.tracker()->liveScreenForWindow(column.window), kScreenB);
+        column.setMinimized(false);
+        const auto held = column.world.snap()->heldKeyForWindow(column.window);
+        QVERIFY(held);
+        QCOMPARE(held->screenId, kScreenB);
+        QVERIFY(!column.engine()->heldKeyForWindow(column.window));
+    }
+
+    // A caller names a split monitor. The column belongs to the part of its strip, also with its frame on the other
+    // part.
+    void columnPastTheEdge_belongsToItsPartOfASplitMonitor()
+    {
+        World world(1, 1);
+        QVERIFY(world.start());
+        const QString left = QStringLiteral("%1/vs:0").arg(kScreenA);
+        const QString right = QStringLiteral("%1/vs:1").arg(kScreenA);
+        PhosphorScreens::VirtualScreenConfig split;
+        split.physicalScreenId = kScreenA;
+        for (const int index : {0, 1}) {
+            split.screens.append(PhosphorScreens::VirtualScreenDef{
+                .id = index == 0 ? left : right,
+                .physicalScreenId = kScreenA,
+                .displayName = QString::number(index),
+                .region = QRectF(index * 0.5, 0.0, 0.5, 1.0),
+                .index = index,
+            });
+        }
+        world.runtime->settings()->setVirtualScreenConfig(kScreenA, split);
+        QCoreApplication::processEvents();
+        QVERIFY(world.runtime->screenManager()->hasVirtualScreens(kScreenA));
+        world.assignScrolling(left);
+        world.assignScrolling(right);
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, left);
+        QVERIFY(isIn(world.runtime->scrollEngine(), left, window, false));
+
+        tracker->setFrameGeometry(window, 1100, 100, 800, 600);
+        QCOMPARE(tracker->resolveBusScreen(kScreenA, window), left);
+        // The user moves it to the other part.
+        tracker->setInteractiveDragWindow(window);
+        tracker->setFrameGeometry(window, 1500, 100, 800, 600);
+        tracker->setInteractiveDragWindow(QString());
+        QCOMPARE(tracker->resolveBusScreen(kScreenA, window), right);
     }
 
     // Snapping keeps the float of a window while its screen tiles. That float says nothing about the tile.

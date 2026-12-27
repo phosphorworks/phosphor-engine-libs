@@ -635,6 +635,7 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     m_frameGeometry.remove(shadowId);
     m_lastManagedFrame.remove(shadowId);
     m_awaitedRects.remove(shadowId);
+    m_droppedFrames.remove(shadowId);
     m_outputFrames.remove(shadowId);
     m_restoredManagedFrames.remove(PhosphorIdentity::WindowId::extractInstanceId(shadowId));
     m_pendingOpenGeometry.remove(shadowId);
@@ -1012,7 +1013,14 @@ void WindowTracker::takeFrameGeometry(const QString& windowId, const QRect& fram
     // goes back from it to the settled one, and can still answer a rect then.
     // A report can come after the window left its zone or tile. It counts too
     // when it answers that rect, because a later change of the gaps moves the zone.
-    if (shadowId != m_interactiveDragWindow && m_service && !isOutputFrame) {
+    // Nor is it the one of a drop, when another change reports it again before the drop counts.
+    if (shadowId == m_interactiveDragWindow) {
+        m_droppedFrames.insert(shadowId);
+    } else if (isNewFrame && (isMoved || (awaited != m_awaitedRects.end() && frame == awaited->last))) {
+        // A new border alone is no move, so the window still stands where the user dropped it.
+        m_droppedFrames.remove(shadowId);
+    }
+    if (shadowId != m_interactiveDragWindow && m_service && !isOutputFrame && !m_droppedFrames.contains(shadowId)) {
         if (isHeld || m_service->isManagedFrame(windowId, frame) || (isNewFrame && isLateAnswer(shadowId, frame))) {
             m_lastManagedFrame[shadowId] = frame;
         }
@@ -1058,6 +1066,9 @@ void WindowTracker::noteAwaitedRect(const QString& windowId, const QRect& rect, 
         || (awaited.last == rect && awaited.unanswered.isEmpty() && m_lastManagedFrame.value(shadowId) == frame);
     awaited.last = rect;
     awaited.fill = fill;
+    if (frame == rect) {
+        m_droppedFrames.remove(shadowId);
+    }
     if (frame == rect && !isRecordedFree(shadowId, frame)) {
         m_lastManagedFrame[shadowId] = frame;
         m_outputFrames.remove(shadowId);

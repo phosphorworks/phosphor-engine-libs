@@ -161,7 +161,7 @@ bool WindowTracker::isWindowManagedForMinimize(const QString& windowId, const QS
 
 void WindowTracker::cancelPendingMinimizeTimer(const QString& shadowId)
 {
-    if (const QPointer<QTimer> timer = m_pendingMinimizeFloats.take(shadowId)) {
+    if (const QPointer<QTimer> timer = m_pendingMinimizeFloats.take(shadowId).timer) {
         timer->stop();
         timer->deleteLater();
     }
@@ -196,10 +196,10 @@ void WindowTracker::clearMinimizeFloatState(const QString& windowId)
 void WindowTracker::cancelPendingMinimizeTimers()
 {
     const auto pendingMin = std::exchange(m_pendingMinimizeFloats, {});
-    for (const QPointer<QTimer>& timer : pendingMin) {
-        if (timer) {
-            timer->stop();
-            timer->deleteLater();
+    for (const PendingMinimizeFloat& pending : pendingMin) {
+        if (pending.timer) {
+            pending.timer->stop();
+            pending.timer->deleteLater();
         }
     }
 }
@@ -219,24 +219,25 @@ void WindowTracker::clearAllMinimizeFloatState()
 
 void WindowTracker::pruneMinimizeFloatState(const QSet<QString>& aliveInstances)
 {
-    const auto pruneTimers = [&aliveInstances](QHash<QString, QPointer<QTimer>>& map) {
-        for (auto it = map.begin(); it != map.end();) {
-            if (!aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(it.key()))) {
-                if (it.value()) {
-                    it.value()->stop();
-                    it.value()->deleteLater();
-                }
-                it = map.erase(it);
-            } else {
-                ++it;
-            }
-        }
-    };
-    pruneTimers(m_pendingMinimizeFloats);
-    pruneTimers(m_pendingUnminimizeUnfloats);
     const auto isGone = [&aliveInstances](const auto& entry) {
         return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.key()));
     };
+    const auto stopGone = [&isGone](const auto& entry, QTimer* timer) {
+        if (!isGone(entry)) {
+            return false;
+        }
+        if (timer) {
+            timer->stop();
+            timer->deleteLater();
+        }
+        return true;
+    };
+    m_pendingMinimizeFloats.removeIf([&stopGone](const auto& entry) {
+        return stopGone(entry, entry.value().timer);
+    });
+    m_pendingUnminimizeUnfloats.removeIf([&stopGone](const auto& entry) {
+        return stopGone(entry, entry.value());
+    });
     m_minimizeSuspensionRecords.removeIf(isGone);
     m_suspendedPlaces.removeIf(isGone);
     m_owedFloatPlaces.removeIf(isGone);
@@ -379,10 +380,19 @@ void WindowTracker::renameSuspendedPlaces(const QString& oldId, const QString& n
             PhosphorEngine::renamePlacementKeyValue(place.key, oldId, newId);
         }
     }
-    for (QString& screenId : m_owedFloatPlaces) {
+    const auto rename = [&](QString& screenId) {
         PhosphorEngine::PlacementStateKey key{screenId, 0, QString()};
         PhosphorEngine::renamePlacementKeyValue(key, oldId, newId);
         screenId = key.screenId;
+    };
+    for (QString& screenId : m_owedFloatPlaces) {
+        rename(screenId);
+    }
+    for (MinimizeSuspensionRecord& record : m_minimizeSuspensionRecords) {
+        rename(record.screenId);
+    }
+    for (PendingMinimizeFloat& pending : m_pendingMinimizeFloats) {
+        rename(pending.screenId);
     }
 }
 
@@ -567,13 +577,14 @@ void WindowTracker::handleMinimizeStateChanged(const QString& windowId, bool min
         auto* timer = new QTimer(this);
         timer->setSingleShot(true);
         timer->setInterval(m_minimizeFloatDebounceMs);
-        m_pendingMinimizeFloats.insert(shadowId, timer);
-        connect(timer, &QTimer::timeout, this, [this, shadowId, screenId, timer]() {
-            if (m_pendingMinimizeFloats.value(shadowId) == timer) {
-                m_pendingMinimizeFloats.remove(shadowId);
-            }
+        m_pendingMinimizeFloats.insert(shadowId, PendingMinimizeFloat{timer, screenId});
+        connect(timer, &QTimer::timeout, this, [this, shadowId, timer]() {
             timer->deleteLater();
-            commitMinimizeFloat(shadowId, screenId);
+            if (m_pendingMinimizeFloats.value(shadowId).timer != timer) {
+                return;
+            }
+            // The output can have a new id since the start.
+            commitMinimizeFloat(shadowId, m_pendingMinimizeFloats.take(shadowId).screenId);
         });
         timer->start();
         return;

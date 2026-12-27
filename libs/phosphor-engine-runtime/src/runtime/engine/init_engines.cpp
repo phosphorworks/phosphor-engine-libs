@@ -757,11 +757,12 @@ void EngineRuntime::initEnginesAndWiring()
     snapEngine->setNavigationStateProvider(m_windowTracker);
 
     // A SNAPPED window's tiling memory elsewhere is stale: the float marker (a
-    // later mode change on the tiling VS would treat the window as its own)
-    // and a hold on any other screen (a background-desktop tile of a
-    // multi-desktop window, which would pull it back across monitors on that
-    // desktop's return). An unsnap says nothing about other engines. Wired
-    // here because engines must not know about each other.
+    // later mode change on the tiling VS would treat the window as its own),
+    // its last tile on another screen, and a hold on any other screen (a
+    // background-desktop tile of a multi-desktop window, which would pull it
+    // back across monitors on that desktop's return). An unsnap says nothing
+    // about other engines. Wired here because engines must not know about
+    // each other.
     connect(snapEngine, &PhosphorSnapEngine::SnapEngine::windowSnapStateChanged, this,
             [this](const QString& windowId, const PhosphorProtocol::WindowStateEntry& entry) {
                 if (entry.changeType != QLatin1String("snapped")) {
@@ -773,6 +774,23 @@ void EngineRuntime::initEnginesAndWiring()
                         engine->releaseWindowOffScreen(windowId, entry.screenId);
                     }
                 }
+                if (m_tilingService) {
+                    m_tilingService->forgetTileOffScreen(windowId, entry.screenId);
+                }
+            });
+    // Snapping can take a window without a zone (SnapEngine::handoffReceive). No engine holds a tile of it then.
+    connect(snapEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
+            [this](const QString& windowId, bool floating, const QString& screenId) {
+                if (floating || !m_tilingService) {
+                    return;
+                }
+                for (const PhosphorEngine::PlacementEngineBase* engine :
+                     {m_autotileEngine.get(), m_scrollEngine.get()}) {
+                    if (engine && engine->isWindowTracked(windowId)) {
+                        return;
+                    }
+                }
+                m_tilingService->forgetTileOffScreen(windowId, screenId);
             });
 
     // ScreenModeRouter was created by createEngines() above; wire it to WTA.

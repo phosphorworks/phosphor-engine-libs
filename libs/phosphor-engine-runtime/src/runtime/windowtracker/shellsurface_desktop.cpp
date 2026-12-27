@@ -17,6 +17,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
@@ -242,7 +243,7 @@ QString WindowTracker::freeWindowScreen(const QString& windowId) const
         return screen;
     }
     const QRect frame(*meta->positionX, *meta->positionY, *meta->width, *meta->height);
-    return Utils::effectiveScreenIdAt(screens, frame.center());
+    return WindowTrackingInternal::screenContaining(screens, frame.center());
 }
 
 PhosphorProtocol::WindowStateEntry WindowTracker::freeWindowRow(const QString& windowId,

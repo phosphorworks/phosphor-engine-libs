@@ -1043,6 +1043,8 @@ private:
     QHash<QString, QString> m_owedFreePlacementFromTiling;
     /// Canonical window IDs tiled on each screen across desktops until untiled, floated, closed or restored.
     QHash<QString, QSet<QString>> m_knownTiledWindowsPerScreen;
+    /// The screen whose tiled-window set has @p windowId (its canonical id), or an empty string.
+    QString lastTiledScreen(const QString& windowId) const;
 
 public:
     /**
@@ -1109,6 +1111,13 @@ public:
 
     /// Drop @p windowId from every screen's tracked tiled-window set when it floats or closes.
     void forgetTiledWindow(const QString& windowId);
+    /// @p windowId belongs to @p keptScreenId now. Drop its tiles on each other screen, also those of a batch that
+    /// waits for the screens announce or that currentTilesJson() gives again.
+    void forgetTileOffScreen(const QString& windowId, const QString& keptScreenId);
+
+private:
+    /// Drop @p windowId from the tiled-window sets, but not from the set of @p keptScreenId. An empty id keeps none.
+    void dropFromTiledSets(const QString& windowId, const QString& keptScreenId);
 };
 
 } // namespace PhosphorEngineRuntime

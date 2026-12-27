@@ -338,6 +338,11 @@ bool WindowTracker::readoptEvacuee(const QString& windowId, const QString& onScr
             PhosphorEngine::renamePlacementKeyValue(place.key, parkedPhysicalId, returnedPhysical);
         }
     }
+    if (const auto record = m_minimizeSuspensionRecords.find(canonical); record != m_minimizeSuspensionRecords.end()) {
+        PhosphorEngine::PlacementStateKey key{record->screenId, 0, QString()};
+        PhosphorEngine::renamePlacementKeyValue(key, parkedPhysicalId, returnedPhysical);
+        record->screenId = key.screenId;
+    }
     bool seated = false;
     for (PhosphorEngine::PlacementEngineBase* engine : engines) {
         if (engine) {
