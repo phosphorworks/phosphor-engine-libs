@@ -440,6 +440,8 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
             if (!m_windowRegistry) {
                 return;
             }
+            // Before an engine restores the window.
+            dropPlacesOfRemovedActivities();
             if (const auto meta = m_windowRegistry->metadata(instanceId)) {
                 onShellRegistryMetadata(instanceId, nullptr, *meta);
                 if (m_minimizeFloatPolicyEnabled && meta->isMinimized.value_or(false)) {

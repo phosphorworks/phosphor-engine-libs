@@ -1115,7 +1115,7 @@ void SnapEngine::setUserFloat(const QString& windowId, bool isUserFloat)
         return;
     }
     if (auto placement = capturePlacement(windowId)) {
-        m_windowTracker->placementStore().record(std::move(*placement));
+        m_windowTracker->recordPlacement(std::move(*placement));
     }
 }
 
