@@ -3,18 +3,24 @@
 
 // The session layer of LayoutRegistry: a layout switch made while the
 // session-only provider is on applies at once, is never written to the rule
-// store, and gives way to a saved assignment.
+// store, and gives way to a saved assignment. Also what a save of a layout
+// keeps in layout-settings.json.
 
 #include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutSettingsStore.h>
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/Zone.h>
+#include <PhosphorZones/ZoneJsonKeys.h>
 
 #include <PhosphorRules/RuleStore.h>
 
 #include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRectF>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -27,12 +33,20 @@
 using PhosphorZones::AssignmentEntry;
 using PhosphorZones::Layout;
 using PhosphorZones::LayoutRegistry;
+using PhosphorZones::LayoutSettingsStore;
 
 namespace {
 
 const QString Screen = QStringLiteral("screen-a");
 const QString Activity = QStringLiteral("activity-a");
 constexpr int Desktop = 1;
+
+bool writeJson(const QString& path, const QJsonObject& root)
+{
+    QFile file(path);
+    const QByteArray bytes = QJsonDocument(root).toJson();
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
 
 } // namespace
 
@@ -650,6 +664,47 @@ private Q_SLOTS:
         QCOMPARE(m_registry->modeForScreen(Screen, Desktop, QString()), AssignmentEntry::Snapping);
         QCOMPARE(m_registry->restoreAutotileAssignments(), 0);
         QCOMPARE(m_registry->modeForScreen(Screen, Desktop, QString()), AssignmentEntry::Autotile);
+    }
+
+    /// The host can keep an entry of an older version there until its migration takes it.
+    void layoutSettings_saveKeepsTheKeysOfTheHost()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        auto* layout = new Layout(QStringLiteral("Alpha"));
+        auto* zone = new PhosphorZones::Zone();
+        zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+        layout->addZone(zone);
+        layout->setHiddenFromSelector(true);
+        const QUuid id = layout->id();
+        const QString hostKey = QStringLiteral("oldKey");
+        const QJsonObject hostValue{{QStringLiteral("a"), 1}};
+        const bool written =
+            writeJson(settingsPath,
+                      QJsonObject{{QStringLiteral("_version"), 1}, {id.toString(), QJsonObject{{hostKey, hostValue}}}});
+
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-zones-test/layouts"));
+        registry.setLayoutDirectory(tempDir.filePath(QStringLiteral("layouts")));
+        registry.loadLayouts();
+        registry.addLayout(layout);
+        QVERIFY(written);
+        LayoutSettingsStore added;
+        QVERIFY(added.loadFromFile(settingsPath));
+        QVERIFY(added.settingsFor(id.toString()).contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector));
+
+        // Each change is saved at once.
+        layout->setZonePadding(12);
+        layout->setHiddenFromSelector(false);
+        QVERIFY(!layout->isDirty());
+        LayoutSettingsStore saved;
+        QVERIFY(saved.loadFromFile(settingsPath));
+        const QJsonObject settings = saved.settingsFor(id.toString());
+        QCOMPARE(settings.value(hostKey).toObject(), hostValue);
+        QCOMPARE(settings.value(PhosphorZones::ZoneJsonKeys::ZonePadding).toInt(), 12);
+        // A setting of the layout that is gone goes away.
+        QVERIFY(!settings.contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector));
     }
 };
 
