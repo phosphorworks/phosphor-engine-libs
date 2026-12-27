@@ -118,9 +118,15 @@ void SnapEngine::commitSnapImpl(const QString& windowId, const QStringList& zone
         // cache) would otherwise keep float chrome on a window just committed
         // to a zone. The routed call still runs for its own bookkeeping; when
         // only the own bit was set, the pre-float capture is cleared to match.
-        const bool ownFloating = isFloating(windowId) || (target && target->isFloating(canonical));
-        const bool routedCleared = m_windowTracker->clearFloatingForSnap(windowId);
-        if (ownFloating && !routedCleared) {
+        // Without a place in view, the primary store can be that of one more
+        // context. The float there is not the one that this commit ends.
+        PhosphorEngine::PlacementStateKey primary;
+        const bool isPrimaryElsewhere =
+            m_states.forWindow(canonical, &primary) && primary != targetKey && primary != viewKey;
+        const bool ownFloating =
+            (!isPrimaryElsewhere && isFloating(windowId)) || (target && target->isFloating(canonical));
+        const bool routedCleared = !isPrimaryElsewhere && m_windowTracker->clearFloatingForSnap(windowId);
+        if (ownFloating && !routedCleared && !isPrimaryElsewhere) {
             stateForWindow(windowId)->clearPreFloatZone(canonical);
         }
         // A bit parked in the global holder before the window had a store
