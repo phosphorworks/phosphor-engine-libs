@@ -10,6 +10,7 @@
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/EnginePlacementTransport.h>
@@ -1176,6 +1177,156 @@ private Q_SLOTS:
         runtime->settings()->setDefaultScrollingTemplate(second.toString());
         QVERIFY(changed.wait());
         QCOMPARE(stateOf(kScreenA).value(QLatin1String("activeScrollingTemplateId")).toString(), second.toString());
+    }
+
+    /// Placement is off and the desktop gets another layout, so no window moves. A later change of any layout keeps the
+    /// zone. The window goes to the zone with the same number when placement comes on, or when the desktop shows then.
+    void zoneWaitsWhilePlacementIsOff_data()
+    {
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<bool>("isOffFirst");
+        // When another desktop shows.
+        QTest::addColumn<QString>("away");
+        for (const char* const what : {"desktop", "monitor", "activity", "snapping"}) {
+            const QString name = QString::fromLatin1(what);
+            QTest::addRow("%s, off before the change", what) << name << true << QString();
+            QTest::addRow("%s, off after the change", what) << name << false << QString();
+            QTest::addRow("%s, on out of view", what) << name << true << QStringLiteral("on");
+            QTest::addRow("%s, off and on out of view", what) << name << true << QStringLiteral("off and on");
+        }
+        for (const char* const what : {"monitor", "snapping"}) {
+            QTest::addRow("%s, another desktop goes away", what)
+                << QString::fromLatin1(what) << true << QStringLiteral("removed");
+        }
+        // The rule goes away, and no setting changes.
+        QTest::addRow("desktop, on through the rules") << QStringLiteral("rules") << true << QString();
+    }
+    void zoneWaitsWhilePlacementIsOff()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const QString, what);
+        QFETCH(const bool, isOffFirst);
+        QFETCH(const QString, away);
+        const QString activity = QStringLiteral("6e1b1a52-0000-4000-8000-000000000001");
+        const int desktop = away == QLatin1String("removed") ? 2 : 1;
+        FakeVirtualDesktopBackend* desktops = nullptr;
+        auto runtime = createHeadlessRuntime(nullptr, 2, &desktops, nullptr, {activity});
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
+        settings->setSnappingEnabled(true);
+        // A screen that snaps would tile when snapping goes off.
+        settings->setAutotileEnabled(false);
+        tracker->seedScreenDesktop(kScreenA, desktop);
+        tracker->seedScreenDesktop(kScreenB, desktop);
+        const PhosphorZones::Layout* const before = installTwoZoneLayout(*runtime, kScreenA);
+        const QString window = QStringLiteral("org.example.app|off1");
+        pushWindow(*runtime, QStringLiteral("off1"), QStringLiteral("org.example.app"), QStringLiteral("Off 1"),
+                   QRect(100, 100, 800, 600), desktop, WindowType::Normal, {{QString(MetaKey::IsMinimized), false}});
+        const QString oldZone = before->zones().at(1)->id().toString();
+        runtime->snapService()->windowSnapped(window, oldZone, kScreenA);
+        QCOMPARE(tracker->getZoneForWindow(window), oldZone);
+        const PhosphorZones::Layout* const beforeOfOther = installTwoZoneLayout(*runtime, kScreenB);
+        const QString other = QStringLiteral("org.example.app|other1");
+        pushWindow(*runtime, QStringLiteral("other1"), QStringLiteral("org.example.app"), QStringLiteral("Other 1"),
+                   QRect(2700, 100, 800, 600), desktop, WindowType::Normal, {{QString(MetaKey::IsMinimized), false}});
+        const QString zoneOfOther = beforeOfOther->zones().at(1)->id().toString();
+        runtime->snapService()->windowSnapped(other, zoneOfOther, kScreenB);
+
+        const auto setOff = [&](bool isOff) {
+            const auto listOf = [isOff](const QString& entry) {
+                return isOff ? QStringList{entry} : QStringList{};
+            };
+            if (what == QLatin1String("rules") && !isOff) {
+                PhosphorRules::RuleStore file(PhosphorEngineRuntime::ConfigDefaults::rulesFilePath());
+                file.load();
+                const QList<PhosphorRules::Rule> rules = file.ruleSet().rules();
+                const auto off = std::ranges::find_if(rules, [](const PhosphorRules::Rule& rule) {
+                    return PhosphorEngineRules::ContextRuleBridge::disableRuleMode(rule).has_value();
+                });
+                return off != rules.cend() && runtime->ruleService()->removeRule(off->id.toString());
+            }
+            if (what == QLatin1String("desktop") || what == QLatin1String("rules")) {
+                settings->setDisabledDesktops(Mode::Snapping, listOf(kScreenA + QStringLiteral("/1")));
+                return true;
+            }
+            if (what == QLatin1String("monitor")) {
+                settings->setDisabledMonitors(Mode::Snapping, listOf(kScreenA));
+                return true;
+            }
+            if (what == QLatin1String("activity")) {
+                settings->setDisabledActivities(Mode::Snapping, listOf(kScreenA + QLatin1Char('/') + activity));
+                return true;
+            }
+            settings->setSnappingEnabled(!isOff);
+            return true;
+        };
+        if (away == QLatin1String("off and on")) {
+            tracker->screenDesktopChanged(kScreenA, 2);
+            QCoreApplication::processEvents();
+        }
+        if (isOffFirst) {
+            QVERIFY(setOff(true));
+        }
+        // The assignment changes, and no window moves yet.
+        const PhosphorZones::Layout* const after = installTwoZoneLayout(*runtime, kScreenA);
+        const QString newZone = after->zones().at(1)->id().toString();
+        if (!isOffFirst) {
+            QVERIFY(setOff(true));
+        }
+        const auto changeTheLayouts = [layouts] {
+            const bool isMade =
+                !layouts->createLayout(QStringLiteral("Unrelated"), QStringLiteral("columns")).isEmpty();
+            QCoreApplication::processEvents();
+            return isMade;
+        };
+        QVERIFY(changeTheLayouts());
+        QCOMPARE(tracker->getZoneForWindow(window), oldZone);
+        layouts->applyAssignmentChangesFor({kScreenA});
+        QCOMPARE(tracker->getZoneForWindow(window), oldZone);
+
+        if (away == QLatin1String("on")) {
+            tracker->screenDesktopChanged(kScreenA, 2);
+            QCoreApplication::processEvents();
+        }
+        // The other monitor is on all the time, unless snapping goes off for all. No layout change moved its window
+        // yet.
+        const bool isOtherOn = what != QLatin1String("snapping");
+        if (isOtherOn) {
+            installTwoZoneLayout(*runtime, kScreenB);
+            QCOMPARE(tracker->getZoneForWindow(other), zoneOfOther);
+        }
+        if (away == QLatin1String("removed")) {
+            const QSignalSpy renumbered(runtime->virtualDesktopManager(),
+                                        &PhosphorWorkspaces::VirtualDesktopManager::desktopsRenumbered);
+            desktops->removeDesktopNow(QStringLiteral("desktop-1"));
+            QTRY_COMPARE(renumbered.count(), 1);
+            QCoreApplication::processEvents();
+        }
+        const QString lastUsed = tracker->service()->lastUsedZoneId();
+        const QSignalSpy moves(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        QVERIFY(setOff(false));
+        QCoreApplication::processEvents();
+        if (away.startsWith(QLatin1String("o"))) {
+            tracker->screenDesktopChanged(kScreenA, 1);
+            QCoreApplication::processEvents();
+        }
+        QCOMPARE(tracker->getZoneForWindow(window), newZone);
+        if (isOtherOn) {
+            QCOMPARE(tracker->getZoneForWindow(other), zoneOfOther);
+        }
+        // The user did not snap the window now.
+        QCOMPARE(tracker->service()->lastUsedZoneId(), lastUsed);
+        QCOMPARE(moves.count(), 1);
+        QCOMPARE(moves.at(0).at(1).toString(), QStringLiteral("restate"));
+        QVERIFY(changeTheLayouts());
+        QCOMPARE(tracker->getZoneForWindow(window), newZone);
     }
 
     void snapAssistCandidatesFromEngine()

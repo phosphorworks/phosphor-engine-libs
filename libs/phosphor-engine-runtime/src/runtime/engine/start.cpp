@@ -706,6 +706,12 @@ void EngineRuntime::connectDesktopActivity()
                 // windows back on their recorded zones instead of leaving them
                 // sitting at their tile rects.
                 flushPendingSnapZoneRestores();
+                // The layout of the desktop can have changed out of view.
+                noteContextsOff();
+                {
+                    const QStringList shown = m_screenManager->virtualScreenIdsFor(screenId);
+                    layOutZonesOfAnotherLayout({shown.cbegin(), shown.cend()});
+                }
                 syncModeFromAssignments();
                 // Re-evaluate the context gates for the new (screen, desktop)
                 // pair: the overlay service keeps no desktop of its own, so
@@ -895,6 +901,9 @@ void EngineRuntime::connectDesktopActivity()
                     // windows released by an activity's snapping assignment need
                     // their zones restored here.
                     flushPendingSnapZoneRestores();
+                    noteContextsOff();
+                    const QStringList shown = m_screenManager->effectiveScreenIds();
+                    layOutZonesOfAnotherLayout({shown.cbegin(), shown.cend()});
                     // Sync mode, layout filter, and controller state from per-activity assignments.
                     syncModeFromAssignments();
                     if (m_overlayService->isVisible()) {
