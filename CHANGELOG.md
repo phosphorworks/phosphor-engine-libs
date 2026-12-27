@@ -461,9 +461,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   Before, it got the zone of the removed activity in another one.
 - `phosphor-snap-engine`, `phosphor-engine-runtime`: a float that the user gives to a minimized window is in the record at
   once, as one of the user. Before, a restart could give the window its zone back.
-- `phosphor-snap-engine`: a window that goes to another desktop or activity while the program is stopped takes the float of
-  the user along. Before, a tiling mode then started it as a tile. From a desktop that tiles, the float of snapping does
-  not go along.
+- `phosphor-snap-engine`: a window that goes to another desktop or activity while the program is stopped takes its zone,
+  or the float of the user, along from the place that it left. Before, only the desktop of the last save counted, and a
+  tiling mode started the window as a tile. From a desktop that tiles, the float of snapping does not go along.
 - `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: what an engine writes to the record of a
   window is saved. Before, the file got it only with the next change of another place.
 - `phosphor-snap-engine`: after a restart, a window is free on a desktop where it has no zone, and no float. It still gets
