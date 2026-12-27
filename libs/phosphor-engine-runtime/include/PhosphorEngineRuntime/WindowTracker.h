@@ -2437,6 +2437,8 @@ private:
      * before panel positions are known.
      */
     void tryEmitPendingRestoresAvailable();
+    /// A layout is available: announce the placement records, when there are some.
+    void announceRestoresForLayout();
 
     bool m_hasPendingRestores = false; // True once the placement store held records at load or a layout change
     bool m_pendingRestoresEmitted = false; // True if we already emitted pendingRestoresAvailable

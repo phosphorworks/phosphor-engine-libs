@@ -388,8 +388,9 @@ void EngineRuntime::layOutZonesOfAnotherLayout(QSet<QString> screens)
     for (ZoneAssignmentEntry& entry : entries) {
         entry.restatement = true;
     }
-    // No prune here: it judges all screens, also one that was never off and keeps its old zones for now.
     snap->emitBatchedResnap(entries);
+    // Only these screens, because the windows of another one can still wait for the resnap of theirs.
+    m_windowTracker->relayZonePrune(service->pruneGoneZones(screens));
 }
 
 } // namespace PhosphorEngineRuntime

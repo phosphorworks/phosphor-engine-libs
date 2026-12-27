@@ -844,8 +844,12 @@ public:
     /// window left in no zone and not floating gives up its snap record slot. First re-slots a removed layout's
     /// minimized windows (bufferWindowsOfRemovedLayout, F1035). The adaptor relays the result.
     ZonePruneResult pruneStaleZoneAssignments();
-    /// The screens that snap now and have a window in view with zones of another layout only. The layout changed while
-    /// snapping was off there, so no switch moved the window. Floats do not count.
+    /// Drop the ids that no layout holds, in every context. A zone of another layout stays, because the resnap for a
+    /// changed assignment comes later. Only the screens in @p resnapped also lose the zones that their layout lacks.
+    ZonePruneResult pruneGoneZones(const QSet<QString>& resnapped = {});
+    /// The screens that snap now and have a window in view with zones of another layout only. No switch moved the
+    /// window, because snapping was off there, or because the file of the layout came back.
+    /// Floats do not count.
     QSet<QString> screensWithZonesOfAnotherLayout() const;
     /// The prune alone; the adaptor calls pruneStaleZoneAssignments to relay.
     void onLayoutChanged();
@@ -1102,6 +1106,8 @@ private:
                                       const PhosphorSnapEngine::SnapState* owningStore);
     /// unassignWindow's body on @p store, which need not be the primary.
     bool unassignFromStore(const QString& windowId, PhosphorSnapEngine::SnapState* store);
+    /// Both prunes. A zone that another layout has goes only on the screens in @p resnapped. Null is each screen.
+    ZonePruneResult pruneZones(const QSet<QString>* resnapped);
 
     /// Drop the zones a virtual-screen change left a window holding in a store whose
     /// own context's layout no longer has them, in that store (not the primary): the

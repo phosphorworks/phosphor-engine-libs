@@ -11,6 +11,7 @@
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -19,6 +20,30 @@
 #include <utility>
 
 namespace PhosphorEngineRuntime {
+
+namespace {
+
+/// @p screenId and its parts that use its assignment, because the windows are on the parts.
+QStringList screensOfAssignment(const QString& screenId, const PhosphorZones::LayoutRegistry& layouts,
+                                const PhosphorScreens::ScreenManager* screenManager)
+{
+    QStringList screens{screenId};
+    const QString activity = layouts.currentActivity();
+    for (const QString& screen : screenManager ? screenManager->effectiveScreenIds() : QStringList()) {
+        if (screen == screenId || PhosphorIdentity::VirtualScreenId::extractPhysicalId(screen) != screenId) {
+            continue;
+        }
+        const int desktop = layouts.currentVirtualDesktopForScreen(screen);
+        // A part with an assignment of its own does not change, also when that is only for the session.
+        if (layouts.assignmentIdForScreen(screen, desktop, activity)
+            == layouts.assignmentIdForScreen(screenId, desktop, activity)) {
+            screens.append(screen);
+        }
+    }
+    return screens;
+}
+
+} // namespace
 
 void LayoutService::stageOrApply(const QString& resolvedId)
 {
@@ -35,7 +60,8 @@ void LayoutService::stageOrApply(const QString& resolvedId)
     // the apply pass resnaps them into the new layout and restores the
     // snap zones of windows a tiling engine released.
     m_changedScreenIds.remove(resolvedId);
-    applyAssignmentChangesFor({resolvedId});
+    const QStringList screens = screensOfAssignment(resolvedId, *m_layoutManager, m_screenManager);
+    applyAssignmentChangesFor(QSet<QString>(screens.cbegin(), screens.cend()));
 }
 
 void LayoutService::markScreensWithStoredAssignments(AssignmentFamily family)
@@ -326,8 +352,12 @@ void LayoutService::applyAssignmentChanges()
         flushPendingActiveLayout();
         return;
     }
-    QSet<QString> changed = std::move(m_changedScreenIds);
-    m_changedScreenIds.clear();
+    // The parts of a split monitor take the assignment of the monitor, and the windows are on the parts.
+    QSet<QString> changed;
+    for (const QString& screenId : std::exchange(m_changedScreenIds, {})) {
+        const QStringList screens = screensOfAssignment(screenId, *m_layoutManager, m_screenManager);
+        changed.unite(QSet<QString>(screens.cbegin(), screens.cend()));
+    }
     applyAssignmentChangesFor(changed);
     flushPendingActiveLayout();
 }

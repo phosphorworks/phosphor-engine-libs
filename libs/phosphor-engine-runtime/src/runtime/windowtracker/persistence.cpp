@@ -452,7 +452,11 @@ void WindowTracker::onLayoutChanged()
     if (!m_layoutRemovalPending) {
         relayZonePrune(m_service->pruneStaleZoneAssignments());
     }
+    announceRestoresForLayout();
+}
 
+void WindowTracker::announceRestoresForLayout()
+{
     // After layout becomes available, check if we have placement records to
     // restore. The unified WindowPlacementStore is the only restore source.
     if (m_service->placementStore().size() > 0) {
@@ -492,9 +496,10 @@ void WindowTracker::resnapScreensToTheirLayouts(const QSet<QString>& excludeScre
     // Synchronous: the batch commits through the adaptor's direct connection,
     // so the prune below sees the new zones and removes only what the switch
     // could not carry, such as a window past the new layout's zone count
-    // with no float spot to go to (F475).
+    // with no float spot to go to (F475). The windows of another screen can
+    // still wait for the resnap of theirs.
     m_cachedSnapEngine->resnapToNewLayout(PhosphorSnapEngine::SnapEngine::ResnapFeedback::Silent);
-    relayZonePrune(m_service->pruneStaleZoneAssignments());
+    relayZonePrune(screens.isEmpty() ? m_service->pruneStaleZoneAssignments() : m_service->pruneGoneZones(screens));
 }
 
 void WindowTracker::onPanelGeometryReady()
