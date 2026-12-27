@@ -441,6 +441,37 @@ private Q_SLOTS:
         QVERIFY(!isFloatingOn(engine, 2, wid));
     }
 
+    // The float shortcut acts on the desktop in view, so a window without a place there keeps the one on desktop 1.
+    void floatShortcutKeepsThePlaceOfAnotherDesktop_data()
+    {
+        QTest::addColumn<bool>("isFloat");
+        QTest::addRow("column") << false;
+        QTest::addRow("float") << true;
+    }
+
+    void floatShortcutKeepsThePlaceOfAnotherDesktop()
+    {
+        QFETCH(bool, isFloat);
+        // The registry outlives the engine that reads it.
+        PhosphorEngine::WindowRegistry windows;
+        QObject owner;
+        const QString wid = QStringLiteral("app|w1");
+        ScrollEngine* engine = shownWithoutAPlace(&owner, &windows, isFloat);
+        QSignalSpy feedback(engine, &ScrollEngine::navigationFeedback);
+        engine->restoreFocusedWindow({wid, kS1});
+        engine->toggleWindowFloat(wid, kS1);
+        QCoreApplication::processEvents();
+        QCOMPARE(isFloatingOn(engine, 1, wid), isFloat);
+        QVERIFY(engine->stateForContext(kS1, 1, QString())->containsWindow(wid));
+        const PhosphorEngine::IPlacementState* const second = engine->stateForContext(kS1, 2, QString());
+        QVERIFY(!second || !second->containsWindow(wid));
+        QCOMPARE(feedback.size(), 2);
+        QCOMPARE(feedback.constFirst().at(1).toString(), QStringLiteral("restore"));
+        QCOMPARE(feedback.constFirst().at(2).toString(), QStringLiteral("not_managed"));
+        QCOMPARE(feedback.constLast().at(1).toString(), QStringLiteral("float"));
+        QCOMPARE(feedback.constLast().at(2).toString(), QStringLiteral("not_managed"));
+    }
+
     // A strip stashed by a mode change and the context's overrides have no
     // live state, and still follow their desktop's new number.
     void stashAndOverridesFollowTheirContext()

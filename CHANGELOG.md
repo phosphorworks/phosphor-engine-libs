@@ -422,6 +422,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   desktop. Before, a drop with the insert key took the place that the window had on another desktop. A drop without the
   key floated the window there. This occurred with a window on all desktops when the setting for such windows gave
   them no place.
+- `phosphor-scroll-engine`: the float shortcut and the restore shortcut leave a window alone that has a place on another
+  desktop only, as in tiling. Before, they changed the place on the desktop out of view.
 - `phosphor-engine-runtime`: a late announce from the old output leaves a window that scrolling took to another output
   where it is, also before the next save. Before, a window with a rule for its old output went back there.
 - `phosphor-engine-runtime`: a late announce does not run the open rules again for a window that scrolling holds on a
