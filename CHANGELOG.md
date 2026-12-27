@@ -367,6 +367,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-zones`: a save of a layout keeps the keys of its entry in `layout-settings.json` that are no settings of a
+  layout. Before, it removed them, also when the host still had to migrate them.
 - `phosphor-tile-engine`: a window that its host announces again, or hands over again, with a new minimum size gets a new
   layout on each desktop that holds it. Before, the desktop in view kept the old layout until its next change.
 - `phosphor-tile-engine`: a maximize to the edges that comes back after a float ends with one toggle also while the

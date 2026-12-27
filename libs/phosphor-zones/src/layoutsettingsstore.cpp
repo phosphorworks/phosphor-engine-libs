@@ -255,6 +255,19 @@ QJsonObject LayoutSettingsStore::extractSettings(const QJsonObject& fullLayout)
     return settings;
 }
 
+QJsonObject LayoutSettingsStore::updatedSettings(QJsonObject stored, const QJsonObject& fullLayout)
+{
+    for (const QLatin1String key : layoutSettingKeys) {
+        stored.remove(key);
+    }
+    stored.remove(kZoneAppearanceMapKey);
+    const QJsonObject settings = extractSettings(fullLayout);
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        stored.insert(it.key(), it.value());
+    }
+    return stored;
+}
+
 QJsonObject LayoutSettingsStore::stripSettings(const QJsonObject& fullLayout)
 {
     QJsonObject structural = fullLayout;
