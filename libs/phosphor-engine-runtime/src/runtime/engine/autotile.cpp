@@ -265,6 +265,7 @@ void EngineRuntime::updateEngineScreens()
     const QStringList effectiveIds = m_screenManager->effectiveScreenIds();
     const auto contextsBefore = std::exchange(m_contextsInView, {});
     m_screensWithSameContext.clear();
+    m_floatsBeforeRelease.clear();
     for (const QString& screenId : effectiveIds) {
         // Per-output virtual desktops (#648): each screen resolves its own desktop.
         const int desktop = currentDesktopForScreen(screenId);
@@ -331,6 +332,13 @@ void EngineRuntime::updateEngineScreens()
 
     const QSet<QString> currentAutotileScreens = m_autotileEngine->activeScreens();
     const QSet<QString> removedScreens = currentAutotileScreens - autotileScreens;
+    // A window that the user holds over the tiles can float one of them for that time. The engine takes this back
+    // before it gives up the screen, so it has to be done before the floats and the order are noted.
+    if (m_autotileEngine->hasDragInsertPreview()
+        && (removedScreens.contains(m_autotileEngine->dragInsertPreviewScreenId())
+            || removedScreens.contains(m_autotileEngine->dragInsertPreviewPriorScreenId()))) {
+        m_autotileEngine->cancelDragInsertPreview();
+    }
     for (const QString& screenId : removedScreens) {
         // Capture ONLY when the engine is about to destroy a state for this
         // screen's current key. stateForScreen is non-creating and keyed on the
@@ -352,9 +360,12 @@ void EngineRuntime::updateEngineScreens()
         // in the engine and reappears when the screen returns to that desktop.
         // A genuine toggle-off does destroy the current key's state, and there
         // this lookup is non-null and the capture runs exactly as before.
-        if (!m_autotileEngine || !m_autotileEngine->stateForScreen(screenId)) {
+        const auto* const leaving = std::as_const(*m_autotileEngine).stateForScreen(screenId);
+        if (!leaving) {
             continue;
         }
+        const QStringList floats = leaving->floatingWindows();
+        m_floatsBeforeRelease.unite(QSet<QString>(floats.cbegin(), floats.cend()));
         // Per-output virtual desktops (#648): each screen resolves its own desktop.
         const int desktop = currentDesktopForScreen(screenId);
         // Stored unconditionally, INCLUDING an empty order: the capture is the
