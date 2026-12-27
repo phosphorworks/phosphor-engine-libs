@@ -433,11 +433,14 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
         auto entriesIt = m_evacuees->entries.find(windowId);
         if (entriesIt != m_evacuees->entries.end()) {
             QList<EvacueeLedger::Entry>& entries = entriesIt.value();
-            // S0 is written once per entry while it lives (F766).
+            // S0 is that of the last time that the window left the output. A report of another move keeps it (F766).
             for (EvacueeLedger::Entry& entry : entries) {
                 // This report says where the window is, and floats it there.
                 entry.owesArrival = false;
-                if (row.hasS0 && !entry.hasS0 && VirtualScreenId::samePhysical(entry.physicalId, row.s0ScreenId)) {
+                const bool leavesNow =
+                    !row.sourceConnected && VirtualScreenId::samePhysical(entry.physicalId, row.sourceScreenId);
+                if (row.hasS0 && (!entry.hasS0 || leavesNow)
+                    && VirtualScreenId::samePhysical(entry.physicalId, row.s0ScreenId)) {
                     entry.hasS0 = true;
                     entry.outputUuid = row.s0Uuid;
                     entry.moveResizeCount = row.s0MoveResizeCount;
