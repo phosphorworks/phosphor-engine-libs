@@ -43,7 +43,8 @@ void LayoutService::stageOrApply(const QString& resolvedId)
     // the apply pass resnaps them into the new layout and restores the
     // snap zones of windows a tiling engine released.
     m_changedScreenIds.remove(resolvedId);
-    applyAssignmentChangesFor({resolvedId});
+    const QStringList screens = screensOfAssignment(resolvedId, 0, m_layoutManager->currentActivity());
+    applyAssignmentChangesFor(QSet<QString>(screens.cbegin(), screens.cend()));
 }
 
 void LayoutService::markScreensWithStoredAssignments(AssignmentFamily family)
@@ -342,8 +343,12 @@ void LayoutService::applyAssignmentChanges()
         flushPendingActiveLayout();
         return;
     }
-    QSet<QString> changed = std::move(m_changedScreenIds);
-    m_changedScreenIds.clear();
+    // The parts of a split monitor take the assignment of the monitor, and the windows are on the parts.
+    QSet<QString> changed;
+    for (const QString& screenId : std::exchange(m_changedScreenIds, {})) {
+        const QStringList screens = screensOfAssignment(screenId, 0, m_layoutManager->currentActivity());
+        changed.unite(QSet<QString>(screens.cbegin(), screens.cend()));
+    }
     applyAssignmentChangesFor(changed);
     flushPendingActiveLayout();
 }

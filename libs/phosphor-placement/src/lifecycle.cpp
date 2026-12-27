@@ -76,6 +76,16 @@ void WindowTrackingService::onLayoutChanged()
 
 WindowTrackingService::ZonePruneResult WindowTrackingService::pruneStaleZoneAssignments()
 {
+    return pruneZones(nullptr);
+}
+
+WindowTrackingService::ZonePruneResult WindowTrackingService::pruneGoneZones(const QSet<QString>& resnapped)
+{
+    return pruneZones(&resnapped);
+}
+
+WindowTrackingService::ZonePruneResult WindowTrackingService::pruneZones(const QSet<QString>* resnapped)
+{
     ZonePruneResult result;
     if (!hasSnapState() || !m_layoutManager)
         return result;
@@ -130,7 +140,8 @@ WindowTrackingService::ZonePruneResult WindowTrackingService::pruneStaleZoneAssi
         const int shown = m_layoutManager->currentVirtualDesktopForScreen(screenId);
         const bool inView =
             (desktop == 0 || (shown > 0 && desktop == shown)) && activityInView(activity, currentActivity);
-        if (inView && !survivors.isEmpty() && runsSnapping(screenId, shown)) {
+        const bool isJudged = !resnapped || resnapped->contains(screenId);
+        if (isJudged && inView && !survivors.isEmpty() && runsSnapping(screenId, shown)) {
             if (PhosphorZones::Layout* layout = m_layoutManager->resolveLayoutForScreen(screenId)) {
                 survivors.removeIf([layout](const QString& zoneId) {
                     const auto uuid = parseUuid(zoneId);

@@ -34,6 +34,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
+#include <memory>
 #include <utility>
 #include <PhosphorScreens/ScreenIdentity.h>
 
@@ -198,23 +199,31 @@ WindowTracker::WindowTracker(PhosphorZones::LayoutRegistry* layoutManager, Phosp
     // pending-restores notification side; we prepend a dirty-mark for the
     // DirtyActiveLayoutId field so the next save captures the new value
     // without needing an unrelated DirtyAll path to drag it along.
-    connect(m_layoutManager, &PhosphorZones::LayoutRegistry::activeLayoutChanged, this, [this]() {
+    // The layout objects at the last change of the set. Only their addresses count.
+    const auto known = std::make_shared<QVector<PhosphorZones::Layout*>>();
+    connect(m_layoutManager, &PhosphorZones::LayoutRegistry::activeLayoutChanged, this, [this, known]() {
         if (m_service) {
             m_service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyActiveLayoutId);
         }
-        onLayoutChanged();
+        // A reload of the files announces the same layout with a new object, and layoutsChanged comes after it. The id
+        // before is not known here, because some switches block this signal.
+        onLayoutChanged(/*isReload=*/*known != m_layoutManager->layouts());
     });
     // An edit of any layout, and a layout added or removed, can leave zones
-    // stale as an active-layout switch does (F363). layoutModified is emitted
+    // stale as an active-layout switch does (F363). Only the zones that are
+    // gone go here. A screen with a new assignment keeps the zones of the old
+    // layout for its resnap, which comes later, and the runtime lays out the
+    // screens whose layout changed with the set. layoutModified is emitted
     // once at the end of an editor batch, never mid-batch (clearZones emits
     // zoneRemoved for every zone, so those are not listened to). Each
     // layout's connection is remade whenever the set changes, a reload
     // replacing every layout object.
-    const auto wireLayoutEdits = [this]() {
+    const auto wireLayoutEdits = [this, known]() {
+        *known = m_layoutManager->layouts();
         for (PhosphorZones::Layout* layout : m_layoutManager->layouts()) {
             disconnect(layout, &PhosphorZones::Layout::layoutModified, this, nullptr);
             connect(layout, &PhosphorZones::Layout::layoutModified, this, [this]() {
-                relayZonePrune(m_service->pruneStaleZoneAssignments());
+                relayZonePrune(m_service->pruneGoneZones());
             });
         }
     };
@@ -238,7 +247,7 @@ WindowTracker::WindowTracker(PhosphorZones::LayoutRegistry* layoutManager, Phosp
         if (std::exchange(m_layoutRemovalPending, false) && m_cachedSnapEngine) {
             m_cachedSnapEngine->resnapToNewLayout(PhosphorSnapEngine::SnapEngine::ResnapFeedback::Silent);
         }
-        relayZonePrune(m_service->pruneStaleZoneAssignments());
+        relayZonePrune(m_service->pruneGoneZones());
     });
 
     // The instant-restore set (getPendingRestoreGeometries) is read against
