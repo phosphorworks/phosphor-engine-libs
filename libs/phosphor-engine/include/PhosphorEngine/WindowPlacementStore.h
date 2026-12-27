@@ -200,6 +200,9 @@ public:
     bool recordPlace(const QString& windowId, const QString& engineId, const QString& screenId,
                      const DesktopContext& context, const DesktopPlace& place);
 
+    /// Replace the places of the window on monitors that are away. Returns true when the record changed.
+    bool setWaitingPlaces(const QString& windowId, const QList<WaitingPlaces>& waiting);
+
     /// Drop the entries of one engine slot's placeByContext that match @p pred.
     /// Returns true when an entry was actually removed.
     bool forgetUserFloats(const QString& windowId, const QString& engineId,

@@ -7216,6 +7216,52 @@ private Q_SLOTS:
         QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
     }
 
+    // The file is that of an older program, with zones on desktops 1 and 2. The window leaves desktop 2 while the host
+    // does not run, and opens minimized, so no capture writes its record. A move to an activity that does not show
+    // writes it. The zone of desktop 2 does not come back with that.
+    void zoneOfAnOldFile_endsAtAMoveToAHiddenActivity()
+    {
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            QVERIFY(isFirst || makeSessionFileOlder());
+            World world;
+            world.activities->setActivities({home, work});
+            world.activities->enter(home);
+            QVERIFY(world.start());
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            const QStringList zones{layout->zones().at(0)->id().toString(), layout->zones().at(1)->id().toString()};
+            world.useAllModes(layout);
+            world.assignModes(snapping);
+            if (isFirst) {
+                world.pushWindow(1, false, {1, 2}, false, false, home);
+                for (const int desktop : {2, 1}) {
+                    world.showDesktop(desktop);
+                    world.runtime->snapService()->windowSnapped(kWindowId, zones.at(desktop - 1), kScreen);
+                    settle();
+                }
+                continue;
+            }
+            world.showDesktop(1);
+            world.pushWindow(1, true, {1}, false, false, home);
+            world.restoreWindow(PhosphorEngine::RestoreReason::DaemonRestartSweep);
+            settle();
+            world.pushWindow(1, true, {1}, false, false, work);
+            settle();
+            world.pushWindow(1, false, {1, 2}, false, false, home);
+            settle();
+            world.showDesktop(2);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            world.showDesktop(1);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zones.at(0)});
+        }
+    }
+
     // The file is that of an older program. Desktop 3 tiled and showed last, so the record is of that desktop. The
     // window leaves it while the host does not run. A zone does not go along from there, and the window is free. A
     // float stays one, because nothing tells its desktop.

@@ -74,12 +74,32 @@ bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QStr
     return false;
 }
 
+/// Drops the places on monitors that are away that match @p pred. True when one did.
+template<typename Predicate>
+bool dropWaitingPlaces(WindowPlacement& p, Predicate pred)
+{
+    bool dropped = false;
+    for (WaitingPlaces& waiting : p.waiting) {
+        for (QList<WaitingPlace>& places : waiting.places) {
+            dropped = places.removeIf(pred) > 0 || dropped;
+        }
+        waiting.places.removeIf([](const auto& entry) {
+            return entry.value().isEmpty();
+        });
+    }
+    p.waiting.removeIf([](const WaitingPlaces& waiting) {
+        return waiting.places.isEmpty();
+    });
+    return dropped;
+}
+
 /// The floats of each desktop are those of one window. A new window that takes
 /// the record @p p of a closed one has been on none of the desktops.
 void dropUserFloatsOfAnother(WindowPlacement& p, const QString& windowId)
 {
     if (!sameWindowInstance(p.windowId, windowId)) {
         p.forgetUserFloats();
+        p.waiting.clear();
     }
 }
 
@@ -123,6 +143,18 @@ bool remapPlacementDesktops(WindowPlacement& p, const DesktopRemap& remap)
         kept.insert(moved);
         byDesktop = std::move(kept);
     }
+    for (WaitingPlaces& waiting : p.waiting) {
+        for (QList<WaitingPlace>& places : waiting.places) {
+            for (WaitingPlace& place : places) {
+                const int to = remap.map(place.context.desktop);
+                touched = touched || to != place.context.desktop;
+                place.context.desktop = to;
+            }
+        }
+    }
+    dropWaitingPlaces(p, [](const WaitingPlace& place) {
+        return place.context.desktop < 1;
+    });
     if (const int to = remap.successor(p.virtualDesktop); to > 0 && to != p.virtualDesktop) {
         p.virtualDesktop = to;
         touched = true;
@@ -670,7 +702,10 @@ void WindowPlacementStore::evictForCapacity(uint32_t bucketIdx)
         int victim = -1;
         for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
             const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slots[static_cast<std::size_t>(i)]]);
-            if ((m_flags[dense] & FlagHasRestorable) == 0) {
+            // The places of an open window that wait for a monitor count as content.
+            const bool isWaiting = !m_records[dense].waiting.isEmpty()
+                && (!m_liveInstanceProbe || m_liveInstanceProbe(m_windowIds[dense]));
+            if ((m_flags[dense] & FlagHasRestorable) == 0 && !isWaiting) {
                 victim = i;
                 break;
             }
@@ -1259,6 +1294,21 @@ bool WindowPlacementStore::recordPlace(const QString& windowId, const QString& e
     return changed;
 }
 
+bool WindowPlacementStore::setWaitingPlaces(const QString& windowId, const QList<WaitingPlaces>& waiting)
+{
+    bool changed = false;
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        WindowPlacement& p = m_records[dense];
+        if (p.waiting != waiting) {
+            p.waiting = waiting;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 bool WindowPlacementStore::forgetUserFloats(const QString& windowId, const QString& engineId,
                                             const std::function<bool(const DesktopContext&)>& pred)
 {
@@ -1288,11 +1338,13 @@ int WindowPlacementStore::forgetUserFloatsOfOtherActivities(const QStringList& a
 {
     int changed = 0;
     for (std::size_t dense = 0; dense < m_records.size(); ++dense) {
-        bool removed = false;
+        const auto isGone = [&activities](const DesktopContext& context) {
+            return !context.activity.isEmpty() && !activities.contains(context.activity);
+        };
+        bool removed = dropWaitingPlaces(m_records[dense], [&isGone](const WaitingPlace& place) {
+            return isGone(place.context);
+        });
         for (EngineSlot& slot : m_records[dense].engines) {
-            const auto isGone = [&activities](const DesktopContext& context) {
-                return !context.activity.isEmpty() && !activities.contains(context.activity);
-            };
             if (!isLiveInstance(m_windowIds[dense])
                 && std::all_of(slot.placeByContext.keyBegin(), slot.placeByContext.keyEnd(), isGone)) {
                 // The window is closed, or the host starts and does not know it
@@ -1338,6 +1390,13 @@ int WindowPlacementStore::renumberDesktopZones(int removedDesktop)
             }
             for (auto f = slot.placeByContext.constBegin(); f != slot.placeByContext.constEnd(); ++f) {
                 highest = std::max(highest, f.key().desktop);
+            }
+        }
+        for (const WaitingPlaces& waiting : p.waiting) {
+            for (const QList<WaitingPlace>& places : waiting.places) {
+                for (const WaitingPlace& place : places) {
+                    highest = std::max(highest, place.context.desktop);
+                }
             }
         }
     }

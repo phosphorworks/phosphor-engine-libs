@@ -17,6 +17,7 @@
 #include "tileenginelogging.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace PhosphorTileEngine {
 
@@ -48,6 +49,16 @@ int parkedInsertIndex(const ParkedTileContext& ctx, const QString& windowId, con
         }
     }
     return insertAt;
+}
+
+/// The position of a window whose record has none. It comes last.
+constexpr int kNoPosition = std::numeric_limits<int>::max();
+
+/// The position of @p windowId among the windows of @p ctx when the output went away.
+int parkedPosition(const ParkedTileContext& ctx, const QString& windowId)
+{
+    const auto saved = ctx.savedPositions.constFind(windowId);
+    return saved != ctx.savedPositions.cend() ? *saved : static_cast<int>(ctx.order.indexOf(windowId));
 }
 
 void dropEmptyContexts(QHash<QString, QVector<ParkedTileContext>>& byOutput)
@@ -274,7 +285,10 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             // The context runs what it ran before. A state that is empty so far has only a guess from the overrides
             // in memory, which are those of another context. What changed while the output was away comes when this
             // context comes into view.
-            m_configResolver->seedState(*state, ctx.tuning.source);
+            // A context from a record does not tell what it ran.
+            if (!ctx.tuning.source.algorithmId.isEmpty()) {
+                m_configResolver->seedState(*state, ctx.tuning.source);
+            }
         }
         if (!state->containsWindow(canonical)) {
             restoreParkedTuning(ctx, key, *state);
@@ -407,6 +421,68 @@ bool AutotileEngine::hasParked(const QString& windowId, const QString& physicalS
         }
     }
     return false;
+}
+
+QList<PhosphorEngine::WaitingPlace> AutotileEngine::parkedPlaces(const QString& windowId,
+                                                                 const QString& physicalScreenId) const
+{
+    QList<PhosphorEngine::WaitingPlace> places;
+    if (!m_evacueePark) {
+        return places;
+    }
+    const QString canonical = canonicalizeForLookup(windowId);
+    const QVector<ParkedTileContext> contexts = m_evacueePark->byOutput.value(physicalScreenId);
+    for (const ParkedTileContext& ctx : contexts) {
+        if (ctx.key.desktop >= 1 && (ctx.pending.contains(canonical) || ctx.granted.contains(canonical))) {
+            const int position = parkedPosition(ctx, canonical);
+            places.append({.screenId = ctx.key.screenId,
+                           .context = {ctx.key.desktop, ctx.key.activity},
+                           .place = {ctx.floating.contains(canonical), {}, ctx.engineFloats.contains(canonical)},
+                           .order = position == kNoPosition ? -1 : position});
+        }
+    }
+    return places;
+}
+
+void AutotileEngine::restoreParked(const QString& windowId, const QString& physicalScreenId,
+                                   const QList<PhosphorEngine::WaitingPlace>& places)
+{
+    if (windowId.isEmpty() || physicalScreenId.isEmpty() || places.isEmpty()) {
+        return;
+    }
+    if (!m_evacueePark) {
+        m_evacueePark = std::make_unique<TileEvacueePark>();
+    }
+    const QString canonical = canonicalizeForLookup(windowId);
+    QVector<ParkedTileContext>& contexts = m_evacueePark->byOutput[physicalScreenId];
+    const quint64 parkNumber = contexts.isEmpty() ? ++m_evacueePark->lastParkNumber : contexts.constFirst().parkNumber;
+    for (const PhosphorEngine::WaitingPlace& waiting : places) {
+        const TilingStateKey key{waiting.screenId, waiting.context.desktop, waiting.context.activity};
+        auto ctx = std::ranges::find(contexts, key, &ParkedTileContext::key);
+        if (ctx == contexts.end()) {
+            ParkedTileContext fresh;
+            fresh.key = key;
+            fresh.parkNumber = parkNumber;
+            contexts.append(std::move(fresh));
+            ctx = std::prev(contexts.end());
+        }
+        if (ctx->order.contains(canonical)) {
+            continue;
+        }
+        const int position = waiting.order >= 0 ? waiting.order : kNoPosition;
+        const auto next = std::ranges::find_if(ctx->order, [&](const QString& other) {
+            return parkedPosition(*ctx, other) > position;
+        });
+        ctx->order.insert(next, canonical);
+        ctx->savedPositions.insert(canonical, position);
+        ctx->pending.insert(canonical);
+        if (waiting.place.isFloat) {
+            ctx->floating.insert(canonical);
+            if (waiting.place.isUnchosen) {
+                ctx->engineFloats.insert(canonical);
+            }
+        }
+    }
 }
 
 } // namespace PhosphorTileEngine

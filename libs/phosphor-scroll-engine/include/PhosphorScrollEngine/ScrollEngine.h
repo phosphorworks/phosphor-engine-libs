@@ -158,13 +158,17 @@ public:
     QString heldScreenForWindow(const QString& windowId) const override;
     std::optional<PhosphorEngine::PlacementStateKey> heldKeyForWindow(const QString& windowId) const override;
     // Evacuee park (engine_evacueepark.cpp; IPlacementEngine's contract). Each context is parked as a strip stash
-    // the saves and the leave, aliveness and output sweeps skip; a desktop or activity prune drops it.
+    // the leave, aliveness and output sweeps skip; a desktop or activity prune drops it.
     QStringList parkOutput(const QString& physicalScreenId) override;
     bool readoptParked(const QString& windowId, const QString& parkedPhysicalId,
                        const QString& returnedPhysicalId) override;
     void dropParked(const QString& windowId, const QString& physicalScreenId, int desktop,
                     const QString& activity) override;
     bool hasParked(const QString& windowId, const QString& physicalScreenId) const override;
+    QList<PhosphorEngine::WaitingPlace> parkedPlaces(const QString& windowId,
+                                                     const QString& physicalScreenId) const override;
+    void restoreParked(const QString& windowId, const QString& physicalScreenId,
+                       const QList<PhosphorEngine::WaitingPlace>& places) override;
     /// Retile @p screenId with its next layout forced to emit: the daemon re-asserting a strip KWin moved.
     void forceReemit(const QString& screenId);
     void beginArrivalBurst() override;
@@ -2674,7 +2678,7 @@ private:
     ContextGapProvider m_contextGapProvider;
 
     // engine_evacueepark.cpp
-    /// Whether @p key is a parked context, which the stash sweeps and the saves leave alone.
+    /// Whether @p key is a parked context, which the stash sweeps leave alone.
     bool isEvacueeParkedKey(const PhosphorEngine::PlacementStateKey& key) const;
     // Appended last (installed header). Created by the first parkOutput.
     std::unique_ptr<ScrollEvacueePark> m_evacueePark;

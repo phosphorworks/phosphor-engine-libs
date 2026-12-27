@@ -400,6 +400,10 @@ public:
     void dropParked(const QString& windowId, const QString& physicalScreenId, int desktop,
                     const QString& activity) override;
     bool hasParked(const QString& windowId, const QString& physicalScreenId) const override;
+    QList<PhosphorEngine::WaitingPlace> parkedPlaces(const QString& windowId,
+                                                     const QString& physicalScreenId) const override;
+    void restoreParked(const QString& windowId, const QString& physicalScreenId,
+                       const QList<PhosphorEngine::WaitingPlace>& places) override;
 
     void windowFocused(const QString& windowId, const QString& screenId) override;
     void toggleWindowFloat(const QString& windowId, const QString& screenId) override;

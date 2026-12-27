@@ -71,6 +71,145 @@ struct DesktopPlace
     bool operator==(const DesktopPlace& other) const = default;
 };
 
+/// A place of a window on a monitor that is away.
+struct WaitingPlace
+{
+    /// That monitor, or one of its virtual screens.
+    QString screenId;
+    DesktopContext context;
+    DesktopPlace place;
+    /// Autotile only: the position among the windows there, or -1.
+    int order = -1;
+
+    bool operator==(const WaitingPlace& other) const = default;
+};
+
+/// What a window has on a monitor that is away. It waits there until the
+/// monitor comes back with the window on it, or until the user moves the
+/// window. The places on a desktop that the window leaves end before that.
+struct WaitingPlaces
+{
+    /// The state of the window in the compositor when the monitor went away.
+    /// A window that comes back with another one was moved by the user.
+    struct WindowState
+    {
+        int moveResizeCount = 0;
+        int maximizeMode = 0;
+        int quickTileMode = 0;
+        bool isFullscreen = false;
+
+        bool operator==(const WindowState& other) const = default;
+    };
+
+    QString physicalId;
+    /// The id of the monitor in the compositor, when it is known.
+    QString outputUuid;
+    std::optional<WindowState> windowState;
+    bool floatsInSnapping = false;
+    bool isFloatOfUser = false;
+    /// By the id of the engine.
+    QHash<QString, QList<WaitingPlace>> places;
+
+    bool operator==(const WaitingPlaces& other) const = default;
+
+    QJsonObject toJson() const
+    {
+        QJsonObject engines;
+        for (auto it = places.constBegin(); it != places.constEnd(); ++it) {
+            QJsonArray list;
+            for (const WaitingPlace& waiting : it.value()) {
+                QJsonObject place{{QLatin1String("screen"), waiting.screenId},
+                                  {QLatin1String("desktop"), waiting.context.desktop},
+                                  {QLatin1String("floats"), waiting.place.isFloat}};
+                if (!waiting.context.activity.isEmpty()) {
+                    place[QLatin1String("activity")] = waiting.context.activity;
+                }
+                if (waiting.place.isUnchosen) {
+                    place[QLatin1String("unchosen")] = true;
+                }
+                if (!waiting.place.zoneIds.isEmpty()) {
+                    place[QLatin1String("zones")] = QJsonArray::fromStringList(waiting.place.zoneIds);
+                }
+                if (waiting.order >= 0) {
+                    place[QLatin1String("order")] = waiting.order;
+                }
+                list.append(place);
+            }
+            engines[it.key()] = list;
+        }
+        QJsonObject obj{{QLatin1String("monitor"), physicalId}, {QLatin1String("engines"), engines}};
+        if (!outputUuid.isEmpty()) {
+            obj[QLatin1String("uuid")] = outputUuid;
+        }
+        if (windowState) {
+            obj[QLatin1String("windowState")] = QJsonObject{
+                {QLatin1String("moveResizeCount"), windowState->moveResizeCount},
+                {QLatin1String("maximizeMode"), windowState->maximizeMode},
+                {QLatin1String("quickTileMode"), windowState->quickTileMode},
+                {QLatin1String("fullscreen"), windowState->isFullscreen},
+            };
+        }
+        if (floatsInSnapping) {
+            obj[QLatin1String("floatsInSnapping")] = true;
+        }
+        if (isFloatOfUser) {
+            obj[QLatin1String("userFloat")] = true;
+        }
+        return obj;
+    }
+
+    /// Nothing when @p obj has no valid place. A wrong place counts as none.
+    static std::optional<WaitingPlaces> fromJson(const QJsonObject& obj)
+    {
+        WaitingPlaces waiting;
+        waiting.physicalId = obj.value(QLatin1String("monitor")).toString();
+        if (waiting.physicalId.isEmpty() || PhosphorIdentity::VirtualScreenId::isVirtual(waiting.physicalId)) {
+            return std::nullopt;
+        }
+        waiting.outputUuid = obj.value(QLatin1String("uuid")).toString();
+        if (const QJsonValue value = obj.value(QLatin1String("windowState")); value.isObject()) {
+            const QJsonObject state = value.toObject();
+            waiting.windowState = WindowState{state.value(QLatin1String("moveResizeCount")).toInt(),
+                                              state.value(QLatin1String("maximizeMode")).toInt(),
+                                              state.value(QLatin1String("quickTileMode")).toInt(),
+                                              state.value(QLatin1String("fullscreen")).toBool()};
+        }
+        waiting.floatsInSnapping = obj.value(QLatin1String("floatsInSnapping")).toBool();
+        waiting.isFloatOfUser = obj.value(QLatin1String("userFloat")).toBool();
+        const QJsonObject engines = obj.value(QLatin1String("engines")).toObject();
+        for (auto it = engines.constBegin(); it != engines.constEnd(); ++it) {
+            QList<WaitingPlace> list;
+            for (const QJsonValue& v : it.value().toArray()) {
+                const QJsonObject o = v.toObject();
+                WaitingPlace place;
+                place.screenId = o.value(QLatin1String("screen")).toString();
+                place.context = {o.value(QLatin1String("desktop")).toInt(),
+                                 o.value(QLatin1String("activity")).toString()};
+                QStringList zones;
+                for (const QJsonValue& zone : o.value(QLatin1String("zones")).toArray()) {
+                    if (const QString id = zone.toString(); !id.isEmpty()) {
+                        zones.append(id);
+                    }
+                }
+                place.place = {o.value(QLatin1String("floats")).toBool(), zones,
+                               o.value(QLatin1String("unchosen")).toBool()};
+                place.order = std::max(-1, o.value(QLatin1String("order")).toInt(-1));
+                const bool isKnown = std::ranges::any_of(list, [&place](const WaitingPlace& other) {
+                    return other.screenId == place.screenId && other.context == place.context;
+                });
+                if (!isKnown && place.context.desktop >= 1 && place.context.desktop <= MAX_PLAUSIBLE_VIRTUAL_DESKTOP
+                    && PhosphorIdentity::VirtualScreenId::samePhysical(place.screenId, waiting.physicalId)) {
+                    list.append(place);
+                }
+            }
+            if (!it.key().isEmpty() && !list.isEmpty()) {
+                waiting.places.insert(it.key(), list);
+            }
+        }
+        return waiting.places.isEmpty() ? std::nullopt : std::optional(waiting);
+    }
+};
+
 /// One engine's view of a window: which managed slot it occupies (or that it is
 /// floating / unmanaged) in THAT engine's mode. State is PER ENGINE — a window
 /// can be `snapped` in the snap engine AND `floating` in the autotile engine at
@@ -249,6 +388,10 @@ struct WindowPlacement
 
     // ── Shared free/float geometry, keyed by screenId ──
     QHash<QString, QRect> freeGeometryByScreen;
+
+    // ── Places on monitors that are away, one entry for each monitor. An
+    //    older program does not know them, and loses only them. ──
+    QList<WaitingPlaces> waiting;
 
     // ── Recency (most-recent-wins ordering; stamped by the store) ──
     quint64 sequence = 0;
@@ -468,7 +611,7 @@ struct WindowPlacement
     {
         return windowId == o.windowId && appId == o.appId && screenId == o.screenId
             && virtualDesktop == o.virtualDesktop && activity == o.activity && engines == o.engines
-            && freeGeometryByScreen == o.freeGeometryByScreen;
+            && freeGeometryByScreen == o.freeGeometryByScreen && waiting == o.waiting;
     }
 
     /// Built-in engine-slot ids. Cross-engine readers (such as the resnap and
@@ -629,6 +772,14 @@ struct WindowPlacement
             obj[QLatin1String("freeGeo")] = fg;
         }
 
+        if (!waiting.isEmpty()) {
+            QJsonArray monitors;
+            for (const WaitingPlaces& places : waiting) {
+                monitors.append(places.toJson());
+            }
+            obj[QLatin1String("waiting")] = monitors;
+        }
+
         obj[QLatin1String("seq")] = static_cast<double>(sequence);
         return obj;
     }
@@ -722,6 +873,16 @@ struct WindowPlacement
                           go.value(QLatin1String("w")).toInt(), go.value(QLatin1String("h")).toInt());
             if (g.isValid()) {
                 p.freeGeometryByScreen.insert(it.key(), g);
+            }
+        }
+
+        for (const QJsonValue& v : obj.value(QLatin1String("waiting")).toArray()) {
+            const auto places = WaitingPlaces::fromJson(v.toObject());
+            const bool isKnown = places && std::ranges::any_of(p.waiting, [&places](const WaitingPlaces& other) {
+                                     return other.physicalId == places->physicalId;
+                                 });
+            if (places && !isKnown) {
+                p.waiting.append(*places);
             }
         }
 
