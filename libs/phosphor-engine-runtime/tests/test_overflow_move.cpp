@@ -2288,6 +2288,128 @@ private Q_SLOTS:
         QVERIFY(!state->isFloating(window));
     }
 
+    // The float of a window on two desktops is one of the desktop in view. The zone on the other one stays in use.
+    void floatOnTheDesktopInView_keepsTheZoneOfTheOtherOne()
+    {
+        World world(1, 2);
+        QVERIFY(world.start());
+        auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        const QUuid zone = layout->zones().first()->id();
+        world.snap()->commitSnap(window, zone.toString(), kScreenA);
+        QCoreApplication::processEvents();
+        const auto isUsedOn = [&](int desktop) {
+            return tracker->service()->buildOccupiedZoneSet(kScreenA, desktop).contains(zone);
+        };
+        QVERIFY(isUsedOn(1));
+
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+        QVERIFY(tracker->isWindowFloating(window));
+        QVERIFY(isUsedOn(1));
+        QVERIFY(!isUsedOn(2));
+        const QString other = layout->zones().at(1)->id().toString();
+        QCOMPARE(tracker->service()->findEmptyZoneInLayout(layout, kScreenA, 1), other);
+        QCOMPARE(tracker->service()->findEmptyZoneInLayout(layout, kScreenA, 2), zone.toString());
+
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(isUsedOn(1));
+    }
+
+    // The window floats on one of its desktops. The zone on the other one stays in use while a third is in view.
+    void floatOnAHiddenDesktop_keepsTheZoneOfTheOtherOne_data()
+    {
+        QTest::addColumn<int>("floated");
+        QTest::addColumn<int>("snappedFirst");
+        for (const int floated : {1, 2}) {
+            for (const int snappedFirst : {1, 2}) {
+                QTest::addRow("floats on %d, snapped first on %d", floated, snappedFirst) << floated << snappedFirst;
+            }
+        }
+    }
+    void floatOnAHiddenDesktop_keepsTheZoneOfTheOtherOne()
+    {
+        QFETCH(int, floated);
+        QFETCH(int, snappedFirst);
+        const int kept = 3 - floated;
+        World world(1, 3);
+        QVERIFY(world.start());
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        auto* const tracker = world.runtime->windowTracker();
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        const QUuid zone = layout->zones().first()->id();
+        for (const int desktop : {snappedFirst, 3 - snappedFirst}) {
+            show(desktop);
+            world.snap()->commitSnap(window, zone.toString(), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        show(floated);
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+        const auto isUsedOn = [&](int desktop) {
+            return tracker->service()->buildOccupiedZoneSet(kScreenA, desktop).contains(zone);
+        };
+        QVERIFY(!isUsedOn(floated));
+        QVERIFY(isUsedOn(kept));
+
+        show(3);
+        QVERIFY(!isUsedOn(floated));
+        QVERIFY(isUsedOn(kept));
+    }
+
+    // The window floats on its first desktop. Its float there is the answer also when a desktop is in view that does
+    // not show the window.
+    void floatOnAHiddenDesktop_leavesItsOldZone_data()
+    {
+        QTest::addColumn<QVariantList>("desktops");
+        QTest::addColumn<int>("shown");
+        QTest::newRow("on one desktop") << QVariantList{1} << 2;
+        QTest::newRow("on two desktops, a third is in view") << QVariantList{1, 2} << 3;
+    }
+    void floatOnAHiddenDesktop_leavesItsOldZone()
+    {
+        QFETCH(QVariantList, desktops);
+        QFETCH(int, shown);
+        World world(1, 3);
+        QVERIFY(world.start());
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, desktops);
+        const QUuid zone = layout->zones().first()->id();
+        world.snap()->commitSnap(window, zone.toString(), kScreenA);
+        QCoreApplication::processEvents();
+        const auto isUsed = [&] {
+            return tracker->service()->buildOccupiedZoneSet(kScreenA, 1).contains(zone);
+        };
+        QVERIFY(isUsed());
+        world.assignAutotile(kScreenA);
+        QCoreApplication::processEvents();
+        world.openAutotileWindow(window, kScreenA);
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+        QVERIFY(tracker->isWindowFloating(window));
+        QVERIFY(!isUsed());
+
+        tracker->screenDesktopChanged(kScreenA, shown);
+        QCoreApplication::processEvents();
+        QVERIFY(tracker->isWindowFloating(window));
+        QVERIFY(!isUsed());
+    }
+
     // Snapping keeps the float of a window while its screen tiles. That float says nothing about the tile.
     void frozenSnapFloatOfATileIsNotTheUsers()
     {

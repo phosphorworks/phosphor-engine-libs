@@ -382,6 +382,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   record kept the zone when the desktop did not snap at that time, and the window got the zone on another desktop.
 - `phosphor-placement`, `phosphor-engine-runtime`: a window that closes before its tiling or scrolling desktop shows, and
   that the user did not float, leaves no float. Before, the next window of the app floated there.
+- `phosphor-placement`: `WindowTrackingService::buildOccupiedZoneSet()` and `buildOccupiedZoneSetWithout()` name the zone
+  of a window that floats on the desktop in view and has the zone on the asked one. Before, that zone was missing.
 - `phosphor-tile-engine`: a window that its host announces again, or hands over again, with a new minimum size gets a new
   layout on each desktop that holds it. Before, the desktop in view kept the old layout until its next change.
 - `phosphor-tile-engine`: a maximize to the edges that comes back after a float ends with one toggle also while the

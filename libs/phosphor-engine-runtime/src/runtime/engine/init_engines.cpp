@@ -667,6 +667,26 @@ void EngineRuntime::initEnginesAndWiring()
                 return snapEnginePtr && snapEnginePtr->isFloating(windowId);
             });
 
+        m_windowTracker->service()->setContextFloatResolver(
+            [this, snapEnginePtr = QPointer(snapEngine), autotilePtr = QPointer(autotileEngine),
+             scrollPtr = QPointer(scrollEngine)](const QString& windowId,
+                                                 const PhosphorEngine::PlacementStateKey& key) -> bool {
+                const PhosphorEngine::PlacementEngineBase* engine = snapEnginePtr;
+                switch (routedModeForContext(key.screenId, key.desktop, key.activity)) {
+                case PhosphorZones::AssignmentEntry::Autotile:
+                    engine = autotilePtr;
+                    break;
+                case PhosphorZones::AssignmentEntry::Scrolling:
+                    engine = scrollPtr;
+                    break;
+                case PhosphorZones::AssignmentEntry::Snapping:
+                    break;
+                }
+                const auto* const state =
+                    engine ? engine->stateForContext(key.screenId, key.desktop, key.activity) : nullptr;
+                return state && state->isFloating(windowId);
+            });
+
         m_windowTracker->service()->setEngineFloatWriter(
             [screenModeForWindow, snapEnginePtr = QPointer(snapEngine)](const QString& windowId, bool floating) {
                 // Only snap's store, only for snap-owned windows: the tiling

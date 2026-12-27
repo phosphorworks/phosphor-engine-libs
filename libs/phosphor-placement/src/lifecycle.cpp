@@ -698,6 +698,11 @@ void WindowTrackingService::setEngineFloatResolver(EngineFloatResolver resolver)
     m_engineFloatResolver = std::move(resolver);
 }
 
+void WindowTrackingService::setContextFloatResolver(ContextFloatResolver resolver)
+{
+    m_contextFloatResolver = std::move(resolver);
+}
+
 void WindowTrackingService::setEngineFloatWriter(EngineFloatWriter writer)
 {
     m_engineFloatWriter = std::move(writer);

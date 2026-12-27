@@ -478,7 +478,13 @@ public:
     using SuspendedPlaceResolver = std::function<bool(const QString& windowId, const QString& engineId,
                                                       const PhosphorEngine::PlacementStateKey& key)>;
 
+    using ContextFloatResolver =
+        std::function<bool(const QString& windowId, const PhosphorEngine::PlacementStateKey& key)>;
+
     void setEngineFloatResolver(EngineFloatResolver resolver);
+    /// Answers if the engine that runs a context floats the window there, also out of view. Without it, the answer
+    /// of the engine float resolver counts for each desktop of the window.
+    void setContextFloatResolver(ContextFloatResolver resolver);
     void setEngineFloatWriter(EngineFloatWriter writer);
     /// Aggregates every engine's floating windows for the engine-agnostic
     /// floatingWindows() enumeration. See setEngineFloatResolver rationale.
@@ -1193,6 +1199,10 @@ private:
     // resolver/writer is wired (unit tests, early init).
     QSet<QString> m_floatingWindows;
 
+    /// Whether @p windowId floats in the context of a snap store that has a zone for it.
+    bool isFloatingInContext(const QString& windowId, const QString& screenId, int desktop,
+                             const QString& activity) const;
+
     // Suspension-float classification (see isSuspensionFloat), canonical-keyed, never persisted. After a
     // restart only a tiling screen's minimize floats are re-marked (the effect re-asserts them); a snap
     // screen's are not, so that window's unminimize unfloat runs as a user toggle.
@@ -1200,6 +1210,7 @@ private:
 
     // Daemon-injected per-engine float reader/writer/lister. See setEngineFloatResolver.
     EngineFloatResolver m_engineFloatResolver{};
+    ContextFloatResolver m_contextFloatResolver{};
     EngineFloatWriter m_engineFloatWriter{};
     EngineFloatLister m_engineFloatLister{};
     SuspendedPlaceResolver m_suspendedPlaceResolver{};
