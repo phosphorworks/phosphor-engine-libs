@@ -791,11 +791,17 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // (a desktop-arrival re-drive; the pending sweep skips tracked
                 // windows) lands here again, and the size restore must not
                 // fire a second time at a window the user may have sized since.
-                const bool alreadyFloating = isFloating(windowId);
+                // A window that is free here is no float: a move takes a float
+                // along, but not this state.
+                const PhosphorEngine::PlacementStateKey restoreKey{restoreScreen, restoreDesktop, restoreActivity};
+                const bool alreadyFloating =
+                    isFreeHere ? m_states.hasMembership(canonicalWindowId(windowId), restoreKey) : isFloating(windowId);
                 SnapState* restoreState = stateForWindowOnScreen(windowId, restoreScreen, restoreDesktop);
                 const bool floatedHere = restoreState->isFloating(windowId);
-                restoreState->setFloatingOnScreen(windowId, restoreScreen, restoreDesktop);
-                if (!floatedHere) {
+                if (!isFreeHere) {
+                    restoreState->setFloatingOnScreen(windowId, restoreScreen, restoreDesktop);
+                }
+                if (!isFreeHere && !floatedHere) {
                     restoreState->setUserFloat(windowId,
                                                slot.isSnapFloatOfUser({restoreDesktop, recordedActivity(*rec)}));
                 }
@@ -881,7 +887,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // emit so the effect's float handler sees the reposition
                 // already in flight, and only on the transition: a re-resolve
                 // of an already-floating window has nothing new to announce.
-                if (!alreadyFloating) {
+                if (!alreadyFloating && !isFreeHere) {
                     Q_EMIT windowFloatingChanged(windowId, true, restoreScreen);
                 }
                 qCInfo(PhosphorSnapEngine::lcSnapEngine) << "resolveWindowRestore: placement(floated) for" << windowId
