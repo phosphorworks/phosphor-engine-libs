@@ -579,6 +579,53 @@ void EngineRuntime::layOutHiddenAssignmentChanges()
     }
 }
 
+void EngineRuntime::noteContextsOff()
+{
+    const auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    if (!snap || !m_screenManager) {
+        return;
+    }
+    for (const QString& screenId : m_screenManager->effectiveScreenIds()) {
+        const PhosphorEngine::PlacementStateKey key{screenId, currentDesktopForScreen(screenId), currentActivity()};
+        if (!snap->snapsInContext(key)) {
+            m_contextsOff.insert(key);
+        }
+    }
+}
+
+QSet<QString> EngineRuntime::takeScreensOnAgain()
+{
+    const QSet<PhosphorEngine::PlacementStateKey> before = std::exchange(m_contextsOff, {});
+    noteContextsOff();
+    QSet<QString> screens;
+    for (const PhosphorEngine::PlacementStateKey& key : before) {
+        if (key.desktop == currentDesktopForScreen(key.screenId) && key.activity == currentActivity()
+            && !m_contextsOff.contains(key)) {
+            screens.insert(key.screenId);
+        }
+    }
+    return screens;
+}
+
+void EngineRuntime::layOutZonesOfAnotherLayout(QSet<QString> screens)
+{
+    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    if (!snap || !m_windowTracker || screens.isEmpty()) {
+        return;
+    }
+    auto* const service = m_windowTracker->service();
+    screens.intersect(service->screensWithZonesOfAnotherLayout());
+    if (screens.isEmpty()) {
+        return;
+    }
+    service->populateResnapBufferForAllScreens(tilingScreens(), screens, currentDesktop());
+    QVector<ZoneAssignmentEntry> entries = snap->calculateResnapFromPreviousLayout();
+    // The user did not snap these windows now, so no Snap Assist opens, and the last used zone stays.
+    restate(entries);
+    // No prune here: it judges all screens, also one that was never off and keeps its old zones for now.
+    snap->emitBatchedResnap(entries);
+}
+
 EngineRuntime::EnteredTiles EngineRuntime::releaseTilesOfEnteredActivity()
 {
     EnteredTiles entered;

@@ -362,6 +362,8 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     m_reshapeTracker.remapDesktops([&remap](int desktop) {
         return remap.map(desktop);
     });
+    // The contexts that are off have new numbers. A desktop that shows now in place of a removed one is not laid out.
+    (void)takeScreensOnAgain();
     diffActiveAssignments();
     if (m_overlayService) {
         m_overlayService->hideDisabledAndRefresh();

@@ -721,6 +721,12 @@ void EngineRuntime::connectDesktopActivity()
                 // An engine keeps the desktop that it pinned, whatever mode the
                 // desktop got since. The pin can have ended with this switch.
                 layOutHiddenAssignmentChanges();
+                // The layout of the desktop can have changed out of view.
+                noteContextsOff();
+                {
+                    const QStringList shown = m_screenManager->virtualScreenIdsFor(screenId);
+                    layOutZonesOfAnotherLayout({shown.cbegin(), shown.cend()});
+                }
                 syncModeFromAssignments();
                 // Re-evaluate the context gates for the new (screen, desktop)
                 // pair: the overlay service keeps no desktop of its own, so
@@ -947,6 +953,9 @@ void EngineRuntime::connectDesktopActivity()
                     // path has no other consumer for the preserved snap-ZONE
                     // half, so what is left of it goes out here.
                     flushPendingSnapZoneRestores();
+                    noteContextsOff();
+                    const QStringList shown = m_screenManager->effectiveScreenIds();
+                    layOutZonesOfAnotherLayout({shown.cbegin(), shown.cend()});
                     // Sync mode, layout filter, and controller state from per-activity assignments.
                     syncModeFromAssignments();
                     if (m_overlayService->isVisible()) {
