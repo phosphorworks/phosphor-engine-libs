@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
+#include "runtime/windowtracker/evacueeledger.h"
 #include "runtime/windowtracker/persistenceworker.h"
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
@@ -71,6 +72,11 @@ void WindowTracker::saveState()
     // current position (no per-move capture hook fires). This may set
     // DirtyWindowPlacements, which takeDirty() then picks up below.
     refreshOpenWindowPlacements();
+    // The removal of a desktop or an activity changes the parks of the engines alone.
+    const QStringList evacuees = m_evacuees->entries.keys();
+    for (const QString& windowId : evacuees) {
+        writeWaitingPlaces(windowId);
+    }
     // Snapshot the dirty mask — after this call the service is clean
     // from our perspective. If the write fails, the persistence worker's
     // writeCompleted(success=false) handler re-marks the same bits on
@@ -141,7 +147,7 @@ void WindowTracker::saveState()
                 // session's FIFO — so it must never reach disk. (refreshOpenWindowPlacements
                 // above re-captures live geometry, so an actually-floating window is
                 // content-bearing here.)
-                return p.hasRestorableContent()
+                return (p.hasRestorableContent() || !p.waiting.isEmpty())
                     && !isPersistedContextDisabled(p.screenId, p.virtualDesktop, p.activity);
             },
             [service = m_service](const QString& screenId) {

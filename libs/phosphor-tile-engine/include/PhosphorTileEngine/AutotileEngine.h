@@ -1242,6 +1242,10 @@ public:
     void dropParked(const QString& windowId, const QString& physicalScreenId, int desktop,
                     const QString& activity) override;
     bool hasParked(const QString& windowId, const QString& physicalScreenId) const override;
+    QList<PhosphorEngine::WaitingPlace> parkedPlaces(const QString& windowId,
+                                                     const QString& physicalScreenId) const override;
+    void restoreParked(const QString& windowId, const QString& physicalScreenId,
+                       const QList<PhosphorEngine::WaitingPlace>& places) override;
 
     /// A window's minimum size changed after windowOpened (0 when
     /// unconstrained): retiles when it differs from the stored value.

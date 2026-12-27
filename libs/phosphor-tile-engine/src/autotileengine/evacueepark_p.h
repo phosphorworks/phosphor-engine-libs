@@ -28,6 +28,8 @@ struct ParkedTileContext
     quint64 parkNumber = 0;
     /// windowOrder(), floats included: what a re-seat counts predecessors in.
     QStringList order;
+    /// The saved position of each window that a restart gave back. The windows come one at a time.
+    QHash<QString, int> savedPositions;
     /// The user's floats; an overflow float is parked as a tile.
     QSet<QString> floating;
     /// Those of @ref floating that are not the word of the user (AutotileEngine::markEngineFloat).

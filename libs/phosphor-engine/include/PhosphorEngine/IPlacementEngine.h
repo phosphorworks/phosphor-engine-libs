@@ -1361,7 +1361,8 @@ public:
 
     // ── Evacuee park (OPTIONAL, appended for ABI) ──────────────────────────
     // When KWin evacuates an output that disconnected, the daemon parks each engine's memory of the windows there
-    // and re-seats an untouched window when KWin returns it. Session-scoped: a daemon restart loses the park.
+    // and re-seats an untouched window when KWin returns it. The record of the window keeps the places over a restart
+    // (parkedPlaces and restoreParked).
 
     /// Copy every context of @p physicalScreenId (each of its virtual screens) into the park, before the prune
     /// drops them. Returns the parked windows.
@@ -1446,6 +1447,24 @@ public:
         Q_UNUSED(desktop)
         Q_UNUSED(activity)
         return nullptr;
+    }
+
+    /// OPTIONAL: the places of @p windowId that are parked under @p physicalScreenId, for its record. A minimized
+    /// window has the place from before the minimize. The default gives none. Appended last for ABI.
+    virtual QList<WaitingPlace> parkedPlaces(const QString& windowId, const QString& physicalScreenId) const
+    {
+        Q_UNUSED(windowId)
+        Q_UNUSED(physicalScreenId)
+        return {};
+    }
+    /// OPTIONAL: park the recorded @p places of @p windowId under @p physicalScreenId again, after a restart. A place
+    /// that the park has already stays as it is. Appended last for ABI.
+    virtual void restoreParked(const QString& windowId, const QString& physicalScreenId,
+                               const QList<WaitingPlace>& places)
+    {
+        Q_UNUSED(windowId)
+        Q_UNUSED(physicalScreenId)
+        Q_UNUSED(places)
     }
 };
 

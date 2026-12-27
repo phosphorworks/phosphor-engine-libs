@@ -388,6 +388,19 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
     // the float broadcast cache before those evacuee arms float through the
     // engines (F593/F604), while leaving the cache untouched when a normal
     // open is rejected or deferred by tilingEligibilityForOpen.
+    const bool isWaiting = m_windowTracker && m_windowTracker->beginWaitingArrival(entry.windowId, entry.screenId);
+    const auto arrivalGuard = qScopeGuard([this, isWaiting, windowId = entry.windowId] {
+        if (isWaiting && m_windowTracker) {
+            m_windowTracker->endWaitingArrival(windowId);
+        }
+    });
+    if (isWaiting && (entry.minWidth > 0 || entry.minHeight > 0)) {
+        for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_lifecycleEngines)) {
+            if (engine->hasParked(entry.windowId, QString())) {
+                engine->windowMinSizeUpdated(entry.windowId, qMax(0, entry.minWidth), qMax(0, entry.minHeight));
+            }
+        }
+    }
     if (m_windowTracker) {
         if (m_windowTracker->hasPendingEvacuee(entry.windowId)) {
             removeOffContextOpen(entry.windowId);

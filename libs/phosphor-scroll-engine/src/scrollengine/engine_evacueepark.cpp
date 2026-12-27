@@ -3,7 +3,7 @@
 
 // The scroll engine's evacuee park (see IPlacementEngine's evacuee park
 // section). Each strip of an output that disconnects is stashed under its own
-// key, exempt from the leave, aliveness and output sweeps and the saves while
+// key, exempt from the leave, aliveness and output sweeps while
 // parked (a desktop or activity prune drops it); an untouched tile KWin brings
 // back re-enters through the open path, whose exact-id stash claim rebuilds its
 // column, and a window parked floating is seated floating where it stands.
@@ -289,7 +289,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
         // The stash follows the context onto the key it returns under, unless
         // that key already has a stash of its own. The windows the context
         // still owes follow it too: isEvacueeParkedKey is what exempts the
-        // moved stash from the sweeps and the saves.
+        // moved stash from the sweeps.
         PhosphorEngine::PlacementStateKey parkedKey = oldKey;
         if (key != oldKey && m_stripStash.contains(oldKey) && !m_stripStash.contains(key)) {
             m_stripStash.insert(key, m_stripStash.take(oldKey));
@@ -527,6 +527,57 @@ bool ScrollEngine::hasParked(const QString& windowId, const QString& physicalScr
     return false;
 }
 
+QList<PhosphorEngine::WaitingPlace> ScrollEngine::parkedPlaces(const QString& windowId,
+                                                               const QString& physicalScreenId) const
+{
+    QList<PhosphorEngine::WaitingPlace> places;
+    if (!m_evacueePark) {
+        return places;
+    }
+    using Seat = ScrollEvacueePark::Seat;
+    const QString canonical = canonicalizeForLookup(windowId);
+    const auto add = [&](const PhosphorEngine::PlacementStateKey& key, const ScrollEvacueePark::Context& windows) {
+        const auto seat = windows.constFind(canonical);
+        if (seat != windows.cend() && key.desktop >= 1) {
+            places.append({.screenId = key.screenId,
+                           .context = {key.desktop, key.activity},
+                           .place = {*seat != Seat::Tile, {}, *seat == Seat::EngineFloat}});
+        }
+    };
+    const auto contexts = m_evacueePark->byOutput.value(physicalScreenId);
+    for (auto it = contexts.cbegin(); it != contexts.cend(); ++it) {
+        add(it.key(), it.value());
+    }
+    return places;
+}
+
+void ScrollEngine::restoreParked(const QString& windowId, const QString& physicalScreenId,
+                                 const QList<PhosphorEngine::WaitingPlace>& places)
+{
+    if (windowId.isEmpty() || physicalScreenId.isEmpty() || places.isEmpty()) {
+        return;
+    }
+    if (!m_evacueePark) {
+        m_evacueePark = std::make_unique<ScrollEvacueePark>();
+    }
+    using Seat = ScrollEvacueePark::Seat;
+    const QString canonical = canonicalizeForLookup(windowId);
+    auto& contexts = m_evacueePark->byOutput[physicalScreenId];
+    if (contexts.isEmpty()) {
+        m_evacueePark->parkNumbers.insert(physicalScreenId, ++m_evacueePark->lastParkNumber);
+    }
+    for (const PhosphorEngine::WaitingPlace& waiting : places) {
+        ScrollEvacueePark::Context& windows =
+            contexts[{waiting.screenId, waiting.context.desktop, waiting.context.activity}];
+        if (!windows.contains(canonical)) {
+            windows.insert(canonical,
+                           !waiting.place.isFloat         ? Seat::Tile
+                               : waiting.place.isUnchosen ? Seat::EngineFloat
+                                                          : Seat::UserFloat);
+        }
+    }
+}
+
 bool ScrollEngine::isEvacueeParkedKey(const PhosphorEngine::PlacementStateKey& key) const
 {
     if (!m_evacueePark) {
@@ -539,7 +590,7 @@ bool ScrollEngine::isEvacueeParkedKey(const PhosphorEngine::PlacementStateKey& k
     }
     // Still parked while a granted tile has yet to arrive: the
     // context entry is gone once every window is granted, and its stash would
-    // otherwise meet the sweeps and the save before the claims it is kept for.
+    // otherwise meet the sweeps before the claims it is kept for.
     return m_evacueePark->hasTileGrant(key);
 }
 

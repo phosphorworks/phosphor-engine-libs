@@ -197,6 +197,13 @@ public:
     static void releaseLeftRecord(IWindowTrackingService* tracker, const QString& windowId,
                                   const QString& keepEngineId = QString());
 
+    /// Drop the entries of @p windowId's record that @p pred names. @p tracker
+    /// can be null, and an empty @p engineId stands for all engines. A slot whose
+    /// state told of a dropped entry is released.
+    static void forgetRecordedUserFloats(IWindowTrackingService* tracker, const QString& windowId,
+                                         const QString& engineId,
+                                         const std::function<bool(const PlacementStateKey&)>& pred);
+
 protected:
     explicit PlacementEngineBase(QObject* parent = nullptr);
 
@@ -327,13 +334,6 @@ protected:
     /// floated there starts as a float, and any other one as a tile.
     static bool startsAsFloatOfSnapping(const WindowPlacementStore& store, const QString& windowId,
                                         const QString& engineId, const PlacementStateKey& key);
-
-    /// Drop the entries of @p windowId's record that @p pred names. @p tracker
-    /// can be null, and an empty @p engineId stands for all engines. A slot whose
-    /// state told of a dropped entry is released.
-    static void forgetRecordedUserFloats(IWindowTrackingService* tracker, const QString& windowId,
-                                         const QString& engineId,
-                                         const std::function<bool(const PlacementStateKey&)>& pred);
 
 Q_SIGNALS:
     void geometryRestoreRequested(const QString& windowId, const QRect& geometry, const QString& screenId);

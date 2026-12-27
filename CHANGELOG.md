@@ -14,6 +14,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-engine-runtime`: `OverlayService::setAnimationsEnabled()` turns the animations of the overlays on or off
   without a change of the setting. The next change of the setting wins again.
+- `phosphor-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
+  `phosphor-engine-runtime`: the places of a window on a monitor that goes away wait for it over a restart of the
+  program. They wait too when the monitor goes away while the program does not run. A window that comes back to the
+  monitor gets them. They end when the user moves the window, and on each desktop that the window leaves.
+  - The record of a window has the optional key `waiting` with them (`WindowPlacement::waiting`). An older program
+    ignores it. A damaged value costs only these places.
+  - `IPlacementEngine::parkedPlaces()` and `IPlacementEngine::restoreParked()` read and write the park of an engine.
+  - `ScrollEngine::serializeStripState()` also gives the strips of a monitor that is away.
+  - `PlacementEngineBase::forgetRecordedUserFloats()` is public.
+  - Programs that use these libraries need a rebuild.
 - `phosphor-engine`, `phosphor-placement`: `IWindowTrackingService::recordPlace()` writes the place of a window in one
   context to its record. `recordPlacement()` writes what an engine captured of a window.
 - `phosphor-engine`: `IPlacementEngine::takeRecordedPlaces()` lets an engine take the recorded places of a window before

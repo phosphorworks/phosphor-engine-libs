@@ -19,8 +19,8 @@ namespace PhosphorEngineRuntime {
 /// when the output comes back: which output it was parked for, and the KWin
 /// state it had before the output went away (S0). A window KWin returns with
 /// that state unchanged is re-seated from the park; one the user touched is
-/// not. Session-scoped: a daemon restart loses it, and the user-move rule
-/// then applies.
+/// not. The record of the window keeps the entry and the parked places over a
+/// restart (WindowPlacement::waiting).
 struct EvacueeLedger
 {
     struct Entry
@@ -41,6 +41,12 @@ struct EvacueeLedger
         /// The user floated the window there, in any mode. The float that it
         /// gets where it lands is then the word of the user too.
         bool userFloating = false;
+        /// The entry comes from the record. The first arrival of the window
+        /// after the restart is no touch of the user.
+        bool isRestored = false;
+        /// The entry comes from the record, which names this output. So the
+        /// window arrived nowhere since, and its float there is still owed.
+        bool owesArrival = false;
     };
 
     /// By canonical window id: one entry per output the window is parked for.

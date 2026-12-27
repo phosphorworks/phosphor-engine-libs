@@ -123,21 +123,48 @@ private Q_SLOTS:
         QCOMPARE(engine->windowMinimumSize(id), QSize(700, 500));
     }
 
-    // A parked strip is session memory: the save leaves it out, since a
-    // restart loses the park that would claim it.
-    void parkedStripIsLeftOutOfTheSave()
+    // The save keeps a parked strip. After a restart, a tile that the park owes to a live window does not age, and one
+    // that nothing owes does.
+    void parkedStripIsSaved()
     {
+        const QString window = QStringLiteral("app|saved");
         QObject owner;
         ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
         engine->setCurrentDesktopForScreen(kS1, 1);
-        engine->windowOpened(QStringLiteral("app|saved"), kS1, 0, 0);
+        engine->windowOpened(window, kS1, 0, 0);
         QCoreApplication::processEvents();
         engine->parkOutput(kS1);
         engine->pruneStatesForRemovedScreen(kS1);
-
         const QJsonObject blob = engine->serializeStripState();
-        QVERIFY2(!QString::fromUtf8(QJsonDocument(blob).toJson()).contains(QStringLiteral("app|saved")),
-                 "a parked strip must not be saved");
+        const auto places = engine->parkedPlaces(window, kS1);
+        QCOMPARE(places.size(), 1);
+
+        const auto sessionsOf = [](const QJsonObject& strips) {
+            const QJsonObject strip = strips.constBegin()->toObject();
+            return strip.value(QLatin1String("columns"))
+                .toArray()
+                .at(0)
+                .toObject()
+                .value(QLatin1String("tiles"))
+                .toArray()
+                .at(0)
+                .toObject()
+                .value(QLatin1String("unclaimedSessions"))
+                .toInt(-1);
+        };
+        QCOMPARE(blob.size(), 1);
+        QCOMPARE(sessionsOf(blob), 0);
+        for (const bool isOwed : {true, false}) {
+            QObject nextOwner;
+            ScrollEngine* next = makeProviderEngine(&nextOwner, {});
+            next->restoreStripState(blob);
+            if (isOwed) {
+                next->restoreParked(window, kS1, places);
+            }
+            const QJsonObject again = next->serializeStripState();
+            QCOMPARE(again.size(), 1);
+            QCOMPARE(sessionsOf(again), isOwed ? 0 : 1);
+        }
     }
 
     // A window touched while away is dropped from the park, and the stash can
@@ -621,9 +648,9 @@ private Q_SLOTS:
     }
 
     // Once every window of a parked context is granted (returned before its
-    // screen scrolls again), the stash stays parked until the tiles arrive:
-    // the save still leaves it out (F1097).
-    void fullyGrantedStashStaysOutOfTheSave()
+    // screen scrolls again), the stash stays parked until the tiles arrive.
+    // The save keeps it, and the tiles come back in their order after a restart.
+    void fullyGrantedStashIsSaved()
     {
         QObject owner;
         ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
@@ -642,8 +669,14 @@ private Q_SLOTS:
         QVERIFY(!engine->isWindowTracked(a));
 
         const QJsonObject blob = engine->serializeStripState();
-        QVERIFY2(!QString::fromUtf8(QJsonDocument(blob).toJson()).contains(a),
-                 "a stash still owed to granted tiles must not be saved");
+        QObject nextOwner;
+        ScrollEngine* next = makeProviderEngine(&nextOwner, {kS1});
+        next->setCurrentDesktopForScreen(kS1, 2);
+        next->restoreStripState(blob);
+        next->windowOpened(b, kS1, 0, 0);
+        next->windowOpened(a, kS1, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(columnsOf(next, kS1), (QList<QStringList>{QStringList{a}, QStringList{b}}));
     }
 
     // A touch on the last window a parked context still owes does not take

@@ -1068,6 +1068,158 @@ private Q_SLOTS:
         QCOMPARE(original.size(), 1);
         QVERIFY(original.peekExact(p1.windowId).has_value());
     }
+
+    // The record keeps the places on a monitor that is away. A damaged value costs only these places.
+    void waitingPlaces_roundTripAndDamage()
+    {
+        WindowPlacement record;
+        record.windowId = QStringLiteral("app|one");
+        record.appId = QStringLiteral("app");
+        record.screenId = QStringLiteral("DP-2");
+        record.virtualDesktop = 1;
+        EngineSlot slot;
+        slot.state = WindowPlacement::stateSnapped();
+        slot.zoneIds = {QStringLiteral("{zone}")};
+        record.engines.insert(WindowPlacement::snapEngineId(), slot);
+        const WindowPlacement without = record;
+        PhosphorEngine::WaitingPlaces waiting;
+        waiting.physicalId = QStringLiteral("DP-1");
+        waiting.outputUuid = QStringLiteral("uuid");
+        waiting.windowState = {.moveResizeCount = 3, .maximizeMode = 1, .quickTileMode = 2, .isFullscreen = true};
+        waiting.floatsInSnapping = true;
+        waiting.isFloatOfUser = true;
+        waiting.places.insert(WindowPlacement::snapEngineId(),
+                              {{.screenId = QStringLiteral("DP-1/vs:1"),
+                                .context = {2, QStringLiteral("work")},
+                                .place = {true, {QStringLiteral("{a}"), QStringLiteral("{b}")}, true}}});
+        waiting.places.insert(
+            WindowPlacement::autotileEngineId(),
+            {{.screenId = QStringLiteral("DP-1"), .context = {1, QString()}, .place = {}, .order = 4}});
+        record.waiting = {waiting};
+        const QJsonObject json = record.toJson();
+        QCOMPARE(WindowPlacement::fromJson(record.appId, json).toJson(), json);
+        QVERIFY(!without.toJson().contains(QLatin1String("waiting")));
+
+        const QJsonObject monitor = json.value(QLatin1String("waiting")).toArray().first().toObject();
+        const auto changed = [&monitor](QLatin1String key, const QJsonValue& value) {
+            QJsonObject copy = monitor;
+            copy[key] = value;
+            return copy;
+        };
+        const auto withPlace = [&changed](const QJsonObject& place) {
+            return changed(QLatin1String("engines"), QJsonObject{{QLatin1String("snap"), QJsonArray{place}}});
+        };
+        const QList<QJsonValue> damaged{
+            QStringLiteral("text"),
+            7,
+            QJsonObject{},
+            QJsonArray{1, QStringLiteral("text"), QJsonValue(), QJsonObject{}},
+            QJsonArray{changed(QLatin1String("monitor"), 5)},
+            QJsonArray{changed(QLatin1String("monitor"), QStringLiteral("DP-3"))},
+            QJsonArray{changed(QLatin1String("engines"), QStringLiteral("text"))},
+            QJsonArray{withPlace({})},
+            QJsonArray{
+                withPlace({{QLatin1String("screen"), QStringLiteral("DP-1")}, {QLatin1String("desktop"), 5000}})},
+            QJsonArray{withPlace(
+                {{QLatin1String("screen"), QStringLiteral("DP-1")}, {QLatin1String("desktop"), QStringLiteral("x")}})},
+        };
+        for (const QJsonValue& value : damaged) {
+            QJsonObject file = json;
+            file[QLatin1String("waiting")] = value;
+            QCOMPARE(WindowPlacement::fromJson(record.appId, file).toJson(), without.toJson());
+        }
+        // One wrong monitor costs only itself.
+        QJsonObject file = json;
+        file[QLatin1String("waiting")] = QJsonArray{changed(QLatin1String("monitor"), 5), monitor};
+        QCOMPARE(WindowPlacement::fromJson(record.appId, file).toJson(), json);
+    }
+
+    // The places move with the numbers of the desktops, and another window of the app does not get them.
+    void waitingPlaces_followDesktopsAndStayWithTheWindow()
+    {
+        WindowPlacement record;
+        record.windowId = QStringLiteral("app|one");
+        record.appId = QStringLiteral("app");
+        record.screenId = QStringLiteral("DP-2");
+        record.virtualDesktop = 1;
+        record.freeGeometryByScreen.insert(QStringLiteral("DP-2"), QRect(1, 2, 300, 400));
+        EngineSlot slot;
+        slot.state = WindowPlacement::stateFloating();
+        slot.userFloat = true;
+        const QString engine = WindowPlacement::autotileEngineId();
+        record.engines.insert(engine, slot);
+        PhosphorEngine::WaitingPlaces waiting;
+        waiting.physicalId = QStringLiteral("DP-1");
+        waiting.places.insert(
+            engine,
+            {{.screenId = QStringLiteral("DP-1"), .context = {1, QString()}, .place = {}, .order = 0},
+             {.screenId = QStringLiteral("DP-1"), .context = {3, QString()}, .place = {}, .order = 1}});
+        WindowPlacementStore store;
+        QVERIFY(store.record(record));
+        QVERIFY(store.setWaitingPlaces(record.windowId, {waiting}));
+        QVERIFY(!store.setWaitingPlaces(record.windowId, {waiting}));
+        // A later capture knows nothing of them.
+        record.freeGeometryByScreen.insert(QStringLiteral("DP-2"), QRect(5, 6, 300, 400));
+        QVERIFY(store.record(record));
+        QCOMPARE(store.peekExact(record.windowId)->waiting.size(), 1);
+        store.remapDesktopZones(PhosphorEngine::DesktopRemap::removal(1, 3));
+        const auto moved = store.peekExact(record.windowId)->waiting;
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(moved.constFirst().places.value(engine).size(), 1);
+        QCOMPARE(moved.constFirst().places.value(engine).constFirst().context.desktop, 2);
+        const auto taken = store.takeForReopen(engine, QStringLiteral("app|two"), record.appId, QStringLiteral("DP-2"));
+        QVERIFY(taken);
+        QVERIFY(taken->waiting.isEmpty());
+    }
+
+    // The record of an open window can have no other content than the places that wait for a monitor.
+    void waitingPlaces_keepTheRecord()
+    {
+        using PhosphorEngine::DesktopContext;
+        const QString app = QStringLiteral("app");
+        const QString window = QStringLiteral("app|one");
+        const QString engine = WindowPlacement::autotileEngineId();
+        const auto waitingOn = [&engine](const QList<DesktopContext>& contexts) {
+            PhosphorEngine::WaitingPlaces waiting;
+            waiting.physicalId = QStringLiteral("DP-1");
+            for (const DesktopContext& context : contexts) {
+                waiting.places[engine].append(
+                    {.screenId = QStringLiteral("DP-1"), .context = context, .place = {}, .order = -1});
+            }
+            return waiting;
+        };
+        const auto contextsIn = [&engine, &window](const WindowPlacementStore& store) {
+            QList<DesktopContext> contexts;
+            const auto record = store.peekExact(window);
+            for (const auto& waiting : record ? record->waiting : QList<PhosphorEngine::WaitingPlaces>{}) {
+                for (const auto& place : waiting.places.value(engine)) {
+                    contexts.append(place.context);
+                }
+            }
+            return contexts;
+        };
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+
+        // More records of the app do not evict it.
+        WindowPlacementStore store;
+        store.setLiveInstanceProbe([&window](const QString& id) {
+            return id == window;
+        });
+        QVERIFY(store.record(makeFloating(app, QStringLiteral("one"), QStringLiteral("DP-2"), engine, QRect())));
+        QVERIFY(store.setWaitingPlaces(window, {waitingOn({{1, home}, {5, work}})}));
+        for (int i = 0; i < WindowPlacementStore::MaxPerApp; ++i) {
+            store.record(
+                makeSnapped(app, QStringLiteral("fill-%1").arg(i), QStringLiteral("DP-2"), QStringLiteral("z")));
+        }
+        QCOMPARE(contextsIn(store), (QList<DesktopContext>{{1, home}, {5, work}}));
+        // The last desktop is the one of a waiting place.
+        store.renumberDesktopZones(2);
+        QCOMPARE(contextsIn(store), (QList<DesktopContext>{{1, home}, {4, work}}));
+        // The places of a removed activity end.
+        store.forgetUserFloatsOfOtherActivities({home});
+        QCOMPARE(contextsIn(store), (QList<DesktopContext>{{1, home}}));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestWindowPlacementStore)

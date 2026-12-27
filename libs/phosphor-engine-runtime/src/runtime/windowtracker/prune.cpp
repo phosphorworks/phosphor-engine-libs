@@ -147,6 +147,10 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
     // virtual screen holds the output's center.
     if (!m_startupLeaveSweepDone) {
         m_startupLeaveSweepDone = true;
+        // Before the engines read a frame on another monitor as a move. No window is announced yet.
+        for (const QString& windowId : aliveWindowIds) {
+            takeWaitingPlaces(windowId);
+        }
         for (auto it = m_frameGeometry.constBegin(); it != m_frameGeometry.constEnd(); ++it) {
             if (!aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(it.key()))
                 || !hasLeftRecordedScreen(it.key())) {

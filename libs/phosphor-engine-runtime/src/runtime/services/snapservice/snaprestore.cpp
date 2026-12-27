@@ -207,6 +207,13 @@ void SnapService::resolveWindowRestore(const QString& busId, const QString& scre
         qCInfo(lcDbusWindow) << "resolveWindowRestore: unknown screen" << screenId << "for" << windowId;
         return;
     }
+    // Places in the record can wait for a monitor that is away.
+    const bool isWaiting = m_adaptor->beginWaitingArrival(windowId, screenId);
+    const auto arrivalGuard = qScopeGuard([this, isWaiting, windowId] {
+        if (isWaiting) {
+            m_adaptor->endWaitingArrival(windowId);
+        }
+    });
     // A snap float evacuee that could not float where KWin put it (on another
     // activity, or on several desktops none in view) floats there now, not
     // restored to a zone (F1047).
@@ -252,6 +259,11 @@ void SnapService::resolveWindowRestore(const QString& busId, const QString& scre
                              << heldGeometry;
         return true;
     };
+    // The monitor came back while the program did not run. A tiling screen does this at its own announce.
+    if (isWaiting && m_engine->isSnapModeScreen(screenId) && m_adaptor->readoptOnArrival(windowId, screenId)) {
+        answerHeldZone();
+        return;
+    }
     // An arrival restore runs for the desktop the window is on now. A snap
     // membership it holds anywhere else is stale, which is what a refused
     // workspace move leaves: the snap-target handoff filed the window under

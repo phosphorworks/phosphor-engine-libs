@@ -32,6 +32,8 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -77,7 +79,227 @@ bool pulledBackOntoParkedOutput(const EvacueeLedger& ledger, const QString& wind
            });
 }
 
+/// The places of @p record on @p physicalId, in the form that waits. A program that starts without the monitor finds
+/// them in the engine slots. @p heldBy is the engine of the mode that the monitor had.
+PhosphorEngine::WaitingPlaces placesOnMonitor(const PhosphorEngine::WindowPlacement& record, const QString& physicalId,
+                                              const QString& heldBy)
+{
+    using PhosphorEngine::DesktopContext;
+    using PhosphorEngine::DesktopPlace;
+    using PhosphorEngine::WindowPlacement;
+    PhosphorEngine::WaitingPlaces waiting;
+    waiting.physicalId = physicalId;
+    const DesktopContext last{record.virtualDesktop, record.activity};
+    for (auto it = record.engines.cbegin(); it != record.engines.cend(); ++it) {
+        const PhosphorEngine::EngineSlot& slot = it.value();
+        if (slot.isEmpty() || slot.state == WindowPlacement::stateReleased()) {
+            continue;
+        }
+        const bool isSnapping = it.key() == WindowPlacement::snapEngineId();
+        const bool isFloat = slot.state == WindowPlacement::stateFloating();
+        QHash<DesktopContext, DesktopPlace> places = slot.placeByContext;
+        if (places.isEmpty()) {
+            for (auto zones = slot.zonesByDesktop.cbegin(); zones != slot.zonesByDesktop.cend(); ++zones) {
+                places.insert({zones.key(), record.activity}, {false, zones.value()});
+            }
+        }
+        // The state tells of the last desktop, where a slot without places has no other word. A tile has no entry.
+        if (slot.placeByContext.isEmpty() || (!isSnapping && !places.contains(last))) {
+            places.insert(last,
+                          {isFloat, slot.zoneIds, isSnapping ? !slot.isSnapFloatOfUser(last) : slot.engineDecided});
+        }
+        QList<PhosphorEngine::WaitingPlace> list;
+        for (auto place = places.cbegin(); place != places.cend(); ++place) {
+            if (place.key().desktop >= 1 && (!isSnapping || place->isFloat || !place->zoneIds.isEmpty())) {
+                list.append({.screenId = record.screenId,
+                             .context = place.key(),
+                             .place = *place,
+                             .order = place.key() == last ? slot.order : -1});
+            }
+        }
+        if (!list.isEmpty()) {
+            waiting.places.insert(it.key(), list);
+        }
+        waiting.floatsInSnapping = waiting.floatsInSnapping || (isSnapping && isFloat);
+    }
+    // The memory of another mode does not tell who made the float.
+    const PhosphorEngine::EngineSlot held = record.slotFor(heldBy);
+    const bool isHeldByTiling =
+        heldBy != WindowPlacement::snapEngineId() && !held.isEmpty() && held.state != WindowPlacement::stateReleased();
+    waiting.isFloatOfUser = isHeldByTiling
+        ? held.isUserFloat()
+        : waiting.floatsInSnapping && record.slotFor(WindowPlacement::snapEngineId()).isSnapFloatOfUser(last);
+    return waiting;
+}
+
 } // namespace
+
+void WindowTracker::takeWaitingPlaces(const QString& rawWindowId)
+{
+    const QString windowId = shadowWindowId(rawWindowId);
+    const auto record = m_service ? m_service->placementStore().peekExact(windowId) : std::nullopt;
+    if (!record) {
+        return;
+    }
+    QList<PhosphorEngine::WaitingPlaces> waiting = record->waiting;
+    const QString lastMonitor = VirtualScreenId::extractPhysicalId(record->screenId);
+    PhosphorScreens::ScreenManager* const mgr = m_service->screenManager();
+    if (mgr && !lastMonitor.isEmpty() && !outputConnected(mgr, lastMonitor)
+        && !std::ranges::contains(waiting, lastMonitor, &PhosphorEngine::WaitingPlaces::physicalId)) {
+        using PhosphorZones::AssignmentEntry;
+        const auto mode = runningModeFor(record->screenId, record->virtualDesktop, record->activity);
+        const PhosphorEngine::PlacementEngineBase* const heldBy = mode == AssignmentEntry::Mode::Autotile
+            ? m_autotileEngine.data()
+            : mode == AssignmentEntry::Mode::Scrolling ? m_scrollEngine.data()
+                                                       : nullptr;
+        waiting.append(placesOnMonitor(*record, lastMonitor,
+                                       heldBy ? heldBy->engineId() : PhosphorEngine::WindowPlacement::snapEngineId()));
+    }
+    QList<EvacueeLedger::Entry> entries = m_evacuees->entries.value(windowId);
+    const qsizetype known = entries.size();
+    for (const PhosphorEngine::WaitingPlaces& places : std::as_const(waiting)) {
+        if (std::ranges::contains(entries, places.physicalId, &EvacueeLedger::Entry::physicalId)) {
+            continue;
+        }
+        bool isParked = false;
+        for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
+                 m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+            if (engine) {
+                engine->restoreParked(windowId, places.physicalId, places.places.value(engine->engineId()));
+                isParked = engine->hasParked(windowId, places.physicalId) || isParked;
+            }
+        }
+        if (!isParked) {
+            continue;
+        }
+        EvacueeLedger::Entry entry;
+        entry.physicalId = places.physicalId;
+        entry.outputUuid = places.outputUuid;
+        if (places.windowState) {
+            entry.hasS0 = true;
+            entry.moveResizeCount = places.windowState->moveResizeCount;
+            entry.maximizeMode = places.windowState->maximizeMode;
+            entry.quickTileMode = places.windowState->quickTileMode;
+            entry.fullscreen = places.windowState->isFullscreen;
+        }
+        entry.snapFloating = places.floatsInSnapping;
+        entry.userFloating = places.isFloatOfUser;
+        entry.isRestored = true;
+        entry.owesArrival = places.physicalId == lastMonitor
+            && std::ranges::contains(record->waiting, places.physicalId, &PhosphorEngine::WaitingPlaces::physicalId);
+        entries.append(entry);
+    }
+    if (entries.size() == known) {
+        return;
+    }
+    m_evacuees->entries.insert(windowId, entries);
+    qCInfo(lcDbusWindow) << "takeWaitingPlaces:" << windowId << "has places on" << entries.size()
+                         << "monitor(s) that went away";
+    // The window can have left a desktop while the program did not run.
+    if (m_desktopSpanQuery) {
+        dropParkedOutsideSpan(rawWindowId, m_desktopSpanQuery(rawWindowId));
+    }
+    writeWaitingPlaces(windowId);
+}
+
+void WindowTracker::writeWaitingPlaces(const QString& rawWindowId)
+{
+    if (!m_service) {
+        return;
+    }
+    const QString windowId = shadowWindowId(rawWindowId);
+    const QList<SuspendedPlace> suspended = m_suspendedPlaces.value(windowId);
+    QList<PhosphorEngine::WaitingPlaces> waiting;
+    const QList<EvacueeLedger::Entry> entries = m_evacuees->entries.value(windowId);
+    for (const EvacueeLedger::Entry& entry : entries) {
+        PhosphorEngine::WaitingPlaces places;
+        places.physicalId = entry.physicalId;
+        places.outputUuid = entry.outputUuid;
+        if (entry.hasS0) {
+            places.windowState = {.moveResizeCount = entry.moveResizeCount,
+                                  .maximizeMode = entry.maximizeMode,
+                                  .quickTileMode = entry.quickTileMode,
+                                  .isFullscreen = entry.fullscreen};
+        }
+        places.floatsInSnapping = entry.snapFloating;
+        places.isFloatOfUser = entry.userFloating;
+        for (const PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
+                 m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+            QList<PhosphorEngine::WaitingPlace> list =
+                engine ? engine->parkedPlaces(windowId, entry.physicalId) : QList<PhosphorEngine::WaitingPlace>{};
+            if (list.isEmpty()) {
+                continue;
+            }
+            // The float of a minimize is no place. The tile from before it is one.
+            for (PhosphorEngine::WaitingPlace& place : list) {
+                const PhosphorEngine::PlacementStateKey key{place.screenId, place.context.desktop,
+                                                            place.context.activity};
+                if (engine != m_snapEngine.data() && std::ranges::contains(suspended, key, &SuspendedPlace::key)) {
+                    place.place = {};
+                }
+            }
+            std::ranges::sort(list, {}, [](const PhosphorEngine::WaitingPlace& place) {
+                return std::tuple(place.screenId, place.context.desktop, place.context.activity);
+            });
+            places.places.insert(engine->engineId(), list);
+        }
+        if (!places.places.isEmpty()) {
+            waiting.append(places);
+        }
+    }
+    if (m_service->placementStore().setWaitingPlaces(windowId, waiting)) {
+        using D = PhosphorPlacement::WindowTrackingService;
+        m_service->markDirty(D::DirtyWindowPlacements | D::DirtyScrollStrips);
+    }
+}
+
+bool WindowTracker::beginWaitingArrival(const QString& windowId, const QString& screenId)
+{
+    const QString canonical = shadowWindowId(windowId);
+    takeWaitingPlaces(windowId);
+    const auto known = m_evacuees->entries.find(canonical);
+    if (known == m_evacuees->entries.end()) {
+        return false;
+    }
+    QList<EvacueeLedger::Entry>& entries = known.value();
+    for (EvacueeLedger::Entry& entry : entries) {
+        if (std::exchange(entry.owesArrival, false) && !VirtualScreenId::samePhysical(entry.physicalId, screenId)) {
+            m_evacuees->evacueeFloatPending.insert(
+                canonical,
+                EvacueeLedger::PendingFloat{screenId, /*modeUnknown=*/true, entry.snapFloating, entry.userFloating});
+        }
+    }
+    if (m_evacuees->adoptInProgress || !std::ranges::contains(entries, true, &EvacueeLedger::Entry::isRestored)) {
+        return false;
+    }
+    m_evacuees->adoptInProgress = true;
+    return true;
+}
+
+void WindowTracker::endWaitingArrival(const QString& windowId)
+{
+    m_evacuees->adoptInProgress = false;
+    if (const auto entries = m_evacuees->entries.find(shadowWindowId(windowId)); entries != m_evacuees->entries.end()) {
+        for (EvacueeLedger::Entry& entry : *entries) {
+            entry.isRestored = false;
+        }
+    }
+}
+
+void WindowTracker::leaveAbsentMonitors(const QString& windowId)
+{
+    const QString canonical = shadowWindowId(windowId);
+    const auto record = m_service ? m_service->placementStore().peekExact(canonical) : std::nullopt;
+    const QList<EvacueeLedger::Entry> entries = m_evacuees->entries.value(canonical);
+    // A record that names a monitor that is back can have a new place there.
+    if (record && std::ranges::any_of(entries, [&](const EvacueeLedger::Entry& entry) {
+            return VirtualScreenId::samePhysical(record->screenId, entry.physicalId)
+                && !outputConnected(m_service->screenManager(), entry.physicalId);
+        })) {
+        PhosphorEngine::PlacementEngineBase::releaseLeftRecord(m_service, canonical);
+    }
+    dropEvacueeParks(windowId);
+}
 
 QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
 {
@@ -131,6 +353,8 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         if (known != entries.end()) {
             known->snapFloating = snapFloating;
             known->userFloating = userFloating;
+            known->isRestored = false;
+            known->owesArrival = false;
         } else {
             EvacueeLedger::Entry entry;
             entry.physicalId = physicalScreenId;
@@ -148,6 +372,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
                 m_service->releaseEngineSlot(windowId, PhosphorEngine::WindowPlacement::snapEngineId());
             }
         }
+        writeWaitingPlaces(windowId);
     }
     if (!parked.isEmpty()) {
         qCInfo(lcDbusWindow) << "parkOutput:" << physicalScreenId << "parked" << parked.size() << "window(s)";
@@ -201,6 +426,7 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
             m_evacuees->retirer(row.sourceScreenId);
         }
         const QString windowId = shadowWindowId(row.windowId);
+        takeWaitingPlaces(row.windowId);
         OutputSettleVerdict verdict;
         verdict.windowId = row.windowId;
 
@@ -209,6 +435,8 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
             QList<EvacueeLedger::Entry>& entries = entriesIt.value();
             // S0 is written once per entry while it lives (F766).
             for (EvacueeLedger::Entry& entry : entries) {
+                // This report says where the window is, and floats it there.
+                entry.owesArrival = false;
                 if (row.hasS0 && !entry.hasS0 && VirtualScreenId::samePhysical(entry.physicalId, row.s0ScreenId)) {
                     entry.hasS0 = true;
                     entry.outputUuid = row.s0Uuid;
@@ -255,7 +483,7 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
                 // Touched while away: the park is dropped, and the crossing
                 // is the user's move unless its source is the output going
                 // away, which still makes it an evacuee.
-                dropEvacueeParks(windowId);
+                leaveAbsentMonitors(windowId);
                 if (!row.sourceConnected) {
                     floatEvacuee(row, snapFloating, userFloating);
                     verdict.verdict = OutputSettleVerdict::EvacueeFloat;
@@ -299,6 +527,7 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
         qCInfo(lcDbusWindow) << "reportOutputSettle:" << row.windowId << "on" << row.screenId << "from"
                              << row.sourceScreenId << "connected=" << row.sourceConnected << "verdict"
                              << verdict.verdict;
+        writeWaitingPlaces(windowId);
         verdicts.append(verdict);
     }
     // A placement mark lives while an output it names is away. Once all are
@@ -319,9 +548,8 @@ bool WindowTracker::readoptEvacuee(const QString& windowId, const QString& onScr
     // put it is moot, and a later announce must not float it out of its
     // place (F1046).
     m_evacuees->evacueeFloatPending.remove(canonical);
-    m_evacuees->adoptInProgress = true;
-    const auto guard = qScopeGuard([this] {
-        m_evacuees->adoptInProgress = false;
+    const auto guard = qScopeGuard([this, before = std::exchange(m_evacuees->adoptInProgress, true)] {
+        m_evacuees->adoptInProgress = before;
     });
     const QString returnedPhysical = VirtualScreenId::extractPhysicalId(onScreen);
     // The float hold it took where KWin had put it goes first, silently.
@@ -386,9 +614,15 @@ bool WindowTracker::readoptEvacuee(const QString& windowId, const QString& onScr
     if (entries.isEmpty()) {
         m_evacuees->entries.remove(canonical);
     }
+    writeWaitingPlaces(canonical);
     if (seated) {
         captureWindowPlacement(windowId, QString(), /*fromStateChange=*/true);
         qCInfo(lcDbusWindow) << "readoptEvacuee:" << windowId << "re-seated on" << onScreen;
+        // The record has the tile of a minimized window, which it takes at the end of the minimize.
+        PhosphorScreens::ScreenManager* const mgr = m_service ? m_service->screenManager() : nullptr;
+        if (mgr && m_windowRegistry && m_windowRegistry->minimizedState(canonical).value_or(false)) {
+            suspendMinimizedInView(mgr->virtualScreenIdsFor(returnedPhysical));
+        }
     }
     return seated;
 }
@@ -525,9 +759,8 @@ void WindowTracker::floatEvacuee(const OutputSettleRow& row, bool snapFloating, 
     // A snap float applies no geometry, so one that cannot be placed yet is
     // stated now, in its own desktop's store (F1047).
     const bool snapFloat = !tiling && snapHeldFloating;
-    m_evacuees->adoptInProgress = true;
-    const auto guard = qScopeGuard([this] {
-        m_evacuees->adoptInProgress = false;
+    const auto guard = qScopeGuard([this, before = std::exchange(m_evacuees->adoptInProgress, true)] {
+        m_evacuees->adoptInProgress = before;
     });
     if (tiling) {
         // Floats where KWin put it; the tiles already there do not move.
@@ -679,6 +912,7 @@ void WindowTracker::dropPlacesOfRemovedActivities()
 
 void WindowTracker::dropParkedOutsideSpan(const QString& windowId, const PhosphorEngine::DesktopSpan& span)
 {
+    takeWaitingPlaces(windowId);
     const QString canonical = shadowWindowId(windowId);
     if (!span.known || !m_evacuees->entries.contains(canonical)) {
         return;
@@ -687,6 +921,15 @@ void WindowTracker::dropParkedOutsideSpan(const QString& windowId, const Phospho
     // context there goes (F689, memory_clears_on_move).
     const std::array<PhosphorEngine::PlacementEngineBase*, 3> engines{m_snapEngine.data(), m_autotileEngine.data(),
                                                                       m_scrollEngine.data()};
+    // A record that still names the monitor would give the places that end here again.
+    const auto record = m_service ? m_service->placementStore().peekExact(canonical) : std::nullopt;
+    const QString recorded = record ? VirtualScreenId::extractPhysicalId(record->screenId) : QString();
+    QList<PhosphorEngine::PlacementEngineBase*> told;
+    if (!recorded.isEmpty() && !outputConnected(m_service->screenManager(), recorded)) {
+        std::ranges::copy_if(engines, std::back_inserter(told), [&](const auto* engine) {
+            return engine && engine->hasParked(canonical, recorded);
+        });
+    }
     const int desktops = m_virtualDesktopManager ? m_virtualDesktopManager->desktopCount() : 0;
     for (int desktop = 1; desktop <= desktops; ++desktop) {
         if (span.coversDesktop(desktop)) {
@@ -710,6 +953,21 @@ void WindowTracker::dropParkedOutsideSpan(const QString& windowId, const Phospho
             }
         }
     }
+    // Only the engines that lost their last place. A float that the user made in another mode stays in the record.
+    for (const PhosphorEngine::PlacementEngineBase* engine : std::as_const(told)) {
+        if (engine->hasParked(canonical, recorded)) {
+            continue;
+        }
+        PhosphorEngine::PlacementEngineBase::forgetRecordedUserFloats(
+            m_service, canonical, engine->engineId(), [&span](const PhosphorEngine::PlacementStateKey& key) {
+                return !span.coversKey(key);
+            });
+        const auto left = m_service->placementStore().peekExact(canonical);
+        const PhosphorEngine::EngineSlot slot = left ? left->slotFor(engine->engineId()) : PhosphorEngine::EngineSlot{};
+        if (slot.placeByContext.isEmpty() && slot.state != PhosphorEngine::WindowPlacement::stateFloating()) {
+            m_service->releaseEngineSlot(canonical, engine->engineId());
+        }
+    }
     // An output with nothing parked left is retired from the ledger.
     QList<EvacueeLedger::Entry>& entries = m_evacuees->entries[canonical];
     for (auto it = entries.begin(); it != entries.end();) {
@@ -726,6 +984,7 @@ void WindowTracker::dropParkedOutsideSpan(const QString& windowId, const Phospho
     if (entries.isEmpty()) {
         m_evacuees->entries.remove(canonical);
     }
+    writeWaitingPlaces(canonical);
 }
 
 void WindowTracker::dropEvacueeParks(const QString& windowId)
@@ -735,6 +994,7 @@ void WindowTracker::dropEvacueeParks(const QString& windowId)
     m_evacuees->placedAfterEvacuation.remove(canonical);
     const auto it = m_evacuees->entries.find(canonical);
     if (it == m_evacuees->entries.end()) {
+        writeWaitingPlaces(canonical);
         return;
     }
     for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
@@ -747,6 +1007,7 @@ void WindowTracker::dropEvacueeParks(const QString& windowId)
         Q_EMIT parkDropped(windowId, entry.outputUuid);
     }
     m_evacuees->entries.erase(it);
+    writeWaitingPlaces(canonical);
     qCInfo(lcDbusWindow) << "dropEvacueeParks:" << windowId << "touched, closed or gone while its output was away";
 }
 
@@ -780,7 +1041,7 @@ void WindowTracker::noteEvacueeTouched(const QString& windowId, const QString& p
             awayOutputs.append(entry.physicalId);
         }
     }
-    dropEvacueeParks(windowId);
+    leaveAbsentMonitors(windowId);
     if (!awayOutputs.isEmpty()) {
         m_evacuees->placedAfterEvacuation.insert(canonical, awayOutputs);
     }

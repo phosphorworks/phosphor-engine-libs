@@ -315,4 +315,59 @@ bool SnapEngine::hasParked(const QString& windowId, const QString& physicalScree
     return false;
 }
 
+QList<PhosphorEngine::WaitingPlace> SnapEngine::parkedPlaces(const QString& windowId,
+                                                             const QString& physicalScreenId) const
+{
+    QList<PhosphorEngine::WaitingPlace> places;
+    if (!m_evacueePark) {
+        return places;
+    }
+    const auto contexts = m_evacueePark->byOutput.value(physicalScreenId).value(canonicalWindowId(windowId));
+    for (const ParkedSnapContext& ctx : contexts) {
+        const bool isFloat = ctx.floating && !ctx.isMinimizeFloat;
+        QStringList zones = ctx.zoneIds;
+        if (ctx.floating) {
+            zones =
+                VirtualScreenId::samePhysical(ctx.preFloatScreen, physicalScreenId) ? ctx.preFloatZones : QStringList{};
+        }
+        if (ctx.key.desktop >= 1 && (isFloat || !zones.isEmpty())) {
+            places.append({.screenId = ctx.key.screenId,
+                           .context = {ctx.key.desktop, ctx.key.activity},
+                           .place = {isFloat, zones, !ctx.isUserFloat}});
+        }
+    }
+    return places;
+}
+
+void SnapEngine::restoreParked(const QString& windowId, const QString& physicalScreenId,
+                               const QList<PhosphorEngine::WaitingPlace>& places)
+{
+    const auto isPlace = [](const PhosphorEngine::WaitingPlace& waiting) {
+        return waiting.place.isFloat || !waiting.place.zoneIds.isEmpty();
+    };
+    if (windowId.isEmpty() || physicalScreenId.isEmpty() || !std::ranges::any_of(places, isPlace)) {
+        return;
+    }
+    if (!m_evacueePark) {
+        m_evacueePark = std::make_unique<SnapEvacueePark>();
+    }
+    QVector<ParkedSnapContext>& contexts = m_evacueePark->byOutput[physicalScreenId][canonicalWindowId(windowId)];
+    for (const PhosphorEngine::WaitingPlace& waiting : places) {
+        ParkedSnapContext ctx;
+        ctx.key = {waiting.screenId, waiting.context.desktop, waiting.context.activity};
+        if (!isPlace(waiting) || std::ranges::contains(contexts, ctx.key, &ParkedSnapContext::key)) {
+            continue;
+        }
+        if (waiting.place.isFloat) {
+            ctx.floating = true;
+            ctx.isUserFloat = !waiting.place.isUnchosen;
+            ctx.preFloatZones = waiting.place.zoneIds;
+            ctx.preFloatScreen = waiting.screenId;
+        } else {
+            ctx.zoneIds = waiting.place.zoneIds;
+        }
+        contexts.append(ctx);
+    }
+}
+
 } // namespace PhosphorSnapEngine

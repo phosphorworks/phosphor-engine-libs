@@ -1073,6 +1073,11 @@ public:
     bool adoptPendingEvacueeFloat(const QString& windowId, const QString& screenId);
     /// A window announced on the output it is parked for: re-seated from the park. True when it was.
     bool readoptOnArrival(const QString& windowId, const QString& screenId);
+    /// The window arrives on @p screenId, for the first time or again. Places in its record that wait for a monitor go
+    /// back into the parks of the engines, and so do its places on a monitor that is away now. True when the park came
+    /// from the record. The placement of the arrival is then no touch of the user, until endWaitingArrival().
+    bool beginWaitingArrival(const QString& windowId, const QString& screenId);
+    void endWaitingArrival(const QString& windowId);
     /// Drop the recorded places in activities that do not exist. The start leaves those of a window that the
     /// compositor did not announce yet.
     void dropPlacesOfRemovedActivities();
@@ -2738,6 +2743,12 @@ private:
     void wireEvacueeTouches();
     void noteEvacueeTouched(const QString& windowId, const QString& placedOnScreen);
     void dropEvacueeParks(const QString& windowId);
+    /// Park the places in the record of the window that wait for a monitor, and its places on a monitor that is away
+    /// now. A second call finds them parked.
+    void takeWaitingPlaces(const QString& windowId);
+    void writeWaitingPlaces(const QString& windowId);
+    /// The user moved the window: it has nothing left on the monitors that are away, in the park and in the record.
+    void leaveAbsentMonitors(const QString& windowId);
     bool readoptEvacuee(const QString& windowId, const QString& onScreen, const QString& parkedPhysicalId);
     /// @p userFloating says that the user floated the window on the output that went away. Every other float here is
     /// the daemon's verdict, and its record floats no other window of the app.

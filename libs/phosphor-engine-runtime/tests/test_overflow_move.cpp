@@ -10,6 +10,7 @@
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -37,6 +38,7 @@
 #include <PhosphorTiles/AutotileConstants.h>
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/Zone.h>
@@ -53,6 +55,7 @@
 #include <QUuid>
 #include <QtTest/QtTest>
 
+#include <functional>
 #include <memory>
 
 namespace OverflowMoveTest {
@@ -249,15 +252,22 @@ struct World
     std::unique_ptr<EngineRuntime> runtime;
     bool started = false;
 
-    explicit World(int screenCount = 2, int desktopCount = 2)
+    static PhysicalScreen screenA()
     {
-        QVector<PhysicalScreen> screens;
-        screens.append(PhysicalScreen{
+        return PhysicalScreen{
             .name = QStringLiteral("DP-1"),
             .identifier = kScreenA,
             .geometry = QRect(0, 0, 2560, 1440),
             .qscreen = nullptr,
-        });
+        };
+    }
+
+    explicit World(int screenCount = 2, int desktopCount = 2, bool isScreenAAway = false)
+    {
+        QVector<PhysicalScreen> screens;
+        if (!isScreenAAway) {
+            screens.append(screenA());
+        }
         if (screenCount >= 2) {
             screens.append(PhysicalScreen{
                 .name = QStringLiteral("DP-2"),
@@ -294,9 +304,8 @@ struct World
         }
         runtime->start();
         started = true;
-        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
-        if (screenSource->screens().size() >= 2) {
-            runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
+        for (const PhysicalScreen& screen : screenSource->screens()) {
+            runtime->windowTracker()->seedScreenDesktop(screen.identifier, 1);
         }
         return runtime->ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}"));
     }
@@ -448,6 +457,39 @@ using namespace OverflowMoveTest;
 
 const QRect kOlderFree(300, 300, 700, 500);
 
+/// Gives the saved session the form of an older program: no places of each desktop and activity.
+bool makeSessionFileOlder()
+{
+    QFile file(PhosphorEngineRuntime::ConfigDefaults::sessionFilePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const std::function<QJsonValue(const QJsonValue&)> older = [&older](const QJsonValue& value) -> QJsonValue {
+        if (value.isArray()) {
+            QJsonArray list;
+            for (const QJsonValue& entry : value.toArray()) {
+                list.append(older(entry));
+            }
+            return list;
+        }
+        QJsonObject object = value.toObject();
+        if (!value.isObject()) {
+            return value;
+        }
+        object.remove(QLatin1String("placeByDesktop"));
+        object.remove(QLatin1String("waiting"));
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            it.value() = older(it.value());
+        }
+        return object;
+    };
+    const QByteArray before = file.readAll();
+    file.close();
+    const QByteArray after = QJsonDocument(older(QJsonDocument::fromJson(before).object()).toObject()).toJson();
+    return before.contains("placeByDesktop") && file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        && file.write(after) == after.size();
+}
+
 /// The record of a closed window that the user floated.
 PhosphorEngine::WindowPlacement floatRecord(const QString& window, const QString& app, const QString& screenId,
                                             const QString& engineId)
@@ -464,6 +506,157 @@ PhosphorEngine::WindowPlacement floatRecord(const QString& window, const QString
     record.freeGeometryByScreen.insert(screenId, kOlderFree);
     return record;
 }
+
+/// A program that restarts while the first monitor can be away. It has the same mode on both monitors.
+struct Session
+{
+    enum Mode {
+        Snapping,
+        Autotile,
+        Scrolling
+    };
+    Mode mode = Snapping;
+    QStringList layouts;
+    std::unique_ptr<World> world;
+
+    bool start(bool isScreenAAway)
+    {
+        world.reset();
+        world = std::make_unique<World>(2, 2, isScreenAAway);
+        if (!world->start()) {
+            return false;
+        }
+        int index = 0;
+        for (const QString& screenId : {QString(kScreenA), QString(kScreenB)}) {
+            if (mode != Snapping) {
+                world->assignTiling(screenId, mode == Scrolling);
+            } else if (layouts.size() < 2) {
+                layouts.append(world->assignTwoZoneSnapping(screenId)->id().toString());
+            } else {
+                world->runtime->layoutManager()->assignLayoutById(screenId, 0, QString(), layouts.at(index++));
+            }
+        }
+        QCoreApplication::processEvents();
+        return true;
+    }
+    WindowTracker* tracker() const
+    {
+        return world->runtime->windowTracker();
+    }
+    QString zone(int layout, int index) const
+    {
+        const auto* const known = world->runtime->layoutManager()->layoutById(QUuid::fromString(layouts.at(layout)));
+        return known ? known->zones().at(index)->id().toString() : QString();
+    }
+    /// The compositor tells of a window on @p desktops with its frame on @p screenId.
+    QString describe(const QString& instance, const QString& screenId, const QVariantList& desktops = {1},
+                     bool isMinimized = false) const
+    {
+        const QString app = QStringLiteral("org.example.app");
+        const QRect frame(screenId == kScreenA ? 100 : 2700, 100, 800, 600);
+        const QString window = QStringLiteral("%1|%2").arg(app, instance);
+        const QVariantMap extended{
+            {QStringLiteral("isMinimized"), isMinimized}, {QString(MetaKey::VirtualDesktops), desktops},
+            {QString(MetaKey::PositionX), frame.x()},     {QString(MetaKey::PositionY), frame.y()},
+            {QString(MetaKey::Width), frame.width()},     {QString(MetaKey::Height), frame.height()},
+        };
+        tracker()->setWindowMetadata(instance, app, app, instance, QString(), 100, desktops.constFirst().toInt(),
+                                     QString(), static_cast<int>(WindowType::Normal), extended);
+        tracker()->setFrameGeometry(window, frame.x(), frame.y(), frame.width(), frame.height());
+        return window;
+    }
+    /// The start of the compositor side: it tells of all windows, and which ones live, before it announces one.
+    void describeAll(const QStringList& instances, const QString& screenId, bool isMinimized = false) const
+    {
+        QStringList windows;
+        for (const QString& instance : instances) {
+            windows.append(describe(instance, screenId, {1}, isMinimized));
+        }
+        tracker()->pruneStaleWindows(windows);
+        QCoreApplication::processEvents();
+    }
+    /// It tells of the window and announces it.
+    QString announce(const QString& instance, const QString& screenId, const QVariantList& desktops = {1},
+                     bool isMinimized = false) const
+    {
+        const QString window = describe(instance, screenId, desktops, isMinimized);
+        if (mode == Snapping) {
+            int x = 0;
+            int y = 0;
+            int width = 0;
+            int height = 0;
+            bool isSnapped = false;
+            world->runtime->snapService()->resolveWindowRestore(
+                window, screenId, false, static_cast<int>(PhosphorEngine::RestoreReason::DaemonRestartSweep), x, y,
+                width, height, isSnapped);
+        } else {
+            world->runtime->tilingService()->windowOpened(window, screenId, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        return window;
+    }
+    /// The compositor moves @p window between the monitors, because the first one goes away or comes back.
+    quint32 settle(const QString& window, bool isBack, bool isShown = true, int moveResizeCount = 0) const
+    {
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.outputUuid = isBack ? QStringLiteral("uuid-a") : QStringLiteral("uuid-b");
+        row.screenId = isBack ? kScreenA : kScreenB;
+        row.sourceScreenId = isBack ? kScreenB : kScreenA;
+        row.sourceConnected = isBack;
+        row.placeableNow = isShown;
+        row.moveResizeCount = moveResizeCount;
+        row.hasS0 = true;
+        row.s0Uuid = QStringLiteral("uuid-a");
+        row.s0ScreenId = kScreenA;
+        const QRect frame(isBack ? 100 : 2700, 100, 800, 600);
+        tracker()->setFrameGeometry(window, frame.x(), frame.y(), frame.width(), frame.height());
+        const auto verdicts = tracker()->reportOutputSettle({row});
+        QCoreApplication::processEvents();
+        return verdicts.isEmpty() ? 0 : static_cast<quint32>(verdicts.constFirst().verdict);
+    }
+    void removeScreenA(const QStringList& windows) const
+    {
+        world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        for (const QString& window : windows) {
+            settle(window, false);
+        }
+    }
+    void returnScreenA() const
+    {
+        world->screenSource->addScreen(World::screenA());
+        tracker()->seedScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+    }
+    const PhosphorEngine::PlacementEngineBase* tilingEngine() const
+    {
+        return mode == Scrolling
+            ? static_cast<const PhosphorEngine::PlacementEngineBase*>(world->runtime->scrollEngine())
+            : world->runtime->autotileEngine();
+    }
+    /// The columns of the strip of the first monitor: the windows of each one and its width.
+    QList<std::pair<QStringList, QJsonValue>> columns() const
+    {
+        const auto* const engine = dynamic_cast<const PhosphorScrollEngine::ScrollEngine*>(tilingEngine());
+        QList<std::pair<QStringList, QJsonValue>> result;
+        const QJsonObject strips = engine ? engine->serializeStripState() : QJsonObject();
+        for (const QJsonValue& value :
+             strips.value(kScreenA + QStringLiteral("|1|")).toObject().value(QLatin1String("columns")).toArray()) {
+            QStringList windows;
+            for (const QJsonValue& tile : value.toObject().value(QLatin1String("tiles")).toArray()) {
+                windows.append(tile.toObject().value(QLatin1String("windowId")).toString());
+            }
+            result.append({windows, value.toObject().value(QLatin1String("width"))});
+        }
+        return result;
+    }
+    QList<PhosphorEngine::WaitingPlaces> waiting(const QString& window) const
+    {
+        const auto record = tracker()->service()->placementStore().peekExact(window);
+        return record ? record->waiting : QList<PhosphorEngine::WaitingPlaces>{};
+    }
+};
 
 class TestOverflowMove : public QObject
 {
@@ -2939,6 +3132,588 @@ private Q_SLOTS:
         const auto settled = store.peekExact(window);
         QVERIFY(settled);
         QVERIFY2(settled->slotFor(engine).isUserFloat(), "a second report does not take the float from the user");
+    }
+
+    // The places on a monitor that goes away wait for it over restarts of the program.
+    void placesWaitForAnAbsentMonitor_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("goesInTheSession");
+        QTest::addColumn<int>("restartsWithoutIt");
+        const QList<std::pair<int, QByteArray>> modes{{Session::Snapping, "snapping"},
+                                                      {Session::Autotile, "autotile"},
+                                                      {Session::Scrolling, "scrolling"}};
+        for (const auto& [mode, name] : modes) {
+            for (const bool isLive : {true, false}) {
+                for (const int restarts : {0, 1, 2}) {
+                    if (isLive || restarts > 0) {
+                        QTest::addRow("%s, goes away %s, %d restarts without it", name.constData(),
+                                      isLive ? "in the session" : "while the program does not run", restarts)
+                            << mode << isLive << restarts;
+                    }
+                }
+            }
+        }
+    }
+
+    void placesWaitForAnAbsentMonitor()
+    {
+        QFETCH(int, mode);
+        QFETCH(bool, goesInTheSession);
+        QFETCH(int, restartsWithoutIt);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        const QStringList instances{QStringLiteral("one"), QStringLiteral("two")};
+        QStringList windows;
+        for (int i = 0; i < 2; ++i) {
+            windows.append(session.announce(instances.at(i), kScreenA));
+            if (mode == Session::Snapping) {
+                session.world->runtime->snapService()->windowSnapped(windows.at(i), session.zone(0, 1 - i), kScreenA);
+                QCoreApplication::processEvents();
+            }
+        }
+        const auto orderOf = [&session](const QString& window) {
+            const auto placement = session.tilingEngine()->capturePlacement(window);
+            return placement ? placement->slotFor(session.tilingEngine()->engineId()).order : -1;
+        };
+        QList<int> orders;
+        if (mode != Session::Snapping) {
+            orders = {orderOf(windows.at(0)), orderOf(windows.at(1))};
+            QVERIFY(orders.at(0) >= 0 && orders.at(1) >= 0 && orders.at(0) != orders.at(1));
+        }
+        if (goesInTheSession) {
+            session.removeScreenA(windows);
+        }
+        for (int i = 0; i < restartsWithoutIt; ++i) {
+            QVERIFY(session.start(true));
+            session.describeAll(instances, kScreenB);
+            for (const QString& instance : instances) {
+                session.announce(instance, kScreenB);
+            }
+        }
+        if (restartsWithoutIt == 0) {
+            // It comes back while the program does not run.
+            QVERIFY(session.start(false));
+            session.describeAll(instances, kScreenA);
+            for (const QString& instance : {instances.at(1), instances.at(0)}) {
+                session.announce(instance, kScreenA);
+            }
+        } else {
+            session.returnScreenA();
+            for (const QString& window : {windows.at(1), windows.at(0)}) {
+                QCOMPARE(session.settle(window, true),
+                         static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            }
+        }
+        for (int i = 0; i < 2; ++i) {
+            const QString& window = windows.at(i);
+            if (mode == Session::Snapping) {
+                QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1 - i)});
+                QCOMPARE(session.tracker()->service()->screenForWindow(window), kScreenA);
+            } else {
+                const auto* const state = session.tilingEngine()->stateForContext(kScreenA, 1, QString());
+                QVERIFY(state && state->containsWindow(window));
+                QVERIFY(!state->isFloating(window));
+                QCOMPARE(orderOf(window), orders.at(i));
+            }
+            QCOMPARE(session.waiting(window).size(), 0);
+        }
+    }
+
+    // The strip of the monitor waits too, with a column of two windows and a width of the user. One of its windows can
+    // be back before the restart.
+    void stripWaitsForAnAbsentMonitor_data()
+    {
+        QTest::addColumn<bool>("goesInTheSession");
+        QTest::addColumn<bool>("oneIsBack");
+        QTest::newRow("goes away in the session") << true << false;
+        QTest::newRow("goes away while the program does not run") << false << false;
+        QTest::newRow("one window is back") << true << true;
+    }
+
+    void stripWaitsForAnAbsentMonitor()
+    {
+        QFETCH(bool, goesInTheSession);
+        QFETCH(bool, oneIsBack);
+        Session session;
+        session.mode = Session::Scrolling;
+        QVERIFY(session.start(false));
+        const QStringList instances{QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three")};
+        QStringList windows;
+        for (const QString& instance : instances) {
+            windows.append(session.announce(instance, kScreenA));
+        }
+        auto* const engine = dynamic_cast<PhosphorScrollEngine::ScrollEngine*>(session.world->runtime->scrollEngine());
+        QVERIFY(engine);
+        engine->windowFocused(windows.at(2), kScreenA);
+        engine->consumeOrExpelWindow(-1, kScreenA);
+        engine->adjustColumnWidth(13, kScreenA);
+        QCoreApplication::processEvents();
+        const auto columns = session.columns();
+        QCOMPARE(columns.size(), 2);
+        QCOMPARE(columns.at(1).first.size(), 2);
+        QVERIFY(columns.at(0).second != columns.at(1).second);
+        if (goesInTheSession) {
+            session.removeScreenA(windows);
+        }
+        if (oneIsBack) {
+            session.returnScreenA();
+            QCOMPARE(session.settle(windows.at(0), true),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+        QVERIFY(session.start(!oneIsBack));
+        QStringList described;
+        for (int i = 0; i < 3; ++i) {
+            described.append(session.describe(instances.at(i), oneIsBack && i == 0 ? kScreenA : kScreenB));
+        }
+        session.tracker()->pruneStaleWindows(described);
+        for (int i = 0; i < 3; ++i) {
+            session.announce(instances.at(i), oneIsBack && i == 0 ? kScreenA : kScreenB);
+        }
+        if (!oneIsBack) {
+            session.returnScreenA();
+        }
+        for (int i = oneIsBack ? 1 : 0; i < 3; ++i) {
+            QCOMPARE(session.settle(windows.at(i), true),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+        QCOMPARE(session.columns(), columns);
+    }
+
+    // The window is minimized when its monitor goes away, over the restart, and when the monitor comes back. It takes
+    // no place before the end of the minimize.
+    void minimizedWindowWaitsForAnAbsentMonitor_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("restarts");
+        for (const bool restarts : {false, true}) {
+            QTest::addRow("autotile, %s", restarts ? "restarts" : "runs on") << int(Session::Autotile) << restarts;
+            QTest::addRow("scrolling, %s", restarts ? "restarts" : "runs on") << int(Session::Scrolling) << restarts;
+        }
+    }
+
+    void minimizedWindowWaitsForAnAbsentMonitor()
+    {
+        QFETCH(int, mode);
+        QFETCH(bool, restarts);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        session.tracker()->setMinimizeFloatPolicy(true, 0, 0);
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA);
+        session.describe(instance, kScreenA, {1}, /*isMinimized=*/true);
+        QCoreApplication::processEvents();
+        const auto isFloating = [&session, &window] {
+            const auto* const state = session.tilingEngine()->stateForContext(kScreenA, 1, QString());
+            return state && state->containsWindow(window) ? std::optional(state->isFloating(window)) : std::nullopt;
+        };
+        QCOMPARE(isFloating(), std::optional(true));
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, false, /*isShown=*/false);
+        if (restarts) {
+            QVERIFY(session.start(true));
+            session.tracker()->setMinimizeFloatPolicy(true, 0, 0);
+            session.describeAll({instance}, kScreenB, /*isMinimized=*/true);
+            session.announce(instance, kScreenB, {1}, /*isMinimized=*/true);
+        }
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true, /*isShown=*/false),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(isFloating(), std::optional(true));
+        session.describe(instance, kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(isFloating(), std::optional(false));
+    }
+
+    // The window left the one desktop where it had a place while the program did not run. The place does not come back
+    // with the window.
+    void placeThatEndedDoesNotComeBack()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(session.start(true));
+        session.describe(instance, kScreenB, {2});
+        session.tracker()->pruneStaleWindows({window});
+        QCOMPARE(session.waiting(window).size(), 0);
+        session.announce(instance, kScreenB, {1});
+        QCOMPARE(session.waiting(window).size(), 0);
+    }
+
+    // The user floated the window on desktop 2 while the monitor tiled. The end of its zone on desktop 1 leaves that
+    // float in the record, and the float does not count for the zone. The monitor also snaps while its mode is
+    // scrolling and scrolling is switched off.
+    void floatOfAnotherModeStaysInTheRecord_data()
+    {
+        QTest::addColumn<bool>("goesInTheSession");
+        QTest::addColumn<bool>("isScrollingOff");
+        QTest::newRow("goes away in the session") << true << false;
+        QTest::newRow("goes away while the program does not run") << false << false;
+        QTest::newRow("scrolling is switched off") << false << true;
+    }
+
+    void floatOfAnotherModeStaysInTheRecord()
+    {
+        QFETCH(bool, goesInTheSession);
+        QFETCH(bool, isScrollingOff);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        const QString tiling = isScrollingOff ? session.world->runtime->scrollEngine()->engineId()
+                                              : session.world->runtime->autotileEngine()->engineId();
+        const auto recordOf = [&session, &window] {
+            return session.tracker()->service()->placementStore().peekExact(window).value_or(
+                PhosphorEngine::WindowPlacement{});
+        };
+        auto record = recordOf();
+        PhosphorEngine::EngineSlot memory;
+        memory.state = PhosphorEngine::WindowPlacement::stateFloating();
+        memory.userFloat = true;
+        memory.placeByContext[{2, QString()}] = PhosphorEngine::DesktopPlace{true, {}, false};
+        record.engines.insert(tiling, memory);
+        session.tracker()->service()->recordPlacement(record);
+        if (goesInTheSession) {
+            session.removeScreenA({window});
+        } else {
+            QVERIFY(session.start(true));
+            if (isScrollingOff) {
+                session.world->runtime->settings()->setScrollingEnabled(false);
+                session.world->assignScrolling(kScreenA);
+            }
+            session.describe(instance, kScreenB, {1, 2});
+            session.tracker()->pruneStaleWindows({window});
+        }
+        QCOMPARE(recordOf().screenId, kScreenA);
+        QCOMPARE(session.waiting(window).size(), 1);
+        QVERIFY(!session.waiting(window).constFirst().isFloatOfUser);
+        session.describe(instance, kScreenB, {2});
+        QCoreApplication::processEvents();
+        QVERIFY(!recordOf()
+                     .slotFor(PhosphorEngine::WindowPlacement::snapEngineId())
+                     .placeByContext.contains({1, QString()}));
+        QVERIFY(recordOf().slotFor(tiling).placeByContext.contains({2, QString()}));
+    }
+
+    // The user moves the window without a zone while the monitor is away, so the record still names that monitor. The
+    // place does not come back at the next arrival.
+    void placeDoesNotComeBackAfterAMove()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(session.start(true));
+        session.describeAll({instance}, kScreenB);
+        QCOMPARE(session.waiting(window).size(), 1);
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.outputUuid = QStringLiteral("uuid-b");
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenB;
+        row.kwinOnly = false;
+        session.tracker()->reportOutputSettle({row});
+        QCoreApplication::processEvents();
+        QCOMPARE(session.waiting(window).size(), 0);
+        session.announce(instance, kScreenB);
+        QCOMPARE(session.waiting(window).size(), 0);
+    }
+
+    // The monitor is back, and the user drags the window to another zone there before the compositor reports the
+    // return.
+    void newPlaceOnTheReturnedMonitorStays()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        session.removeScreenA({window});
+        session.returnScreenA();
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 0), kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, true, /*isShown=*/true, /*moveResizeCount=*/1);
+        const auto record = session.tracker()->service()->placementStore().peekExact(window);
+        QVERIFY(record);
+        QCOMPARE(record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).zoneIds,
+                 QStringList{session.zone(0, 0)});
+    }
+
+    // Only the first arrival after a restart is no touch of the user. A place without content parks nothing.
+    void arrivalCountsOnce()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        session.removeScreenA({window});
+        QVERIFY(session.start(true));
+        session.announce(QStringLiteral("one"), kScreenB);
+        QCOMPARE(session.waiting(window).size(), 1);
+        QVERIFY(!session.tracker()->beginWaitingArrival(window, kScreenB));
+
+        const QString other = QStringLiteral("org.example.app|other");
+        const PhosphorEngine::WaitingPlace empty{.screenId = kScreenA,
+                                                 .context = {1, QString()},
+                                                 .place = {},
+                                                 .order = -1};
+        auto* const snapping = session.tracker()->snapEngine();
+        snapping->restoreParked(other, kScreenA, {empty});
+        QVERIFY(!snapping->hasParked(other, QString()));
+        auto* const tiles = session.world->runtime->autotileEngine();
+        tiles->restoreParked(other, kScreenA, {empty});
+        QCOMPARE(tiles->parkedPlaces(other, kScreenA), QList{empty});
+    }
+
+    // The program starts without the monitor, with the file of an older program. The zone waits all the same.
+    void placeOfAnOldFileWaitsForAnAbsentMonitor()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        session.world.reset();
+        QVERIFY(makeSessionFileOlder());
+        QVERIFY(session.start(true));
+        session.announce(QStringLiteral("one"), kScreenB);
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // The first monitor goes away, and then the second one with the window on it. Each has its own place for the
+    // window, also after a restart, and the window gets the place of the monitor that it comes back to.
+    void placesWaitForTwoAbsentMonitors()
+    {
+        const QString third = QStringLiteral("Acme:DisplayC:3003");
+        const PhysicalScreen screenC{.name = QStringLiteral("DP-3"),
+                                     .identifier = third,
+                                     .geometry = QRect(4480, 0, 1920, 1080),
+                                     .qscreen = nullptr};
+        for (const bool returnsToFirst : {true, false}) {
+            Session session;
+            session.mode = Session::Autotile;
+            QVERIFY(session.start(false));
+            const QString window = session.announce(QStringLiteral("one"), kScreenA);
+            session.removeScreenA({window});
+            QCOMPARE(session.waiting(window).size(), 1);
+            session.world->screenSource->addScreen(screenC);
+            QCoreApplication::processEvents();
+            const auto move = [&session, &window](const QString& to, const QString& uuid, const QString& from,
+                                                  bool isFromThere) {
+                PhosphorProtocol::OutputSettleRow row;
+                row.windowId = window;
+                row.screenId = to;
+                row.outputUuid = uuid;
+                row.sourceScreenId = from;
+                row.sourceConnected = isFromThere;
+                const auto verdicts = session.tracker()->reportOutputSettle({row});
+                QCoreApplication::processEvents();
+                return verdicts.isEmpty() ? QString() : QString::number(int(verdicts.constFirst().verdict));
+            };
+            session.world->screenSource->removeScreen(kScreenB);
+            QCoreApplication::processEvents();
+            move(third, QStringLiteral("uuid-c"), kScreenB, false);
+            QCOMPARE(session.waiting(window).size(), 2);
+
+            session.world.reset();
+            session.world = std::make_unique<World>(1, 2);
+            World& world = *session.world;
+            world.screenSource->removeScreen(kScreenA);
+            world.screenSource->addScreen(screenC);
+            QVERIFY(world.start());
+            for (const QString& screenId : {QString(kScreenA), QString(kScreenB), third}) {
+                world.assignAutotile(screenId);
+            }
+            session.announce(QStringLiteral("one"), third);
+            QCOMPARE(session.waiting(window).size(), 2);
+            const QString back = returnsToFirst ? kScreenA : kScreenB;
+            PhysicalScreen screen = World::screenA();
+            screen.identifier = back;
+            world.screenSource->addScreen(screen);
+            session.tracker()->seedScreenDesktop(back, 1);
+            QCoreApplication::processEvents();
+            QCOMPARE(move(back, returnsToFirst ? QStringLiteral("uuid-a") : QStringLiteral("uuid-b"), third, true),
+                     QString::number(int(PhosphorProtocol::OutputSettleVerdict::Readopt)));
+            const auto* const state = session.tilingEngine()->stateForContext(back, 1, QString());
+            QVERIFY(state && state->containsWindow(window));
+            // On the second monitor, the window was an evacuee, and an evacuee floats.
+            QCOMPARE(state->isFloating(window), !returnsToFirst);
+            const auto left = session.waiting(window);
+            QCOMPARE(left.size(), 1);
+            QCOMPARE(left.constFirst().physicalId, returnsToFirst ? kScreenB : kScreenA);
+        }
+    }
+
+    // A float waits too, and says who made it.
+    void floatWaitsForAnAbsentMonitor_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("isDrag");
+        QTest::newRow("snapping") << int(Session::Snapping) << false;
+        QTest::newRow("snapping, drag") << int(Session::Snapping) << true;
+        QTest::newRow("autotile") << int(Session::Autotile) << false;
+        QTest::newRow("scrolling") << int(Session::Scrolling) << false;
+    }
+
+    void floatWaitsForAnAbsentMonitor()
+    {
+        QFETCH(int, mode);
+        QFETCH(bool, isDrag);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        if (mode == Session::Snapping) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        }
+        // The KWin effect reports a drag without the name of a caller.
+        session.tracker()->setWindowFloatingForScreen(window, kScreenA, true,
+                                                      isDrag ? QString() : QStringLiteral("test"));
+        QCoreApplication::processEvents();
+        QVERIFY(session.tracker()->isWindowFloating(window));
+        session.removeScreenA({window});
+        QVERIFY(session.start(true));
+        session.announce(QStringLiteral("one"), kScreenB);
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QVERIFY(session.tracker()->isWindowFloating(window));
+        const auto record = session.tracker()->service()->placementStore().peekExact(window);
+        QVERIFY(record);
+        QCOMPARE(record->screenId, kScreenA);
+        if (mode == Session::Snapping) {
+            QCOMPARE(record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).isSnapFloatOfUser({1, QString()}),
+                     !isDrag);
+            session.tracker()->setWindowFloatingForScreen(window, kScreenA, false, QStringLiteral("test"));
+            QCoreApplication::processEvents();
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        } else {
+            QVERIFY(record->slotFor(session.tilingEngine()->engineId()).isUserFloat());
+        }
+    }
+
+    // The window is on a desktop that does not show when its monitor goes away. It floats when it arrives on the other
+    // monitor, also after a restart, and gets its tile back when the monitor returns.
+    void hiddenEvacueeFloatsAtItsArrival_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("restarts");
+        for (const bool restarts : {false, true}) {
+            QTest::addRow("autotile, %s", restarts ? "restarts" : "runs on") << int(Session::Autotile) << restarts;
+            QTest::addRow("scrolling, %s", restarts ? "restarts" : "runs on") << int(Session::Scrolling) << restarts;
+        }
+    }
+
+    void hiddenEvacueeFloatsAtItsArrival()
+    {
+        QFETCH(int, mode);
+        QFETCH(bool, restarts);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenB, 2);
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, false, /*isShown=*/false);
+        if (restarts) {
+            QVERIFY(session.start(true));
+        } else {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenB, 1);
+            QCoreApplication::processEvents();
+        }
+        session.announce(QStringLiteral("one"), kScreenB);
+        const auto* state = session.tilingEngine()->stateForContext(kScreenB, 1, QString());
+        QVERIFY(state && state->isFloating(window));
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        state = session.tilingEngine()->stateForContext(kScreenA, 1, QString());
+        QVERIFY(state && state->containsWindow(window) && !state->isFloating(window));
+    }
+
+    // The user moves the window while the monitor is away. It then has nothing left there, also after a restart.
+    void placeEndsWhenTheUserMovesTheWindow()
+    {
+        for (const bool goesInTheSession : {true, false}) {
+            Session session;
+            QVERIFY(session.start(false));
+            const QString window = session.announce(QStringLiteral("one"), kScreenA);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+            QCoreApplication::processEvents();
+            if (goesInTheSession) {
+                session.removeScreenA({window});
+            } else {
+                QVERIFY(session.start(true));
+                session.announce(QStringLiteral("one"), kScreenB);
+            }
+            QCOMPARE(session.waiting(window).size(), 1);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(1, 0), kScreenB);
+            QCoreApplication::processEvents();
+            QCOMPARE(session.waiting(window).size(), 0);
+            QVERIFY(session.start(true));
+            session.announce(QStringLiteral("one"), kScreenB);
+            QCOMPARE(session.waiting(window).size(), 0);
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(1, 0)});
+        }
+    }
+
+    // The window leaves a desktop while the monitor is away, in the session or while the program does not run. Its
+    // place there ends, and the one on the other desktop waits.
+    void placeEndsOnADesktopThatTheWindowLeaves_data()
+    {
+        QTest::addColumn<bool>("goesInTheSession");
+        QTest::addColumn<bool>("leavesInTheSession");
+        for (const bool goes : {true, false}) {
+            for (const bool leaves : {true, false}) {
+                QTest::addRow("goes away %s, leaves %s", goes ? "in the session" : "while stopped",
+                              leaves ? "in the session" : "while stopped")
+                    << goes << leaves;
+            }
+        }
+    }
+
+    void placeEndsOnADesktopThatTheWindowLeaves()
+    {
+        QFETCH(bool, goesInTheSession);
+        QFETCH(bool, leavesInTheSession);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        for (const int desktop : {2, 1}) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        if (goesInTheSession) {
+            session.removeScreenA({window});
+        }
+        QVERIFY(session.start(true));
+        if (leavesInTheSession) {
+            session.announce(instance, kScreenB, {1, 2});
+            QCOMPARE(session.waiting(window).size(), 1);
+            QCOMPARE(session.waiting(window).constFirst().places.value(QStringLiteral("snap")).size(), 2);
+        }
+        session.announce(instance, kScreenB, {1});
+        const auto waiting = session.waiting(window);
+        QCOMPARE(waiting.size(), 1);
+        const auto places = waiting.constFirst().places.value(QStringLiteral("snap"));
+        QCOMPARE(places.size(), 1);
+        QCOMPARE(places.constFirst().context.desktop, 1);
+        QCOMPARE(places.constFirst().place.zoneIds, QStringList{session.zone(0, 0)});
     }
 
     // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.

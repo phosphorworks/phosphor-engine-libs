@@ -399,7 +399,8 @@ const PhosphorTiles::TuningSource* AutotileEngine::keptTuningSource(const Tiling
     if (m_evacueePark) {
         for (const QVector<ParkedTileContext>& contexts : std::as_const(m_evacueePark->byOutput)) {
             for (const ParkedTileContext& context : contexts) {
-                if (context.key == key) {
+                // A context from a record has no source.
+                if (context.key == key && !context.tuning.source.algorithmId.isEmpty()) {
                     return &context.tuning.source;
                 }
             }

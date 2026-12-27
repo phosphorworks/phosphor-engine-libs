@@ -13,6 +13,7 @@
 #include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 
 #include "enginelimits.h"
+#include "evacueepark_p.h"
 #include "scrollenginelogging.h"
 
 #include <QJsonArray>
@@ -271,7 +272,7 @@ bool keyFromString(const QString& s, PhosphorEngine::PlacementStateKey* out)
 QJsonObject ScrollEngine::serializeStripState() const
 {
     QJsonObject out;
-    const auto stashToJson = [](const StashedStrip& stash) {
+    const auto stashToJson = [this](const PhosphorEngine::PlacementStateKey& key, const StashedStrip& stash) {
         QJsonArray columns;
         for (const StashedColumn& col : stash.columns) {
             QJsonArray tiles;
@@ -286,7 +287,11 @@ QJsonObject ScrollEngine::serializeStripState() const
                 // claimed tile (flag cleared, count zeroed) and a fresh
                 // mode-exit stash both write 0. Per tile so a returning
                 // co-tenant app cannot keep a dead sibling's tile alive.
-                t.insert(kUnclaimedSessions(), tile.stagedFromPersistence ? tile.unclaimedSessions + 1 : 0);
+                // The park owes this tile to a live window, so it does not age.
+                const bool isOwed = m_evacueePark
+                    && (m_evacueePark->owesUnder(key, tile.windowId)
+                        || m_evacueePark->grants.value(key).contains(tile.windowId));
+                t.insert(kUnclaimedSessions(), tile.stagedFromPersistence && !isOwed ? tile.unclaimedSessions + 1 : 0);
                 tiles.append(t);
             }
             QJsonObject c;
@@ -444,12 +449,24 @@ QJsonObject ScrollEngine::serializeStripState() const
     // stash columns are folded into the live entry instead.
     QHash<PhosphorEngine::PlacementStateKey, StashedStrip> prunedStashes;
     for (const PhosphorEngine::PlacementStateKey& key : std::as_const(stashKeys)) {
-        // A strip parked for an output's return is session memory: a restart
-        // loses the park, so the save must not carry its structure either.
+        StashedStrip pruned = m_stripStash.value(key);
+        // A strip that waits for its output keeps the tiles that it still owes. Their windows are live on another
+        // output, so the filters below do not count for it.
         if (isEvacueeParkedKey(key)) {
+            const QSet<QString> consumed = m_stripStashConsumed.value(key);
+            for (StashedColumn& column : pruned.columns) {
+                column.tiles.removeIf([&consumed](const StashedTile& tile) {
+                    return consumed.contains(tile.windowId);
+                });
+            }
+            pruned.columns.removeIf([](const StashedColumn& column) {
+                return column.tiles.isEmpty();
+            });
+            if (!pruned.isEmpty()) {
+                prunedStashes.insert(key, pruned);
+            }
             continue;
         }
-        StashedStrip pruned = m_stripStash.value(key);
         for (auto colIt = pruned.columns.begin(); colIt != pruned.columns.end();) {
             colIt->tiles.removeIf([&liveWindowIds, &writtenWindowIds](const StashedTile& tile) {
                 return liveWindowIds.contains(tile.windowId) || writtenWindowIds.contains(tile.windowId);
@@ -487,12 +504,12 @@ QJsonObject ScrollEngine::serializeStripState() const
         // preserves across the round trip that actually loses it (mode exit).
         // So a cursor survives a RESTART only alongside structure.
         if (!merged.isEmpty()) {
-            out.insert(keyToString(it.key()), stashToJson(merged));
+            out.insert(keyToString(it.key()), stashToJson(it.key(), merged));
         }
     }
     // Whatever was left keyed at a context with no live strip.
     for (auto it = prunedStashes.cbegin(); it != prunedStashes.cend(); ++it) {
-        out.insert(keyToString(it.key()), stashToJson(it.value()));
+        out.insert(keyToString(it.key()), stashToJson(it.key(), it.value()));
     }
     return out;
 }
