@@ -11,6 +11,7 @@
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/ScrollingService.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/TilingService.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
@@ -968,6 +969,177 @@ private Q_SLOTS:
         QCOMPARE(outcome.action,
                  isAlwaysActive ? PhosphorProtocol::DragOutcome::NoOp : PhosphorProtocol::DragOutcome::ApplyFloat);
         QCOMPARE(order(), isAlwaysActive ? (QStringList{before.at(1), before.at(2), window}) : before);
+    }
+
+    /// The list of tiles keeps the window that the user holds, and the batch that moves windows leaves it out.
+    void aHeldTileStaysInTheListOfTiles()
+    {
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        const QString screen = QStringLiteral("Acme:DisplayA:1001");
+        const QString next = QStringLiteral("Acme:DisplayB:2002");
+        auto* const layouts = fixture.runtime->layoutService();
+        for (const QString& name : {screen, next}) {
+            layouts->setAssignmentEntry(name, 1, QString(), 1, QString(), QStringLiteral("master-stack"));
+        }
+        layouts->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+        auto* const tiling = fixture.runtime->tilingService();
+        auto* const engine = fixture.runtime->autotileEngine();
+        const auto tiles = [&tiling](const QString& name) {
+            QStringList ids;
+            QList<std::pair<QRect, bool>> places;
+            const QJsonArray list = QJsonDocument::fromJson(tiling->currentTilesJson(name).toUtf8()).array();
+            for (const QJsonValue& value : list) {
+                ids.append(value[QStringLiteral("windowId")].toString());
+                places.append({QRect(value[QStringLiteral("x")].toInt(), value[QStringLiteral("y")].toInt(),
+                                     value[QStringLiteral("width")].toInt(), value[QStringLiteral("height")].toInt()),
+                               value[QStringLiteral("monocle")].toBool()});
+            }
+            return std::pair(ids, places);
+        };
+        const QString tag = QUuid::createUuid().toString(QUuid::Id128).left(8);
+        const QString held = QStringLiteral("win-held-%1-a").arg(tag);
+        const QString other = QStringLiteral("win-held-%1-b").arg(tag);
+        for (const QString& window : {held, other}) {
+            tiling->windowOpened(window, screen, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        const auto [order, places] = tiles(screen);
+        QCOMPARE(order, (QStringList{held, other}));
+
+        QSignalSpy batches(tiling, &PhosphorEngineRuntime::TilingService::windowsTileRequested);
+        engine->setInteractiveDragWindow(held);
+        QVERIFY(engine->beginDragInsertPreview(held, screen));
+        engine->updateDragInsertPreview({.primary = 1});
+        QCoreApplication::processEvents();
+        QCOMPARE(tiles(screen), std::pair(QStringList({other, held}), places));
+        QVERIFY(!batches.isEmpty());
+
+        // The user cancels the drag after the preview ended. No layout follows.
+        engine->cancelDragInsertPreview(true);
+        QCoreApplication::processEvents();
+        engine->setInteractiveDragWindow(QString());
+        QCoreApplication::processEvents();
+        QCOMPARE(tiles(screen), std::pair(QStringList({held, other}), places));
+        engine->setInteractiveDragWindow(held);
+
+        // Alone on the next screen. The screen that it left does not have it any more.
+        QVERIFY(engine->beginDragInsertPreview(held, next));
+        QCoreApplication::processEvents();
+        QCOMPARE(tiles(next).first, QStringList{held});
+        QCOMPARE(tiles(screen).first, QStringList{other});
+        for (const auto& batch : std::as_const(batches)) {
+            for (const auto& entry : batch.first().value<PhosphorProtocol::TileRequestList>()) {
+                QVERIFY(entry.windowId != held);
+            }
+        }
+
+        engine->setInteractiveDragWindow(QString());
+        engine->commitDragInsertPreview();
+        QCoreApplication::processEvents();
+        QCOMPARE(tiles(next).first, QStringList{held});
+        QCOMPARE(batches.last().first().value<PhosphorProtocol::TileRequestList>().size(), 1);
+    }
+
+    void aScreenWithoutTilesHasAnEmptyList_data()
+    {
+        QTest::addColumn<QString>("step");
+        for (const char* const step :
+             {"next screen", "next screen scrolls", "floats on a screen with zones", "floats"}) {
+            QTest::newRow(step) << QString::fromLatin1(step);
+        }
+    }
+    /// A layout without tiles sends no batch, so the last one still has the window. A picture of the screen must not
+    /// show it, because a drop on its cell has no target.
+    void aScreenWithoutTilesHasAnEmptyList()
+    {
+        QFETCH(const QString, step);
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        const QString screen = QStringLiteral("Acme:DisplayA:1001");
+        const QString next = QStringLiteral("Acme:DisplayB:2002");
+        auto* const layouts = fixture.runtime->layoutService();
+        for (const QString& name : {screen, next}) {
+            const bool scrolls = name == next && step == QLatin1String("next screen scrolls");
+            const bool snaps = name == next && step == QLatin1String("floats on a screen with zones");
+            layouts->setAssignmentEntry(name, 1, QString(), scrolls ? 2 : (snaps ? 0 : 1), QString(),
+                                        scrolls || snaps ? QString() : QStringLiteral("master-stack"));
+        }
+        layouts->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+        auto* const tiling = fixture.runtime->tilingService();
+        auto* const engine = fixture.runtime->autotileEngine();
+        const auto has = [&tiling](const QString& name, const QString& window) {
+            return tiling->currentTilesJson(name).contains(window);
+        };
+        const QString window = QStringLiteral("win-last-%1").arg(QUuid::createUuid().toString(QUuid::Id128).left(8));
+        tiling->windowOpened(window, screen, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(has(screen, window));
+
+        if (step == QLatin1String("next screen")) {
+            QVERIFY(engine->beginDragInsertPreview(window, next));
+            engine->commitDragInsertPreview();
+        } else if (step == QLatin1String("next screen scrolls")) {
+            PhosphorEngine::IPlacementEngine::HandoffContext handoff;
+            handoff.windowId = window;
+            handoff.toScreenId = next;
+            engine->handoffRelease(window);
+            fixture.runtime->scrollEngine()->handoffReceive(handoff);
+        } else if (step == QLatin1String("floats on a screen with zones")) {
+            fixture.runtime->windowTracker()->setWindowFloatingForScreen(window, next, true);
+        } else {
+            engine->setWindowFloat(window, true);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(has(next, window), step.startsWith(QLatin1String("next screen")));
+        QCOMPARE(tiling->currentTilesJson(screen), QStringLiteral("[]"));
+    }
+
+    /// Scrolling takes the held column out of its strip until the drop. A picture that is drawn again keeps its cell.
+    void aHeldColumnStaysInTheListOfTiles()
+    {
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        const QString screen = QStringLiteral("Acme:DisplayA:1001");
+        auto* const layouts = fixture.runtime->layoutService();
+        layouts->setAssignmentEntry(screen, 1, QString(), 2, QString(), QString());
+        layouts->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+        auto* const tiling = fixture.runtime->tilingService();
+        auto* const engine = fixture.runtime->scrollEngine();
+        const QString tag = QUuid::createUuid().toString(QUuid::Id128).left(8);
+        const QString first = QStringLiteral("win-column-%1-a").arg(tag);
+        const QString held = QStringLiteral("win-column-%1-b").arg(tag);
+        for (const QString& window : {first, held}) {
+            tiling->windowOpened(window, screen, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        QVERIFY(tiling->currentTilesJson(screen).contains(held));
+
+        QSignalSpy batches(tiling, &PhosphorEngineRuntime::TilingService::windowsTileRequested);
+        engine->setInteractiveDragWindow(held);
+        fixture.runtime->windowTracker()->setInteractiveDragWindow(held);
+        QVERIFY(engine->beginDragInsertPreview(held, screen));
+        QCoreApplication::processEvents();
+        QVERIFY(batches.isEmpty());
+        QVERIFY(tiling->currentTilesJson(screen).contains(held));
+        engine->setInteractiveDragWindow(QString());
+        fixture.runtime->windowTracker()->setInteractiveDragWindow(QString());
+        engine->cancelDragInsertPreview();
     }
 
     /// The release gives the last position. The report before it can be missing or be from another place.

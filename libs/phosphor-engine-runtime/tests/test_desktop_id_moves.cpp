@@ -2588,6 +2588,104 @@ private Q_SLOTS:
         QCOMPARE(other->managedWindowOrder(kScreen), runs ? order : QStringList());
     }
 
+    // A layout without tiles sends no batch, so the last one still has the tile of the other desktop.
+    void emptyDesktop_hasNoTiles()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        for (const int desktop : {1, 2}) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(),
+                                                             QStringLiteral("autotile:bsp"));
+        }
+        settle();
+        world.pushWindow(1);
+        const PhosphorEngineRuntime::TilingService* const tiling = world.runtime->tilingService();
+        world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+        settle();
+        const QString tiles = tiling->currentTilesJson(kScreen);
+        QVERIFY(tiles.contains(kWindowId));
+        for (int visit = 0; visit < 2; ++visit) {
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
+            settle();
+            QCOMPARE(tiling->currentTilesJson(kScreen), QStringLiteral("[]"));
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 1);
+            settle();
+            QCOMPARE(tiling->currentTilesJson(kScreen), tiles);
+        }
+
+        // The user holds the window while the empty desktop shows.
+        PhosphorEngine::PlacementEngineBase* const engine = world.runtime->autotileEngine();
+        engine->setInteractiveDragWindow(kWindowId);
+        QVERIFY(engine->beginDragInsertPreview(kWindowId, kScreen));
+        settle();
+        QVERIFY(engine->heldTile(kScreen));
+        world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
+        settle();
+        QCOMPARE(tiling->currentTilesJson(kScreen), QStringLiteral("[]"));
+        engine->setInteractiveDragWindow(QString());
+    }
+
+    // The engine of the first desktop lets the window go, and no engine has it until the next desktop shows.
+    void tileThatGoesToADesktopOfAnotherMode_leavesTheList_data()
+    {
+        QTest::addColumn<bool>("scrollsFirst");
+        QTest::newRow("tiles, then scrolls") << false;
+        QTest::newRow("scrolls, then tiles") << true;
+    }
+
+    void tileThatGoesToADesktopOfAnotherMode_leavesTheList()
+    {
+        QFETCH(bool, scrollsFirst);
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        const QString tiles = QStringLiteral("autotile:bsp");
+        const QString scrolls = QStringLiteral("scrolling:");
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        layouts->assignLayoutById(kScreen, 1, QString(), scrollsFirst ? scrolls : tiles);
+        layouts->assignLayoutById(kScreen, 2, QString(), scrollsFirst ? tiles : scrolls);
+        settle();
+        world.pushWindow(1);
+        PhosphorEngineRuntime::TilingService* const tiling = world.runtime->tilingService();
+        tiling->windowOpened(kWindowId, kScreen, 0, 0);
+        settle();
+        QVERIFY(tiling->currentTilesJson(kScreen).contains(kWindowId));
+        PhosphorEngine::PlacementEngineBase* const source =
+            scrollsFirst ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
+        QSignalSpy moves(world.tracker(), &PhosphorEngineRuntime::WindowTracker::windowWorkspaceMoveRequested);
+        Q_EMIT source->crossModeMoveRequested(kWindowId, kScreen, 2, QStringLiteral("right"));
+        settle();
+        QCOMPARE(moves.count(), 1);
+        QVERIFY(!source->isWindowTracked(kWindowId));
+        QCOMPARE(tiling->currentTilesJson(kScreen), QStringLiteral("[]"));
+    }
+
+    // The batch of a full screen also has the windows that had no room. They are not on the next desktop.
+    void emptyDesktop_hasNoFloatingEntry()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        for (const int desktop : {1, 2}) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(),
+                                                             QStringLiteral("autotile:bsp"));
+        }
+        settle();
+        world.pushWindow(1);
+        PhosphorEngineRuntime::TilingService* const tiling = world.runtime->tilingService();
+        tiling->windowOpened(kWindowId, kScreen, 0, 0);
+        settle();
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        settle();
+        tiling->relayTileRequestsJson(
+            QStringLiteral(R"([{"windowId":"%1","floating":true,"screenId":"%2"}])").arg(kWindowId, kScreen));
+        QVERIFY(tiling->currentTilesJson(kScreen).contains(kWindowId));
+        world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreen, 2);
+        settle();
+        QCOMPARE(tiling->currentTilesJson(kScreen), QStringLiteral("[]"));
+    }
+
     // A window on several desktops has a place on each one that tiles or
     // scrolls. The compositor announces it one time only.
     void windowOnTwoDesktops_hasAPlaceInBothModes_data()

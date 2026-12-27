@@ -1466,6 +1466,29 @@ public:
         Q_UNUSED(physicalScreenId)
         Q_UNUSED(places)
     }
+
+    /// The place that a layout keeps for the window that the user holds.
+    struct HeldTile
+    {
+        QString windowId;
+        QRect rect;
+        /// The position in the tiling order.
+        int index = 0;
+        bool monocle = false;
+        bool maximizedToEdges = false;
+    };
+
+    /// OPTIONAL: the place on @p screenId that the last layout keeps for the
+    /// window under an interactive move (@ref setInteractiveDragWindow), for
+    /// an engine that leaves the window out of its geometry until the drop.
+    /// A picture of the layout shows it. It stays until the next layout of
+    /// the screen, also after a canceled drag. The default answers nothing.
+    /// Appended last for ABI.
+    virtual std::optional<HeldTile> heldTile(const QString& screenId) const
+    {
+        Q_UNUSED(screenId)
+        return std::nullopt;
+    }
 };
 
 } // namespace PhosphorEngine

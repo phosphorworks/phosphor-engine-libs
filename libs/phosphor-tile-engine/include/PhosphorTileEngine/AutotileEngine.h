@@ -1384,6 +1384,8 @@ public:
      */
     void setInteractiveDragWindow(const QString& windowId) override;
 
+    std::optional<HeldTile> heldTile(const QString& screenId) const override;
+
     /**
      * @brief Compute the insert index for a cursor position on an autotile screen.
      *
@@ -2423,6 +2425,10 @@ private:
     /// counterpart to the scope-bound cancel filter above (see
     /// setInteractiveDragWindow). Empty otherwise.
     QString m_interactiveDragWindow;
+
+    /// The place that the last layout of a screen left out for the window of a drag, with its desktop and activity.
+    /// See heldTile().
+    QHash<QString, std::pair<PhosphorEngine::TilingStateKey, HeldTile>> m_heldTiles;
 
     /// How many windows the minimum sizes let a tiling state hold, keyed by
     /// its context (screen, desktop, activity), and the inputs that count came

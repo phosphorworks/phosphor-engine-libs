@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   - `ScrollEngine::serializeStripState()` also gives the strips of a monitor that is away.
   - `PlacementEngineBase::forgetRecordedUserFloats()` is public.
   - Programs that use these libraries need a rebuild.
+- `phosphor-engine`, `phosphor-tile-engine`: `IPlacementEngine::heldTile()` gives the place that the last layout keeps
+  for the window that the user holds.
 - `phosphor-engine`, `phosphor-placement`: `IWindowTrackingService::recordPlace()` writes the place of a window in one
   context to its record. `recordPlacement()` writes what an engine captured of a window.
 - `phosphor-engine`: `IPlacementEngine::takeRecordedPlaces()` lets an engine take the recorded places of a window before
@@ -394,6 +396,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-engine-runtime`: a sanitizer build with GCC reports no error when a program reads or writes a gap in
   `SettingsService`. The code was correct, but the vptr check of GCC did not know the kind of call.
+- `phosphor-engine-runtime`, `phosphor-placement-ipc`: the tiles of a tiling screen (`currentTilesJson()`,
+  `placement.tiles`) keep the tile of the window that the user holds. A shell that draws its picture of the tiles again
+  during a drag had no cell below the pointer, so a window dropped there floated and did not take the tile.
+- `phosphor-engine-runtime`, `phosphor-placement-ipc`: the tiles of a screen are empty when its last tile went to another
+  screen, floats, or is on another desktop. The list had this window until the next layout with a tile.
 - `phosphor-engine-runtime`: a late announce from the old output leaves a window that scrolling took to another output
   where it is, also before the next save. Before, a window with a rule for its old output went back there.
 - `phosphor-engine-runtime`: a late announce does not run the open rules again for a window that scrolling holds on a
