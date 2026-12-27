@@ -428,6 +428,7 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
     // open routing runs for. Read before the claim below, which writes this
     // window's placement record.
     const bool firstPlacement = m_windowTracker && m_windowTracker->isFirstTilingPlacement(entry);
+    const bool wasPlaced = m_windowTracker && m_windowTracker->wasPlacedByAnyEngine(entry.windowId);
     // Claim this instance's placement record before any selector reads one, the
     // same reason the snap channel does it at the head of resolveWindowRestore.
     // The two open channels and every later re-drive must agree on WHICH record
@@ -481,6 +482,12 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
         if (!routed.isEmpty()) {
             routedEntry.screenId = routed;
         }
+    } else if (m_windowTracker && !wasPlaced && m_windowTracker->isOpenRoutingEnded(entry.windowId)) {
+        // The host placed the window by this rule, so the record of another
+        // window does not move it either. A window that an engine placed has a
+        // record of its own. A late announce of it must still meet the check
+        // of the screen that holds it, which a directive turns off.
+        ruleRouted = m_windowTracker->hasOpenDirective(entry.windowId, entry.screenId);
     }
     // An explicit routing/placement directive outranks the
     // remembered-placement claim — same precedence the snap facade

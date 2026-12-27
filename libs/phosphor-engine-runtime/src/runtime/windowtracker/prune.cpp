@@ -110,6 +110,7 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
         return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(shadowId));
     };
     m_snapOpenPlacements.removeIf(isDead);
+    m_endedOpenRoutes.removeIf(isDead);
     m_releasedFloats.removeIf([&isDead](const auto& entry) {
         return isDead(entry.key());
     });

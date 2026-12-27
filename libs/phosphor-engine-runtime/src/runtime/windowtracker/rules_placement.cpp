@@ -530,10 +530,22 @@ bool WindowTracker::isFirstTilingPlacement(const PhosphorProtocol::WindowOpenedE
     // and a window the user moved since stays where it is.
     // Read BEFORE the open's placement claim, which writes this window's
     // record.
-    if (entry.focusEligible) {
-        return true;
+    // The host can end the routing before each of them. An open can also wait
+    // for its desktop or for the panels, and the user moves the window then.
+    if (isOpenRoutingEnded(entry.windowId)) {
+        return false;
     }
-    return !wasPlacedByAnyEngine(entry.windowId);
+    return entry.focusEligible || !wasPlacedByAnyEngine(entry.windowId);
+}
+
+bool WindowTracker::isOpenRoutingEnded(const QString& windowId) const
+{
+    return m_endedOpenRoutes.contains(shadowWindowId(windowId));
+}
+
+void WindowTracker::endOpenRouting(const QString& windowId)
+{
+    m_endedOpenRoutes.insert(shadowWindowId(windowId));
 }
 
 bool WindowTracker::wasPlacedByAnyEngine(const QString& windowId) const
@@ -847,6 +859,30 @@ bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QStrin
         captureWindowPlacement(windowId, QString(), /*fromStateChange=*/true);
     }
     return true;
+}
+
+bool WindowTracker::hasOpenDirective(const QString& windowId, const QString& screenId)
+{
+    std::optional<PhosphorRules::WindowQuery> query =
+        m_ruleStore ? buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings) : std::nullopt;
+    if (!query) {
+        return false;
+    }
+    stampScreenContext(*query, screenId);
+    ensureRuleEvaluator();
+    const PhosphorRules::ResolvedActions resolved =
+        m_ruleEvaluator->resolveCachedFiltered(windowId, *query, admitWith(&admitScreenStamped, *query));
+    if (hasValidPlacementTarget(resolved)
+        || resolved.slot(QString(PhosphorEngineRules::ActionSlot::RouteWorkspace)).has_value()) {
+        return true;
+    }
+    const std::optional<PhosphorRules::RuleAction> route =
+        resolved.slot(QString(PhosphorEngineRules::ActionSlot::RouteScreen));
+    return route
+        && !route->params.value(QString(PhosphorEngineRules::ActionParam::TargetScreenId))
+                .toString()
+                .trimmed()
+                .isEmpty();
 }
 
 QString WindowTracker::applyOpenRoutingForTiling(const QString& windowId, const QString& screenId,
