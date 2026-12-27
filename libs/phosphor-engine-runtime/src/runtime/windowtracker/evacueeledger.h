@@ -29,8 +29,11 @@ struct EvacueeLedger
         QString physicalId;
         /// KWin's uuid of that output, once a settle row carried it.
         QString outputUuid;
-        /// S0: the window's KWin state when the output went away.
+        /// S0: the window's KWin state when the output went away. Each time that it goes away with the window on it,
+        /// the state ends, and the next report that has one sets it again.
         bool hasS0 = false;
+        /// The output went away since the last report on the window.
+        bool leftNow = false;
         int moveResizeCount = 0;
         int maximizeMode = 0;
         int quickTileMode = 0;
