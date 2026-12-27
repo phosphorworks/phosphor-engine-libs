@@ -5870,6 +5870,26 @@ private Q_SLOTS:
                                       {Model::Restart},
                                       {Model::Move, 1, 1},
                                       {Model::Mode, 0, 0}};
+            QTest::addRow("a float goes to another activity while a desktop with tiles shows, %s", name)
+                << QList<Model::Step>{{Model::Snap, 0, 0},    {Model::Float, 0, 0},        {Model::Show, 0, 1},
+                                      {Model::Mode, 0, mode}, {Model::MoveActivity, 0, 2}, {Model::Restart},
+                                      {Model::Enter, 0, 1},   {Model::Show, 0, 0},         {Model::Mode, 0, mode}};
+            QTest::addRow("a window that closes before its desktop shows leaves no float, %s", name)
+                << QList<Model::Step>{{Model::Mode, 1, mode},
+                                      {Model::Show, 0, 1},
+                                      {Model::Restart},
+                                      {Model::Reopen, 1, 2},
+                                      {Model::Mode, 1, mode}};
+            // The window goes to a desktop that did not show since the start, and closes there.
+            QTest::addRow("a window that left its zone leaves no float, %s", name) << QList<Model::Step>{
+                {Model::Show, 0, 1},   {Model::Mode, 0, mode}, {Model::Show, 0, 0}, {Model::Snap, 0, 0},
+                {Model::Unsnap, 0, 0}, {Model::Show, 0, 2},    {Model::Restart},    {Model::Move, 0, 1},
+                {Model::Reopen, 0, 2}, {Model::Mode, 0, mode}};
+            QTest::addRow("a float in snapping stays on the desktop that the window left, %s", name)
+                << QList<Model::Step>{{Model::Show, 0, 1},   {Model::Mode, 0, mode}, {Model::Show, 0, 0},
+                                      {Model::Snap, 0, 0},   {Model::Float, 0, 0},   {Model::Mode, 0, 3 - mode},
+                                      {Model::Show, 0, 2},   {Model::Restart},       {Model::Move, 0, 1},
+                                      {Model::Reopen, 0, 2}, {Model::Mode, 0, mode}};
         }
     }
     void chosenSteps_keepTheChoicesOfTheUser()

@@ -167,12 +167,16 @@ void PlacementEngineBase::forgetRecordedUserFloats(IWindowTrackingService* track
             });
             const auto left = tracker->placementStore().peekExact(windowId);
             const EngineSlot slot = left ? left->slotFor(it.key()) : EngineSlot{};
-            if (slot.placeByContext.size() < it->placeByContext.size() && slot.state == WindowPlacement::stateSnapped()
+            const bool toldOfZone = slot.state == WindowPlacement::stateSnapped()
                 && std::ranges::none_of(slot.placeByContext, [](const DesktopPlace& place) {
-                       return !place.isFloat && !place.zoneIds.isEmpty();
-                   })) {
-                // The state told of a zone that is gone. Without places it would read as a record of an older program,
-                // and the window would get the zone on any desktop.
+                                        return !place.isFloat && !place.zoneIds.isEmpty();
+                                    });
+            // The other engines remember a float on the last desktop that the window left.
+            const bool toldOfFloat = slot.state == WindowPlacement::stateFloating() && slot.placeByContext.isEmpty()
+                && it.key() == WindowPlacement::snapEngineId();
+            if (slot.placeByContext.size() < it->placeByContext.size() && (toldOfZone || toldOfFloat)) {
+                // The state told of a place that is gone. Without places it would read as a record of an older program,
+                // and the window would get the zone, or start as a float, on any desktop.
                 tracker->releaseSlotKeepingPlaces(windowId, it.key());
             }
         }

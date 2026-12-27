@@ -882,8 +882,11 @@ void WindowTrackingService::recordFloatingClose(const QString& windowId, const Q
     // restores two windows into the sibling's zone and corrupts the per-app
     // FIFO distribution. A window with no record of its own takes the
     // synthesized-floating-slot branch below, which exists for exactly that.
+    const QString owningEngine = owningModeEngineId(windowId, screenId);
+    bool isUnknown = false;
     QList<QPair<QString, int>> staleDesktopZones;
     if (const auto existing = m_placementStore.peekExact(windowId)) {
+        isUnknown = existing->closesUnknownTo(owningEngine, screenId);
         p.virtualDesktop = existing->virtualDesktop;
         p.activity = existing->activity;
         p.engines = existing->engines;
@@ -902,8 +905,9 @@ void WindowTrackingService::recordFloatingClose(const QString& windowId, const Q
     // re-keying) preserves the other engines' per-mode memory. A non-empty
     // engine map is also what makes record()'s merge adopt this close's
     // screen as the managed context.
-    const QString owningEngine = owningModeEngineId(windowId, screenId);
-    if (!p.engines.contains(owningEngine)) {
+    // A close that tells the engine nothing adds no slot (WindowPlacement::closesUnknownTo()), except as the float of
+    // the engine, which goes to no other window.
+    if ((!isUnknown || engineDecided) && !p.engines.contains(owningEngine)) {
         PhosphorEngine::EngineSlot slot;
         slot.state = PhosphorEngine::WindowPlacement::stateFloating();
         p.engines.insert(owningEngine, slot);
@@ -928,8 +932,8 @@ void WindowTrackingService::recordFloatingClose(const QString& windowId, const Q
     // authority for the app's float-back, so drop stale pure-float duplicates on
     // the same screen (see WindowPlacementStore::collapsePureFloatSiblings). Mark
     // dirty when it pruned — the record() above may have been a no-op, leaving this
-    // as the only mutation to persist.
-    if (m_placementStore.collapsePureFloatSiblings(appId, windowId)) {
+    // as the only mutation to persist. A close that tells nothing replaces no float of the user.
+    if (!isUnknown && m_placementStore.collapsePureFloatSiblings(appId, windowId)) {
         markDirty(DirtyWindowPlacements);
     }
 }

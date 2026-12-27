@@ -670,6 +670,10 @@ public:
     /// Write the recorded @p place into the store of @p key, with no signal.
     void restorePlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                       const PhosphorEngine::DesktopPlace& place);
+    /// Write @p place into the record of the window. No capture does it while
+    /// the desktop in view does not snap, and a restart would lose the place.
+    void recordHiddenPlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
+                           const PhosphorEngine::DesktopPlace& place);
     void setCurrentActivity(const QString& activity) override;
 
     // Reclaim per-(screen,desktop,activity) stores whose context no longer exists,

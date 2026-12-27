@@ -90,6 +90,8 @@ target_compile_definitions(test_desktop_id_moves
 # A screen with the name of a connector and no other data. The screen of the plain offscreen platform has no name.
 phosphor_append_test_environment(test_desktop_id_moves
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
+# The random steps of 100 seeds and their restarts need up to 90 s on a free machine, and more beside other tests.
+set_tests_properties(test_desktop_id_moves PROPERTIES TIMEOUT 240)
 phosphorengineruntime_add_test(test_overflow_move)
 target_link_libraries(test_overflow_move PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                                                  PhosphorScrollEngine::PhosphorScrollEngine

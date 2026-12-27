@@ -182,6 +182,22 @@ bool SnapEngine::canHoldPlace(const QString& windowId, const PlacementStateKey& 
                                                                place.zoneIds);
 }
 
+void SnapEngine::recordHiddenPlace(const QString& windowId, const PlacementStateKey& key,
+                                   const PhosphorEngine::DesktopPlace& place)
+{
+    auto record = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
+    if (!record || record->screenId != key.screenId) {
+        return;
+    }
+    const auto slot = record->engines.find(engineId());
+    if (slot == record->engines.end()) {
+        return;
+    }
+    slot->placeByContext.insert({key.desktop, key.activity}, place);
+    slot->hasAllUserFloats = true;
+    m_windowTracker->placementStore().record(std::move(*record));
+}
+
 void SnapEngine::restorePlace(const QString& windowId, const PlacementStateKey& key,
                               const PhosphorEngine::DesktopPlace& place)
 {
@@ -749,6 +765,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                     restorePlace(entry.windowId, key, place);
                     m_states.addMembership(entry.windowId, key);
                     pendingCarriesOf(m_pendingCarries).untold.insert(entry.windowId);
+                    recordHiddenPlace(entry.windowId, key, place);
                 }
             }
         }

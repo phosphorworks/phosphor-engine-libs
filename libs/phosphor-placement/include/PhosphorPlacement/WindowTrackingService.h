@@ -387,6 +387,8 @@ public:
     /// slot recorded on another screen is downgraded to a float and forgets its
     /// per-desktop zones, the owning engine gets a floating slot if it lacks one,
     /// and the app's pure-float siblings on the screen collapse into this record.
+    /// A close that tells the owning engine nothing (WindowPlacement::closesUnknownTo())
+    /// does neither of the last two.
     void recordFloatingClose(const QString& windowId, const QString& screenId, const QRect& geometry);
     /// The same. With @p engineDecided, the window closed outside its tiling
     /// engine (it was evicted or excluded, or the engine never adopted it), so
