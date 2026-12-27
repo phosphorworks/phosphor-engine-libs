@@ -97,6 +97,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and `ScrollEngine` have the new function `stateForContext()` for this. It is not virtual, so the ABI stays the same.
 - `phosphor-zones`: a save of a layout keeps the keys of its entry in `layout-settings.json` that are no settings of a
   layout. Before, it removed them, also when the host still had to migrate them.
+- `phosphor-zones`: before a save writes over a `layout-settings.json` that does not load or has a wrong entry, it
+  leaves a copy with `.corrupt.bak` after the name of the file. When it cannot make the copy, it does not write.
 - A configure tries the download of CPM.cmake again after a network fault, and the fetch script
   (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
   hash still stops it at once.

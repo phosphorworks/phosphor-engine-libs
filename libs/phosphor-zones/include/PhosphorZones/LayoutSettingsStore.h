@@ -78,8 +78,14 @@ public:
     /// open/write/commit in one step.
     QJsonObject toJson() const;
 
+    /// Leave a copy of the file @p path beside it when it does not load or has a wrong entry, because a save removes
+    /// that. The copy has `.corrupt.bak` after its name. Returns false when the file cannot be read or copied. The
+    /// caller must not write then.
+    static bool keepCopyOfFaultyFile(const QString& path);
+
     /// Atomically write the in-memory map to @p path (stamped with
-    /// SchemaVersion). Layouts with empty settings are omitted.
+    /// SchemaVersion). Layouts with empty settings are omitted. It calls
+    /// @ref keepCopyOfFaultyFile first and does not write when that fails.
     bool saveToFile(const QString& path) const;
 
     /// Settings for a layout (empty object if none stored).

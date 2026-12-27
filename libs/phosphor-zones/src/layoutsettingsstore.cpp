@@ -182,8 +182,62 @@ QJsonObject LayoutSettingsStore::toJson() const
     return root;
 }
 
+bool LayoutSettingsStore::keepCopyOfFaultyFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.exists()) {
+        return true;
+    }
+    if (!file.open(QIODevice::ReadOnly)) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: no save, because" << path
+                              << "cannot be read:" << file.errorString();
+        return false;
+    }
+    const QByteArray bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: no save, because" << path
+                              << "cannot be read:" << file.errorString();
+        return false;
+    }
+    file.close();
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    const QJsonObject root = doc.object();
+    bool isWhole = doc.isObject();
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+        // loadFromFile() skips such an entry, so a save removes it.
+        isWhole = isWhole && (it.key() == kVersionKey || (!it.key().isEmpty() && it.value().isObject()));
+    }
+    if (bytes.trimmed().isEmpty() || isWhole) {
+        return true;
+    }
+    const QString firstCopy = path + QStringLiteral(".corrupt.bak");
+    for (int n = 1; n < 100; ++n) {
+        const QString copyPath = n == 1 ? firstCopy : firstCopy + QLatin1Char('.') + QString::number(n);
+        QFile copy(copyPath);
+        if (!copy.exists()) {
+            if (!file.copy(copyPath)) {
+                qCWarning(lcZonesLib) << "LayoutSettingsStore: no save, because" << path
+                                      << "has a mistake and cannot be copied:" << file.errorString();
+                return false;
+            }
+            qCWarning(lcZonesLib) << "LayoutSettingsStore:" << path << "has a mistake, and a save replaces it."
+                                  << "A copy of it is" << copyPath;
+            return true;
+        }
+        if (copy.open(QIODevice::ReadOnly) && copy.readAll() == bytes) {
+            return true; // a save that failed left it
+        }
+    }
+    qCWarning(lcZonesLib) << "LayoutSettingsStore: no save, because" << path
+                          << "has a mistake and there are too many copies of it. Remove the old ones.";
+    return false;
+}
+
 bool LayoutSettingsStore::saveToFile(const QString& path) const
 {
+    if (!keepCopyOfFaultyFile(path)) {
+        return false;
+    }
     const QJsonObject root = toJson();
 
     // QSaveFile gives atomic temp-write + rename — a crash mid-write never

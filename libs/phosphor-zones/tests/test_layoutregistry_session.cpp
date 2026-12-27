@@ -706,6 +706,66 @@ private Q_SLOTS:
         // A setting of the layout that is gone goes away.
         QVERIFY(!settings.contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector));
     }
+
+    /// The settings of the other layouts are only in the file, and the user can still repair it.
+    void layoutSettings_saveKeepsACopyOfAFaultyFile_data()
+    {
+        QTest::addColumn<QByteArray>("faulty");
+        QTest::addColumn<bool>("canCopy");
+        const QByteArray noComma = R"({"_version": 1 "a comma is missing": {}})";
+        QTest::newRow("a comma is missing") << noComma << true;
+        QTest::newRow("a wrong entry") << QByteArray(R"({"_version": 1, "autotile:grid": 5})") << true;
+        QTest::newRow("an entry without a name") << QByteArray(R"({"_version": 1, "": {"a": 1}})") << true;
+        QTest::newRow("no copy, so no save") << noComma << false;
+    }
+
+    void layoutSettings_saveKeepsACopyOfAFaultyFile()
+    {
+        QFETCH(QByteArray, faulty);
+        QFETCH(bool, canCopy);
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        const QString copyPath = settingsPath + QStringLiteral(".corrupt.bak");
+        const auto write = [](const QString& path, const QByteArray& bytes) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(write(settingsPath, faulty));
+        if (!canCopy) {
+            // Each name for a copy is taken.
+            QVERIFY(write(copyPath, "1"));
+            for (int n = 2; n < 100; ++n) {
+                QVERIFY(write(copyPath + QLatin1Char('.') + QString::number(n), "1"));
+            }
+        }
+
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-zones-test/layouts"));
+        registry.setLayoutDirectory(tempDir.filePath(QStringLiteral("layouts")));
+        registry.loadLayouts();
+        const QString algorithm = QStringLiteral("columns");
+        registry.saveAutotileOverrides(algorithm, QJsonObject{{QStringLiteral("a"), 1}});
+        QCOMPARE(read(copyPath), canCopy ? faulty : QByteArray("1"));
+        QCOMPARE(read(settingsPath) == faulty, !canCopy);
+
+        // The same for the save of a layout.
+        QVERIFY(write(settingsPath, faulty));
+        auto* layout = new Layout(QStringLiteral("Alpha"));
+        auto* zone = new PhosphorZones::Zone();
+        zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+        layout->addZone(zone);
+        registry.addLayout(layout);
+        QCOMPARE(layout->isDirty(), !canCopy);
+        QCOMPARE(read(settingsPath) == faulty, !canCopy);
+        // The copy of the same content is enough, and a good file needs none.
+        layout->setZonePadding(12);
+        QCOMPARE(QFile::exists(copyPath + QStringLiteral(".2")), !canCopy);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLayoutRegistrySession)
