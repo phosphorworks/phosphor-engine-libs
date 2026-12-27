@@ -322,6 +322,8 @@ void SnapService::resolveWindowRestore(const QString& busId, const QString& scre
     const bool firstPlacement = isOpen || (reason == PhosphorEngine::RestoreReason::PendingSweep && neverPlacedBySnap)
         || (reason == PhosphorEngine::RestoreReason::DaemonRestartSweep && neverPlacedBySnap
             && !m_adaptor->wasPlacedByAnyEngine(windowId));
+    // Read before the restore, which can bind the record of an older window.
+    const bool isNewWindow = firstPlacement && !m_adaptor->wasPlacedByAnyEngine(windowId);
     if (firstPlacement) {
         m_adaptor->markSnapOpenPlacement(windowId);
     }
@@ -397,7 +399,7 @@ void SnapService::resolveWindowRestore(const QString& busId, const QString& scre
         // screen here: under the reopen contract no engine reclaims a window
         // whose record lives on another monitor.
         if (firstPlacement || reason == PhosphorEngine::RestoreReason::DesktopArrival) {
-            m_adaptor->applyOpenScreenRouting(windowId, screenId, reason);
+            m_adaptor->applyOpenScreenRouting(windowId, screenId, reason, isNewWindow);
         }
         return;
     }

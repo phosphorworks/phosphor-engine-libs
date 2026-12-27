@@ -95,7 +95,10 @@ public:
 
     /// Reopen resolve: the shared consumption pattern the tiling engines'
     /// open-time restores use. Returns the consumed record (already re-recorded),
-    /// or nullopt when no record passed. It has no other side effect.
+    /// or nullopt when no record passed. It has no other side effect. The own
+    /// record of the window is final when any engine wrote it, also when it has
+    /// nothing for @p engineId. The window is then new in that mode, and it
+    /// takes no float of another window.
     std::optional<WindowPlacement> takeForReopen(const QString& engineId, const QString& windowId, const QString& appId,
                                                  const QString& screenId);
     /// The same. With @p fallbackUserFloatsOnly, the same-app fallback refuses

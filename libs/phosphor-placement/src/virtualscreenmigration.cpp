@@ -452,7 +452,7 @@ void WindowTrackingService::migrateScreenAssignmentsToVirtual(const QString& phy
             // permanently unrestorable: the reopen accept compares
             // p.screenId verbatim on both its arms, the stale-state scan
             // below never reported it (it checks only the geometry keys),
-            // and once the record carries the asking engine's slot the
+            // and once the record carries the slot of any engine the
             // exact-final gate turned that mismatch into a standing veto.
             // A zoneless record goes by the rect it kept under that screen.
             if (!ownKey.isEmpty()

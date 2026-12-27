@@ -233,6 +233,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-runtime`: `WindowTracker::applyOpenScreenRouting()` has a new last parameter, `isNewWindow`. Programs
+  that use the library need a rebuild.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: on a desktop that is new to a window, only its
   state in the same mode counts. A window that floats on each of its desktops in tiling floats there too. Before, a zone
   or a tile in another mode gave it a tile.
@@ -385,6 +387,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: a late announce does not run the open rules again for a window that scrolling holds on a
   desktop out of view, also before the next save. Before, the window went to the output of its rule. The window also
   takes no place of an older window of its app.
+- `phosphor-engine`, `phosphor-snap-engine`: a window that was placed in one mode takes no float and no zone of an older
+  window of its app when it comes to another mode. Before, it could float at the place of the older one.
 - `phosphor-engine-runtime`: a late announce on a part of a split monitor leaves a window of the other tiling engine
   where it is. Before, the window could get the place of an older window of the app on another part, and two engines had
   it then.

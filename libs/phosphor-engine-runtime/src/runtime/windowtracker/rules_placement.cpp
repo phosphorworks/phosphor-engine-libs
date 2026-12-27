@@ -658,7 +658,7 @@ bool WindowTracker::isWindowRuleRouted(const QString& windowId, const QString& s
 }
 
 bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QString& screenId,
-                                           PhosphorEngine::RestoreReason reason)
+                                           PhosphorEngine::RestoreReason reason, bool isNewWindow)
 {
     if (!m_ruleStore) {
         return false;
@@ -827,6 +827,17 @@ bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QStrin
         // an open: nothing else would tile it when the move's echo arrives
         // inside the apply (F472). A genuine open only for an Open (F510).
         announceOutputMove(windowId, landed, screenId, tiling);
+        if (isNewWindow && !tiling->heldKeyForWindow(windowId)) {
+            // The snapping restore of this open can bind the record of an older
+            // window to this one. Its slots are no verdict about this window,
+            // so the target's engine must see a new window.
+            auto& store = m_service->placementStore();
+            if (auto own = store.peekExact(windowId); own && !own->engines.isEmpty()) {
+                (void)store.take(windowId, QString());
+                own->engines.clear();
+                (void)store.record(*own);
+            }
+        }
         Q_EMIT applyGeometryRequested(windowId, x, y, w, h, QString(), landed, false,
                                       static_cast<int>(PhosphorProtocol::PlacementPurpose::UserVerb));
         // Sent to a desktop not in view there: its arrival places it. The
@@ -850,6 +861,11 @@ bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QStrin
             }
         }
         const bool offView = routedDesktop >= 1 && routedDesktop != currentDesktopForScreen(landed);
+        if (offView && isNewWindow) {
+            // No engine takes the window now. Its rules sent it already, so a
+            // later announce runs them no more.
+            endOpenRouting(windowId);
+        }
         if (!offView && m_routedOpenDispatcher) {
             PhosphorProtocol::WindowOpenedEntry entry;
             entry.windowId = windowId;

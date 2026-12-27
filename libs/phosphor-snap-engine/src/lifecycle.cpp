@@ -642,16 +642,16 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     // store has no record (windows persisted under the old keys before migration).
     // A window that left its screen restores nothing (see leftScreen above).
     if (m_windowTracker && !leftScreen) {
-        // The appId FIFO (another instance's record) serves a genuine open and,
-        // for a window whose own record no engine ever captured, the two sweeps.
+        // The appId FIFO (another instance's record) serves a genuine open and
+        // the two sweeps, for a window whose own record no engine ever captured.
         // A captured own record is final (its slots are the window's verdict,
         // released ones included), and DesktopArrival / Unminimize are re-entries
         // of the window's own record only: they never borrow a sibling's.
         const bool ownIsFinal = own && !own->engines.isEmpty();
-        const bool fifoAllowed = reason == PhosphorEngine::RestoreReason::Open
-            || ((reason == PhosphorEngine::RestoreReason::DaemonRestartSweep
-                 || reason == PhosphorEngine::RestoreReason::PendingSweep)
-                && !ownIsFinal);
+        const bool fifoAllowed = !ownIsFinal
+            && (reason == PhosphorEngine::RestoreReason::Open
+                || reason == PhosphorEngine::RestoreReason::DaemonRestartSweep
+                || reason == PhosphorEngine::RestoreReason::PendingSweep);
         const QString appId = fifoAllowed ? m_windowTracker->currentAppIdFor(windowId) : QString();
         // Whether a FLOATED record for THIS window may restore its recorded
         // position on open — the daemon resolves the

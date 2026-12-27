@@ -1345,9 +1345,6 @@ private Q_SLOTS:
         QTest::addColumn<bool>("hasRule");
         for (const bool isScrolling : {false, true}) {
             for (const bool isFloat : {false, true}) {
-                if (isFloat && !isScrolling) {
-                    continue; // The record of a scrolling window has nothing for the tile engine yet.
-                }
                 for (const bool hasRule : {false, true}) {
                     QTest::addRow("%s, an older %s%s", isScrolling ? "scrolling" : "tiling", isFloat ? "float" : "tile",
                                   hasRule ? ", a rule" : "")
@@ -1477,6 +1474,296 @@ private Q_SLOTS:
         const auto own = store.peekExact(window);
         QVERIFY(own && !own->freeGeometryByScreen.values().contains(kOlderFree));
         QVERIFY(store.peekExact(older));
+    }
+
+    /// A rule sends a new window from a snapping output to a tiling one, where the app has a float. The window gets
+    /// that float, also when it took the older float of the app on the snapping output first. In the file of an older
+    /// program, that float can have a zone on another desktop. The window does not keep that zone.
+    void aRoutedNewWindowGetsTheFloatOfItsApp_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<bool>("hasFloatBefore");
+        QTest::addColumn<bool>("wasTiledBefore");
+        QTest::addColumn<bool>("hasZoneElsewhere");
+        for (const bool scrolls : {false, true}) {
+            const char* const mode = scrolls ? "scrolling" : "tiling";
+            QTest::addRow("%s", mode) << scrolls << false << false << false;
+            QTest::addRow("%s, a float on the first output", mode) << scrolls << true << false << false;
+            QTest::addRow("%s, a float on the first output that was a tile there too", mode)
+                << scrolls << true << true << false;
+            QTest::addRow("%s, a float on the first output with a zone on another desktop", mode)
+                << scrolls << true << false << true;
+        }
+    }
+    void aRoutedNewWindowGetsTheFloatOfItsApp()
+    {
+        using PhosphorEngine::WindowPlacement;
+        QFETCH(const bool, scrolls);
+        QFETCH(const bool, hasFloatBefore);
+        QFETCH(const bool, wasTiledBefore);
+        QFETCH(const bool, hasZoneElsewhere);
+        World world(2, 2);
+        QVERIFY(world.start());
+        const QString zone = world.assignTwoZoneSnapping(kScreenA)->zones().at(1)->id().toString();
+        world.assignTiling(kScreenB, scrolls);
+        QVERIFY(world.routeTo(kScreenB));
+        const QString app = QStringLiteral("org.example.routed");
+        const QString target = scrolls ? WindowPlacement::scrollingEngineId() : WindowPlacement::autotileEngineId();
+        auto* const tracker = world.runtime->windowTracker();
+        auto& store = tracker->service()->placementStore();
+        QVERIFY(store.record(floatRecord(QStringLiteral("org.example.routed|there"), app, kScreenB, target)));
+        if (hasFloatBefore) {
+            auto here =
+                floatRecord(QStringLiteral("org.example.routed|here"), app, kScreenA, WindowPlacement::snapEngineId());
+            if (wasTiledBefore) {
+                PhosphorEngine::EngineSlot tile;
+                tile.state = WindowPlacement::stateTiled();
+                here.engines.insert(WindowPlacement::autotileEngineId(), tile);
+            }
+            if (hasZoneElsewhere) {
+                here.engines[WindowPlacement::snapEngineId()].zonesByDesktop.insert(2, {zone});
+            }
+            QVERIFY(store.record(here));
+        }
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        tracker->setFrameGeometry(window, 100, 100, 800, 600);
+        world.openSnapWindow(window, kScreenA);
+        QCoreApplication::processEvents();
+        const PhosphorEngine::PlacementEngineBase* const engine = scrolls
+            ? static_cast<PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+            : world.runtime->autotileEngine();
+        QCOMPARE(engine->heldScreenForWindow(window), kScreenB);
+        QVERIFY(tracker->isWindowFloating(window));
+        QVERIFY(!store.peekExact(QStringLiteral("org.example.routed|there")));
+        if (hasZoneElsewhere) {
+            QVERIFY(!store.peekExact(QStringLiteral("org.example.routed|here")));
+            tracker->captureWindowPlacement(window, kScreenB, /*fromStateChange=*/true);
+            const auto own = store.peekExact(window);
+            QVERIFY(own);
+            const PhosphorEngine::EngineSlot slot = own->slotFor(WindowPlacement::snapEngineId());
+            QVERIFY(slot.zoneIds.isEmpty() && slot.zonesByDesktop.isEmpty() && slot.placeByContext.isEmpty());
+            QCOMPARE(tracker->service()->zonesForWindow(window), QStringList{});
+        }
+    }
+
+    /// The rules send a new window to a desktop out of view on a tiling output, so no engine takes it yet. It took an
+    /// older float of the app at its open. The rules do not send it a second time, and on that desktop it gets the
+    /// float that the app has there.
+    void aNewWindowSentOutOfViewIsSentOnce_data()
+    {
+        QTest::addColumn<bool>("comesBack");
+        QTest::newRow("its desktop comes into view") << false;
+        QTest::newRow("the user moves it back") << true;
+    }
+    void aNewWindowSentOutOfViewIsSentOnce()
+    {
+        using PhosphorEngine::WindowPlacement;
+        QFETCH(const bool, comesBack);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTwoZoneSnapping(kScreenA);
+        world.assignTiling(kScreenB, /*isScrolling=*/true);
+        QVERIFY(world.routeTo(kScreenB));
+        QVERIFY(world.addRule(QString(PhosphorEngineRules::ActionType::RouteToDesktop),
+                              {{QString(PhosphorEngineRules::ActionParam::TargetDesktop), 2}}));
+        const QString app = QStringLiteral("org.example.routed");
+        auto* const tracker = world.runtime->windowTracker();
+        auto& store = tracker->service()->placementStore();
+        QVERIFY(store.record(floatRecord(QStringLiteral("org.example.routed|there"), app, kScreenB,
+                                         WindowPlacement::scrollingEngineId())));
+        QVERIFY(store.record(
+            floatRecord(QStringLiteral("org.example.routed|here"), app, kScreenA, WindowPlacement::snapEngineId())));
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        tracker->setFrameGeometry(window, 100, 100, 800, 600);
+        QSignalSpy moves(tracker, &PhosphorEngineRuntime::WindowTracker::windowOutputMoveExpected);
+        world.openSnapWindow(window, kScreenA);
+        QCOMPARE(moves.count(), 1);
+        QVERIFY(!world.runtime->scrollEngine()->heldKeyForWindow(window));
+
+        const QString place = comesBack ? kScreenA : kScreenB;
+        if (comesBack) {
+            world.assignTiling(kScreenA, /*isScrolling=*/true);
+        }
+        world.runtime->tilingService()->windowReannounced(window, place, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(moves.count(), 1);
+        QCOMPARE(world.runtime->scrollEngine()->heldScreenForWindow(window), place);
+        QCOMPARE(tracker->isWindowFloating(window), !comesBack);
+    }
+
+    /// The user floated an older window of the app in one mode. A window that was placed in another mode comes to that
+    /// mode, by a change of the mode, after a restart or when it opens again. It gets the same as a window whose app
+    /// has no older one, and not the float. This is so too when its own record holds nothing to restore.
+    void aWindowOfAnotherModeTakesNoOlderFloat_data()
+    {
+        QTest::addColumn<QString>("from");
+        QTest::addColumn<QString>("to");
+        QTest::addColumn<QString>("when");
+        for (const char* const from : {"snap", "autotile", "scrolling"}) {
+            for (const char* const to : {"snap", "autotile", "scrolling"}) {
+                for (const char* const when : {"mode change", "restart", "open again", "restart, an empty record",
+                                               "open again, an empty record"}) {
+                    if (qstrcmp(from, to) != 0) {
+                        QTest::addRow("%s to %s, %s", from, to, when)
+                            << QString::fromLatin1(from) << QString::fromLatin1(to) << QString::fromLatin1(when);
+                    }
+                }
+            }
+        }
+    }
+    void aWindowOfAnotherModeTakesNoOlderFloat()
+    {
+        using PhosphorEngine::WindowPlacement;
+        QFETCH(const QString, from);
+        QFETCH(const QString, to);
+        QFETCH(const QString, when);
+        World world(1, 1);
+        QVERIFY(world.start());
+        world.runtime->settings()->setAutoAssignAllLayouts(true);
+        auto* const tracker = world.runtime->windowTracker();
+        const auto useMode = [&](const QString& mode) {
+            if (mode == WindowPlacement::snapEngineId()) {
+                world.assignTwoZoneSnapping(kScreenA);
+            } else {
+                world.assignTiling(kScreenA, mode == WindowPlacement::scrollingEngineId());
+            }
+        };
+        const auto announce = [&](const QString& window, const QString& mode, bool isOpen) {
+            if (mode == WindowPlacement::snapEngineId()) {
+                int x = 0;
+                int y = 0;
+                int w = 0;
+                int h = 0;
+                bool shouldSnap = false;
+                const auto reason =
+                    isOpen ? PhosphorEngine::RestoreReason::Open : PhosphorEngine::RestoreReason::DaemonRestartSweep;
+                world.runtime->snapService()->resolveWindowRestore(window, kScreenA, false, static_cast<int>(reason), x,
+                                                                   y, w, h, shouldSnap);
+            } else if (isOpen) {
+                world.runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
+            } else {
+                world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
+            }
+            QCoreApplication::processEvents();
+        };
+        const auto recordOf = [&](const QString& window, const QString& app, const QString& mode, const QString& state,
+                                  const QRect& free) {
+            WindowPlacement record;
+            record.windowId = window;
+            record.appId = app;
+            record.screenId = kScreenA;
+            record.virtualDesktop = 1;
+            PhosphorEngine::EngineSlot slot;
+            slot.state = state;
+            slot.userFloat = state == WindowPlacement::stateFloating();
+            record.engines.insert(mode, slot);
+            if (free.isValid()) {
+                record.freeGeometryByScreen.insert(kScreenA, free);
+            }
+            return record;
+        };
+        const QString app = QStringLiteral("org.example.app");
+        const QString older = QStringLiteral("org.example.app|older");
+        const QRect olderFree(300, 300, 700, 500);
+        auto& store = tracker->service()->placementStore();
+        const bool isChange = when == QStringLiteral("mode change");
+        const bool isOpen = when.startsWith(QStringLiteral("open again"));
+        const bool isEmpty = when.endsWith(QStringLiteral("an empty record"));
+        useMode(isChange ? from : to);
+        const auto place = [&](const QString& id, const QString& appId) {
+            const QString window = world.pushWindow(id, appId, QRect(100, 100, 800, 600));
+            world.showWindow(id, appId);
+            if (isChange) {
+                announce(window, from, /*isOpen=*/true);
+                tracker->captureWindowPlacement(window, kScreenA, /*fromStateChange=*/true);
+            } else {
+                const bool isReleased = isEmpty || from == WindowPlacement::snapEngineId();
+                (void)store.record(
+                    recordOf(window, appId, from,
+                             QString(isReleased ? WindowPlacement::stateReleased() : WindowPlacement::stateTiled()),
+                             isEmpty ? QRect() : QRect(100, 100, 800, 600)));
+            }
+            return window;
+        };
+        const QString window = place(QStringLiteral("own"), app);
+        const QString other = place(QStringLiteral("other"), QStringLiteral("org.example.other"));
+        const auto own = store.peekExact(window);
+        QVERIFY(own && own->engines.contains(from) && !own->engines.contains(to));
+        QVERIFY(store.record(recordOf(older, app, to, QString(WindowPlacement::stateFloating()), olderFree)));
+        if (isChange) {
+            useMode(to);
+        }
+        announce(window, to, isOpen);
+        announce(other, to, isOpen);
+        QCOMPARE(tracker->isWindowFloating(window), tracker->isWindowFloating(other));
+        const auto now = store.peekExact(window);
+        QVERIFY(now && now->freeGeometryFor(kScreenA) != olderFree);
+        QVERIFY(store.peekExact(older));
+
+        // The float is still there for a new window of the app.
+        const QString next = world.pushWindow(QStringLiteral("next"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("next"), app);
+        announce(next, to, /*isOpen=*/true);
+        QVERIFY(tracker->isWindowFloating(next));
+    }
+
+    /// Two windows of one app are open at a restart. The one that floats in this mode floats again, and the one from
+    /// another mode does not, in each order.
+    void aRestartGivesEachWindowItsOwnFloat_data()
+    {
+        QTest::addColumn<QString>("from");
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isFloatFirst");
+        for (const char* const from : {"snap", "autotile", "scrolling"}) {
+            for (const bool isScrolling : {false, true}) {
+                for (const bool isFloatFirst : {false, true}) {
+                    if (qstrcmp(from, isScrolling ? "scrolling" : "autotile") != 0) {
+                        QTest::addRow("%s to %s, %s first", from, isScrolling ? "scrolling" : "autotile",
+                                      isFloatFirst ? "the float" : "the other one")
+                            << QString::fromLatin1(from) << isScrolling << isFloatFirst;
+                    }
+                }
+            }
+        }
+    }
+    void aRestartGivesEachWindowItsOwnFloat()
+    {
+        using PhosphorEngine::WindowPlacement;
+        QFETCH(const QString, from);
+        QFETCH(const bool, isScrolling);
+        QFETCH(const bool, isFloatFirst);
+        World world(1, 1);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        const QString to =
+            QString(isScrolling ? WindowPlacement::scrollingEngineId() : WindowPlacement::autotileEngineId());
+        const QString app = QStringLiteral("org.example.app");
+        auto* const tracker = world.runtime->windowTracker();
+        const QStringList ids{QStringLiteral("floats"), QStringLiteral("other")};
+        for (const QString& id : ids) {
+            const bool isFloat = id == ids.first();
+            WindowPlacement record;
+            record.windowId = app + QLatin1Char('|') + id;
+            record.appId = app;
+            record.screenId = kScreenA;
+            record.virtualDesktop = 1;
+            PhosphorEngine::EngineSlot slot;
+            slot.state = QString(isFloat ? WindowPlacement::stateFloating() : WindowPlacement::stateReleased());
+            slot.userFloat = isFloat;
+            record.engines.insert(isFloat ? to : from, slot);
+            record.freeGeometryByScreen.insert(kScreenA, QRect(300, 300, 700, 500));
+            QVERIFY(tracker->service()->placementStore().record(record));
+        }
+        // The runtime hears of the second window after the first one has its place.
+        for (const QString& id : isFloatFirst ? ids : QStringList{ids.last(), ids.first()}) {
+            const QString window = world.pushWindow(id, app, QRect(100, 100, 800, 600));
+            world.showWindow(id, app);
+            world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
+            QCoreApplication::processEvents();
+            QCOMPARE(tracker->isWindowFloating(window), id == ids.first());
+        }
     }
 
     /// A window opens on a tiling output before the runtime is ready, and its rule names a snapping output. The tiling

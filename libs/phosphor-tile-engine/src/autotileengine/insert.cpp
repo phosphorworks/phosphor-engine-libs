@@ -352,7 +352,7 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         using PhosphorEngine::WindowPlacement;
         // takeForReopen carries the shared accept predicate (floating slot:
         // screen match, FIFO consumption needs a real float-back) and the two
-        // reopen rules (rejected-exact WITH a slot for this engine is FINAL,
+        // reopen rules (a rejected own record with any engine slot is FINAL,
         // consumed record re-bound to the live uuid) — see the store contract.
         // fallbackUserFloatsOnly: another window's float that the engine
         // decided (a rule float, or a window that closed outside this engine)

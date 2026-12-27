@@ -950,7 +950,7 @@ std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString
     const auto accept = [&](const WindowPlacement& p) {
         return acceptsReopen(p, engineId, windowId, screenId, fallbackUserFloatsOnly);
     };
-    if (const auto own = peekExact(windowId); own && own->engines.contains(engineId) && !accept(*own)) {
+    if (const auto own = peekExact(windowId); own && !own->engines.isEmpty() && !accept(*own)) {
         qCDebug(lcPlacementStore) << "takeForReopen:" << engineId << "exact record for" << windowId
                                   << "rejected (slot state" << own->slotFor(engineId).state << "screen" << own->screenId
                                   << ") — final, no FIFO fallback";
