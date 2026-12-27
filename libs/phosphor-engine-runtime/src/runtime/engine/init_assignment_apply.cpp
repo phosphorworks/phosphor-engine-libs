@@ -57,6 +57,9 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
         return;
     }
 
+    // The resnap below leaves the contexts out that are off.
+    noteContextsOff();
+
     const QString activity = currentActivity();
 
     // Collect ENGINE-MANAGED screens (autotile AND scrolling — both

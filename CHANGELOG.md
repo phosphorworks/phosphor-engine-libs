@@ -411,6 +411,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement`, `phosphor-engine-runtime`: a window has a zone after the user gave its desktop another layout
+  while placement was off there. It goes to the zone with the same number when placement comes on. Before, the next
+  change of any layout ended the zone. This is the same for a monitor or an activity that is off, and for snapping that
+  is off. The windows of a desktop or an activity that gets another layout out of view go to its zones when it shows.
+  A window whose zone number the new layout lacks goes to its free position. When the user deletes the old layout in
+  between, the zone ends.
+  - `SnapEngine::snapsInContext()` is public, and `WindowTrackingService::screensWithZonesOfAnotherLayout()` is new.
 - `phosphor-engine-runtime`: a sanitizer build with GCC reports no error when a program reads or writes a gap in
   `SettingsService`. The code was correct, but the vptr check of GCC did not know the kind of call.
 - `phosphor-engine-runtime`, `phosphor-placement-ipc`: the tiles of a tiling screen (`currentTilesJson()`,

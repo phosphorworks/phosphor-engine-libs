@@ -999,6 +999,13 @@ private:
     /// tiling engine. The windows of one that snaps now go to their zones or
     /// free positions. Those of one that another engine runs wait for it.
     void layOutHiddenAssignmentChanges();
+    /// Remember the contexts in view where the user turned snapping off. A layout switch moves no window there.
+    void noteContextsOff();
+    /// The screens in view that snap again since the last call. After this, only the contexts that are off now are
+    /// remembered.
+    QSet<QString> takeScreensOnAgain();
+    /// The windows in view on @p screens that have only zones of another layout go to the zones of the layout now.
+    void layOutZonesOfAnotherLayout(QSet<QString> screens);
     /// What releaseTilesOfEnteredActivity released.
     struct EnteredTiles
     {
@@ -2279,6 +2286,8 @@ private:
     /// context its mode, so the count answers until the windows are laid out. The caller of releaseOldTiles clears
     /// this after that.
     QHash<PhosphorEngine::PlacementStateKey, int> m_releasedTiledCounts;
+    /// See noteContextsOff() and takeScreensOnAgain().
+    QSet<PhosphorEngine::PlacementStateKey> m_contextsOff;
 
     // State tracking for settingsChanged delta detection (replaces individual signal handlers)
     // Initialized from m_settings in init() before settingsChanged is connected.

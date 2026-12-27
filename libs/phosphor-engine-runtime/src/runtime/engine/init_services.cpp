@@ -592,6 +592,8 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // without a resnap of its own does. A no-op when the arm above already
         // took the batch.
         flushPendingSnapZoneRestores();
+        // This save can have turned snapping on again where the layout changed.
+        layOutZonesOfAnotherLayout(takeScreensOnAgain());
 
         // Re-resolve the active layout from assignments for the current context.
         // Resnap/retile/OSD is triggered separately by applyAssignmentChanges()
