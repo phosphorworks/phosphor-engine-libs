@@ -74,8 +74,8 @@ enum class SnapIntent {
 /// Snap.resolveWindowRestore wire used to carry.
 ///
 /// The bool conflated FIVE drivers into "open / not open". The daemon gates on
-/// it: the open claim and the appId FIFO serve a genuine Open (the two sweeps
-/// get the FIFO only for a window no engine ever captured), and every other
+/// it: the open claim serves a genuine Open, and the appId FIFO serves an Open
+/// and the two sweeps, only for a window no engine ever captured. Every other
 /// reason is a re-entry of the window's own record. What the bool could NOT
 /// express is the DesktopArrival re-drive: the continuation of an open whose
 /// window a RouteToDesktop rule sent to another desktop, so the effect parked

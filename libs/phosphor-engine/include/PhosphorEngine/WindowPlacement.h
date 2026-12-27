@@ -506,10 +506,10 @@ struct WindowPlacement
     /// An engine that KNOWINGLY GAVE THE WINDOW UP (a cross-mode handoff)
     /// leaves this instead of its managed slot. It is deliberately not an
     /// absent slot: `takeForReopen`'s exact-final gate treats "a record for
-    /// this instance carrying a slot for the ASKING engine that the reopen
-    /// predicate rejects" as a FINAL verdict with no FIFO fallback, and a
-    /// released window must keep that verdict — dropping the slot outright
-    /// made it indistinguishable from a fresh open, which then consumed a
+    /// this instance carrying ANY engine slot that the reopen predicate
+    /// rejects" as a FINAL verdict with no FIFO fallback, and a released window
+    /// must keep that verdict — dropping its only slot outright made it
+    /// indistinguishable from a fresh open, which then consumed a
     /// SIBLING instance's floating record and restored at the sibling's
     /// position. It is equally not a managed state: the reopen claim keys on
     /// snapped/tiled, so a released slot can no longer advertise a

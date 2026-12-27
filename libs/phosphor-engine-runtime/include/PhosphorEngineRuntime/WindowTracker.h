@@ -1464,8 +1464,12 @@ public:
     /// unset, the spawn screen, or not connected, or when the window has pushed
     /// no geometry yet. Returns true when a route or placement directive
     /// MATCHED, moved or not.
+    /// @param isNewWindow No engine placed the window before this open. The
+    ///        slots of its record then come from an older window, and a move to
+    ///        a tiling target drops them.
     bool applyOpenScreenRouting(const QString& windowId, const QString& screenId,
-                                PhosphorEngine::RestoreReason reason = PhosphorEngine::RestoreReason::Open);
+                                PhosphorEngine::RestoreReason reason = PhosphorEngine::RestoreReason::Open,
+                                bool isNewWindow = false);
     /// True when any routing rule (RouteToScreen, RouteToDesktop, or RouteToWorkspace)
     /// matches @p windowId on @p screenId, so overflow moves never override an explicit
     /// placement rule.
