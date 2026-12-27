@@ -628,6 +628,43 @@ private Q_SLOTS:
         QCOMPARE(host->importCalls, 2);
     }
 
+    /// A host can stop the animations for now. The setting stays, and its next change wins again.
+    void theHostStopsTheAnimationsForNow()
+    {
+        SingleScreenSource screenSource(PhysicalScreen{
+            .name = QStringLiteral("DP-1"),
+            .identifier = QStringLiteral("DP-1"),
+            .geometry = QRect(0, 0, 1280, 720),
+            .qscreen = QGuiApplication::primaryScreen(),
+        });
+        ScreenManager screenManager(ScreenManager::Config{
+            .physicalScreenSource = &screenSource,
+            .useGeometrySensors = false,
+        });
+        screenManager.start();
+        ShaderRegistry shaderRegistry;
+        PhosphorAnimation::PhosphorProfileRegistry profileRegistry;
+        OverlayService overlayService(&screenManager, &shaderRegistry, &profileRegistry,
+                                      std::make_unique<OffscreenRenderControlTransport>(),
+                                      std::make_unique<NullPresentationHost>());
+        Settings settings;
+        settings.setAnimationsEnabled(true);
+        overlayService.setSettings(&settings);
+        QVERIFY(overlayService.animationsEnabled());
+
+        overlayService.setAnimationsEnabled(false);
+        QVERIFY(!overlayService.animationsEnabled());
+        QVERIFY(settings.animationsEnabled());
+
+        settings.setAnimationsEnabled(false);
+        overlayService.setAnimationsEnabled(true);
+        QVERIFY(overlayService.animationsEnabled());
+        settings.setAnimationsEnabled(true);
+        settings.setAnimationsEnabled(false);
+        QVERIFY(!overlayService.animationsEnabled());
+        overlayService.setSettings(nullptr);
+    }
+
     /// A layout for the class of this screen fills its card, also on a screen
     /// that has not the exact shape of the class. A layout for another class
     /// keeps its own shape.

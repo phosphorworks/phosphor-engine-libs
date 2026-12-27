@@ -19,6 +19,18 @@
 
 namespace PhosphorEngineRuntime {
 
+void OverlayService::setAnimationsEnabled(bool enabled)
+{
+    if (m_surfaceAnimator) {
+        m_surfaceAnimator->setEnabled(enabled);
+    }
+}
+
+bool OverlayService::animationsEnabled() const
+{
+    return m_surfaceAnimator && m_surfaceAnimator->isEnabled();
+}
+
 void OverlayService::setSettings(ISettings* settings)
 {
     if (m_settings != settings) {
@@ -196,12 +208,10 @@ void OverlayService::setSettings(ISettings* settings)
             // gate on `tryBeginShaderForEvent` - single
             // `Settings::animationsEnabled` flag stops every animation
             // on both runtimes.
-            if (m_surfaceAnimator) {
-                m_surfaceAnimator->setEnabled(m_settings->animationsEnabled());
-            }
+            setAnimationsEnabled(m_settings->animationsEnabled());
             connect(m_settings, &ISettings::animationsEnabledChanged, this, [this]() {
-                if (m_settings && m_surfaceAnimator) {
-                    m_surfaceAnimator->setEnabled(m_settings->animationsEnabled());
+                if (m_settings) {
+                    setAnimationsEnabled(m_settings->animationsEnabled());
                 }
             });
 

@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `OverlayService::setAnimationsEnabled()` turns the animations of the overlays on or off
+  without a change of the setting. The next change of the setting wins again.
 - `phosphor-engine`, `phosphor-placement`: `IWindowTrackingService::recordPlace()` writes the place of a window in one
   context to its record. `recordPlacement()` writes what an engine captured of a window.
 - `phosphor-engine`: `IPlacementEngine::takeRecordedPlaces()` lets an engine take the recorded places of a window before
