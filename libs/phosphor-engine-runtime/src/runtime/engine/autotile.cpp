@@ -365,7 +365,14 @@ void EngineRuntime::updateEngineScreens()
             continue;
         }
         const QStringList floats = leaving->floatingWindows();
-        m_floatsBeforeRelease.unite(QSet<QString>(floats.cbegin(), floats.cend()));
+        for (const QString& window : floats) {
+            // A tile that floats only because it was minimized here is no float, also shortly after its restore.
+            const auto key = m_autotileEngine->heldKeyForWindow(window);
+            if (!key || !m_windowTracker
+                || !m_windowTracker->isSuspendedPlace(window, m_autotileEngine->engineId(), *key)) {
+                m_floatsBeforeRelease.insert(window);
+            }
+        }
         // Per-output virtual desktops (#648): each screen resolves its own desktop.
         const int desktop = currentDesktopForScreen(screenId);
         // Stored unconditionally, INCLUDING an empty order: the capture is the

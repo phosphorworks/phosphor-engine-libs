@@ -6347,6 +6347,65 @@ private Q_SLOTS:
         QCOMPARE(targetsOf(moves, window), QList{moved});
     }
 
+    /// A client can wait a moment after the restore of a minimized window before it ends the float of the minimize.
+    /// When snapping takes over in that time, a tile gets its free position. So does a minimized tile. A window past
+    /// the tile limit stays where it is.
+    void aTileThatWasJustRestoredGetsItsPositionBack_data()
+    {
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<bool>("isPastLimit");
+        for (const bool isMinimized : {false, true}) {
+            for (const bool isPastLimit : {false, true}) {
+                QTest::addRow("%s, %s", isMinimized ? "minimized" : "just restored",
+                              isPastLimit ? "past the limit" : "a tile")
+                    << isMinimized << isPastLimit;
+            }
+        }
+    }
+    void aTileThatWasJustRestoredGetsItsPositionBack()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isMinimized);
+        QFETCH(const bool, isPastLimit);
+        World world(1, 1);
+        QVERIFY(world.start());
+        const QString layout = world.assignTwoZoneSnapping(kScreenA)->id().toString();
+        world.runtime->settings()->setAutotileMaxWindows(isPastLimit ? 1 : 4);
+        world.runtime->settings()->setAutotileOverflowBehavior(AutotileOverflowBehavior::Float);
+        auto* const tracker = world.runtime->windowTracker();
+        tracker->setMinimizeFloatPolicy(true, 0, 60000);
+        const auto choose = [&](Mode mode, const QString& id) {
+            const auto chosen =
+                world.runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        const QString id = QStringLiteral("now");
+        const QString app = QStringLiteral("org.example.now");
+        const QString first = world.pushWindow(QStringLiteral("first"), app, kOlderFree);
+        world.showWindow(QStringLiteral("first"), app);
+        const QString window = world.pushWindow(id, app, kOlderFree);
+        world.showWindow(id, app);
+        tracker->service()->recordFreeGeometry(window, kScreenA, kOlderFree, true);
+        QVERIFY(choose(Mode::Autotile, QStringLiteral("bsp")));
+        world.openAutotileWindow(first, kScreenA);
+        world.openAutotileWindow(window, kScreenA);
+        tracker->setFrameGeometry(window, 900, 200, 700, 500);
+        QVERIFY(isIn(world.autotile(), kScreenA, window, /*isFloating=*/isPastLimit));
+        world.showWindow(id, app, /*isMinimized=*/true);
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(isIn(world.autotile(), kScreenA, window, /*isFloating=*/true));
+        if (!isMinimized) {
+            world.showWindow(id, app);
+            QCoreApplication::processEvents();
+            QVERIFY(isIn(world.autotile(), kScreenA, window, /*isFloating=*/true));
+        }
+
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        QVERIFY(choose(Mode::Snapping, layout));
+        QCOMPARE(targetsOf(moves, window), isPastLimit ? QList<QRect>{} : QList{kOlderFree});
+    }
+
     /// A rule floats the window in autotile, and the user moves it. A change to snapping leaves it there.
     void aWindowThatARuleFloatsStaysWhereItIs_data()
     {

@@ -452,6 +452,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   snapping. Before, the float on the other desktop kept it at the place of the tile.
 - `phosphor-engine-runtime`: when a monitor is split while a window with a zone floats in a tiling mode, a later move of
   the window in snapping is kept over a visit to tiling. Before, the window did not go back there.
+- `phosphor-engine-runtime`: a tile gets its free position too when the user chooses snapping right after the restore of
+  the minimized window. Before, it could stay at the place of the tile.
 - `phosphor-scroll-engine`: a window that floats on another monitor gives up its waiting column on the monitor that it
   left. Before, only a window with a column there did.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that opens where tiling runs can take the

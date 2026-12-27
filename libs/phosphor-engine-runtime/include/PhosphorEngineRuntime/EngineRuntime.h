@@ -1878,7 +1878,8 @@ private:
     QHash<QString, PhosphorEngine::DesktopContext> m_contextsInView;
     QSet<QString> m_screensWithSameContext;
     /// The windows that floated on the desktop that autotile gives up in this
-    /// recompute. The mark of the engine is per window and not per desktop.
+    /// recompute, without the tiles that a minimize floats. The mark of the
+    /// engine is per window and not per desktop.
     QSet<QString> m_floatsBeforeRelease;
     /// Re-entrancy latch + coalesced re-run flag for updateEngineScreens
     /// (see its head comment).
