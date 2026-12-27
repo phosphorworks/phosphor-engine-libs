@@ -538,7 +538,9 @@ void SnapService::applyEngineResnap(const QString& resnapData)
     // The engine's batches come out of passes that can also change the
     // managed screen set (a desktop switch off a scrolling desktop), so the
     // emission waits for that pass's announce (commitBatch).
-    commitResnapBatch(entries);
+    m_adaptor->placeWithoutUser([&] {
+        commitResnapBatch(entries);
+    });
 }
 
 void SnapService::handleBatchedResnap(const QString& resnapData, bool restoresAdmitted)

@@ -176,7 +176,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             const bool optOut = WindowTrackingInternal::isOptOutContext(*m_windowTracker, releasedOn, releasedDesktop,
                                                                         currentActivity());
             // The same as for a parked window above, when another engine has the place on the monitor that is away. A
-            // restore here would count as a new place and end that one. A tile or a column does not stay where it is.
+            // tile or a column does not stay where it is.
             if (!optOut && wasAutotileFloated && known && !known->waiting.isEmpty()) {
                 clearFloatMarker(*releasingEngine, floatsLeft, windowId);
                 continue;

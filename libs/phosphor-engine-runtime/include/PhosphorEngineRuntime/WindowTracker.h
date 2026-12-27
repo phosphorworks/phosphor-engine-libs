@@ -1078,6 +1078,9 @@ public:
     /// from the record. The placement of the arrival is then no touch of the user, until endWaitingArrival().
     bool beginWaitingArrival(const QString& windowId, const QString& screenId);
     void endWaitingArrival(const QString& windowId);
+    /// Run @p step. The user does not make the placements in it, for example those of a change of the mode, so a window
+    /// keeps its places on a monitor that is away.
+    void placeWithoutUser(const std::function<void()>& step);
     /// Drop the recorded places in activities that do not exist. The start leaves those of a window that the
     /// compositor did not announce yet.
     void dropPlacesOfRemovedActivities();

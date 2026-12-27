@@ -29,6 +29,7 @@
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 
 #include <algorithm>
 #include <array>
@@ -284,6 +285,12 @@ void WindowTracker::endWaitingArrival(const QString& windowId)
             entry.isRestored = false;
         }
     }
+}
+
+void WindowTracker::placeWithoutUser(const std::function<void()>& step)
+{
+    const QScopedValueRollback placing(m_evacuees->adoptInProgress, true);
+    step();
 }
 
 void WindowTracker::leaveAbsentMonitors(const QString& windowId)
