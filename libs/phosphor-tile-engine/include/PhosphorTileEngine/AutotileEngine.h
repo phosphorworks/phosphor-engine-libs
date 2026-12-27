@@ -1620,6 +1620,8 @@ private:
     bool floatsOnOtherContext(const QString& windowId, const PhosphorEngine::TilingStateKey& key) const;
     /// Whether the registry says that the window is on the desktop and the activity of each key.
     bool isWindowOnContexts(const QString& windowId, std::initializer_list<PhosphorEngine::TilingStateKey> keys) const;
+    /// The desktops and activities of the window in the registry. Not known without a report.
+    PhosphorEngine::DesktopSpan reportedSpan(const QString& windowId) const;
     /// The tiles of @p key changed while it is not on screen. Its next return
     /// retiles it, and placementChanged tells of the change now, because a rule
     /// can depend on the number of tiles there.
@@ -1803,6 +1805,13 @@ private:
      */
     bool migrateStateKey(const PhosphorEngine::PlacementStateKey& oldKey,
                          const PhosphorEngine::PlacementStateKey& newKey, QStringList* displaced = nullptr);
+    /// A pin that ended leaves in @p key the windows that opened on other desktops under it. Gives each of these
+    /// desktops a copy of the state with the windows that are there, and takes the windows that are not on the desktop
+    /// of @p key out of it.
+    void copyPinnedStateToOwnDesktops(const PhosphorEngine::PlacementStateKey& key);
+    /// Give @p newKey the marks of the user's tuning and the fit cap of @p key.
+    void copyContextTuning(const PhosphorEngine::PlacementStateKey& key,
+                           const PhosphorEngine::PlacementStateKey& newKey);
     /// Move every state, stash, tuned flag, dirty mark and parked context through @p remap (the prunes ran first).
     void applyDesktopRemap(const PhosphorEngine::DesktopRemap& remap);
 

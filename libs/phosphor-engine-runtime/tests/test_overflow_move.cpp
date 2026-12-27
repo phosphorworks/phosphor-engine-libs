@@ -3669,6 +3669,90 @@ private Q_SLOTS:
         QVERIFY(!tracker->service()->isSuspensionFloat(window));
     }
 
+    // A window on all desktops is alone on the screen, so desktop 1 holds the places of each desktop. It is minimized
+    // while desktop 2 shows. When it shows again, it has its tile back on both desktops.
+    void minimizedStickyWindow_getsItsTileBackOnEachDesktop_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("tiling") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void minimizedStickyWindow_getsItsTileBackOnEachDesktop()
+    {
+        QFETCH(bool, isScrolling);
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        auto* const tracker = world.runtime->windowTracker();
+        tracker->setMinimizeFloatPolicy(true, 0, 0);
+        const PhosphorEngine::PlacementEngineBase* const engine = isScrolling
+            ? static_cast<const PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+            : world.runtime->autotileEngine();
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const QString app = QStringLiteral("org.example.app");
+        const QString both = QStringLiteral("both");
+        const QString sticky = world.pushWindow(both, app, QRect(100, 100, 800, 600), 1, /*sticky=*/true);
+        world.showWindow(both, app);
+        world.openAutotileWindow(sticky, kScreenA);
+        show(2);
+        const QString second = world.pushWindow(QStringLiteral("second"), app, QRect(100, 100, 800, 600), 2);
+        world.openAutotileWindow(second, kScreenA);
+        world.showWindow(both, app, /*isMinimized=*/true);
+        QCoreApplication::processEvents();
+        show(1);
+        const PhosphorEngine::IPlacementState* const own = engine->stateForContext(kScreenA, 2, QString());
+        const PhosphorEngine::IPlacementState* const inView = engine->stateForContext(kScreenA, 1, QString());
+        QVERIFY(own && inView && own != inView);
+        QVERIFY(own->containsWindow(second) && !own->isFloating(second));
+        QVERIFY(!inView->containsWindow(second));
+        QVERIFY(own->isFloating(sticky) && inView->isFloating(sticky));
+
+        world.showWindow(both, app);
+        QCoreApplication::processEvents();
+        QVERIFY(inView->containsWindow(sticky) && !inView->isFloating(sticky));
+        QVERIFY(own->containsWindow(sticky) && !own->isFloating(sticky));
+    }
+
+    // A window on all desktops is alone on the screen. The user floats another window on desktop 2. After the return to
+    // desktop 1, the record tells of the float on desktop 2 only.
+    void floatOfTheUser_staysInTheRecordOfItsDesktop_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("tiling") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void floatOfTheUser_staysInTheRecordOfItsDesktop()
+    {
+        QFETCH(bool, isScrolling);
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString both = QStringLiteral("both");
+        const QString sticky = world.pushWindow(both, app, QRect(100, 100, 800, 600), 1, /*sticky=*/true);
+        world.showWindow(both, app);
+        world.openAutotileWindow(sticky, kScreenA);
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        const QString second = world.pushWindow(QStringLiteral("second"), app, QRect(100, 100, 800, 600), 2);
+        world.openAutotileWindow(second, kScreenA);
+        tracker->setWindowFloatingForScreen(second, kScreenA, true);
+        QCoreApplication::processEvents();
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        const auto record = tracker->service()->placementStore().peekExact(second);
+        QVERIFY(record);
+        const PhosphorEngine::EngineSlot slot = record->slotFor(
+            isScrolling ? world.runtime->scrollEngine()->engineId() : world.runtime->autotileEngine()->engineId());
+        const auto own = slot.placeIn({2, QString()});
+        QVERIFY(own && own->isFloatOfUser());
+        QVERIFY(!slot.placeIn({1, QString()}));
+    }
+
     // The user floats a window on desktop 2. On desktop 1 it is a tile that goes over the limit. So it is a tile on
     // desktop 3 too, over the limit again, and the float on desktop 2 stays that of the user.
     void overflowLeavesTheUserFloatOfAnotherDesktop()

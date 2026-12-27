@@ -56,6 +56,8 @@ void ScrollEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate&
     // consumer that re-entered the engine from inside this iteration would
     // invalidate the snapshot's premise.
     QSet<QString> contextChangedScreens;
+    // The screens with a new strip on a desktop out of view, for one signal each after the loop.
+    QList<PhosphorEngine::PlacementStateKey> copies;
     // Iterate a SNAPSHOT, not the member: the unpin-migration arm cancels a
     // live drag-insert preview, whose synchronous placementChanged reaches
     // the daemon's tiled-count gate and can re-enter setActiveScreens, which
@@ -115,6 +117,12 @@ void ScrollEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate&
         } else if (phase == PhosphorEngine::StickyPinPhase::Release && m_context.hasStickyPin(screenId)) {
             const int pinnedDesktop = m_context.takeStickyPin(screenId);
             qCInfo(lcScrollEngine) << "Unpinning screen" << screenId << "from desktop" << pinnedDesktop;
+            // Under the pin, the overrides at its key are those of the desktop that the screen shows. Read before the
+            // migration, which can leave them behind.
+            LeftDesktop left{.desktop = m_desktopsLeftUnderPin.value(screenId)};
+            if (const auto overrides = m_perScreenOverrides.constFind(key); overrides != m_perScreenOverrides.cend()) {
+                left.overrides = *overrides;
+            }
             // Migrate the strip to the screen's CURRENT desktop key (the pin
             // was just removed, so currentKeyForScreen resolves the true
             // effective desktop). Same terms as AutotileEngine: the pinned
@@ -152,9 +160,29 @@ void ScrollEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate&
                                            << "to" << newKey.desktop;
                 }
             }
+            copies += copyPinnedStateToOwnDesktops(newKey, left);
         }
     }
+    if (phase == PhosphorEngine::StickyPinPhase::Release) {
+        m_desktopsLeftUnderPin.clear();
+    }
     finishDisplacedRelease(displacedWindows, displacedScreens);
+    QSet<QString> copiedScreens;
+    for (const PhosphorEngine::PlacementStateKey& own : std::as_const(copies)) {
+        copiedScreens.insert(own.screenId);
+        // The windows are there now, so the columns from the last time that this desktop scrolled wait for them no
+        // more.
+        const ScrollState* const copy = m_states.stateForKey(own);
+        const QStringList windows = copy ? copy->managedWindows() : QStringList();
+        for (const QString& windowId : windows) {
+            forgetStashedWindowWhere(windowId, [&own](const PhosphorEngine::PlacementStateKey& key) {
+                return key == own;
+            });
+        }
+    }
+    for (const QString& screenId : std::as_const(copiedScreens)) {
+        Q_EMIT placementChanged(screenId);
+    }
     // Strip identity last, AFTER the release above, so a consumer sees the
     // windows leave before it is told the screen is showing a different strip.
     // Re-check membership: a re-entrant setActiveScreens may have taken the
@@ -175,6 +203,120 @@ void ScrollEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate&
             scheduleRetileForScreen(screenId);
         }
     }
+}
+
+QList<PhosphorEngine::PlacementStateKey>
+ScrollEngine::copyPinnedStateToOwnDesktops(const PhosphorEngine::PlacementStateKey& key, const LeftDesktop& left)
+{
+    QList<PhosphorEngine::PlacementStateKey> copies;
+    const ScrollState* pinned = m_states.stateForKey(key);
+    if (!pinned) {
+        return copies;
+    }
+    QHash<QString, PhosphorEngine::DesktopSpan> spans;
+    QSet<int> desktops;
+    for (const QString& windowId : pinned->managedWindows()) {
+        const PhosphorEngine::DesktopSpan span = reportedSpan(windowId);
+        if (span.known && !span.sticky && span.coversActivity(key.activity)) {
+            desktops.unite(span.desktops);
+        }
+        spans.insert(windowId, span);
+    }
+    desktops.remove(key.desktop);
+    if (desktops.isEmpty()) {
+        return copies;
+    }
+    // A live preview keeps its window out of the strip. A copy without this window would lose it.
+    if (m_dragInsertPreview
+        && (m_dragInsertPreview->targetKey == key
+            || (m_dragInsertPreview->hadPriorState && m_dragInsertPreview->priorKey == key))) {
+        cancelDragInsertPreview();
+        pinned = m_states.stateForKey(key);
+        if (!pinned) {
+            return copies;
+        }
+    }
+    const QStringList windows = pinned->managedWindows();
+    // As in the membership pass, the setting can keep a window on all desktops out of the strips.
+    const bool adoptsSticky =
+        effectiveStickyWindowHandling(key.screenId) == PhosphorEngine::StickyWindowHandling::TreatAsNormal;
+    QSet<QString> placed;
+    for (const int desktop : std::as_const(desktops)) {
+        const PhosphorEngine::PlacementStateKey own{key.screenId, desktop, key.activity};
+        const ScrollState* const existing = m_states.stateForKey(own);
+        if (existing && existing->windowCount() > 0) {
+            continue;
+        }
+        ScrollState* const empty = m_states.takeState(own);
+        ScrollState* const copy = pinned->clone().release();
+        copy->setParent(this);
+        m_states.insertState(own, copy);
+        const bool wasShown = desktop == left.desktop;
+        const bool hadOverrides = m_perScreenOverrides.contains(own);
+        const auto oldOverrides = m_perScreenOverrides.value(own);
+        if (wasShown && left.overrides) {
+            m_perScreenOverrides.insert(own, *left.overrides);
+        }
+        const auto params = layoutParamsForKey(own);
+        QHash<QString, PhosphorEngine::DesktopSpan> kept;
+        for (const QString& windowId : windows) {
+            const auto found = spans.constFind(windowId);
+            const PhosphorEngine::DesktopSpan span = found != spans.cend() ? *found : reportedSpan(windowId);
+            if (!span.coversKey(own) || (span.sticky && !adoptsSticky)) {
+                copy->strip().removeWindow(windowId, params);
+                copy->removeFloating(windowId);
+            } else {
+                kept.insert(windowId, span);
+            }
+        }
+        // A rule on the count of the tiles can choose the mode, so the copy is there before the question.
+        if (m_scrollingModeResolver && !m_scrollingModeResolver(own.screenId, own.desktop, own.activity)) {
+            m_states.takeState(own)->deleteLater();
+            if (empty) {
+                m_states.insertState(own, empty);
+            }
+            if (hadOverrides) {
+                m_perScreenOverrides.insert(own, oldOverrides);
+            } else {
+                m_perScreenOverrides.remove(own);
+            }
+            continue;
+        }
+        if (empty) {
+            empty->deleteLater();
+        }
+        for (auto it = kept.cbegin(); it != kept.cend(); ++it) {
+            const QString& windowId = it.key();
+            const PhosphorEngine::DesktopSpan& span = it.value();
+            m_states.addMembership(windowId, own);
+            placed.insert(windowId);
+            if (wasShown) {
+                parkContextMemo(own, windowId);
+            }
+            if (copy->isFloating(windowId) && !copy->isEngineFloat(windowId) && !span.coversKey(key)) {
+                // The record of the desktop that the window leaves goes below.
+                recordUserFloat(windowId, own);
+            }
+        }
+        copies.append(own);
+        Q_EMIT pinnedStateCopied(key, own);
+        qCInfo(lcScrollEngine) << "Desktop" << desktop << "of" << key.screenId << "gets its" << copy->windowCount()
+                               << "window(s) from the pinned desktop";
+    }
+    // The windows that are not on this desktop leave it here. When the desktop runs another mode, its strip goes before
+    // the membership pass, and a window that is still in it would leave each desktop.
+    for (const QString& windowId : windows) {
+        const PhosphorEngine::DesktopSpan span = reportedSpan(windowId);
+        if (!placed.contains(windowId) || span.coversKey(key)) {
+            continue;
+        }
+        takeFromContext(windowId, key);
+        forgetRecordedUserFloats(m_windowTracker, windowId, engineId(),
+                                 [&key](const PhosphorEngine::PlacementStateKey& other) {
+                                     return other == key;
+                                 });
+    }
+    return copies;
 }
 
 } // namespace PhosphorScrollEngine

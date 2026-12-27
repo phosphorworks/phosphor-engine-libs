@@ -396,6 +396,18 @@ void WindowTracker::renameSuspendedPlaces(const QString& oldId, const QString& n
     }
 }
 
+void WindowTracker::copySuspendedPlaces(PhosphorEngine::PlacementEngineBase* engine,
+                                        const PhosphorEngine::PlacementStateKey& key,
+                                        const PhosphorEngine::PlacementStateKey& newKey)
+{
+    const QStringList windowIds = m_suspendedPlaces.keys();
+    for (const QString& windowId : windowIds) {
+        if (isSuspendedPlace(windowId, engine->engineId(), key)) {
+            noteSuspendedPlace(windowId, engine, newKey);
+        }
+    }
+}
+
 void WindowTracker::moveSuspendedPlaces(const PhosphorEngine::PlacementEngineBase* engine,
                                         const PhosphorEngine::PlacementStateKey& oldKey,
                                         const PhosphorEngine::PlacementStateKey& newKey)

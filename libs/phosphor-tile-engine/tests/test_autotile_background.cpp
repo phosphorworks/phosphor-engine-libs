@@ -7,6 +7,8 @@
 
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorEngine/WindowMetadata.h>
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
@@ -16,6 +18,7 @@
 #include <PhosphorTiles/TilingState.h>
 
 #include <QCoreApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -29,11 +32,13 @@
 #include <QTest>
 #include <QVector>
 
+#include <algorithm>
 #include <utility>
 
 using PhosphorTileEngine::AutotileEngine;
 
-namespace {
+// A name, so that a test in a unity build can hold these types in a lambda.
+namespace AutotileBackground {
 
 const QString kScreen = QStringLiteral("S1");
 const QString kWindow = QStringLiteral("org.example.app|1");
@@ -65,10 +70,16 @@ class Stripes final : public PhosphorTiles::TilingAlgorithm
     Q_OBJECT
 
 public:
-    Stripes(Qt::Orientation orientation, QObject* parent)
+    Stripes(Qt::Orientation orientation, QObject* parent, bool hasMemory = false)
         : TilingAlgorithm(parent)
         , m_orientation(orientation)
+        , m_hasMemory(hasMemory)
     {
+    }
+
+    bool supportsMemory() const noexcept override
+    {
+        return m_hasMemory;
     }
 
     QString name() const override
@@ -103,6 +114,7 @@ public:
 
 private:
     Qt::Orientation m_orientation;
+    bool m_hasMemory;
 };
 
 using Frames = QMap<QString, QRect>;
@@ -216,13 +228,106 @@ struct HiddenWorld
     }
 };
 
+/// kWindow is on all desktops and alone on the screen. The screen shows desktop 2 with the tiles of desktop 1.
+struct PinnedWorld : HiddenWorld
+{
+    PhosphorEngine::WindowRegistry windows;
+    QString activity;
+    QHash<QString, QSet<int>> desktopsOf;
+    QHash<QString, QString> activityOf;
+    bool pins = true;
+    const PhosphorEngine::StickyPredicate sticky = [this](const QString& windowId) {
+        return pins && windowId == kWindow;
+    };
+
+    /// @p isTuned: the user changed the ratio and the count of desktop 2 before its windows closed.
+    explicit PinnedWorld(const QString& activity = QString(), bool isTuned = false)
+        : activity(activity)
+    {
+        if (isTuned) {
+            show(2);
+            tune();
+            show(1);
+        }
+        for (const QString& windowId : {kWindow, kOther, kThird}) {
+            engine.windowClosed(windowId);
+        }
+        engine.setCurrentActivity(activity);
+        engine.setWindowRegistry(&windows);
+        report(kWindow, {});
+        engine.windowOpened(kWindow, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        switchTo(2);
+    }
+
+    void tune()
+    {
+        engine.windowFocused(kWindow, kScreen);
+        engine.increaseMasterRatio(0.1);
+        engine.increaseMasterCount();
+        QCoreApplication::processEvents();
+    }
+
+    [[nodiscard]] const PhosphorTiles::TilingState* state(int desktop)
+    {
+        return static_cast<const PhosphorTiles::TilingState*>(engine.stateForContext(kScreen, desktop, activity));
+    }
+
+    /// No desktop or no activity: on all of them.
+    void report(const QString& windowId, const QSet<int>& desktops, const QString& ownActivity = QString())
+    {
+        desktopsOf.insert(windowId, desktops);
+        activityOf.insert(windowId, ownActivity);
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.appId = windowId.section(QLatin1Char('|'), 0, 0);
+        metadata.isSticky = desktops.isEmpty();
+        metadata.activity = ownActivity;
+        QList<int> sorted(desktops.cbegin(), desktops.cend());
+        std::ranges::sort(sorted);
+        metadata.virtualDesktop = sorted.value(0);
+        if (sorted.size() > 1) {
+            metadata.virtualDesktops = sorted;
+        }
+        windows.upsert(windowId.section(QLatin1Char('|'), 1), metadata);
+    }
+
+    void openOnDesktop2(const QList<std::pair<QString, QSet<int>>>& opened, int minWidth = 0)
+    {
+        for (const auto& [windowId, desktops] : opened) {
+            report(windowId, desktops);
+            engine.windowOpened(windowId, kScreen, minWidth, 0);
+        }
+        QCoreApplication::processEvents();
+    }
+
+    /// The steps of a host at a switch.
+    void switchTo(int desktop, bool isTiling = true)
+    {
+        engine.updateStickyScreenPins(sticky, PhosphorEngine::StickyPinPhase::Acquire);
+        engine.setCurrentDesktopForScreen(kScreen, desktop);
+        engine.updateStickyScreenPins(sticky, PhosphorEngine::StickyPinPhase::Release);
+        engine.setAutotileScreens(isTiling ? QSet<QString>{kScreen} : QSet<QString>{});
+        engine.reconcileDesktopMemberships(kScreen, [this](const QString& windowId) {
+            PhosphorEngine::DesktopSpan span;
+            span.desktops = desktopsOf.value(windowId);
+            span.sticky = span.desktops.isEmpty();
+            span.known = desktopsOf.contains(windowId);
+            span.activity = activityOf.value(windowId);
+            return span;
+        });
+        QCoreApplication::processEvents();
+    }
+};
+
 /// Two columns of the screen.
 Frames halves(const QString& left, const QString& right)
 {
     return {{left, QRect(0, 0, 1000, 1200)}, {right, QRect(1000, 0, 1000, 1200)}};
 }
 
-} // namespace
+} // namespace AutotileBackground
+
+using namespace AutotileBackground;
 
 class TestAutotileBackground : public QObject
 {
@@ -422,6 +527,219 @@ private Q_SLOTS:
         QCOMPARE(world.tiles(1), 0);
         QCoreApplication::processEvents();
         QCOMPARE(placement.count(), 2);
+    }
+
+    // A window on all desktops is alone on the screen, so desktop 1 holds the tiles of each desktop. A window that
+    // opens on desktop 2 then has its tile there after the next switch.
+    void pinThatEnds_givesAWindowItsDesktop_data()
+    {
+        QTest::addColumn<int>("shown"); // after desktop 2
+        QTest::addColumn<QSet<int>>("desktops"); // of the second window
+        QTest::addColumn<bool>("isFloat");
+        QTest::addColumn<bool>("isTiling"); // the desktop that shows then
+        QTest::newRow("back to the first desktop") << 1 << QSet<int>{2} << false << true;
+        QTest::newRow("to a third desktop") << 3 << QSet<int>{2} << false << true;
+        QTest::newRow("a window that the user floats") << 1 << QSet<int>{2} << true << true;
+        QTest::newRow("a window on both desktops") << 1 << QSet<int>{1, 2} << false << true;
+        QTest::newRow("to a third desktop without tiles") << 3 << QSet<int>{2} << false << false;
+        QTest::newRow("back to the first desktop without tiles") << 1 << QSet<int>{2} << false << false;
+    }
+    void pinThatEnds_givesAWindowItsDesktop()
+    {
+        QFETCH(int, shown);
+        QFETCH(QSet<int>, desktops);
+        QFETCH(bool, isFloat);
+        QFETCH(bool, isTiling);
+        PinnedWorld world;
+        world.openOnDesktop2({{kOther, desktops}});
+        if (isFloat) {
+            world.engine.setWindowFloat(kOther, true);
+            QCoreApplication::processEvents();
+        }
+
+        QSignalSpy released(&world.engine, &AutotileEngine::windowsReleased);
+        world.switchTo(shown, isTiling);
+        QCOMPARE(world.engine.stickyPinnedDesktopForScreen(kScreen), 0);
+        const PhosphorEngine::IPlacementState* const own = world.engine.stateForContext(kScreen, 2, {});
+        QVERIFY(own);
+        QVERIFY(own->containsWindow(kWindow) && own->containsWindow(kOther));
+        QCOMPARE(own->isFloating(kOther), isFloat);
+        const PhosphorEngine::IPlacementState* const inView = world.engine.stateForContext(kScreen, shown, {});
+        if (!isTiling) {
+            // The window does not go to the mode of a desktop where it is not.
+            QCOMPARE(released.count(), 1);
+            QCOMPARE(released.at(0).at(0).toStringList(), QStringList{kWindow});
+            return;
+        }
+        QCOMPARE(released.count(), 0);
+        QVERIFY(inView);
+        QCOMPARE(inView->containsWindow(kOther), desktops.contains(shown));
+        QCOMPARE(world.tiles(shown), desktops.contains(shown) ? 2 : 1);
+
+        // The desktop out of view gets its layout.
+        world.hidden.clear();
+        world.engine.windowClosed(kWindow);
+        QCoreApplication::processEvents();
+        if (!isFloat && desktops.size() == 1) {
+            QCOMPARE(world.hidden.count(), 1);
+            QCOMPARE(framesOf(world.hidden.at(0)), (Frames{{kOther, QRect(0, 0, 2000, 1200)}}));
+        }
+    }
+
+    // Two columns fill the screen, so the third window has no room. The copy keeps that, and no tile moves.
+    void pinThatEnds_keepsWhatFits()
+    {
+        PinnedWorld world;
+        world.engine.windowMinSizeUpdated(kWindow, 900, 0);
+        world.openOnDesktop2({{kOther, {2}}, {kThird, {2}}}, 900);
+        QCOMPARE(world.tiles(1), 2); // the pinned desktop
+        const QRect frame = world.engine.lastManagedRect(kOther);
+        QVERIFY(frame.width() >= 900);
+        world.hidden.clear();
+        world.switchTo(1);
+        QCOMPARE(world.tiles(2), 2);
+        QCOMPARE(world.engine.lastManagedRect(kOther), frame);
+        for (const QList<QVariant>& batch : std::as_const(world.hidden)) {
+            QCOMPARE(framesOf(batch).value(kOther, frame), frame);
+        }
+
+        // The third window does not get a tile for a moment when the desktop shows. That would drop the split ratios.
+        QVERIFY(world.state(2)->isFloating(kThird));
+        world.pins = false;
+        QSignalSpy floats(world.state(2), &PhosphorTiles::TilingState::floatingChanged);
+        world.switchTo(2);
+        world.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.tiles(2), 2);
+        for (const QList<QVariant>& change : std::as_const(floats)) {
+            QVERIFY(change.first().toString() != kThird);
+        }
+    }
+
+    // Only a value that the user chose comes back after a time without tiles. The copy takes the choice along, and a
+    // choice from before does not become one for the values of the copy.
+    void pinThatEnds_copiesTheTuning_data()
+    {
+        QTest::addColumn<bool>("isTuned");
+        QTest::newRow("tuned under the pin") << true;
+        QTest::newRow("tuned before the pin") << false;
+    }
+    void pinThatEnds_copiesTheTuning()
+    {
+        QFETCH(bool, isTuned);
+        PinnedWorld world(QString(), !isTuned);
+        QVERIFY(world.state(1));
+        const qreal ratio = world.state(1)->splitRatio();
+        const int count = world.state(1)->masterCount();
+        if (isTuned) {
+            world.tune();
+            QVERIFY(world.state(1)->splitRatio() > ratio);
+            QCOMPARE(world.state(1)->masterCount(), count + 1);
+        }
+        world.openOnDesktop2({{kOther, {2}}});
+        world.switchTo(1);
+        QVERIFY(world.state(2));
+        const qreal copiedRatio = world.state(2)->splitRatio();
+        const int copiedCount = world.state(2)->masterCount();
+        QCOMPARE(copiedRatio, isTuned ? ratio + 0.1 : ratio);
+        QCOMPARE(copiedCount, isTuned ? count + 1 : count);
+
+        world.switchTo(2);
+        world.engine.setAutotileScreens({});
+        world.engine.config()->splitRatio = 0.75;
+        world.engine.config()->masterCount = 4;
+        world.engine.setAutotileScreens({kScreen});
+        world.engine.windowOpened(kOther, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(world.state(2) && world.state(2)->containsWindow(kOther));
+        QCOMPARE(world.state(2)->splitRatio(), isTuned ? copiedRatio : 0.75);
+        QCOMPARE(world.state(2)->masterCount(), isTuned ? copiedCount : 4);
+    }
+
+    // Desktop 2 stopped tiling once, and its split tree waits for it. The tree of the copy is newer.
+    void pinThatEnds_keepsTheNewSplitTree()
+    {
+        PinnedWorld world;
+        world.registry.registerAlgorithm(QStringLiteral("tree"),
+                                         new Stripes(Qt::Horizontal, &world.registry, /*hasMemory=*/true));
+        world.engine.config()->algorithmId = QStringLiteral("tree");
+        world.engine.setAlgorithm(QStringLiteral("tree"));
+        world.openOnDesktop2({{kOther, {2}}});
+        world.switchTo(1);
+        world.switchTo(2);
+        const auto ratio = [&world](int desktop) {
+            const auto* const state = world.state(desktop);
+            const PhosphorTiles::SplitTree* const tree = state ? state->splitTree() : nullptr;
+            return tree ? tree->splitRatio(tree->rootHandle()) : 0.0;
+        };
+        QVERIFY(ratio(2) > 0.0);
+        QVERIFY(ratio(2) < 0.7);
+        world.engine.setAutotileScreens({});
+
+        world.switchTo(1);
+        world.engine.windowOpened(kWindow, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        world.switchTo(2);
+        QCOMPARE(world.engine.stickyPinnedDesktopForScreen(kScreen), 1);
+        world.engine.windowOpened(kOther, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(world.state(1)->splitTree());
+        world.state(1)->splitTree()->resizeSplit(kOther, 0.7);
+        QCOMPARE(ratio(1), 0.7);
+        world.switchTo(1);
+        QCOMPARE(ratio(2), 0.7);
+        world.switchTo(2);
+        world.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QCOMPARE(ratio(2), 0.7);
+    }
+
+    // A rule tiles desktop 2 from two windows on. The copy has them.
+    void pinThatEnds_countsTheWindowsOfTheCopy_data()
+    {
+        QTest::addColumn<int>("least");
+        QTest::newRow("enough windows") << 2;
+        QTest::newRow("too few windows") << 3;
+    }
+    void pinThatEnds_countsTheWindowsOfTheCopy()
+    {
+        QFETCH(int, least);
+        PinnedWorld world;
+        world.openOnDesktop2({{kOther, {2}}});
+        world.engine.setContextModeResolver([&world, least](const QString&, int desktop, const QString&) {
+            return desktop != 2 || world.tiles(2) >= least;
+        });
+        world.switchTo(1);
+        QCOMPARE(world.engine.stickyPinnedDesktopForScreen(kScreen), 0);
+        QCOMPARE(world.tiles(2), least == 2 ? 2 : 0);
+    }
+
+    // The window went to desktop 2 of another activity, so desktop 2 of this one has nothing to get.
+    void pinThatEnds_leavesOtherActivitiesAlone()
+    {
+        PinnedWorld world(QStringLiteral("work"));
+        world.openOnDesktop2({{kOther, {2}}});
+        world.report(kOther, {2}, QStringLiteral("home"));
+        QSignalSpy copied(&world.engine, &AutotileEngine::pinnedStateCopied);
+        world.switchTo(1);
+        QCOMPARE(world.engine.stickyPinnedDesktopForScreen(kScreen), 0);
+        QCOMPARE(copied.count(), 0);
+        QVERIFY(!world.state(2) || !world.state(2)->containsWindow(kWindow));
+    }
+
+    // Another screen switches while the user drags a window over this one. The windows of a preview are not in their
+    // places, so the pin stays until the drag ends.
+    void pinOfAScreenWithADragStays()
+    {
+        PinnedWorld world;
+        world.openOnDesktop2({{kOther, {2}}});
+        QVERIFY(world.engine.beginDragInsertPreview(kOther, kScreen));
+        world.engine.updateStickyScreenPins(world.sticky, PhosphorEngine::StickyPinPhase::Release);
+        QCOMPARE(world.engine.stickyPinnedDesktopForScreen(kScreen), 1);
+        world.engine.cancelDragInsertPreview();
+        world.engine.updateStickyScreenPins(world.sticky, PhosphorEngine::StickyPinPhase::Release);
+        QCOMPARE(world.engine.stickyPinnedDesktopForScreen(kScreen), 0);
+        QCOMPARE(world.tiles(2), 2);
     }
 
     // The sweep also retiles the desktop on screen, and one signal tells of both.
