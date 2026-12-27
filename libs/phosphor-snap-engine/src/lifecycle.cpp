@@ -190,6 +190,12 @@ sortedContexts(const QHash<PhosphorEngine::DesktopContext, PhosphorEngine::Deskt
     return contexts;
 }
 
+/// Whether @p place says something. One whose zone ended stays in the record as an empty entry.
+bool isPlace(const PhosphorEngine::DesktopPlace& place)
+{
+    return place.isFloat || !place.zoneIds.isEmpty();
+}
+
 /// The place that a window takes along to @p here, where it has none: that of the first context that it left and that
 /// snaps. As in a move that the host sees, the context has the desktop or the activity of @p here.
 std::optional<PhosphorEngine::DesktopPlace>
@@ -198,10 +204,10 @@ placeThatGoesAlong(const QHash<PhosphorEngine::DesktopContext, PhosphorEngine::D
                    const std::function<bool(const PhosphorEngine::DesktopContext&)>& snapsIn)
 {
     for (const PhosphorEngine::DesktopContext& context : sortedContexts(places)) {
-        if ((context.desktop == here.desktop || context.activity == here.activity) && !isWindowIn(windowNow, context)
-            && snapsIn(context)) {
+        const PhosphorEngine::DesktopPlace place = places.value(context);
+        if ((context.desktop == here.desktop || context.activity == here.activity) && isPlace(place)
+            && !isWindowIn(windowNow, context) && snapsIn(context)) {
             // A float leaves its zone behind.
-            const PhosphorEngine::DesktopPlace place = places.value(context);
             return place.isFloat ? PhosphorEngine::DesktopPlace{true, {}, place.isUnchosen} : place;
         }
     }
@@ -667,6 +673,9 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
             // activity is known, that is the one of the last save.
             const PhosphorEngine::DesktopContext here{restoreDesktop, recordedActivity(*rec)};
             auto place = slot.placeIn(here);
+            if (place && !isPlace(*place)) {
+                place.reset();
+            }
             // Without one, a window that left another context takes the place
             // from there, as in a move that the host sees. Else it is free here.
             // An older program recorded no places, and one that was saved
@@ -683,10 +692,12 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 place = placeThatGoesAlong(slot.placeByContext, *windowNow, here, snapsIn);
             }
             const PhosphorEngine::DesktopContext recorded{rec->virtualDesktop, rec->activity};
-            // Of a record without places, the zone does not leave a tiling desktop.
-            const bool leftOtherMode = isOwnRecord && windowNow && slot.placeByContext.isEmpty()
-                && slot.state == WindowPlacement::stateSnapped() && !isWindowIn(*windowNow, recorded)
-                && !snapsIn(recorded);
+            // The rest of the record tells of a window without such places. It
+            // does not leave a tiling desktop either.
+            const auto places = slot.placeByContext;
+            const bool leftOtherMode = isOwnRecord && windowNow && !isWindowIn(*windowNow, recorded)
+                && (places.isEmpty() ? slot.state == WindowPlacement::stateSnapped() && !snapsIn(recorded)
+                                     : std::none_of(places.keyBegin(), places.keyEnd(), snapsIn));
             // The place of the window ended, for example with its activity.
             const bool hasNoPlaceLeft = isOwnRecord && slot.state == WindowPlacement::stateReleased();
             // An older program told the zone of each desktop, but no activity.
