@@ -1247,7 +1247,7 @@ void ScrollEngine::toggleFocusedFloatAs(const PhosphorEngine::NavigationContext&
     // report action "restore". Emit the CANONICAL id, matching what the
     // delegate would have emitted.
     const QString canonical = canonicalizeForLookup(windowId);
-    if (!stateForWindow(canonical)) {
+    if (!stateForWindow(canonical) || hasPlaceOnlyOnAnotherDesktop(canonical, currentKeyForScreen(screen))) {
         Q_EMIT navigationFeedback(false, failureAction, QStringLiteral("not_managed"), canonical, QString(), screen);
         return;
     }

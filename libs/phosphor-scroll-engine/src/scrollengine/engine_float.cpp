@@ -894,7 +894,8 @@ void ScrollEngine::toggleWindowFloat(const QString& rawWindowId, const QString& 
     // pipeline, not a second translation.
     const QString windowId = canonicalizeForLookup(rawWindowId);
     ScrollState* state = stateForWindow(windowId);
-    if (!state) {
+    // A place on another desktop only is not the one that the user sees.
+    if (!state || hasPlaceOnlyOnAnotherDesktop(windowId, currentKeyForScreen(resolveOperationScreen(screenId)))) {
         // Report instead of absorbing the press silently: a toggle aimed at
         // an untracked window would resolve floating=false below and
         // setWindowFloatAnnounced's no-state arm silently rejects the float. Every
