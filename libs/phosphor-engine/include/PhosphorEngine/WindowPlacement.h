@@ -19,6 +19,7 @@
 #include <QStringList>
 
 #include <optional>
+#include <tuple>
 #include <utility>
 
 namespace PhosphorEngine {
@@ -301,6 +302,23 @@ struct EngineSlot
         return place.isFloat ? QStringList{} : place.zoneIds;
     }
 
+    /// Drops the zones without activities of the desktops that the window left.
+    void forgetZonesOfLeftDesktops()
+    {
+        if (placeByContext.isEmpty()) {
+            return;
+        }
+        QSet<int> desktops;
+        for (const auto& [context, place] : placeByContext.asKeyValueRange()) {
+            if (!place.isFloat && !place.zoneIds.isEmpty()) {
+                desktops.insert(context.desktop);
+            }
+        }
+        zonesByDesktop.removeIf([&desktops](const auto& entry) {
+            return !desktops.contains(entry.key());
+        });
+    }
+
     /// Whether the user floated the window in @p context of snapping, by key,
     /// menu or command. A record from before the places tells it only by the
     /// zone that it kept: there, the user can float only a window with a zone.
@@ -476,6 +494,53 @@ struct WindowPlacement
             slot.keepChoiceOfPlaces({virtualDesktop, activity});
             slot.placeByContext.clear();
         }
+    }
+
+    /// Makes this the record of the next window of the app, which is on @p span and opens in a tiling engine. It gets
+    /// the zones that the closed window had where it is itself, and no float of snapping. A snapping slot without
+    /// places is that of an older program, or of a window without a zone. It names no activity, and keeps its zones.
+    void passToNextWindow(const DesktopSpan& span)
+    {
+        const EngineSlot closed = slotFor(snapEngineId());
+        forgetUserFloats();
+        waiting.clear();
+        if (closed.placeByContext.isEmpty()) {
+            if (closed.state == stateFloating()) {
+                engines.remove(snapEngineId());
+            }
+            return;
+        }
+        engines.remove(snapEngineId());
+        EngineSlot next;
+        next.state = stateSnapped();
+        for (const auto& [context, place] : closed.placeByContext.asKeyValueRange()) {
+            // A place without an activity counts where the desktop has no other one. A float that ends must not show
+            // it.
+            const bool isBesideFloat = context.activity.isEmpty()
+                && std::ranges::any_of(closed.placeByContext.asKeyValueRange(), [&context](const auto& other) {
+                                           return other.first.desktop == context.desktop && other.second.isFloat;
+                                       });
+            if (!place.isFloat && !place.zoneIds.isEmpty() && !isBesideFloat
+                && span.coversKey({screenId, context.desktop, context.activity})) {
+                next.placeByContext.insert(context, place);
+            }
+        }
+        if (next.placeByContext.isEmpty()) {
+            return;
+        }
+        // An older program reads only these two. They tell of the activity of the record first, then of the first one.
+        QList<DesktopContext> contexts = next.placeByContext.keys();
+        std::ranges::sort(contexts, {}, [this](const DesktopContext& context) {
+            return std::tuple(context.activity != activity, context.desktop != virtualDesktop, context.desktop,
+                              context.activity);
+        });
+        next.zoneIds = next.placeByContext.value(contexts.first()).zoneIds;
+        for (const DesktopContext& context : std::as_const(contexts)) {
+            if (!next.zonesByDesktop.contains(context.desktop)) {
+                next.zonesByDesktop.insert(context.desktop, next.placeByContext.value(context).zoneIds);
+            }
+        }
+        engines.insert(snapEngineId(), next);
     }
 
     /// Puts the record on @p screen. The floats and zones of each desktop are

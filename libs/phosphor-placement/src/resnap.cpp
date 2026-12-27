@@ -518,7 +518,9 @@ WindowTrackingService::pendingRestoreGeometries() const
         if (p.appId.isEmpty() || m_placementStore.isLiveInstance(p.windowId)) {
             continue;
         }
-        const PhosphorEngine::EngineSlot snapSlot = p.slotFor(WindowPlacement::snapEngineId());
+        PhosphorEngine::EngineSlot snapSlot = p.slotFor(WindowPlacement::snapEngineId());
+        // The claim takes no zone of a desktop that the closed window had left.
+        snapSlot.forgetZonesOfLeftDesktops();
         if (snapSlot.state != WindowPlacement::stateSnapped()) {
             // A floated record with a float spot on the opener's screen is one
             // the open claim takes for an opener there (claimPlacementForOpen).

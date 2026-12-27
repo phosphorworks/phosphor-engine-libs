@@ -361,7 +361,8 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         // anyway, and the record can give it the position of the app's float.
         const bool ruleFloats = m_floatPredicate && m_floatPredicate(windowId, screenId);
         const std::optional<WindowPlacement> rec = m_windowTracker->placementStore().takeForReopen(
-            engineId(), windowId, appId, currentKey.screenId, /*fallbackUserFloatsOnly=*/!ruleFloats);
+            engineId(), windowId, appId, currentKey.screenId, /*fallbackUserFloatsOnly=*/!ruleFloats,
+            reportedSpan(windowId).orOnly(currentKey));
         if (rec) {
             const PhosphorEngine::EngineSlot slot = rec->slotFor(engineId());
             const QString restoreScreen = rec->screenId.isEmpty() ? screenId : rec->screenId;

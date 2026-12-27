@@ -93,16 +93,6 @@ bool dropWaitingPlaces(WindowPlacement& p, Predicate pred)
     return dropped;
 }
 
-/// The floats of each desktop are those of one window. A new window that takes
-/// the record @p p of a closed one has been on none of the desktops.
-void dropUserFloatsOfAnother(WindowPlacement& p, const QString& windowId)
-{
-    if (!sameWindowInstance(p.windowId, windowId)) {
-        p.forgetUserFloats();
-        p.waiting.clear();
-    }
-}
-
 /// Move @p p's per-desktop zones and its record-level desktop through @p remap.
 /// True when anything moved. The zones of a removed desktop go with it. The
 /// record-level desktop of a removed desktop takes its successor, where KWin
@@ -916,7 +906,16 @@ std::optional<WindowPlacement> WindowPlacementStore::take(const QString& windowI
                 const uint32_t slot = slots[pos];
                 const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
                 WindowPlacement p = std::move(m_records[dense]);
-                dropUserFloatsOfAnother(p, windowId);
+                // Snapping puts the window into a zone at once. The places of each desktop are those of one window, and
+                // the new one has been on none of the desktops.
+                if (!sameWindowInstance(p.windowId, windowId)) {
+                    if (const auto snapping = p.engines.find(WindowPlacement::snapEngineId());
+                        snapping != p.engines.end()) {
+                        snapping->forgetZonesOfLeftDesktops();
+                    }
+                    p.forgetUserFloats();
+                    p.waiting.clear();
+                }
                 slots.erase(slots.begin() + static_cast<std::ptrdiff_t>(pos));
                 removeSlot(slot, /*removeFromAppBucket=*/false);
                 if (m_appBucketSlots[bucketIdx].empty()) {
@@ -973,14 +972,8 @@ WindowPlacementStore::peekLiveSibling(const QString& windowId, const QString& ap
 }
 
 std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString& engineId, const QString& windowId,
-                                                                   const QString& appId, const QString& screenId)
-{
-    return takeForReopen(engineId, windowId, appId, screenId, /*fallbackUserFloatsOnly=*/false);
-}
-
-std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString& engineId, const QString& windowId,
                                                                    const QString& appId, const QString& screenId,
-                                                                   bool fallbackUserFloatsOnly)
+                                                                   bool fallbackUserFloatsOnly, const DesktopSpan& span)
 {
     const auto accept = [&](const WindowPlacement& p) {
         return acceptsReopen(p, engineId, windowId, screenId, fallbackUserFloatsOnly);
@@ -1034,7 +1027,9 @@ std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString
         qCDebug(lcPlacementStore) << "takeForReopen:" << engineId << "consumed" << rec->windowId << "for" << windowId
                                   << "slot state" << rec->slotFor(engineId).state << "order"
                                   << rec->slotFor(engineId).order << "screen" << rec->screenId;
-        dropUserFloatsOfAnother(*rec, windowId);
+        if (!sameWindowInstance(rec->windowId, windowId)) {
+            rec->passToNextWindow(span);
+        }
         rec->windowId = windowId;
         record(*rec);
     } else {

@@ -137,7 +137,8 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
         // floats it with its mark, as on a move to another screen or a
         // daemon restart.
         if (const auto record = m_windowTracker->placementStore().takeForReopen(
-                engineId(), windowId, appId, currentKey.screenId, /*fallbackUserFloatsOnly=*/true)) {
+                engineId(), windowId, appId, currentKey.screenId, /*fallbackUserFloatsOnly=*/true,
+                reportedSpan(windowId).orOnly(currentKey))) {
             const PhosphorEngine::EngineSlot slot = record->slotFor(engineId());
             if (slot.state == PhosphorEngine::WindowPlacement::stateFloating()) {
                 // A record captured mid-hold before holds were excluded from capture
