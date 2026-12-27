@@ -1641,6 +1641,9 @@ private:
     void restoreUserFiles(const QList<RemovedFile>& files);
     QString quickLayoutsFilePath() const;
     QString layoutSettingsFilePath() const;
+    /// Saves @p settings, but not while the conversion of older settings is
+    /// due. The conversion keeps a file that exists.
+    bool writeLayoutSettings(LayoutSettingsStore& settings);
     void readLayoutSettingsFile(bool* changed = nullptr);
     bool readQuickLayouts();
     bool writeQuickLayouts();

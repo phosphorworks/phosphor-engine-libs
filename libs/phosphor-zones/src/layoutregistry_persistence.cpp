@@ -1106,7 +1106,7 @@ bool LayoutRegistry::updateLayoutSettings(const QUuid& id, const LayoutFlags& fl
     candidate.setSettingsFor(idStr, settings);
     const LayoutSettingsStore intended = candidate;
 
-    if (!candidate.saveToFile(layoutSettingsFilePath())) {
+    if (!writeLayoutSettings(candidate)) {
         qCWarning(lcZonesLib) << "Failed to persist the layout settings of" << idStr;
         return false;
     }
@@ -1231,6 +1231,12 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     if (layout->name().isEmpty() || layout->zoneCount() == 0) {
         qCDebug(lcZonesLib) << "saveLayout: skipping invalid layout (name empty or no zones)" << layout->id();
         return true;
+    }
+    if (m_ruleStore && !m_ruleStore->maySave()) {
+        // The old layouts and their settings can still wait for their move, which keeps files that exist.
+        qCWarning(lcZonesLib) << "saveLayout: not saving" << layout->id()
+                              << "yet, because the conversion of older settings is still due";
+        return false;
     }
 
     ensureLayoutDirectory();
@@ -1490,6 +1496,11 @@ bool LayoutRegistry::readQuickLayouts()
 bool LayoutRegistry::writeQuickLayouts()
 {
     const QString path = quickLayoutsFilePath();
+    // The conversion that makes rules.json makes this file too, and it keeps an existing one.
+    if (m_ruleStore && !m_ruleStore->maySave()) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: not writing" << path << "yet, because its conversion is still due";
+        return false;
+    }
     if (m_quickLayoutsLoadFailed) {
         qCWarning(lcZonesLib) << "LayoutRegistry: refusing to overwrite" << path
                               << "because the last load found an unreadable or truncated file";

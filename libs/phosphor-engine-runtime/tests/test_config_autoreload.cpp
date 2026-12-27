@@ -848,6 +848,57 @@ private Q_SLOTS:
         QCOMPARE(rtSettings->shaderFrameRate(), localFrameRate);
     }
 
+    /// The old settings are not converted yet, so the rules of the user stay in memory. A write of another file in the
+    /// folder does not take them away. The end of the conversion does.
+    void rulesOfMemoryStayUntilTheConversion()
+    {
+        IsolatedXdgGuard xdg;
+        static bool s_isDue = false;
+        s_isDue = true;
+        const auto host = PhosphorEngineRuntime::configMigrationHost();
+        const auto restore = qScopeGuard([host] {
+            PhosphorEngineRuntime::setConfigMigrationHost(host);
+        });
+        auto changed = host;
+        changed.conversionIsDue = [](const QJsonObject&) {
+            return s_isDue;
+        };
+        PhosphorEngineRuntime::setConfigMigrationHost(changed);
+        const auto rule = [](const QString& name) {
+            return PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                name, name, 0, QString(), QStringLiteral("snapping"), QUuid::createUuid().toString(), QString(), 80,
+                QString());
+        };
+        QVERIFY(
+            PhosphorRules::RuleStore(ConfigDefaults::rulesFilePath()).setAllRules({rule(QStringLiteral("stored"))}));
+
+        EngineRuntime runtime(makePlatform({}));
+        runtime.setConfigWatchDebounceForTest(20);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        QVERIFY(runtime.settings()->configWaitsForConversion());
+        const auto count = [&runtime] {
+            return runtime.ruleService()->rulesForEdit().size();
+        };
+        const qsizetype before = count();
+        QVERIFY(!runtime.ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(rule(QStringLiteral("local")).toJson()).toJson(QJsonDocument::Compact))));
+        QCOMPARE(count(), before + 1);
+        const QString other = QFileInfo(ConfigDefaults::rulesFilePath()).absolutePath() + QStringLiteral("/other.json");
+        QVERIFY(writeAtomicBytes(other, "{}"));
+        QTest::qWait(300);
+        QCOMPARE(count(), before + 1);
+
+        // Another program ends the conversion. config.json does not change with it.
+        s_isDue = false;
+        QVERIFY(writeAtomicBytes(other, "{ }"));
+        QTRY_VERIFY(!runtime.settings()->configWaitsForConversion());
+        QTRY_COMPARE(count(), before);
+    }
+
     /// Each faulty save of config.json or rules.json gives one message with the file and the reason.
     void aFaultySaveIsTold()
     {

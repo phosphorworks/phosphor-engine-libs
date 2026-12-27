@@ -85,6 +85,10 @@ struct FakeSession : QObject, ISettingsSession
     {
         return QString();
     }
+    bool configWaitsForConversion() const override
+    {
+        return false;
+    }
     bool configUnreadable() const override
     {
         return false;

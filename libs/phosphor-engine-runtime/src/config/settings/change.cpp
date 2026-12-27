@@ -4,6 +4,7 @@
 // Several settings as one change: all of them or none, in the files
 // (changeTogether) or only until the end of a preview.
 
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/ConfigMistakes.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
@@ -186,6 +187,11 @@ void Settings::readDefaults(const std::function<void()>& read)
 
 QList<Settings::EntryMistake> Settings::wrongFileEntries(const QJsonObject& content) const
 {
+    // The entries of an older version are correct in that version. The migration converts them.
+    if (configWaitsForConversion()
+        || content.value(ConfigDefaults::versionKey()).toInt(configSchemaVersion()) < configSchemaVersion()) {
+        return {};
+    }
     QList<EntryMistake> entries;
     for (const ConfigMistake& mistake : configMistakes(m_store->schema(), content)) {
         entries.append({mistake.path, mistake.reason});

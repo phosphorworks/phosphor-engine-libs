@@ -94,6 +94,7 @@ private Q_SLOTS:
     void storeBacked_commitsDirectlyWithThreeWayMergeAndZeroWireCalls();
     void storeBacked_reloadAndRevertDoNotDoubleLoad();
     void storeBacked_brokenFileRefusesEachSave();
+    void storeBacked_saveWaitsForTheConversion();
     void storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess_data();
     void storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess();
     void storeBacked_repairedFileWithOtherRulesWarns();
@@ -1858,6 +1859,28 @@ QSet<QUuid> idsInFile(const QString& path)
 }
 
 } // namespace
+
+/// The old settings are not converted yet. The save says that, and not that rules.json has a fault.
+void TestRuleController::storeBacked_saveWaitsForTheConversion()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    RuleStore store(path);
+    store.setSaveCondition([] {
+        return false;
+    });
+    RuleController controller{scopedPageId(QStringLiteral("rules")), &store};
+    controller.stageUserRules({floatApp(QStringLiteral("local-app"))});
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+    controller.apply();
+    QCOMPARE(applied.count(), 1);
+    QVERIFY(!applied.first().at(0).toBool());
+    QCOMPARE(applied.first().at(1).toString(),
+             QStringLiteral("Your old settings could not be converted yet. Log out and log in again to try again."));
+    QVERIFY(controller.isDirty());
+    QVERIFY(!QFile::exists(path));
+}
 
 /// With rules.json broken, no save says that it worked, and the file stays as
 /// it is. After the repair, the same save works.

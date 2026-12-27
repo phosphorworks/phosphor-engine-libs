@@ -93,6 +93,8 @@
 #include <PhosphorEngineRuntime/ScreenIdResolver.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
 
+#include <initializer_list>
+
 namespace PhosphorEngineRuntime {
 
 // Snapping and autotile share one unified gap model: a single innerGap (the
@@ -432,6 +434,15 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
 EngineRuntime::~EngineRuntime()
 {
     stop();
+    // ~OverlayService runs an event loop to delete its surfaces. The settings can have a read in the queue then, which
+    // the save in stop() asked for after another program converted them. Its signals would reach services that are
+    // already gone. A blocked object still emits destroyed().
+    for (QObject* const sender :
+         std::initializer_list<QObject*>{m_settings.get(), m_ruleStore.get(), m_layoutManager.get()}) {
+        if (sender) {
+            sender->blockSignals(true);
+        }
+    }
 }
 
 bool EngineRuntime::init()

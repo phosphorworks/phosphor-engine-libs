@@ -2500,6 +2500,10 @@ public:
     /// overwrite it, so the settings app can tell the user which file to
     /// repair. Flips are announced by configUnreadableChanged.
     bool configUnreadable() const;
+    /// Whether configUnreadable() is set because the conversion of the config
+    /// file to the current version is still due, and not for a fault in it.
+    /// Each start of a program tries the conversion.
+    bool configWaitsForConversion() const;
     /// The file this instance's config backend reads and writes, for messages
     /// that have to name it.
     QString configFilePath() const;
@@ -3357,6 +3361,15 @@ private:
     ResetProblem m_resetProblem = ResetProblem::None;
     // configUnreadable() as last announced through configUnreadableChanged.
     bool m_announcedConfigUnreadable = false;
+    bool m_announcedConfigWaits = false;
+    /// Whether the rules may be saved. Not from the first read of a config that waits for its conversion until a read
+    /// of a good one, because a rules.json made in between looks like the result of the conversion. While the answer
+    /// is no, this looks at the file again, and reads the settings when the conversion ended.
+    bool mayWriteRules();
+    /// Follows a read of the config file. After the conversion, it loads the converted rules.
+    void followConversion();
+    bool m_holdsRules = false;
+    bool m_isConversionReadQueued = false;
     void announceConfigUnreadableIfMoved();
     // The per-screen and virtual-screen members as this process last read or
     // saved them, refreshed by every load that reads the file cleanly and

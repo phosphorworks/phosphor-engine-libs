@@ -22,8 +22,17 @@ namespace PhosphorEngineRuntime {
 /// createDefaultConfigBackend(), with the same per-screen path resolver, root
 /// group and version stamp, for another file. A settings module opens its
 /// config file through it when the host gives the path, and a test opens a
-/// file in its own directory.
+/// file in its own directory. The host migrates the file before this call
+/// (ensureHostConfig()). A file of an older schema version thus counts as one
+/// that cannot be read, and nothing writes it, until a migration works. This
+/// does not apply while isConfigReadOnly(), which each read asks again.
 PHOSPHORENGINERUNTIME_EXPORT std::unique_ptr<PhosphorConfig::IBackend> createConfigBackend(const QString& path);
+
+/// Whether the config file at @p path exists and this program cannot save it,
+/// for example a link into a store that is read-only. No migration can convert
+/// such a file, and no save can hide it. So its known keys apply also when its
+/// version is old, and it does not hold the rules and the layouts back.
+PHOSPHORENGINERUNTIME_EXPORT bool isConfigReadOnly(const QString& path);
 
 /// Primary user config (~/.config/phosphor-works/<app>/config.json, where <app>
 /// is PhosphorPaths::appDirectoryName()).

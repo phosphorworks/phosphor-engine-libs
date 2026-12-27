@@ -21,10 +21,12 @@
 #include <PhosphorRules/Rule.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 
+#include <QDir>
 #include <QFile>
 #include <QJsonObject>
 #include <QMetaMethod>
 #include <QMetaProperty>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QSet>
@@ -844,6 +846,8 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         reloadMembersKeepingEdits();
     }
 
+    // A listener can write rules, so the converted ones come first.
+    followConversion();
     announceMoved(*before);
 
     // The store now mirrors disk, so refresh the committed baseline that
@@ -1288,8 +1292,46 @@ QString Settings::configFilePath() const
     return ConfigDefaults::configFilePath();
 }
 
+bool Settings::mayWriteRules()
+{
+    if (!m_holdsRules && !configWaitsForConversion()) {
+        return true;
+    }
+    if (!m_isConversionReadQueued) {
+        const auto file = createConfigBackend(configFilePath());
+        const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(file.get());
+        // Not here, because a store asks this in the middle of a save or a load.
+        m_isConversionReadQueued = json && !json->loadFailed()
+            && QMetaObject::invokeMethod(
+                                       this,
+                                       [this] {
+                                           m_isConversionReadQueued = false;
+                                           reloadPreservingLocalEdits();
+                                       },
+                                       Qt::QueuedConnection);
+    }
+    return false;
+}
+
+void Settings::followConversion()
+{
+    if (configWaitsForConversion()) {
+        m_holdsRules = true;
+    } else if (configUnreadable()) {
+        // Sources beside a faulty config file can wait too.
+        const auto isDue = configMigrationHost().conversionIsDue;
+        m_holdsRules = m_holdsRules
+            || (isDue && QDir::cleanPath(configFilePath()) == QDir::cleanPath(ConfigDefaults::configFilePath())
+                && !isConfigReadOnly(configFilePath()) && isDue({}));
+    } else if (m_holdsRules) {
+        m_holdsRules = false;
+        m_ruleStore->load();
+    }
+}
+
 void Settings::announceConfigUnreadableIfMoved()
 {
+    followConversion();
     const bool unreadable = configUnreadable();
     // A break found by a refused write (or a preserving reload) rather than a
     // full load leaves the members as they were, so the merge that runs when
@@ -1305,8 +1347,10 @@ void Settings::announceConfigUnreadableIfMoved()
     if (signalsBlocked()) {
         return;
     }
-    if (m_announcedConfigUnreadable != unreadable) {
+    const bool waits = configWaitsForConversion();
+    if (m_announcedConfigUnreadable != unreadable || m_announcedConfigWaits != waits) {
         m_announcedConfigUnreadable = unreadable;
+        m_announcedConfigWaits = waits;
         Q_EMIT configUnreadableChanged();
     }
 }
@@ -1314,6 +1358,12 @@ void Settings::announceConfigUnreadableIfMoved()
 bool Settings::configUnreadable() const
 {
     return m_configBackend && m_configBackend->loadFailed();
+}
+
+bool Settings::configWaitsForConversion() const
+{
+    const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(m_configBackend);
+    return json && json->waitsForConversion();
 }
 
 bool Settings::save()
@@ -2038,6 +2088,10 @@ void Settings::connectRuleStoreGapReactivity()
     // seeds them. Only the context (per-mode / per-desktop / per-activity) gap
     // rules remain rule-backed and feed the geometry cascade — seed their
     // fingerprint so the first rulesChanged emit compares against a real snapshot.
+    // The conversion of an old config makes rules.json too, and it takes an existing one as its own result.
+    m_ruleStore->setSaveCondition([settings = QPointer<Settings>(this)] {
+        return !settings || settings->mayWriteRules();
+    });
     m_cachedGapRuleSlices = gapRuleSlices();
     connect(m_ruleStore, &PhosphorRules::RuleStore::rulesChanged, this, [this](bool /*persisted*/) {
         onRuleStoreChanged();

@@ -190,6 +190,7 @@ public:
     {
         return m_configUnreadable;
     }
+    bool configWaitsForConversion() const override;
     const QObject* lifetimeObject() const override
     {
         return this;
@@ -404,6 +405,7 @@ private:
     /// the save writes only this process's changes.
     bool m_pendingExternalReload = false;
     bool m_configUnreadable = false;
+    bool m_configWaitsForConversion = false;
     /// The quarantine copies of config.json that existed when it was found
     /// unreadable, so onDaemonReady can tell which one a daemon start made.
     QHash<QString, QDateTime> m_quarantineCopiesWhenUnreadable;
