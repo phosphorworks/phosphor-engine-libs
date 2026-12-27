@@ -122,7 +122,11 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 // It may be on another autotile screen (flag still valid, and
                 // floatsLeft has it) or a snap screen. A split gives a window
                 // that snapping has its new screen before this.
+                const bool wasFloat = releasingEngine->isModeSpecificFloated(windowId);
                 clearFloatMarker(*releasingEngine, floatsLeft, windowId);
+                if (wasFloat && !wts->isWindowFloating(windowId)) {
+                    m_windowTracker->relayWindowFloatingChanged(windowId, false, windowScreen);
+                }
                 qCDebug(lcDaemon) << "windowsReleased: skipping" << windowId << "on screen" << windowScreen
                                   << "(not in released set)";
                 continue;
