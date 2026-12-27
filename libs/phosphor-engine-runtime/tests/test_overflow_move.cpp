@@ -6250,16 +6250,20 @@ private Q_SLOTS:
     }
 
     /// The window has a zone, and floats in one tiling mode. The user splits the monitor, or ends the split, and the
-    /// new screens tile in the other mode. The window is a tile there, and a later move in snapping is kept.
+    /// new screens tile in the other mode or snap. The clients hear that the window floats no more, and a later move in
+    /// snapping is kept.
     void aSplitEndsTheFloatOfAWindowWithAZone_data()
     {
         QTest::addColumn<bool>("isScrolling");
         QTest::addColumn<bool>("isEnd");
+        QTest::addColumn<bool>("snapsAfter");
         for (const bool isScrolling : {false, true}) {
             for (const bool isEnd : {false, true}) {
-                QTest::addRow("%s, %s", isScrolling ? "scrolling" : "autotile",
-                              isEnd ? "the end of a split" : "a split")
-                    << isScrolling << isEnd;
+                for (const bool snapsAfter : {false, true}) {
+                    QTest::addRow("%s, %s, the new screens %s", isScrolling ? "scrolling" : "autotile",
+                                  isEnd ? "the end of a split" : "a split", snapsAfter ? "snap" : "tile")
+                        << isScrolling << isEnd << snapsAfter;
+                }
             }
         }
     }
@@ -6268,6 +6272,7 @@ private Q_SLOTS:
         using Mode = PhosphorZones::AssignmentEntry::Mode;
         QFETCH(const bool, isScrolling);
         QFETCH(const bool, isEnd);
+        QFETCH(const bool, snapsAfter);
         World world(1, 1);
         QVERIFY(world.start());
         PhosphorZones::Layout* const zones = world.assignTwoZoneSnapping(kScreenA);
@@ -6301,7 +6306,7 @@ private Q_SLOTS:
         const QString before = isEnd ? parts.constFirst() : kScreenA;
         const QStringList after = isEnd ? QStringList{kScreenA} : parts;
         for (const QString& screenId : after) {
-            choose(screenId, isScrolling ? Mode::Autotile : Mode::Scrolling);
+            choose(screenId, snapsAfter ? Mode::Snapping : isScrolling ? Mode::Autotile : Mode::Scrolling);
         }
         choose(before, Mode::Snapping);
         const QString app = QStringLiteral("org.example.zone");
@@ -6324,8 +6329,13 @@ private Q_SLOTS:
         QSignalSpy told(tracker, &PhosphorEngineRuntime::WindowTracker::windowFloatingChanged);
         showSplit(!isEnd);
         // The client tells of its windows again on the new screens.
-        world.openAutotileWindow(window, after.constFirst());
-        QVERIFY(isIn(to, after.constFirst(), window, /*isFloating=*/false));
+        if (snapsAfter) {
+            world.openSnapWindow(window, after.constFirst());
+            QCOMPARE(tracker->service()->zonesForWindow(window), QStringList{zone});
+        } else {
+            world.openAutotileWindow(window, after.constFirst());
+            QVERIFY(isIn(to, after.constFirst(), window, /*isFloating=*/false));
+        }
         QList<bool> states;
         for (const QList<QVariant>& message : std::as_const(told)) {
             if (message.at(0).toString() == window) {
