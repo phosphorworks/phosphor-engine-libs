@@ -6249,6 +6249,104 @@ private Q_SLOTS:
         QCOMPARE(targetsOf(moves, held), QList<QRect>());
     }
 
+    /// The window has a zone, and floats in one tiling mode. The user splits the monitor, or ends the split, and the
+    /// new screens tile in the other mode. The window is a tile there, and a later move in snapping is kept.
+    void aSplitEndsTheFloatOfAWindowWithAZone_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isEnd");
+        for (const bool isScrolling : {false, true}) {
+            for (const bool isEnd : {false, true}) {
+                QTest::addRow("%s, %s", isScrolling ? "scrolling" : "autotile",
+                              isEnd ? "the end of a split" : "a split")
+                    << isScrolling << isEnd;
+            }
+        }
+    }
+    void aSplitEndsTheFloatOfAWindowWithAZone()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isScrolling);
+        QFETCH(const bool, isEnd);
+        World world(1, 1);
+        QVERIFY(world.start());
+        PhosphorZones::Layout* const zones = world.assignTwoZoneSnapping(kScreenA);
+        const auto choose = [&](const QString& screenId, Mode mode) {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = mode;
+            entry.snappingLayout = zones->id().toString();
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            world.runtime->layoutManager()->setAssignmentEntryDirect(screenId, 0, QString(), entry);
+            QCoreApplication::processEvents();
+        };
+        PhosphorScreens::VirtualScreenConfig split;
+        split.physicalScreenId = kScreenA;
+        QStringList parts;
+        for (int i = 0; i < 2; ++i) {
+            parts.append(kScreenA + QStringLiteral("/vs:%1").arg(i));
+            split.screens.append(PhosphorScreens::VirtualScreenDef{.id = parts.constLast(),
+                                                                   .physicalScreenId = kScreenA,
+                                                                   .displayName = QStringLiteral("Part %1").arg(i),
+                                                                   .region = QRectF(i * 0.5, 0.0, 0.5, 1.0),
+                                                                   .index = i});
+        }
+        PhosphorScreens::VirtualScreenConfig whole;
+        whole.physicalScreenId = kScreenA;
+        const auto showSplit = [&](bool isSplit) {
+            QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreenA, isSplit ? split : whole));
+            QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), isSplit ? parts : QStringList{kScreenA});
+            QCoreApplication::processEvents();
+        };
+        showSplit(isEnd);
+        const QString before = isEnd ? parts.constFirst() : kScreenA;
+        const QStringList after = isEnd ? QStringList{kScreenA} : parts;
+        for (const QString& screenId : after) {
+            choose(screenId, isScrolling ? Mode::Autotile : Mode::Scrolling);
+        }
+        choose(before, Mode::Snapping);
+        const QString app = QStringLiteral("org.example.zone");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, kOlderFree);
+        world.showWindow(QStringLiteral("now"), app);
+        const QString zone = zones->zones().constFirst()->id().toString();
+        world.snap()->commitSnap(window, zone, before);
+        QCOMPARE(world.runtime->windowTracker()->service()->zonesForWindow(window), QStringList{zone});
+
+        PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
+        PhosphorEngine::PlacementEngineBase* const autotile = world.runtime->autotileEngine();
+        PhosphorEngine::PlacementEngineBase* const from = isScrolling ? scrolling : autotile;
+        PhosphorEngine::PlacementEngineBase* const to = isScrolling ? autotile : scrolling;
+        choose(before, isScrolling ? Mode::Scrolling : Mode::Autotile);
+        world.openAutotileWindow(window, before);
+        auto* const tracker = world.runtime->windowTracker();
+        tracker->setWindowFloating(window, true);
+        QVERIFY(isIn(from, before, window, /*isFloating=*/true));
+
+        QSignalSpy told(tracker, &PhosphorEngineRuntime::WindowTracker::windowFloatingChanged);
+        showSplit(!isEnd);
+        // The client tells of its windows again on the new screens.
+        world.openAutotileWindow(window, after.constFirst());
+        QVERIFY(isIn(to, after.constFirst(), window, /*isFloating=*/false));
+        QList<bool> states;
+        for (const QList<QVariant>& message : std::as_const(told)) {
+            if (message.at(0).toString() == window) {
+                states.append(message.at(1).toBool());
+            }
+        }
+        QCOMPARE(states, QList<bool>{false});
+
+        // In snapping the user floats the window and moves it. After a visit to tiling it goes back there.
+        choose(after.constFirst(), Mode::Snapping);
+        tracker->setWindowFloating(window, true);
+        const QRect moved(200, 250, 650, 450);
+        tracker->setFrameGeometry(window, moved.x(), moved.y(), moved.width(), moved.height());
+        QCoreApplication::processEvents();
+        choose(after.constFirst(), isScrolling ? Mode::Autotile : Mode::Scrolling);
+        world.openAutotileWindow(window, after.constFirst());
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        choose(after.constFirst(), Mode::Snapping);
+        QCOMPARE(targetsOf(moves, window), QList{moved});
+    }
+
     /// A rule floats the window in autotile, and the user moves it. A change to snapping leaves it there.
     void aWindowThatARuleFloatsStaysWhereItIs_data()
     {
