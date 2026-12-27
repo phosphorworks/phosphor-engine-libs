@@ -132,6 +132,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         m_cachedSnapEngine->setRestorePositionPredicate({});
         m_cachedSnapEngine->setManagedRestorePredicate({});
         m_cachedSnapEngine->setLoginPhasePredicate({});
+        m_cachedSnapEngine->setLeftScreenPredicate({});
         m_cachedSnapEngine->setExclusionQueryProvider({});
         m_cachedSnapEngine->setExclusionAdmission({});
         m_cachedSnapEngine->setFloatPredicate({});
@@ -254,6 +255,29 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         // global setting decides. Engine stays settings-agnostic.
         snap->setManagedRestorePredicate([this](const QString& windowId) -> bool {
             return shouldRestoreToZoneOnLogin(windowId);
+        });
+
+        // A desktop that shows asks only until the first prune, which judges and
+        // releases such records. After it, the output of the record can have come
+        // back, and its windows still stand elsewhere. A change of the window asks
+        // at all times, and without a frame its restore decides. A center on no
+        // output says nothing about the screen.
+        snap->setLeftScreenPredicate([this](const QString& windowId, bool isVisit) {
+            const QString shadowId = shadowWindowId(windowId);
+            if (isVisit) {
+                return !m_startupLeaveSweepDone && hasLeftRecordedScreen(shadowId);
+            }
+            const auto own = m_service ? m_service->placementStore().peekExact(shadowId) : std::nullopt;
+            const QRect frame = m_frameGeometry.value(shadowId);
+            if (!own || !frame.isValid()) {
+                return own.has_value();
+            }
+            // A column past the edge of its strip is still on that screen.
+            const QString ofStrip = screenOfStripPlace(shadowId);
+            const QString frameScreen = !ofStrip.isEmpty()
+                ? ofStrip
+                : WindowTrackingInternal::screenContaining(m_service->screenManager(), frame.center());
+            return !frameScreen.isEmpty() && frameScreen != own->screenId;
         });
 
         // The login phase (#1381), read from the service so the engine's

@@ -383,6 +383,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: a late announce on a part of a split monitor leaves a window of the other tiling engine
   where it is. Before, the window could get the place of an older window of the app on another part, and two engines had
   it then.
+- `phosphor-snap-engine`: a window that moves while the program is stopped gets the same places as after a move in a
+  running session. Each new desktop and activity gets a place. Before, only the one that showed first got one.
+  A window from the file of an older program is restored as before at the first start.
+- `phosphor-snap-engine`: a window that goes to another desktop keeps its zone when the layout there has it. Else it gets
+  the zone at the same position, or its free size. This is so after a restart too. Before, a window whose zone was not in
+  that layout counted as new after a restart. In a running session, it could get a zone that the layout does not have.
+- `phosphor-snap-engine`: without the restore to zones, a window that opens on a tiling desktop gets no old zone when that
+  desktop snaps later.
+- `phosphor-snap-engine`, `phosphor-engine-runtime`: after a restart, a window that went to another screen while the
+  program was stopped is not pulled back when the desktop of its zone shows.
+- `phosphor-placement`, `phosphor-snap-engine`: a window that is minimized when the program stops keeps its place, also
+  when it goes to another desktop before it shows again.
+- `phosphor-engine-runtime`: a removed desktop that tiled ends the float of snapping there, not only the zone. Before,
+  the float showed on the next desktop when the desktop went while the program was stopped.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: with only sticky windows on a screen, a window that opens on another
   desktop keeps its place there when the screen shows its first desktop again. Before, that desktop had no layout until
   the user showed it.
@@ -856,6 +870,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking.** `phosphor-snap-engine`: remove `SnapEngine::seedPersistedDesktopZones()`. A restore gives a window the
+  places of its other desktops itself. A host that needs them earlier calls `takeRecordedPlaces()`.
 - **Breaking.** `phosphor-placement-dbus`: remove the library (`PlacementDBusHost`, the `org.phosphor_works.Placement`
   D-Bus adaptors, `DbusHelpers`, and `DBusVariantUtils`). Hosts expose the placement engine through
   `phosphor-placement-ipc`. ([workspace#209](https://github.com/phosphorworks/workspace/issues/209))
