@@ -204,6 +204,10 @@ public:
     }
 
     void setSettings(ISettings* settings);
+    /// Turns the animations of the overlays on or off now. `Settings::animationsEnabled` stays as it is, and its next
+    /// change wins again.
+    void setAnimationsEnabled(bool enabled);
+    [[nodiscard]] bool animationsEnabled() const;
     void setLayoutManager(PhosphorZones::IZoneLayoutRegistry* layoutManager);
     /// Late-bound daemon context resolver. The daemon creates it after this
     /// service and clears the borrow before resolver teardown.
