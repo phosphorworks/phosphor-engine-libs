@@ -451,6 +451,9 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     // sit on disk unreachable.
     const QString filePath = layoutFilePath(layout->id());
     const QString settingsPath = layoutSettingsFilePath();
+    if (!LayoutSettingsStore::keepCopyOfFaultyFile(settingsPath)) {
+        return; // the layout stays dirty for retry
+    }
     QSaveFile layoutFile(filePath);
     QSaveFile sidecarFile(settingsPath);
 
