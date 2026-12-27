@@ -184,8 +184,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // The marker is that of the window. When the window still floats on
             // another desktop, the record that the release wrote tells how it
             // was on this one.
-            const bool floatedOnAnyDesktop = releasingEngine->isModeSpecificFloated(windowId);
-            bool wasAutotileFloated = floatedOnAnyDesktop;
+            bool wasAutotileFloated = releasingEngine->isModeSpecificFloated(windowId);
             if (wasAutotileFloated && floatsLeft.contains(windowId)) {
                 const auto released = wts->placementStore().peekExact(windowId);
                 wasAutotileFloated = released
@@ -255,10 +254,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             }
             const bool wasMinimized =
                 wts->windowRegistry() && wts->windowRegistry()->minimizedState(windowId).value_or(false);
-            // Outside a recompute the context ends. One that floated in its engine, also past the tile limit, is
-            // already where the user has it. The record calls a float past the limit a tile, so the marker of the
-            // window decides, also for another desktop. The float of a minimized tile is not one.
-            const bool leavesTile = m_updateEngineScreensInProgress && (!floatedOnAnyDesktop || wasMinimized)
+            // Outside a recompute the context ends. A window that floated on this desktop in autotile, also past the
+            // tile limit, is already where the user has it. The float of a minimized tile is no such float.
+            const bool leavesTile = m_updateEngineScreensInProgress
+                && (!m_floatsBeforeRelease.contains(windowId) || wasMinimized)
                 && (!known
                     || known->slotFor(releasingEngine->engineId()).state
                         != PhosphorEngine::WindowPlacement::stateFloating());

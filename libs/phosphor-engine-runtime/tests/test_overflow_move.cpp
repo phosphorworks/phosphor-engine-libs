@@ -6126,6 +6126,129 @@ private Q_SLOTS:
         }
     }
 
+    /// The user floats the window on desktop 2. On desktop 1 it is a tile, and gets its free position when snapping
+    /// takes over there. When it is past the tile limit there, it floats and stays where it is.
+    void aTileBesideAFloatGetsItsPositionBack_data()
+    {
+        QTest::addColumn<bool>("isByKey");
+        QTest::addColumn<bool>("isPastLimit");
+        for (const bool isByKey : {false, true}) {
+            for (const bool isPastLimit : {false, true}) {
+                QTest::addRow("%s, %s", isByKey ? "the key" : "a choice", isPastLimit ? "past the limit" : "a tile")
+                    << isByKey << isPastLimit;
+            }
+        }
+    }
+    void aTileBesideAFloatGetsItsPositionBack()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isByKey);
+        QFETCH(const bool, isPastLimit);
+        World world(1, 2);
+        QVERIFY(world.start());
+        const QString layout = world.assignTwoZoneSnapping(kScreenA)->id().toString();
+        world.runtime->settings()->setAutotileMaxWindows(isPastLimit ? 1 : 4);
+        world.runtime->settings()->setAutotileOverflowBehavior(AutotileOverflowBehavior::Float);
+        auto* const tracker = world.runtime->windowTracker();
+        QStringList windows;
+        for (const QString& id : {QStringLiteral("first"), QStringLiteral("now")}) {
+            const QString app = QStringLiteral("org.example.") + id;
+            windows.append(world.pushWindow(id, app, kOlderFree));
+            world.showOnDesktops(id, app, id == QStringLiteral("now") ? QVariantList{1, 2} : QVariantList{1});
+            tracker->service()->recordFreeGeometry(windows.last(), kScreenA, kOlderFree, true);
+        }
+        const QString window = windows.last();
+        const auto choose = [&](int desktop, Mode mode, const QString& id) {
+            const auto chosen =
+                world.runtime->layoutService()->chooseMode(kScreenA, desktop, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        QVERIFY(choose(1, Mode::Autotile, QStringLiteral("bsp")));
+        QVERIFY(choose(2, Mode::Autotile, QStringLiteral("bsp")));
+        world.openAutotileWindow(windows.first(), kScreenA);
+        world.openAutotileWindow(window, kScreenA);
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+            QCoreApplication::processEvents();
+        };
+        show(2);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(world.isAutotileFloating(kScreenA, window));
+        show(1);
+        QVERIFY(isIn(world.autotile(), kScreenA, window, /*isFloating=*/isPastLimit));
+        tracker->setFrameGeometry(window, 900, 200, 700, 500);
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        if (isByKey) {
+            QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+            QCoreApplication::processEvents();
+        } else {
+            QVERIFY(choose(1, Mode::Snapping, layout));
+        }
+        QCOMPARE(targetsOf(moves, window), isPastLimit ? QList<QRect>{} : QList{kOlderFree});
+        const auto* const beside = world.autotile()->stateForContext(kScreenA, 2, QString());
+        QVERIFY(beside && beside->isFloating(window));
+    }
+
+    /// The user holds the window past the tile limit over the tiles, and that floats the last tile for the time. When
+    /// snapping takes over then, the tile gets its free position and the held window stays with the user.
+    void aTileThatADragFloatsGetsItsPositionBack_data()
+    {
+        QTest::addColumn<bool>("isByKey");
+        QTest::newRow("a choice") << false;
+        QTest::newRow("the key") << true;
+    }
+    void aTileThatADragFloatsGetsItsPositionBack()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isByKey);
+        World world(1, 1);
+        QVERIFY(world.start());
+        const QString layout = world.assignTwoZoneSnapping(kScreenA)->id().toString();
+        world.runtime->settings()->setAutotileMaxWindows(1);
+        world.runtime->settings()->setAutotileOverflowBehavior(AutotileOverflowBehavior::Float);
+        auto* const tracker = world.runtime->windowTracker();
+        const auto choose = [&](Mode mode, const QString& id) {
+            const auto chosen =
+                world.runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        QStringList windows;
+        for (const QString& id : {QStringLiteral("first"), QStringLiteral("now")}) {
+            const QString app = QStringLiteral("org.example.") + id;
+            windows.append(world.pushWindow(id, app, kOlderFree));
+            world.showWindow(id, app);
+            tracker->service()->recordFreeGeometry(windows.last(), kScreenA, kOlderFree, true);
+        }
+        QVERIFY(choose(Mode::Autotile, QStringLiteral("bsp")));
+        for (const QString& window : std::as_const(windows)) {
+            world.openAutotileWindow(window, kScreenA);
+            tracker->setFrameGeometry(window, 900, 200, 700, 500);
+        }
+        const QString tile = windows.first();
+        const QString held = windows.last();
+        QVERIFY(isIn(world.autotile(), kScreenA, tile, /*isFloating=*/false));
+        QVERIFY(isIn(world.autotile(), kScreenA, held, /*isFloating=*/true));
+        world.autotile()->setInteractiveDragWindow(held);
+        QVERIFY(world.autotile()->beginDragInsertPreview(held, kScreenA));
+        QVERIFY(isIn(world.autotile(), kScreenA, tile, /*isFloating=*/true));
+
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        if (isByKey) {
+            QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+            QCoreApplication::processEvents();
+        } else {
+            QVERIFY(choose(Mode::Snapping, layout));
+        }
+        world.autotile()->setInteractiveDragWindow(QString());
+        QCOMPARE(targetsOf(moves, tile), QList{kOlderFree});
+        QCOMPARE(targetsOf(moves, held), QList<QRect>());
+    }
+
     /// A rule floats the window in autotile, and the user moves it. A change to snapping leaves it there.
     void aWindowThatARuleFloatsStaysWhereItIs_data()
     {

@@ -813,6 +813,7 @@ void EngineRuntime::stop()
     m_updateEngineScreensQueued = false;
     m_contextsInView.clear();
     m_screensWithSameContext.clear();
+    m_floatsBeforeRelease.clear();
     // Same shape again: the assignment snapshot is replaced wholesale by the
     // next diffActiveAssignments, but the announce map beside it is advanced
     // only when a card is shown, so a template announced before the stop would
