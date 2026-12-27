@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`: `IPlacementEngine::takeRecordedPlaces()` lets an engine take the recorded places of a window before a
+  move. A host calls it before `reconcileWindowMemberships()`.
 - `phosphor-engine-runtime`: `EngineRuntime::settingsFileMistake()` gives the text of a message for each faulty save of
   `config.json` and `rules.json`, and for a `layout-settings.json` that is empty, too large or no JSON. A wrong rule
   keeps its version from before, or does not count when it has none, and stays in the file. All other rules count. The
@@ -455,6 +457,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   its place in each of them.
 - `phosphor-engine`: a window whose last place was in a removed activity has no zone and no float after a restart.
   Before, it got the zone of the removed activity in another one.
+- `phosphor-snap-engine`: a float is in the record at once. Before, a window that floated and then went out of view could
+  get its zone back after a restart.
+- `phosphor-snap-engine`: a window without a zone does not float after a restart. Before, a move took this float to the
+  next activity, and the window lost the zone that it had in another one.
+- `phosphor-snap-engine`: a zone on a desktop out of view no longer ends a float that the window has in another context.
+- `phosphor-engine-runtime`: when tiling ends in one activity, a window no longer reads as if it had the zone of another
+  activity.
 - `phosphor-engine-runtime`: a window does not get the zone of a removed desktop that tiled. Before, a restart could give
   the window this zone on the desktop that took the number.
 - `phosphor-engine-runtime`, `phosphor-workspaces`: the activity of the last session counts until the activity service
