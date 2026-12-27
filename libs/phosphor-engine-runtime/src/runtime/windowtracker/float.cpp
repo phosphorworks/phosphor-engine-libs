@@ -628,6 +628,14 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     };
     const bool floatedBefore = snap ? snap->isFloating(windowId) : isHeldFloating();
     const bool wasUserFloat = snap && snap->isUserFloat(windowId);
+    // A later float of the window is not that of this minimize.
+    const auto forgetPlaces = [&] {
+        if (!floating && !isMinimized) {
+            // The desktop can change between the restore of the window and this call.
+            liftSuspensionFloatsOutOfView(windowId);
+            m_suspendedPlaces.remove(shadowWindowId(windowId));
+        }
+    };
     if (cause == FloatCause::MinimizeEnd) {
         if (!isMinimized && isWindowOffView(windowId, effectiveScreenId)) {
             endMinimizeOffView(windowId, effectiveScreenId);
@@ -635,13 +643,16 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
         }
         // Only the user ends a float of the user.
         if (isUserFloatInView(windowId, effectiveScreenId, dest)) {
-            if (!isMinimized) {
-                endMinimizeOnUserFloat(windowId, effectiveScreenId);
+            if (!isMinimized && !endMinimizeOnUserFloat(windowId, effectiveScreenId)) {
+                forgetPlaces();
             }
             return;
         }
-        // The compositor asks more than once. The minimize can have ended already on another desktop.
-        if (snap && !snap->zoneForWindow(windowId).isEmpty() && !m_service->isSuspensionFloat(windowId)) {
+        // The compositor asks more than once. The minimize can have ended already on another desktop, or when snapping
+        // took over the desktop. A window that does not float has nothing to end.
+        if (snap && (!floatedBefore || !snap->zoneForWindow(windowId).isEmpty())
+            && !m_service->isSuspensionFloat(windowId)) {
+            forgetPlaces();
             relayWindowFloatingChanged(windowId, false, effectiveScreenId);
             return;
         }
@@ -831,11 +842,7 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
         snap->setUserFloat(windowId,
                            cause == FloatCause::User || wasUserFloat || !isCrossingFloatOfEngine.value_or(true));
     }
-    if (!floating && !isMinimized) {
-        // The desktop can change between the restore of the window and this call.
-        liftSuspensionFloatsOutOfView(windowId);
-        m_suspendedPlaces.remove(shadowWindowId(windowId));
-    }
+    forgetPlaces();
 
     // Declassify only after the routed engine call above has consumed the
     // suspension bit, and — on the SNAP destination — only when the unfloat
