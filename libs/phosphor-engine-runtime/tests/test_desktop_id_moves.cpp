@@ -5589,6 +5589,56 @@ private Q_SLOTS:
         QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
     }
 
+    // The same, but the window has a place on another desktop too. The rest of the record tells of the removed
+    // activity.
+    void placeOfAnActivityThatWentWhileStopped_doesNotComeBackBesideAnotherOne_data()
+    {
+        QTest::addColumn<bool>("isFloat");
+        QTest::newRow("zone") << false;
+        QTest::newRow("float") << true;
+    }
+    void placeOfAnActivityThatWentWhileStopped_doesNotComeBackBesideAnotherOne()
+    {
+        QFETCH(bool, isFloat);
+        const QString play = QStringLiteral("play");
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->activities->setActivities({home, work});
+        world->enterActivity(home);
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString snapping = layout->id().toString();
+        const QString kept = layout->zones().at(0)->id().toString();
+        world->useAllModes(layout);
+        world->assignModes(snapping);
+        world->pushWindow(1, false, {1, 2});
+        world->showDesktop(2);
+        world->runtime->snapService()->windowSnapped(kWindowId, kept, kScreen);
+        settle();
+        world->showDesktop(1);
+        world->enterActivity(work);
+        world->runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+        settle();
+        if (isFloat) {
+            world->tracker()->setWindowFloating(kWindowId, true);
+            settle();
+        }
+        world.reset();
+        world = std::make_unique<World>();
+        world->activities->setActivities({home, play});
+        world->activities->enter(home);
+        QVERIFY(world->start());
+        world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping)));
+        world->assignModes(snapping);
+        world->pushWindow(1, false, {1, 2}, false, false, home);
+        QVERIFY(!world->restoreWindow());
+        QVERIFY(!world->tracker()->isWindowFloating(kWindowId));
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+        world->showDesktop(2);
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{kept});
+    }
+
     // The user floats a window that is minimized. The record has the float before the window is shown.
     void floatOfAMinimizedWindow_isInTheRecord_data()
     {
@@ -6466,6 +6516,63 @@ private Q_SLOTS:
         world->pushWindow(3);
         QVERIFY(!world->restoreWindow());
         QVERIFY(world->tracker()->isWindowFloating(kWindowId));
+        QVERIFY(world->tracker()->snapEngine()->isUserFloat(kWindowId));
+    }
+
+    // The window has a zone or a float on one of its two desktops, and both were shown. While the host does not run,
+    // the window leaves the desktop with the place for desktop 3. The place goes along, whichever desktop showed last.
+    void placeOfOneOfTwoDesktopsThatMovedWithoutTheHost_goesAlong_data()
+    {
+        QTest::addColumn<bool>("isFloat");
+        QTest::addColumn<int>("shownLast");
+        QTest::addColumn<QList<int>>("desktops");
+        for (const bool isFloat : {false, true}) {
+            for (const int shownLast : {1, 2}) {
+                const char* const place = isFloat ? "float" : "zone";
+                QTest::addRow("%s, stays on the other desktop, %d shown last", place, shownLast)
+                    << isFloat << shownLast << QList{1, 3};
+                QTest::addRow("%s, leaves both desktops, %d shown last", place, shownLast)
+                    << isFloat << shownLast << QList{3};
+            }
+        }
+    }
+    void placeOfOneOfTwoDesktopsThatMovedWithoutTheHost_goesAlong()
+    {
+        QFETCH(bool, isFloat);
+        QFETCH(int, shownLast);
+        QFETCH(QList<int>, desktops);
+        auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString snapping = layout->id().toString();
+        const QString zone = layout->zones().at(1)->id().toString();
+        world->useAllModes(layout);
+        world->assignModes(snapping);
+        world->pushWindow(1, false, {1, 2});
+        world->showDesktop(2);
+        world->runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+        settle();
+        if (isFloat) {
+            world->tracker()->setWindowFloating(kWindowId, true);
+            settle();
+        }
+        world->showDesktop(1);
+        world->showDesktop(shownLast);
+        world->tracker()->captureWindowPlacement(kWindowId);
+        QCOMPARE(world->tracker()->service()->placementStore().peekExact(kWindowId)->virtualDesktop, shownLast);
+        world.reset();
+        world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping)));
+        world->assignModes(snapping);
+        world->showDesktop(3);
+        world->pushWindow(desktops.first(), false, desktops);
+        QCOMPARE(world->restoreWindow(), !isFloat);
+        QCOMPARE(world->tracker()->isWindowFloating(kWindowId), isFloat);
+        QCOMPARE(world->tracker()->snapEngine()->isUserFloat(kWindowId), isFloat);
+        const auto* const state = static_cast<const PhosphorSnapEngine::SnapState*>(
+            std::as_const(*world->tracker()->snapEngine()).stateForContext(kScreen, 3, QString()));
+        QCOMPARE(state ? state->zonesForWindow(kWindowId) : QStringList{}, isFloat ? QStringList{} : QStringList{zone});
     }
 
     // The window has a zone on desktop 1 and none on desktop 2, which shows. After a restart it is free there, and no
