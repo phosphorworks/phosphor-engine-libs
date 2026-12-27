@@ -446,6 +446,25 @@ struct World
 
 using namespace OverflowMoveTest;
 
+const QRect kOlderFree(300, 300, 700, 500);
+
+/// The record of a closed window that the user floated.
+PhosphorEngine::WindowPlacement floatRecord(const QString& window, const QString& app, const QString& screenId,
+                                            const QString& engineId)
+{
+    PhosphorEngine::WindowPlacement record;
+    record.windowId = window;
+    record.appId = app;
+    record.screenId = screenId;
+    record.virtualDesktop = 1;
+    PhosphorEngine::EngineSlot slot;
+    slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+    slot.userFloat = true;
+    record.engines.insert(engineId, slot);
+    record.freeGeometryByScreen.insert(screenId, kOlderFree);
+    return record;
+}
+
 class TestOverflowMove : public QObject
 {
     Q_OBJECT
@@ -1242,6 +1261,222 @@ private Q_SLOTS:
         QCOMPARE(tracker->wasPlacedByAnyEngine(window), isRecorded);
         QCoreApplication::processEvents();
         QCOMPARE(engine->heldScreenForWindow(window), kScreenB);
+    }
+
+    /// The user moved a window from the output of its rule to a desktop out of view on another output. A late announce
+    /// does not run the rule again, also before the next save.
+    void aLateAnnounceRoutesNoWindowOfAHiddenDesktop_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isRecorded");
+        // The tile engine tells of the move at once, and that writes the record.
+        QTest::newRow("tiling, recorded") << false << true;
+        QTest::newRow("scrolling, recorded") << true << true;
+        QTest::newRow("scrolling, before the record") << true << false;
+    }
+    void aLateAnnounceRoutesNoWindowOfAHiddenDesktop()
+    {
+        QFETCH(const bool, isScrolling);
+        QFETCH(const bool, isRecorded);
+        World world(2, 2);
+        QVERIFY(world.start());
+        const QString ruled = QStringLiteral("Acme:DisplayC:3003");
+        world.screenSource->addScreen(PhysicalScreen{
+            .name = QStringLiteral("DP-3"),
+            .identifier = ruled,
+            .geometry = QRect(4480, 0, 1920, 1080),
+            .qscreen = nullptr,
+        });
+        auto* const tracker = world.runtime->windowTracker();
+        tracker->seedScreenDesktop(ruled, 1);
+        for (const QString& screen : {kScreenA, kScreenB, ruled}) {
+            world.assignTiling(screen, isScrolling);
+        }
+        QVERIFY(world.routeTo(ruled));
+        const QString app = QStringLiteral("org.example.routed");
+        const QString window = world.pushWindow(QStringLiteral("routed"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("routed"), app);
+        PhosphorEngine::PlacementEngineBase* const engine =
+            isScrolling ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
+        world.openAutotileWindow(window, kScreenA);
+        QCOMPARE(engine->heldScreenForWindow(window), ruled);
+
+        PhosphorEngine::IPlacementEngine::HandoffContext move;
+        move.windowId = window;
+        move.fromEngineId = engine->engineId();
+        move.toScreenId = kScreenB;
+        move.toDesktop = 2;
+        engine->handoffReceive(move);
+        tracker->setWindowMetadata(QStringLiteral("routed"), app, app, QStringLiteral("routed"), QString(), 100, 2,
+                                   QString(), static_cast<int>(WindowType::Normal),
+                                   {{QStringLiteral("isMinimized"), false}});
+        tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        // The first output shows the desktop of the window, so the announce does not wait there.
+        tracker->seedScreenDesktop(kScreenA, 2);
+        if (isRecorded) {
+            tracker->captureWindowPlacement(window, kScreenB, /*fromStateChange=*/true);
+        }
+        QCoreApplication::processEvents();
+        const auto held = engine->heldKeyForWindow(window);
+        QVERIFY(held);
+        QCOMPARE(held->screenId, kScreenB);
+        QCOMPARE(held->desktop, 2);
+        QCOMPARE(engine->heldScreenForWindow(window), QString());
+        QCOMPARE(tracker->wasPlacedByAnyEngine(window), isRecorded);
+
+        QSignalSpy moved(tracker, &WindowTracker::windowOutputMoveExpected);
+        world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        const auto after = engine->heldKeyForWindow(window);
+        QCOMPARE(moved.count(), 0);
+        QVERIFY(after);
+        // The announce itself takes the window, because the engine does not show it anywhere.
+        QCOMPARE(after->screenId, kScreenA);
+        QCOMPARE(after->desktop, 2);
+    }
+
+    /// Scrolling holds a window on a desktop out of view, before its record is there. An older window of the app closed
+    /// on a split monitor, as a tile on the right part or as a float on the left one. A late announce on the left part
+    /// takes the window there as a tile, and the record of the older one stays free for the next window.
+    void aLateAnnounceOfAHiddenWindowTakesNoOlderPlace_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isFloat");
+        QTest::addColumn<bool>("hasRule");
+        for (const bool isScrolling : {false, true}) {
+            for (const bool isFloat : {false, true}) {
+                if (isFloat && !isScrolling) {
+                    continue; // The record of a scrolling window has nothing for the tile engine yet.
+                }
+                for (const bool hasRule : {false, true}) {
+                    QTest::addRow("%s, an older %s%s", isScrolling ? "scrolling" : "tiling", isFloat ? "float" : "tile",
+                                  hasRule ? ", a rule" : "")
+                        << isScrolling << isFloat << hasRule;
+                }
+            }
+        }
+    }
+    void aLateAnnounceOfAHiddenWindowTakesNoOlderPlace()
+    {
+        QFETCH(const bool, isScrolling); // The split monitor
+        QFETCH(const bool, isFloat);
+        QFETCH(const bool, hasRule);
+        World world(2, 2);
+        QVERIFY(world.start());
+        const QString left = PhosphorIdentity::VirtualScreenId::make(kScreenA, 0);
+        const QString right = PhosphorIdentity::VirtualScreenId::make(kScreenA, 1);
+        PhosphorScreens::VirtualScreenConfig config{kScreenA, {}};
+        config.screens.append({left, kScreenA, QStringLiteral("Left"), QRectF(0, 0, 0.5, 1), 0});
+        config.screens.append({right, kScreenA, QStringLiteral("Right"), QRectF(0.5, 0, 0.5, 1), 1});
+        QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreenA, config));
+        QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), (QStringList{left, right, kScreenB}));
+        world.assignTiling(left, isScrolling);
+        world.assignTiling(right, isScrolling);
+        world.assignTiling(kScreenB, /*isScrolling=*/true);
+
+        const QString app = QStringLiteral("org.example.routed");
+        auto* const tracker = world.runtime->windowTracker();
+        auto* const scrolling = world.runtime->scrollEngine();
+        PhosphorEngine::PlacementEngineBase* const engine =
+            isScrolling ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
+        const QString place = isFloat ? left : right;
+        const QString older =
+            world.pushWindow(QStringLiteral("older"), app, QRect(isFloat ? 100 : 1400, 100, 800, 600));
+        world.showWindow(QStringLiteral("older"), app);
+        world.openAutotileWindow(older, place);
+        QCOMPARE(engine->heldScreenForWindow(older), place);
+        if (isFloat) {
+            tracker->setWindowFloatingForScreen(older, left, true);
+            QCoreApplication::processEvents();
+            QVERIFY(tracker->isWindowFloating(older));
+        }
+        world.runtime->tilingService()->windowClosed(older);
+        tracker->windowClosed(older, place);
+        QCoreApplication::processEvents();
+        if (hasRule) {
+            QVERIFY(world.routeTo(left));
+        }
+
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(2700, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        PhosphorEngine::IPlacementEngine::HandoffContext move;
+        move.windowId = window;
+        move.fromEngineId = scrolling->engineId();
+        move.toScreenId = kScreenB;
+        move.toDesktop = 2;
+        scrolling->handoffReceive(move);
+        QCoreApplication::processEvents();
+        QCOMPARE(scrolling->heldScreenForWindow(window), QString());
+        QVERIFY(scrolling->heldKeyForWindow(window));
+        QVERIFY(!tracker->wasPlacedByAnyEngine(window));
+
+        world.runtime->tilingService()->windowReannounced(window, left, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(engine->heldScreenForWindow(window), left);
+        QVERIFY(!tracker->isWindowFloating(window));
+        if (!isScrolling) {
+            QVERIFY(!scrolling->heldKeyForWindow(window));
+        }
+
+        if (!hasRule) {
+            const QString next = world.pushWindow(QStringLiteral("next"), app, QRect(100, 100, 800, 600));
+            world.showWindow(QStringLiteral("next"), app);
+            world.openAutotileWindow(next, left);
+            QCoreApplication::processEvents();
+            QCOMPARE(engine->heldScreenForWindow(next), place);
+            QCOMPARE(tracker->isWindowFloating(next), isFloat);
+        }
+    }
+
+    /// The hidden hold of the late announce is a float. The record of the older float is for the next window.
+    void aLateAnnounceOfAHiddenFloatKeepsTheOlderRecord_data()
+    {
+        QTest::addColumn<bool>("isEngineFloat");
+        QTest::addColumn<QString>("olderScreen");
+        QTest::newRow("a float of the user") << false << kScreenB;
+        QTest::newRow("a float of the engine") << true << kScreenB;
+        QTest::newRow("a float of the engine, the older float where the window comes") << true << kScreenA;
+    }
+    void aLateAnnounceOfAHiddenFloatKeepsTheOlderRecord()
+    {
+        using PhosphorEngine::WindowPlacement;
+        QFETCH(const bool, isEngineFloat);
+        QFETCH(const QString, olderScreen);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, /*isScrolling=*/false);
+        world.assignTiling(kScreenB, /*isScrolling=*/true);
+        const QString app = QStringLiteral("org.example.app");
+        auto* const tracker = world.runtime->windowTracker();
+        auto* const scrolling = world.runtime->scrollEngine();
+        const QString older = QStringLiteral("org.example.app|older");
+        auto& store = tracker->service()->placementStore();
+        QVERIFY(store.record(floatRecord(older, app, olderScreen,
+                                         olderScreen == kScreenA ? WindowPlacement::autotileEngineId()
+                                                                 : WindowPlacement::scrollingEngineId())));
+
+        // The frame of the float of the engine is still that of the other output.
+        const QString window =
+            world.pushWindow(QStringLiteral("now"), app, QRect(isEngineFloat ? 100 : 2700, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        PhosphorEngine::IPlacementEngine::HandoffContext move;
+        move.windowId = window;
+        move.fromEngineId = scrolling->engineId();
+        move.toScreenId = kScreenB;
+        move.toDesktop = 2;
+        move.wasFloating = true;
+        move.isEngineFloat = isEngineFloat;
+        scrolling->handoffReceive(move);
+        QCoreApplication::processEvents();
+        QVERIFY(scrolling->heldKeyForWindow(window) && scrolling->heldScreenForWindow(window).isEmpty());
+        // The record of the float can wait for the next save.
+        (void)store.take(window, QString());
+
+        world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        const auto own = store.peekExact(window);
+        QVERIFY(own && !own->freeGeometryByScreen.values().contains(kOlderFree));
+        QVERIFY(store.peekExact(older));
     }
 
     /// A window opens on a tiling output before the runtime is ready, and its rule names a snapping output. The tiling

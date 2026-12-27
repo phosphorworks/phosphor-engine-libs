@@ -432,6 +432,26 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
         && dropStaleArrival(entry)) {
         return;
     }
+    // An engine can hold the window in a context that is not in view, and the
+    // record can wait for the next save. The record is written now, so the
+    // window counts as placed. It then runs no open rules again and takes no
+    // record of an older window.
+    if (m_windowTracker && (!entry.focusEligible || m_windowTracker->isOpenRoutingEnded(entry.windowId))
+        && !m_windowTracker->wasPlacedByAnyEngine(entry.windowId)) {
+        for (const PhosphorEngine::IPlacementEngine* const engine : std::as_const(m_lifecycleEngines)) {
+            if (engine->heldKeyForWindow(entry.windowId) && engine->heldScreenForWindow(entry.windowId).isEmpty()) {
+                m_windowTracker->captureWindowPlacement(entry.windowId, QString(), /*fromStateChange=*/true);
+                // The capture leaves out a float without a known frame. The
+                // window needs a record here, also when it restores nothing.
+                if (m_windowTracker->service() && !m_windowTracker->wasPlacedByAnyEngine(entry.windowId)) {
+                    if (const auto placement = engine->capturePlacement(entry.windowId)) {
+                        (void)m_windowTracker->service()->placementStore().record(*placement);
+                    }
+                }
+                break;
+            }
+        }
+    }
     // Whether this announce is the window's first placement, the only kind its
     // open routing runs for. Read before the claim below, which writes this
     // window's placement record.
