@@ -1223,7 +1223,10 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     // structure. The candidate is committed into the shared store only once
     // both files are down.
     LayoutSettingsStore candidateSettings = m_layoutSettings;
-    candidateSettings.setSettingsFor(layout->id().toString(), LayoutSettingsStore::extractSettings(full));
+    const QString idStr = layout->id().toString();
+    const QJsonObject storedSettings = m_layoutSettings.settingsFor(idStr);
+    const QJsonObject newSettings = LayoutSettingsStore::updatedSettings(storedSettings, full);
+    candidateSettings.setSettingsFor(idStr, newSettings);
     const LayoutSettingsStore intendedSettings = candidateSettings;
 
     // The sidecar and the layout file are ONE unit, so both are STAGED through
@@ -1247,9 +1250,7 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     // sit on disk unreachable.
     const QString filePath = userFilePath(*layout);
     const QString settingsPath = layoutSettingsFilePath();
-    const QString idStr = layout->id().toString();
-    const QJsonObject extracted = LayoutSettingsStore::extractSettings(full);
-    const bool writeSidecar = (extracted != m_layoutSettings.settingsFor(idStr)) || !QFile::exists(settingsPath);
+    const bool writeSidecar = newSettings != storedSettings || !QFile::exists(settingsPath);
 
     // Acquire locks in a fixed total order (sidecar before layout file) so
     // concurrent writers across layouts cannot deadlock.

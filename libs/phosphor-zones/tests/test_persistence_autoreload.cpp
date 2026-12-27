@@ -955,6 +955,48 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(registry.layoutById(layoutA) != nullptr && registry.layoutById(layoutA)->autoAssign(),
                                  2000);
     }
+
+    /// The host can keep an entry of an older version there until its migration takes it.
+    void layoutSettings_saveKeepsTheKeysOfTheHost()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        QVERIFY(QDir().mkpath(layoutDir));
+        const QUuid id = QUuid::createUuid();
+        QVERIFY(
+            writeAtomicJson(layoutDir + QLatin1Char('/') + id.toString(QUuid::WithoutBraces) + QLatin1String(".json"),
+                            makeLayoutJson(id, QStringLiteral("Alpha"))));
+        const QString hostKey = QStringLiteral("oldKey");
+        const QJsonObject hostValue{{QStringLiteral("a"), 1}};
+        QVERIFY(writeAtomicJson(
+            settingsPath,
+            QJsonObject{{QStringLiteral("_version"), 1},
+                        {id.toString(),
+                         QJsonObject{{hostKey, hostValue}, {PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}}}}));
+
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+        Layout* const layout = registry.layoutById(id);
+        QVERIFY(layout);
+        QVERIFY(layout->hiddenFromSelector());
+
+        // Each change is saved at once.
+        layout->setZonePadding(12);
+        layout->setHiddenFromSelector(false);
+        QVERIFY(!layout->isDirty());
+        LayoutSettingsStore saved;
+        QVERIFY(saved.loadFromFile(settingsPath));
+        const QJsonObject settings = saved.settingsFor(id.toString());
+        QCOMPARE(settings.value(hostKey).toObject(), hostValue);
+        QCOMPARE(settings.value(PhosphorZones::ZoneJsonKeys::ZonePadding).toInt(), 12);
+        // A setting of the layout that is gone goes away.
+        QVERIFY(!settings.contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPersistenceAutoReload)
