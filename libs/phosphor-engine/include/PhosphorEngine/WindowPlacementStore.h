@@ -99,13 +99,17 @@ public:
     /// record of the window is final when any engine wrote it, also when it has
     /// nothing for @p engineId. The window is then new in that mode, and it
     /// takes no float of another window.
+    ///
+    /// The record of a closed window keeps the zones on @p span only, where the
+    /// new window is (WindowPlacement::passToNextWindow()). Without a span it
+    /// keeps none.
+    ///
+    /// With @p fallbackUserFloatsOnly, the same-app fallback refuses another
+    /// window's float that the engine decided (EngineSlot::engineDecided). The
+    /// window's own record is accepted with either mark.
     std::optional<WindowPlacement> takeForReopen(const QString& engineId, const QString& windowId, const QString& appId,
-                                                 const QString& screenId);
-    /// The same. With @p fallbackUserFloatsOnly, the same-app fallback refuses
-    /// another window's float that the engine decided (EngineSlot::engineDecided).
-    /// The window's own record is accepted with either mark.
-    std::optional<WindowPlacement> takeForReopen(const QString& engineId, const QString& windowId, const QString& appId,
-                                                 const QString& screenId, bool fallbackUserFloatsOnly);
+                                                 const QString& screenId, bool fallbackUserFloatsOnly = false,
+                                                 const DesktopSpan& span = {});
 
     /// Non-consuming lookup (unlike take): the record for the same live instance, else
     /// the NEWEST record in the appId bucket whose `accept` passes. Leaves the

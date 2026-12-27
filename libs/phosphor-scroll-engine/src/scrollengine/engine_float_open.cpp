@@ -149,7 +149,9 @@ void ScrollEngine::finishFloatedOpen(ScrollState* state, const QString& windowId
         const QString appId = currentAppIdFor(windowId);
         if (m_windowTracker && PhosphorEngine::hasStableAppIdFor(appId, windowId)) {
             const PhosphorEngine::PlacementStateKey key = currentKeyForScreen(screenId);
-            (void)m_windowTracker->placementStore().takeForReopen(engineId(), windowId, appId, key.screenId);
+            (void)m_windowTracker->placementStore().takeForReopen(engineId(), windowId, appId, key.screenId,
+                                                                  /*fallbackUserFloatsOnly=*/false,
+                                                                  reportedSpan(windowId).orOnly(key));
         }
     }
     // Announced AFTER the geometry or size emit, so the effect's float
@@ -208,7 +210,9 @@ bool ScrollEngine::restoreFloatRecordForOpen(const QString& windowId, const QStr
     // a FLOATING record is consumed — takeForReopen's contract. The accept
     // itself is the store's shared predicate.
     const PhosphorEngine::PlacementStateKey key = currentKeyForScreen(screenId);
-    const auto record = m_windowTracker->placementStore().takeForReopen(engineId(), windowId, appId, key.screenId);
+    const auto record = m_windowTracker->placementStore().takeForReopen(engineId(), windowId, appId, key.screenId,
+                                                                        /*fallbackUserFloatsOnly=*/false,
+                                                                        reportedSpan(windowId).orOnly(key));
     if (!record) {
         return false;
     }

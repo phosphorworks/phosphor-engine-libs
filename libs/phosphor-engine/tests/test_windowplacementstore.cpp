@@ -223,6 +223,125 @@ private Q_SLOTS:
         QCOMPARE(live.peekExact(first)->slotFor(QStringLiteral("snap")).zoneIds, QStringList{QStringLiteral("z1")});
     }
 
+    /// The next window of an app that opens in tiling takes the zones that the closed one had where the new one is. It
+    /// takes no float of snapping, and no zone of a desktop that the closed window left.
+    void nextWindowTakesTheZonesWhereItIs()
+    {
+        using PhosphorEngine::DesktopContext;
+        using PhosphorEngine::DesktopPlace;
+        using PhosphorEngine::DesktopSpan;
+        const QString app = QStringLiteral("org.example.term");
+        const QString screen = QStringLiteral("DP-1");
+        const QString tiling = QStringLiteral("autotile");
+        const QString next = QStringLiteral("org.example.term|next");
+        const QString open = QStringLiteral("org.example.term|open");
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        const QString z1 = QStringLiteral("z1");
+        const QString z2 = QStringLiteral("z2");
+        const auto closed = [&](const QHash<DesktopContext, DesktopPlace>& places) {
+            WindowPlacement record = makeSnapped(app, QStringLiteral("u-old"), screen, z1);
+            record.activity = home;
+            record.engines.insert(tiling, makeFloating(app, QStringLiteral("u-old"), screen, tiling).slotFor(tiling));
+            record.freeGeometryByScreen.insert(screen, QRect(10, 10, 500, 400));
+            PhosphorEngine::EngineSlot& snapping = record.engines[WindowPlacement::snapEngineId()];
+            snapping.placeByContext = places;
+            // Desktop 3 is one that the closed window left.
+            snapping.zonesByDesktop = {{1, {z1}}, {2, {z2}}, {3, {QStringLiteral("z3")}}};
+            return record;
+        };
+        const auto taken = [&](const WindowPlacement& record, const DesktopSpan& span) {
+            WindowPlacementStore store;
+            store.record(record);
+            const auto reopened = store.takeForReopen(tiling, next, app, screen, false, span);
+            return reopened ? *reopened : WindowPlacement{};
+        };
+        const DesktopSpan onFirst{.known = true, .desktops = {1}};
+        const DesktopSpan everywhere{.known = true, .sticky = true};
+        const QHash<DesktopContext, DesktopPlace> zones{{{1, home}, {false, {z1}}},
+                                                        {{1, work}, {true}},
+                                                        {{2, home}, {false, {z2}}}};
+
+        const auto first = taken(closed(zones), onFirst).slotFor(WindowPlacement::snapEngineId());
+        QCOMPARE(first.placeByContext, (QHash<DesktopContext, DesktopPlace>{{{1, home}, {false, {z1}}}}));
+        QCOMPARE(first.state, QString(WindowPlacement::stateSnapped()));
+        QCOMPARE(first.zoneIds, QStringList{z1});
+        QCOMPARE(first.zonesByDesktop.keys(), QList<int>{1});
+        const auto both = taken(closed(zones), everywhere).slotFor(WindowPlacement::snapEngineId());
+        QCOMPARE(both.zonesIn({1, home}), QStringList{z1});
+        QCOMPARE(both.zonesIn({1, work}), QStringList{});
+        QCOMPARE(both.zonesIn({2, home}), QStringList{z2});
+        QVERIFY(!both.zonesByDesktop.contains(3));
+        // The desktop of the record is not one of the new window.
+        const auto second = taken(closed(zones), {.known = true, .desktops = {2}});
+        QCOMPARE(second.slotFor(WindowPlacement::snapEngineId()).state, QString(WindowPlacement::stateSnapped()));
+        QCOMPARE(second.slotFor(WindowPlacement::snapEngineId()).zoneIds, QStringList{z2});
+        QCOMPARE(second.snapSlotIn({2, home}).zoneIds, QStringList{z2});
+
+        // An older program reads no activity. It gets no zone of an activity where the window is not.
+        const DesktopSpan inHome{.known = true, .desktops = {1}, .activity = home};
+        const auto oneActivity = taken(closed({{{1, home}, {false, {z2}}}, {{1, work}, {false, {z1}}}}), inHome)
+                                     .slotFor(WindowPlacement::snapEngineId());
+        QCOMPARE(oneActivity.zonesByDesktop, (QHash<int, QStringList>{{1, {z2}}}));
+        QCOMPARE(oneActivity.zoneIds, QStringList{z2});
+
+        // Without a zone here, the window is new to snapping. That a window is on no known desktop tells of no zone.
+        const DesktopSpan inWork{.known = true, .desktops = {1}, .activity = work};
+        for (const DesktopSpan& span : {inWork, DesktopSpan{.known = true, .desktops = {4}}, DesktopSpan{}}) {
+            const WindowPlacement record = taken(closed(zones), span);
+            QVERIFY(record.isValid());
+            QVERIFY(!record.engines.contains(WindowPlacement::snapEngineId()));
+        }
+        // A float of the user hides the place from before the activity was known, and goes with the closed window.
+        WindowPlacement floating = closed({{{1, QString()}, {false, {z1}}}, {{1, home}, {true}}});
+        floating.engines[WindowPlacement::snapEngineId()].state = WindowPlacement::stateFloating();
+        QVERIFY(!taken(floating, onFirst).engines.contains(WindowPlacement::snapEngineId()));
+        // An older program tells no activity.
+        const auto old = taken(closed({}), onFirst).slotFor(WindowPlacement::snapEngineId());
+        QCOMPARE(old.zoneIds, QStringList{z1});
+        QCOMPARE(old.zonesByDesktop.size(), 3);
+        // Its float does not go along, and snapping calls a window without a zone floating too.
+        for (const QStringList& kept : {QStringList{z1}, QStringList{}}) {
+            WindowPlacement unsnapped = closed({});
+            PhosphorEngine::EngineSlot& snapping = unsnapped.engines[WindowPlacement::snapEngineId()];
+            snapping.state = WindowPlacement::stateFloating();
+            snapping.zoneIds = kept;
+            snapping.zonesByDesktop.clear();
+            QVERIFY(!taken(unsnapped, onFirst).engines.contains(WindowPlacement::snapEngineId()));
+        }
+
+        // Another window of the app is open. Its record is the newest one, but its zone stays its own.
+        for (const bool isClosedThere : {true, false}) {
+            WindowPlacementStore two;
+            two.setLiveInstanceProbe([&open](const QString& id) {
+                return id == open;
+            });
+            if (isClosedThere) {
+                two.record(closed(zones));
+            }
+            WindowPlacement other = closed({{{1, home}, {false, {z2}}}});
+            other.windowId = open;
+            two.record(other);
+            QCOMPARE(two.takeForReopen(tiling, next, app, screen, false, everywhere).has_value(), isClosedThere);
+            const auto record = two.peekExact(next);
+            QCOMPARE(record ? record->snapSlotIn({1, home}).zoneIds : QStringList{},
+                     isClosedThere ? QStringList{z1} : QStringList{});
+            QCOMPARE(two.peekExact(open)->snapSlotIn({1, home}).zoneIds, QStringList{z2});
+        }
+
+        // Snapping puts the window into a zone at once, and keeps who made a float.
+        for (const bool isFloat : {false, true}) {
+            WindowPlacementStore snaps;
+            snaps.record(isFloat ? floating : closed(zones));
+            const auto record = snaps.take(next, app, {});
+            QVERIFY(record);
+            const PhosphorEngine::EngineSlot slot = record->slotFor(WindowPlacement::snapEngineId());
+            QVERIFY(slot.placeByContext.isEmpty());
+            QVERIFY(!slot.zonesByDesktop.contains(3));
+            QCOMPARE(slot.isSnapFloatOfUser({1, home}), isFloat);
+        }
+    }
+
     void takeTakeForReopenClaimsAndCollapse()
     {
         WindowPlacementStore store;

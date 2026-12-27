@@ -225,8 +225,8 @@ struct DesktopSpan
 {
     bool known = false; ///< false: no desktop information yet — leave memberships alone
     bool sticky = false; ///< on every desktop
-    QSet<int> desktops; ///< when !sticky: the desktops it occupies (a span such as {1,2})
-    QString activity; ///< empty: every activity, or unknown
+    QSet<int> desktops{}; ///< when !sticky: the desktops it occupies (a span such as {1,2})
+    QString activity{}; ///< empty: every activity, or unknown
     /// When the window is on several (but not all) activities, all of them;
     /// empty otherwise. Appended last (installed struct, F426).
     QStringList activities{};
@@ -250,6 +250,11 @@ struct DesktopSpan
     bool coversKey(const PlacementStateKey& key) const
     {
         return coversDesktop(key.desktop) && coversActivity(key.activity);
+    }
+    /// This span, or that of @p key alone when no desktop is known.
+    DesktopSpan orOnly(const PlacementStateKey& key) const
+    {
+        return known ? *this : DesktopSpan{.known = true, .desktops = {key.desktop}, .activity = key.activity};
     }
 };
 
