@@ -1808,6 +1808,88 @@ private Q_SLOTS:
         QVERIFY2(!store.peekExact(old.windowId), "the older float of the app goes");
     }
 
+    // The user floats a window in tiling or scrolling, and it closes at once.
+    // The next window of the app opens as a float. A float in the other mode
+    // or a place in snapping does not do that.
+    void aFloatThatClosesAtOnceGoesToTheNextWindow_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("floats");
+        QTest::addColumn<bool>("engineFirst");
+        for (const bool isScrolling : {false, true}) {
+            for (const char* const before : {"nothing", "other float", "zone", "free in snapping"}) {
+                for (const char* const floats : {"no float", "window", "screen"}) {
+                    for (const bool engineFirst : {true, false}) {
+                        QTest::addRow("%s, %s, %s, %s", isScrolling ? "scrolling" : "tiling", before, floats,
+                                      engineFirst ? "engine first" : "tracker first")
+                            << isScrolling << QString::fromLatin1(before) << QString::fromLatin1(floats) << engineFirst;
+                    }
+                }
+            }
+        }
+    }
+    void aFloatThatClosesAtOnceGoesToTheNextWindow()
+    {
+        QFETCH(const bool, isScrolling);
+        QFETCH(const QString, before);
+        QFETCH(const QString, floats);
+        QFETCH(const bool, engineFirst);
+        World world(2, 2);
+        QVERIFY(world.start());
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QRect frame(100, 100, 800, 600);
+        PhosphorZones::Layout* zones = nullptr;
+        if (before == u"nothing") {
+            world.assignTiling(kScreenA, isScrolling);
+        } else if (before == u"other float") {
+            world.assignTiling(kScreenA, !isScrolling);
+        } else {
+            zones = world.assignTwoZoneSnapping(kScreenA);
+        }
+        const QString window = world.pushWindow(QStringLiteral("now"), app, frame);
+        world.showWindow(QStringLiteral("now"), app);
+        if (zones) {
+            if (before == u"zone") {
+                world.snap()->commitSnap(window, zones->zones().first()->id().toString(), kScreenA);
+                QVERIFY(!world.snap()->zoneForWindow(window).isEmpty());
+            } else {
+                world.openSnapWindow(window, kScreenA);
+                QVERIFY(world.snap()->zoneForWindow(window).isEmpty());
+            }
+        } else {
+            world.openAutotileWindow(window, kScreenA);
+        }
+        if (before == u"other float") {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+            QCoreApplication::processEvents();
+            QVERIFY(tracker->isWindowFloating(window));
+        }
+        if (before != u"nothing") {
+            world.assignTiling(kScreenA, isScrolling);
+            world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(!tracker->isWindowFloating(window));
+
+        if (floats == u"window") {
+            tracker->setWindowFloating(window, true);
+        } else if (floats == u"screen") {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        }
+        if (engineFirst) {
+            world.runtime->tilingService()->windowClosed(window);
+        }
+        tracker->windowClosed(window, kScreenA);
+        QCoreApplication::processEvents();
+
+        const QString next = world.pushWindow(QStringLiteral("next"), app, frame);
+        world.showWindow(QStringLiteral("next"), app);
+        world.openAutotileWindow(next, kScreenA);
+        QCOMPARE(tracker->isWindowFloating(next), floats != u"no float");
+    }
+
     // A window that closes on its tile after its engine let it go did not
     // close free, unless the user floated it. The older float of the user stays.
     void closeOnTheTileKeepsTheOlderFloat_data()
