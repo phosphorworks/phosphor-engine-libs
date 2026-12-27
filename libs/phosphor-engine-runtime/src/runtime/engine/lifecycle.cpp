@@ -811,6 +811,8 @@ void EngineRuntime::stop()
     // session would set the queued flag and return without ever recomputing.
     m_updateEngineScreensInProgress = false;
     m_updateEngineScreensQueued = false;
+    m_contextsInView.clear();
+    m_screensWithSameContext.clear();
     // Same shape again: the assignment snapshot is replaced wholesale by the
     // next diffActiveAssignments, but the announce map beside it is advanced
     // only when a card is shown, so a template announced before the stop would

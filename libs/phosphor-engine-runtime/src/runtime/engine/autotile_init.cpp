@@ -695,8 +695,9 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     // it would find zone assignments from OTHER desktops' windows that happen
     // to share the same screen, producing wrong results.
     // Windows that were autotile-only (never zone-snapped) get their
-    // pre-autotile floating geometry restored via the batched buildAutotileRestoreEntries →
-    // emitBatchedResnap path.
+    // pre-autotile floating geometry from the release of their tile
+    // (handleEngineWindowsReleased). buildAutotileRestoreEntries gives it to
+    // those that the release left.
     auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
     if (wasAutotile && !toSnapping) {
         // Autotile → Scrolling: the released windows re-enter the
@@ -854,7 +855,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             // restored their snap-float state. Resnapping them would override
             // the restored float with a zone snap.
             // Also skip windows that have no zone, also not one from the release
-            // above — they get pre-autotile geometry via buildAutotileRestoreEntries + emitBatchedResnap.
+            // above — the release or buildAutotileRestoreEntries gives them their pre-autotile geometry.
             // "Never snapped" is judged by recordedSnapZones (live assignment
             // OR the durable record snap slot), NOT the live cache alone: after
             // a daemon restart the live cache is cold, so a live-only check

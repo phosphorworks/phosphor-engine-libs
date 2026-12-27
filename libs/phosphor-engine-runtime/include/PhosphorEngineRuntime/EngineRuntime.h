@@ -1864,6 +1864,10 @@ private:
     /// are the stale side.
     QSet<QString> m_derivedAutotileScreens;
     QSet<QString> m_derivedScrollingScreens;
+    /// The desktop and the activity that each screen showed at the last
+    /// recompute, and the screens that show the same ones in this recompute.
+    QHash<QString, PhosphorEngine::DesktopContext> m_contextsInView;
+    QSet<QString> m_screensWithSameContext;
     /// Re-entrancy latch + coalesced re-run flag for updateEngineScreens
     /// (see its head comment).
     bool m_updateEngineScreensInProgress = false;
