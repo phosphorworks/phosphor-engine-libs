@@ -427,6 +427,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   at each departure (`OutputSettleRow::hasS0`).
 - `phosphor-engine-runtime`: when a window waits for two monitors, a move by the user on the one that came back ends only
   the place on the other one.
+- `phosphor-engine-runtime`: a tile goes to its free position when the user chooses snapping as the mode of a monitor, or
+  a snapping layout for it. Before, a window that opened as a tile stayed at the place of the tile. Only the shortcut
+  for the mode moved it.
 - `phosphor-scroll-engine`: a window that floats on another monitor gives up its waiting column on the monitor that it
   left. Before, only a window with a column there did.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that opens where tiling runs can take the

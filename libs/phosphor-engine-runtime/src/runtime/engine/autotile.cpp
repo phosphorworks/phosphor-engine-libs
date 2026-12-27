@@ -263,9 +263,17 @@ void EngineRuntime::updateEngineScreens()
     QSet<QString> scrollingScreens;
     QHash<QString, QString> screenAlgorithms;
     const QStringList effectiveIds = m_screenManager->effectiveScreenIds();
+    const auto contextsBefore = std::exchange(m_contextsInView, {});
+    m_screensWithSameContext.clear();
     for (const QString& screenId : effectiveIds) {
         // Per-output virtual desktops (#648): each screen resolves its own desktop.
         const int desktop = currentDesktopForScreen(screenId);
+        const PhosphorEngine::DesktopContext shown{desktop, activity};
+        m_contextsInView.insert(screenId, shown);
+        if (const auto before = contextsBefore.constFind(screenId);
+            before != contextsBefore.constEnd() && *before == shown) {
+            m_screensWithSameContext.insert(screenId);
+        }
         QString algoId;
         const PhosphorZones::AssignmentEntry::Mode running =
             runningModeForContext(screenId, desktop, activity, &algoId);

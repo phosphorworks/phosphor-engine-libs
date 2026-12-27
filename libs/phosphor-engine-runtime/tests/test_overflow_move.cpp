@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/GeometryUtils.h>
 #include <PhosphorEngine/OverflowTarget.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowPlacement.h>
@@ -673,6 +674,21 @@ struct Session
         return record ? record->waiting : QList<PhosphorEngine::WaitingPlaces>{};
     }
 };
+
+/// The places that the batches in @p moves give to @p window.
+QList<QRect> targetsOf(const QSignalSpy& moves, const QString& window)
+{
+    QList<QRect> targets;
+    for (const auto& move : moves) {
+        for (const PhosphorEngine::ZoneAssignmentEntry& entry :
+             PhosphorEngine::GeometryUtils::deserializeZoneAssignments(move.first().toString())) {
+            if (entry.windowId == window) {
+                targets.append(entry.targetGeometry);
+            }
+        }
+    }
+    return targets;
+}
 
 class TestOverflowMove : public QObject
 {
@@ -5889,12 +5905,105 @@ private Q_SLOTS:
         QCOMPARE(service->zoneForWindow(windows.at(2)), QString());
     }
 
+    /// A free window becomes a tile, and then its monitor goes back to snapping by the mode key or by a choice of the
+    /// layout. It gets its free position back, one time.
+    void aFreeTileGetsItsPositionBack_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isByKey");
+        QTest::addColumn<bool>("isNew");
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<QRect>("recorded");
+        QTest::addColumn<QList<QRect>>("expected");
+        const QList places{kOlderFree};
+        for (const bool isNew : {false, true}) {
+            const char* const what = isNew ? "a new window" : "a window that snapping had";
+            QTest::addRow("autotile, a choice, %s", what) << false << false << isNew << false << kOlderFree << places;
+            QTest::addRow("autotile, the key, %s", what) << false << true << isNew << false << kOlderFree << places;
+            QTest::addRow("scrolling, a choice, %s", what) << true << false << isNew << false << kOlderFree << places;
+        }
+        for (const bool isByKey : {false, true}) {
+            QTest::addRow("minimized, %s", isByKey ? "the key" : "a choice")
+                << false << isByKey << true << true << kOlderFree << places;
+            // An older record can have a position of the other monitor. The window does not go there.
+            for (const bool isScrolling : {false, true}) {
+                if (!isByKey || !isScrolling) {
+                    QTest::addRow("a position elsewhere, %s, %s", isScrolling ? "scrolling" : "autotile",
+                                  isByKey ? "the key" : "a choice")
+                        << isScrolling << isByKey << true << false << QRect(2700, 200, 700, 500) << QList<QRect>{};
+                }
+            }
+        }
+    }
+    void aFreeTileGetsItsPositionBack()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isScrolling);
+        QFETCH(const bool, isByKey);
+        QFETCH(const bool, isNew);
+        QFETCH(const bool, isMinimized);
+        QFETCH(const QRect, recorded);
+        QFETCH(const QList<QRect>, expected);
+        World world(2, 1);
+        QVERIFY(world.start());
+        const QString layout = world.assignTwoZoneSnapping(kScreenA)->id().toString();
+        const QString app = QStringLiteral("org.example.free");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, kOlderFree);
+        world.showWindow(QStringLiteral("now"), app);
+        if (!isNew) {
+            world.openSnapWindow(window, kScreenA);
+            QCOMPARE(world.runtime->windowTracker()->service()->zoneForWindow(window), QString());
+        }
+        world.runtime->windowTracker()->service()->recordFreeGeometry(window, kScreenA, kOlderFree, true);
+        const auto choose = [&](Mode mode, const QString& id) {
+            const auto chosen =
+                world.runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        QVERIFY(
+            choose(isScrolling ? Mode::Scrolling : Mode::Autotile, isScrolling ? QString() : QStringLiteral("bsp")));
+        world.openAutotileWindow(window, kScreenA);
+        const PhosphorEngine::PlacementEngineBase* const engine = isScrolling
+            ? static_cast<const PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+            : world.runtime->autotileEngine();
+        QVERIFY(isIn(engine, kScreenA, window, /*isFloating=*/false));
+        // The service refuses a position of another monitor now, so it goes into the store itself.
+        auto& store = world.runtime->windowTracker()->service()->placementStore();
+        auto record = store.peekExact(window);
+        QVERIFY(record.has_value());
+        record->freeGeometryByScreen.insert(kScreenA, recorded);
+        store.record(*record);
+        QCOMPARE(store.peekExact(window)->freeGeometryFor(kScreenA), recorded);
+        if (isMinimized) {
+            // The minimize floats the tile. That is no float of the user.
+            world.runtime->windowTracker()->setMinimizeFloatPolicy(true, 0, 0);
+            world.showWindow(QStringLiteral("now"), app, true);
+            QCoreApplication::processEvents();
+        }
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        if (isByKey) {
+            QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+            QCoreApplication::processEvents();
+        } else {
+            QVERIFY(choose(Mode::Snapping, layout));
+        }
+        QCOMPARE(targetsOf(moves, window), expected);
+    }
+
     /// A rule floats the window in autotile, and the user moves it. A change to snapping leaves it there.
+    void aWindowThatARuleFloatsStaysWhereItIs_data()
+    {
+        QTest::addColumn<bool>("isByKey");
+        QTest::newRow("the key") << true;
+        QTest::newRow("a choice") << false;
+    }
     void aWindowThatARuleFloatsStaysWhereItIs()
     {
+        QFETCH(const bool, isByKey);
         World world(1, 1);
         QVERIFY(world.start());
-        world.assignTwoZoneSnapping(kScreenA);
+        const QString layout = world.assignTwoZoneSnapping(kScreenA)->id().toString();
         QVERIFY(world.addRule(QString(PhosphorEngineRules::ActionType::Float), {}));
         world.runtime->settings()->setAutoAssignAllLayouts(true);
         world.assignAutotile(kScreenA);
@@ -5907,7 +6016,14 @@ private Q_SLOTS:
         QVERIFY(world.isAutotileFloating(kScreenA, window));
         tracker->setFrameGeometry(window, 900, 200, 700, 500);
         QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
-        QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+        if (isByKey) {
+            QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+        } else {
+            QVERIFY(world.runtime->layoutService()
+                        ->chooseMode(kScreenA, 1, QString(),
+                                     static_cast<int>(PhosphorZones::AssignmentEntry::Mode::Snapping), layout)
+                        .has_value());
+        }
         QCoreApplication::processEvents();
         for (const auto& move : std::as_const(moves)) {
             QVERIFY(!move.first().toString().contains(window));
@@ -6126,6 +6242,7 @@ private Q_SLOTS:
     void aColumnThatWaitsForItsMonitorLeavesTheStrip_data()
     {
         QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("autotile") << false;
         QTest::newRow("scrolling") << true;
     }
     void aColumnThatWaitsForItsMonitorLeavesTheStrip()
@@ -6158,10 +6275,7 @@ private Q_SLOTS:
         QCOMPARE(session.waiting(window).size(), 1);
         QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
         QVERIFY(choose(Mode::Snapping, session.layouts.at(1)));
-        const bool isMoved = std::ranges::any_of(moves, [&](const QList<QVariant>& move) {
-            return move.first().toString().contains(window);
-        });
-        QVERIFY(isMoved);
+        QCOMPARE(targetsOf(moves, window), QList{free});
         QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList());
         QCOMPARE(session.waiting(window).size(), 1);
         session.returnScreenA();
