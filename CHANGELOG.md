@@ -382,8 +382,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   record kept the zone when the desktop did not snap at that time, and the window got the zone on another desktop.
 - `phosphor-placement`, `phosphor-engine-runtime`: a window that closes before its tiling or scrolling desktop shows, and
   that the user did not float, leaves no float. Before, the next window of the app floated there.
-- `phosphor-placement`: `WindowTrackingService::buildOccupiedZoneSet()` and `buildOccupiedZoneSetWithout()` name the zone
-  of a window that floats on the desktop in view and has the zone on the asked one. Before, that zone was missing.
+- `phosphor-engine-runtime`: a window at the place that its scrolling strip gave it belongs to the output of the strip,
+  also when that place is past the edge of the output. Before, a minimize, a float or a command for such a window went to
+  the next output or to the primary one, or the window kept its place. With `setMinimizeFloatPolicy()`, the window also
+  gets its place back when it is shown again.
+- `phosphor-engine-runtime`: a window whose frame is past all outputs has no output. Before, it had the primary one of Qt.
+  `placement.moveToZone` still takes such a window when the caller names the output.
+- `phosphor-placement`: `WindowTrackingService::buildOccupiedZoneSet()`, `buildOccupiedZoneSetWithout()` and
+  `findEmptyZoneInLayout()` count the zone of a window that floats on another of its desktops as used. Before, that zone
+  was free. A host gives the float of one desktop with `setContextFloatResolver()`.
+- `phosphor-engine-runtime`: a window that snapping takes on another output is no tile of its old output. Before, it could
+  go back to its old output when that output stopped tiling, also after it left its zone.
 - `phosphor-tile-engine`: a window that its host announces again, or hands over again, with a new minimum size gets a new
   layout on each desktop that holds it. Before, the desktop in view kept the old layout until its next change.
 - `phosphor-tile-engine`: a maximize to the edges that comes back after a float ends with one toggle also while the

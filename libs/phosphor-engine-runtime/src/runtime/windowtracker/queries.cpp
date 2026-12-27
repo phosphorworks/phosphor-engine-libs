@@ -99,8 +99,12 @@ QString WindowTracker::resolveBusScreen(const QString& reported, const QString& 
     }
     if (mgr->hasVirtualScreens(id)) {
         const QRect frame = windowId.isEmpty() ? QRect() : m_frameGeometry.value(shadowWindowId(windowId));
+        if (const QString ofStrip = screenOfStripPlace(windowId);
+            !ofStrip.isEmpty() && PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(ofStrip, id)) {
+            return ofStrip;
+        }
         if (frame.isValid()) {
-            const QString vs = Utils::effectiveScreenIdAt(mgr, frame.center());
+            const QString vs = mgr->effectiveScreenAt(frame.center());
             if (!vs.isEmpty() && PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(vs, id)) {
                 return vs;
             }
@@ -143,12 +147,44 @@ int WindowTracker::desktopCount() const
     return m_virtualDesktopManager ? m_virtualDesktopManager->desktopCount() : 0;
 }
 
+QString WindowTracker::screenOfStripPlace(const QString& windowId) const
+{
+    const PhosphorScreens::ScreenManager* const screens = m_service ? m_service->screenManager() : nullptr;
+    if (!screens || !m_scrollEngine) {
+        return {};
+    }
+    const QString shadowId = shadowWindowId(windowId);
+    if (!isSettledManagedFrame(shadowId, m_frameGeometry.value(shadowId))) {
+        return {};
+    }
+    // A column that floats keeps this frame until its host moves it.
+    auto held = m_scrollEngine->heldKeyForWindow(shadowId);
+    QString screenId;
+    if (const auto suspended = m_minimizeSuspensionRecords.constFind(shadowId);
+        !held && suspended != m_minimizeSuspensionRecords.cend() && suspended->mode == MinimizeScreenMode::Scrolling) {
+        // The screen can have a new mode since the minimize, or the window a zone on another one.
+        screenId = suspended->screenId;
+        held = m_autotileEngine ? m_autotileEngine->heldKeyForWindow(shadowId) : std::nullopt;
+        if (!held && m_snapEngine && m_service->isWindowSnapped(shadowId)) {
+            held = m_snapEngine->heldKeyForWindow(shadowId);
+        }
+    }
+    if (held) {
+        screenId = held->screenId;
+    }
+    return screens->effectiveScreenIds().contains(screenId) ? screenId : QString();
+}
+
 QString WindowTracker::liveScreenForWindow(const QString& windowId) const
 {
-    PhosphorScreens::ScreenManager* mgr = m_service ? m_service->screenManager() : nullptr;
+    if (const QString ofStrip = screenOfStripPlace(windowId); !ofStrip.isEmpty()) {
+        return ofStrip;
+    }
+    const PhosphorScreens::ScreenManager* const mgr = m_service ? m_service->screenManager() : nullptr;
     const QRect frame = m_frameGeometry.value(shadowWindowId(windowId));
     if (mgr && frame.isValid()) {
-        const QString onScreen = Utils::effectiveScreenIdAt(mgr, frame.center());
+        // A frame past all outputs has no screen. The primary one of Qt would be a wrong answer.
+        const QString onScreen = mgr->effectiveScreenAt(frame.center());
         if (!onScreen.isEmpty()) {
             return onScreen;
         }

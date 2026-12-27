@@ -323,6 +323,18 @@ private Q_SLOTS:
         QCOMPARE(zonesOf(first), zonesOf(second));
     }
 
+    // A window past all screens comes back with a command that names a screen.
+    void zoneForAWindowPastAllScreens()
+    {
+        const QStringList zones = useZones(kScreenA);
+        const QString window = addWindow(1, kScreenA);
+        m_runtime->windowTracker()->setFrameGeometry(window, 100, 90000, 800, 600);
+        QCoreApplication::processEvents();
+        QCOMPARE(reasonOf(placement("moveToZone", {window, 1})), QStringLiteral("no_screen"));
+        QVERIFY(!placement("moveToZone", {window, 1, kScreenA}).isError());
+        QCOMPARE(zonesOf(window), QStringList{zones.at(0)});
+    }
+
     // The window is on a screen without zones.
     void zoneFromATilingScreen()
     {

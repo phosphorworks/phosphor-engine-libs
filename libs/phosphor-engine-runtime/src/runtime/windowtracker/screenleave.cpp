@@ -85,7 +85,7 @@ QString resolveReportedScreen(PhosphorScreens::ScreenManager* mgr, const QString
         return stored;
     }
     if (mgr && frame.isValid()) {
-        const QString vs = Utils::effectiveScreenIdAt(mgr, frame.center());
+        const QString vs = mgr->effectiveScreenAt(frame.center());
         if (!vs.isEmpty() && PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(vs, reported)) {
             return vs;
         }

@@ -231,9 +231,9 @@ Outcome<void> setFloating(const EngineRuntime& engine, const QString& windowId, 
 Outcome<void> moveToZone(const EngineRuntime& engine, const QString& windowId, const QString& zone,
                          const QString& screen)
 {
-    // The window can leave a screen on which the user turned placement off.
+    // The window can leave a screen on which the user turned placement off. It can also be past all screens.
     const auto live = screenOf(engine, windowId);
-    if (!live) {
+    if (!live && (screen.isEmpty() || engine.windowTracker()->isInteractiveDragWindow(windowId))) {
         return std::unexpected(live.error());
     }
     QString target = screen.isEmpty() ? *live : screen;

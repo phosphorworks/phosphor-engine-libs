@@ -910,9 +910,13 @@ QVariantMap TilingService::applyDesktopSwitch(const QStringList& removedScreens)
                 continue;
             }
             const QString windowId = m_windowRegistry->canonicalizeForLookup(instanceId);
-            QString screenId;
-            if (m_screenManager) {
-                const QRect frame = m_windowTracker->frameGeometry(windowId);
+            const QRect frame = m_windowTracker->frameGeometry(windowId);
+            QString screenId = m_windowTracker->screenOfStripPlace(windowId);
+            // The strip is gone when its own output stopped to scroll. The window still stands at its last tile.
+            if (screenId.isEmpty() && m_windowTracker->isSettledManagedFrame(windowId, frame)) {
+                screenId = lastTiledScreen(windowId);
+            }
+            if (screenId.isEmpty() && m_screenManager) {
                 if (frame.isValid()) {
                     screenId = WindowTrackingInternal::screenContaining(m_screenManager, frame.center());
                 }

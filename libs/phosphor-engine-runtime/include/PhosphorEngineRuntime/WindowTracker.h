@@ -2307,8 +2307,13 @@ public:
     QString resolveBusScreen(const QString& reported, const QString& windowId = QString(),
                              bool* guessed = nullptr) const;
     int desktopCount() const; ///< virtual desktops, 0 without a VirtualDesktopManager
-    /// The effective screen @p windowId's frame is on, else the one an engine tracks it on.
+    /// The effective screen @p windowId's frame is on, else the one an engine tracks it on. For a window at the place
+    /// that its strip gave it, the answer is the screen of the strip (screenOfStripPlace).
     QString liveScreenForWindow(const QString& windowId) const;
+    /// The screen of the strip whose column, also a minimized one, gave @p windowId its frame. The frame itself can
+    /// lie past the edge of that screen. Empty for a window that the user dropped elsewhere, or that a strip did not
+    /// place. A frame that the host gives a column in view counts as its place until the strip lets go of the window.
+    QString screenOfStripPlace(const QString& windowId) const;
     /// The registry's desktop and activity for @p windowId; nullopt without one.
     std::optional<PhosphorEngine::WindowDesktopContext> windowDesktopContext(const QString& windowId) const;
     PhosphorZones::LayoutRegistry* layoutRegistry() const
@@ -2520,6 +2525,8 @@ private:
         Fill fill = Fill::None; ///< the state that the engine gave the window with @c last
     };
     QHash<QString, AwaitedRects> m_awaitedRects; ///< canonical keys; dropped on close and prune
+    /// The windows that still have the last frame of a drag and got no rect since. Canonical keys, as above.
+    QSet<QString> m_droppedFrames;
     /// Remember that the compositor is to put the window at @p rect.
     void noteAwaitedRect(const QString& windowId, const QRect& rect, Fill fill = Fill::None);
     /// noteAwaitedRect() for a zone. The compositor can have the window there already.
@@ -2815,7 +2822,13 @@ private:
     bool m_minimizeFloatPolicyEnabled = false;
     int m_minimizeFloatDebounceMs = 50;
     int m_unminimizeUnfloatGraceMs = 0;
-    QHash<QString, QPointer<QTimer>> m_pendingMinimizeFloats;
+    /// A minimize that waits for the debounce, and the screen of the window at its start.
+    struct PendingMinimizeFloat
+    {
+        QPointer<QTimer> timer;
+        QString screenId;
+    };
+    QHash<QString, PendingMinimizeFloat> m_pendingMinimizeFloats;
     QHash<QString, QPointer<QTimer>> m_pendingUnminimizeUnfloats;
     QHash<QString, MinimizeSuspensionRecord> m_minimizeSuspensionRecords;
     /// The contexts of the tiling engines where a window floats only because it was minimized there, by canonical id.
