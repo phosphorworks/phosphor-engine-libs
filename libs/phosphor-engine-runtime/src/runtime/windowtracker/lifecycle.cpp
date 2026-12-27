@@ -162,6 +162,8 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // re-filed verbatim under the close screen — the shared downgrade
         // (recordFloatingClose's rule) flips them to floating BEFORE the
         // screen stamp below erases the evidence of the mismatch.
+        const QString owningEngine = m_service->owningModeEngineId(windowId, authoritativeScreen);
+        const bool isUnknown = preserved->closesUnknownTo(owningEngine, authoritativeScreen);
         const QList<QPair<QString, int>> staleDesktopZones =
             PhosphorPlacement::WindowTrackingService::mismatchedDesktopZones(*preserved, preserved->screenId,
                                                                              authoritativeScreen);
@@ -188,7 +190,6 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // slot, so a record carrying only FOREIGN slots would otherwise
         // preserve nothing the reopening engine can see. Also what makes
         // record()'s merge adopt the close screen for a pure-float record.
-        const QString owningEngine = m_service->owningModeEngineId(windowId, authoritativeScreen);
         // A window whose record holds no engine slot, or that an exclude rule
         // matches, closes minimized as the engine's float, as in the fallback
         // below.
@@ -197,7 +198,8 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // Same gate shape as recordFloatingClose: absent owning slot → add.
         // (An all-empty record is dropped by the hasRestorableContent gate
         // below either way — a bare floating slot is contentless residue.)
-        if (!preserved->engines.contains(owningEngine)) {
+        // A close that tells the engine nothing adds none, except as the engine's float.
+        if ((!isUnknown || engineFloat) && !preserved->engines.contains(owningEngine)) {
             PhosphorEngine::EngineSlot slot;
             slot.state = PhosphorEngine::WindowPlacement::stateFloating();
             preserved->engines.insert(owningEngine, slot);
@@ -220,7 +222,7 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // authoritativeScreen above, which only the close path supplies) —
         // live captures must never prune siblings.
         const bool collapsed =
-            m_service->placementStore().collapsePureFloatSiblings(preserved->appId, preserved->windowId);
+            !isUnknown && m_service->placementStore().collapsePureFloatSiblings(preserved->appId, preserved->windowId);
         if (recorded || collapsed) {
             m_service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
         }

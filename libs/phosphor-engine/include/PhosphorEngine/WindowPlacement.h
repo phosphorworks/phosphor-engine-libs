@@ -282,6 +282,27 @@ struct WindowPlacement
         return slot;
     }
 
+    /// Whether the close of the window on @p closeScreen tells @p tilingEngine
+    /// nothing. The engine never had the window, for example because the desktop
+    /// did not show since the start, and the user did not float it in snapping.
+    /// A float that such a close saves would go to the next window of the app.
+    bool closesUnknownTo(const QString& tilingEngine, const QString& closeScreen) const
+    {
+        const EngineSlot snapping = slotFor(snapEngineId());
+        bool isFloatOfUser = false;
+        if (snapping.placeByContext.isEmpty()) {
+            // A float that nobody marked counts as one of the user.
+            isFloatOfUser = snapping.state == stateFloating() && !snapping.isUnchosen.value_or(false);
+        } else if (const auto place = snapping.placeIn({virtualDesktop, activity})) {
+            isFloatOfUser = place->isFloatOfUser();
+        } else {
+            // The window can have left the desktop of the record. Its other desktops tell then.
+            isFloatOfUser = std::ranges::any_of(snapping.placeByContext, &DesktopPlace::isFloatOfUser);
+        }
+        return tilingEngine != snapEngineId() && screenId == closeScreen && !engines.isEmpty()
+            && !engines.contains(tilingEngine) && !isFloatOfUser;
+    }
+
     /// Drops what the user floats on each desktop, in the slots of all engines.
     void forgetUserFloats()
     {
