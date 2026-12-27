@@ -12,6 +12,8 @@
 
 #include "scrollenginelogging.h"
 
+#include <algorithm>
+
 namespace PhosphorScrollEngine {
 
 namespace {
@@ -96,9 +98,21 @@ void ScrollEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate&
                 break;
             }
         }
+        // After a restart, the strip of another desktop waits in the stash until
+        // the screen shows that desktop. The stamp 0 is that of a saved strip.
+        const auto hasColumnWaiting = [&]() {
+            return std::ranges::any_of(m_stripStash.asKeyValueRange(), [&](const auto& entry) {
+                const auto& [stashed, strip] = entry;
+                const QSet<QString> consumed = m_stripStashConsumed.value(stashed);
+                return strip.sequence == 0 && stashed.screenId == screenId && stashed.desktop != key.desktop
+                    && std::ranges::any_of(managed, [&](const QString& wid) {
+                           return !consumed.contains(wid) && strip.holdsTile(wid);
+                       });
+            });
+        };
         if (allSticky) {
             if (phase == PhosphorEngine::StickyPinPhase::Acquire && !m_context.hasStickyPin(screenId)
-                && !hasStripOnOtherDesktop(m_states.states(), screenId, key.desktop)
+                && !hasStripOnOtherDesktop(m_states.states(), screenId, key.desktop) && !hasColumnWaiting()
                 && !m_states.hasOtherUserFloat(key, [this](const QString& wid, const auto& held) {
                        return userFloatIn(wid, held);
                    })) {

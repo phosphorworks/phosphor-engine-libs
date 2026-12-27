@@ -926,6 +926,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - A configure tries the download of CPM.cmake again after a network fault, and the fetch script
   (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
   hash still stops it at once.
+- `phosphor-scroll-engine`: a window on several desktops keeps its column on each of them after a restart. Before, a
+  restart kept the column of one desktop only. A save in another mode, or before the user went to the other desktop
+  again, lost the other columns too. A screen where all windows are on all desktops no longer keeps the strip of one
+  desktop when the strip of another one waits.
 
 ### Removed
 

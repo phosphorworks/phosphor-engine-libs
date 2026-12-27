@@ -633,9 +633,9 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
             stash.fuzzyClaimWindow = existing->fuzzyClaimWindow;
         }
     }
-    // Recency stamp: serializeStripState resolves a window listed under two
-    // different keys in favor of the newer entry, and keys do not collide so
-    // write order cannot decide it.
+    // Recency stamp: serializeStripState resolves a window listed under the
+    // keys of two screens in favor of the newer entry, and keys do not collide
+    // so write order cannot decide it.
     stash.sequence = ++m_stashSequence;
     m_stripStash.insert(key, stash);
     // Fresh capture: nothing consumed yet (a stale consumed set from an
@@ -1152,6 +1152,9 @@ bool ScrollEngine::restoreFromStripStash(ScrollState* state, const PhosphorEngin
     // is right: its app demonstrably comes back).
     stash[colIdx].tiles[tileIdx].stagedFromPersistence = false;
     stash[colIdx].tiles[tileIdx].unclaimedSessions = 0;
+    if (!claimedCandidate.isEmpty()) {
+        claimStashedTilesOnOtherDesktops(key, windowId, claimedCandidate);
+    }
     QSet<QString>& consumed = m_stripStashConsumed[key];
     consumed.insert(windowId);
     if (consumed.size() >= total) {
@@ -1159,6 +1162,44 @@ bool ScrollEngine::restoreFromStripStash(ScrollState* state, const PhosphorEngin
         m_stripStashConsumed.remove(key);
     }
     return true;
+}
+
+void ScrollEngine::claimStashedTilesOnOtherDesktops(const PhosphorEngine::PlacementStateKey& key,
+                                                    const QString& windowId, const QString& savedId)
+{
+    const PhosphorEngine::DesktopSpan span = reportedSpan(windowId);
+    for (auto it = m_stripStash.begin(); it != m_stripStash.end(); ++it) {
+        if (it.key() == key || it.key().screenId != key.screenId || !span.coversKey(it.key())
+            || isEvacueeParkedKey(it.key())) {
+            continue;
+        }
+        // The window can have a tile there already, for example that of another window of the app.
+        const QSet<QString> consumed = m_stripStashConsumed.value(it.key());
+        if (consumed.contains(windowId)
+            || (!savedId.isEmpty() && (consumed.contains(savedId) || it->holdsTile(windowId)))) {
+            continue;
+        }
+        for (StashedColumn& column : it->columns) {
+            for (StashedTile& tile : column.tiles) {
+                if (tile.windowId != (savedId.isEmpty() ? windowId : savedId)) {
+                    continue;
+                }
+                tile.stagedFromPersistence = false;
+                tile.unclaimedSessions = 0;
+                if (savedId.isEmpty()) {
+                    continue;
+                }
+                tile.windowId = windowId;
+                // As for each claim by the app: a new window does not start in fullscreen.
+                tile.windowedFullscreen = false;
+                for (QString* const role : {&column.activeWindowId, &column.heightOwnerId, &it->focusedWindowId}) {
+                    if (*role == savedId) {
+                        *role = windowId;
+                    }
+                }
+            }
+        }
+    }
 }
 
 void ScrollEngine::sweepStripStash(const std::function<bool(const PhosphorEngine::PlacementStateKey&)>& stale)
