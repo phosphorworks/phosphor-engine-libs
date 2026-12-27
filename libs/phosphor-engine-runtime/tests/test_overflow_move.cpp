@@ -5927,8 +5927,14 @@ private Q_SLOTS:
 
     /// The window has a zone on a monitor that is away, and it becomes a column on the monitor that is left. When that
     /// monitor goes back to snapping, the window goes to its free position and does not stay in the strip.
+    void aColumnThatWaitsForItsMonitorLeavesTheStrip_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("scrolling") << true;
+    }
     void aColumnThatWaitsForItsMonitorLeavesTheStrip()
     {
+        QFETCH(const bool, isScrolling);
         using Mode = PhosphorZones::AssignmentEntry::Mode;
         Session session;
         QVERIFY(session.start(false));
@@ -5946,9 +5952,14 @@ private Q_SLOTS:
             QCoreApplication::processEvents();
             return chosen.has_value();
         };
-        QVERIFY(choose(Mode::Scrolling, QString()));
+        QVERIFY(
+            choose(isScrolling ? Mode::Scrolling : Mode::Autotile, isScrolling ? QString() : QStringLiteral("bsp")));
         session.world->openAutotileWindow(window, kScreenB);
-        QVERIFY(isIn(session.world->runtime->scrollEngine(), kScreenB, window, /*isFloating=*/false));
+        const PhosphorEngine::PlacementEngineBase* const engine = isScrolling
+            ? static_cast<const PhosphorEngine::PlacementEngineBase*>(session.world->runtime->scrollEngine())
+            : session.world->runtime->autotileEngine();
+        QVERIFY(isIn(engine, kScreenB, window, /*isFloating=*/false));
+        QCOMPARE(session.waiting(window).size(), 1);
         QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
         QVERIFY(choose(Mode::Snapping, session.layouts.at(1)));
         const bool isMoved = std::ranges::any_of(moves, [&](const QList<QVariant>& move) {
@@ -5956,6 +5967,11 @@ private Q_SLOTS:
         });
         QVERIFY(isMoved);
         QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList());
+        QCOMPARE(session.waiting(window).size(), 1);
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        QCOMPARE(session.tracker()->service()->screenForWindow(window), kScreenA);
     }
 
     /// A restart gives a window that is new to snapping a free zone too. The window with no zone comes first in the
