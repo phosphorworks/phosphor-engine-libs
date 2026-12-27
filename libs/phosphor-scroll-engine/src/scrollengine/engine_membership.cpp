@@ -386,12 +386,7 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
     const QList<PlacementStateKey> priorHeld = m_states.membershipsForWindow(windowId);
     if (priorHeld.size() == 2) { // this key was just added; the other is the source
         const PlacementStateKey source = priorHeld.first() == key ? priorHeld.last() : priorHeld.first();
-        if (const auto rect = m_lastAppliedRect.constFind(windowId); rect != m_lastAppliedRect.constEnd()) {
-            m_contextRectMemory[source].insert(windowId, *rect);
-        }
-        if (const auto edge = m_parkedScrollEdge.constFind(windowId); edge != m_parkedScrollEdge.constEnd()) {
-            m_contextParkedEdge[source].insert(windowId, *edge);
-        }
+        parkContextMemo(source, windowId);
     }
     m_lastAppliedRect.remove(windowId);
     m_parkedScrollEdge.remove(windowId);
@@ -421,6 +416,21 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
 
 void ScrollEngine::releaseMembership(const QString& windowId, const PlacementStateKey& key)
 {
+    if (!takeFromContext(windowId, key)) {
+        return;
+    }
+    // placementChanged is this engine's only way to mark DirtyScrollStrips
+    // (the tracking service's scheduleSaveState, DirtyAll, also sets that
+    // bit). A release on a background desktop mutates persisted structure just as a
+    // close does, and a save landing before that desktop's next batch would
+    // otherwise persist the column the window just left.
+    Q_EMIT placementChanged(key.screenId);
+    qCInfo(lcScrollEngine) << "reconcileDesktopMemberships: released" << windowId << "from desktop" << key.desktop
+                           << "of" << key.screenId << "— its desktop span no longer covers it";
+}
+
+bool ScrollEngine::takeFromContext(const QString& windowId, const PlacementStateKey& key)
+{
     bool wasFloatingHere = false;
     ScrollState* state = m_states.stateForKey(key);
     if (state) {
@@ -442,7 +452,7 @@ void ScrollEngine::releaseMembership(const QString& windowId, const PlacementSta
         // sweep) owes no relayout and no dirty mark: there is no strip on
         // that context, and a retile scheduled for a screen that is leaving
         // the set would re-announce the strip it just released.
-        return;
+        return false;
     }
     const bool releasedInView = (key == currentKeyForScreen(key.screenId));
     if (releasedInView) {
@@ -480,14 +490,17 @@ void ScrollEngine::releaseMembership(const QString& windowId, const PlacementSta
         m_forceEmitScreens.insert(key.screenId);
         scheduleRetileForScreen(key.screenId);
     }
-    // placementChanged is this engine's only way to mark DirtyScrollStrips
-    // (the tracking service's scheduleSaveState, DirtyAll, also sets that
-    // bit). A release on a background desktop mutates persisted structure just as a
-    // close does, and a save landing before that desktop's next batch would
-    // otherwise persist the column the window just left.
-    Q_EMIT placementChanged(key.screenId);
-    qCInfo(lcScrollEngine) << "reconcileDesktopMemberships: released" << windowId << "from desktop" << key.desktop
-                           << "of" << key.screenId << "— its desktop span no longer covers it";
+    return true;
+}
+
+void ScrollEngine::parkContextMemo(const PlacementStateKey& key, const QString& windowId)
+{
+    if (const auto rect = m_lastAppliedRect.constFind(windowId); rect != m_lastAppliedRect.constEnd()) {
+        m_contextRectMemory[key].insert(windowId, *rect);
+    }
+    if (const auto edge = m_parkedScrollEdge.constFind(windowId); edge != m_parkedScrollEdge.constEnd()) {
+        m_contextParkedEdge[key].insert(windowId, *edge);
+    }
 }
 
 void ScrollEngine::forgetContextMemo(const PlacementStateKey& key, const QString& windowId)
@@ -543,18 +556,24 @@ void ScrollEngine::dropFromReleasedContext(const QString& windowId, const Placem
 bool ScrollEngine::isWindowOnBothContexts(const QString& windowId, const PlacementStateKey& first,
                                           const PlacementStateKey& second) const
 {
+    const DesktopSpan span = reportedSpan(windowId);
+    return span.coversKey(first) && span.coversKey(second);
+}
+
+DesktopSpan ScrollEngine::reportedSpan(const QString& windowId) const
+{
+    DesktopSpan span;
     const auto reported = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
     if (!reported) {
-        return false;
+        return span;
     }
-    DesktopSpan span;
     // The report of the service stands in for one that has no sticky value.
     span.sticky = reported->sticky ? *reported->sticky : m_windowTracker && m_windowTracker->isWindowSticky(windowId);
     span.desktops = reported->desktopSet().value_or(QSet<int>{});
     span.known = span.sticky || !span.desktops.isEmpty();
     span.activity = reported->activity;
     span.activities = reported->activities;
-    return span.coversKey(first) && span.coversKey(second);
+    return span;
 }
 
 void ScrollEngine::forgetUserFloatsOutside(const QString& windowId, const PhosphorEngine::DesktopSpan& span)
@@ -622,26 +641,34 @@ std::optional<bool> ScrollEngine::takeUserFloat(const QString& windowId, const P
         && recordsEngineFloat(m_windowTracker->placementStore(), windowId, engineId(), key)) {
         floats.reset();
     }
-    if (floats.value_or(false) && m_windowTracker) {
-        // The record can tell how the window is on another desktop.
-        PhosphorEngine::WindowPlacement placement;
-        if (const auto stored = m_windowTracker->placementStore().peekExact(windowId)) {
-            placement = *stored;
-        }
-        placement.windowId = windowId;
-        placement.appId = currentAppIdFor(windowId);
-        placement.moveToScreen(key.screenId);
-        placement.virtualDesktop = key.desktop;
-        placement.activity = key.activity;
-        PhosphorEngine::EngineSlot slot;
-        slot.state = PhosphorEngine::WindowPlacement::stateFloating();
-        slot.userFloat = true;
-        slot.placeByContext = userFloatsForRecord(windowId, key.screenId);
-        slot.placeByContext.insert({key.desktop, key.activity}, true);
-        placement.engines.insert(engineId(), slot);
-        m_windowTracker->recordPlacement(placement);
+    if (floats.value_or(false)) {
+        recordUserFloat(windowId, key);
     }
     return floats;
+}
+
+void ScrollEngine::recordUserFloat(const QString& windowId, const PlacementStateKey& key)
+{
+    if (!m_windowTracker) {
+        return;
+    }
+    // The record can tell how the window is on another desktop.
+    PhosphorEngine::WindowPlacement placement;
+    if (const auto stored = m_windowTracker->placementStore().peekExact(windowId)) {
+        placement = *stored;
+    }
+    placement.windowId = windowId;
+    placement.appId = currentAppIdFor(windowId);
+    placement.moveToScreen(key.screenId);
+    placement.virtualDesktop = key.desktop;
+    placement.activity = key.activity;
+    PhosphorEngine::EngineSlot slot;
+    slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+    slot.userFloat = true;
+    slot.placeByContext = userFloatsForRecord(windowId, key.screenId);
+    slot.placeByContext.insert({key.desktop, key.activity}, true);
+    placement.engines.insert(engineId(), slot);
+    m_windowTracker->recordPlacement(placement);
 }
 
 bool ScrollEngine::isOnSeveralDesktops(const QString& windowId) const
@@ -722,12 +749,7 @@ void ScrollEngine::swapContextRectMemory(const QString& screenId, const Placemen
             continue;
         }
         if (held.size() >= 2 && held.contains(oldKey)) {
-            if (const auto rect = m_lastAppliedRect.constFind(windowId); rect != m_lastAppliedRect.constEnd()) {
-                m_contextRectMemory[oldKey].insert(windowId, *rect);
-            }
-            if (const auto edge = m_parkedScrollEdge.constFind(windowId); edge != m_parkedScrollEdge.constEnd()) {
-                m_contextParkedEdge[oldKey].insert(windowId, *edge);
-            }
+            parkContextMemo(oldKey, windowId);
         }
         if (!held.contains(newKey)) {
             continue;

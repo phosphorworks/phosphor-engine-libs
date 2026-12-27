@@ -1932,6 +1932,9 @@ public:
     void moveSuspendedPlaces(const PhosphorEngine::PlacementEngineBase* engine,
                              const PhosphorEngine::PlacementStateKey& oldKey,
                              const PhosphorEngine::PlacementStateKey& newKey);
+    /// The windows of these places that float in the copy at @p newKey get a place there too.
+    void copySuspendedPlaces(PhosphorEngine::PlacementEngineBase* engine, const PhosphorEngine::PlacementStateKey& key,
+                             const PhosphorEngine::PlacementStateKey& newKey);
 
     // In-process only, like the pruneExcludedPlacements block above.
     /**

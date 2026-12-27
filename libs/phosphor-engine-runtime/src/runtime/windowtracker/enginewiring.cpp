@@ -159,6 +159,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     for (PhosphorEngine::PlacementEngineBase* const engine : {m_autotileEngine.data(), m_scrollEngine.data()}) {
         if (engine) {
             disconnect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateMoved, this, nullptr);
+            disconnect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateCopied, this, nullptr);
         }
     }
     m_snapEngine = snapEngine;
@@ -170,6 +171,11 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
                     [this, engine](const PhosphorEngine::PlacementStateKey& oldKey,
                                    const PhosphorEngine::PlacementStateKey& newKey) {
                         moveSuspendedPlaces(engine, oldKey, newKey);
+                    });
+            connect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateCopied, this,
+                    [this, engine](const PhosphorEngine::PlacementStateKey& key,
+                                   const PhosphorEngine::PlacementStateKey& newKey) {
+                        copySuspendedPlaces(engine, key, newKey);
                     });
         }
     }

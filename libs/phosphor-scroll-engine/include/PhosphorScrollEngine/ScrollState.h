@@ -15,6 +15,8 @@
 #include <QStringList>
 #include <QVariant>
 
+#include <memory>
+
 namespace PhosphorScrollEngine {
 
 /// Per-(screen, desktop, activity) scrolling state: one ScrollStrip plus the
@@ -35,6 +37,27 @@ public:
         : QObject(parent)
         , m_screenId(screenId)
     {
+    }
+
+    /// A state with no parent and the same strip, floats, focus memory and baselines.
+    std::unique_ptr<ScrollState> clone() const
+    {
+        auto copy = std::make_unique<ScrollState>(m_screenId);
+        copy->m_strip = m_strip;
+        copy->m_floating = m_floating;
+        copy->m_engineFloats = m_engineFloats;
+        copy->m_lastFloatingFocus = m_lastFloatingFocus;
+        copy->m_floatingHasFocus = m_floatingHasFocus;
+        copy->m_lastAppliedViewOffset = m_lastAppliedViewOffset;
+        copy->m_lastAppliedWorkArea = m_lastAppliedWorkArea;
+        copy->m_lastAppliedAxis = m_lastAppliedAxis;
+        copy->m_resolvedAxis = m_resolvedAxis;
+        copy->m_hasResolvedAxis = m_hasResolvedAxis;
+        copy->m_hasLastAppliedViewOffset = m_hasLastAppliedViewOffset;
+        copy->m_blueprintCursor = m_blueprintCursor;
+        copy->m_blueprintIdentity = m_blueprintIdentity;
+        copy->m_hasBlueprintIdentity = m_hasBlueprintIdentity;
+        return copy;
     }
 
     ScrollStrip& strip()

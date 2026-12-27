@@ -221,6 +221,11 @@ void ScrollEngine::setCurrentDesktop(int desktop)
 void ScrollEngine::setCurrentDesktopForScreen(const QString& screenId, int desktop)
 {
     const PhosphorEngine::PlacementStateKey before = currentKeyForScreen(screenId);
+    for (const QString& scrolling : std::as_const(m_scrollingScreens)) {
+        if (m_context.hasStickyPin(scrolling) && PhosphorIdentity::VirtualScreenId::samePhysical(scrolling, screenId)) {
+            m_desktopsLeftUnderPin.insert(scrolling, m_context.screenDesktop(scrolling));
+        }
+    }
     m_isDesktopContextSwitch |= m_context.setCurrentDesktopForScreen(screenId, desktop).armSwitch;
     swapContextRectMemory(screenId, before, currentKeyForScreen(screenId));
     // A window on its way back from its own workspace takes its slot with the

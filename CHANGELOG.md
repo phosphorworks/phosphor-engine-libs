@@ -44,6 +44,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   one context of an engine only because it was minimized there.
 - `phosphor-engine`: `PlacementEngineBase::pinnedStateMoved()` tells that the state of a screen, which sticky windows kept
   on one desktop, belongs to another desktop now.
+- `phosphor-engine`: `PlacementEngineBase::pinnedStateCopied()` tells that another desktop got a copy of the state that
+  sticky windows kept on one desktop, with the windows that are there.
 - `phosphor-zones`, `phosphor-engine-runtime`: `LayoutComputeService::isIdle()` and `EngineRuntime::isLayoutComputeIdle()`
   say whether each layout that was asked for is computed.
 - `phosphor-placement-ipc`: `assignments.choose(screen, desktop, activity, mode, layout)` gives one desktop the mode
@@ -376,6 +378,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: with only sticky windows on a screen, a window that opens on another
+  desktop keeps its place there when the screen shows its first desktop again. Before, that desktop had no layout until
+  the user showed it.
 - `phosphor-zones`: a save of a layout keeps the keys of its entry in `layout-settings.json` that are no settings of a
   layout. Before, it removed them, also when the host still had to migrate them.
 - `phosphor-engine`: after a restart, a window that leaves a desktop out of view also leaves its zone there. Before, the

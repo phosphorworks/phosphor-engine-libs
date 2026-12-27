@@ -443,6 +443,11 @@ Q_SIGNALS:
     void pinnedStateMoved(const PhosphorEngine::PlacementStateKey& oldKey,
                           const PhosphorEngine::PlacementStateKey& newKey);
 
+    /// Emitted when a pin ends and windows that opened under it are on another desktop: the context @p newKey got a
+    /// copy of the state of @p key, with the tiles and floats of the windows that are on its desktop.
+    void pinnedStateCopied(const PhosphorEngine::PlacementStateKey& key,
+                           const PhosphorEngine::PlacementStateKey& newKey);
+
     /// Emitted when windows are released from engine management.
     void windowsReleased(const QStringList& windowIds, const QSet<QString>& releasedScreenIds);
 

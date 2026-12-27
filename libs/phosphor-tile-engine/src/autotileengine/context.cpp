@@ -311,6 +311,13 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
         if (!isAutotileScreen(screenId)) {
             continue;
         }
+        // The host ends the drag preview of a screen that switches. On another screen, the windows of a preview are not
+        // in their places, so that screen keeps its pin until the next switch.
+        if (phase == PhosphorEngine::StickyPinPhase::Release && m_context.hasStickyPin(screenId) && m_dragInsertPreview
+            && (m_dragInsertPreview->targetScreenId == screenId
+                || (m_dragInsertPreview->hadPriorState && m_dragInsertPreview->priorKey.screenId == screenId))) {
+            continue;
+        }
         const auto key = currentKeyForScreen(screenId);
         const PhosphorTiles::TilingState* state = m_states.stateForKey(key);
         if (!state) {
@@ -407,6 +414,7 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
                             << targetDesktop;
                     }
                 }
+                copyPinnedStateToOwnDesktops(currentKeyForScreen(screenId));
             }
         }
     }
@@ -415,22 +423,137 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
     }
 }
 
+void AutotileEngine::copyPinnedStateToOwnDesktops(const TilingStateKey& key)
+{
+    const PhosphorTiles::TilingState* const pinned = m_states.stateForKey(key);
+    if (!pinned) {
+        return;
+    }
+    const QStringList windows = pinned->tiledWindows() + pinned->floatingWindows();
+    QHash<QString, PhosphorEngine::DesktopSpan> spans;
+    QSet<int> desktops;
+    for (const QString& windowId : windows) {
+        const PhosphorEngine::DesktopSpan span = reportedSpan(windowId);
+        if (span.known && !span.sticky && span.coversActivity(key.activity)) {
+            desktops.unite(span.desktops);
+        }
+        spans.insert(windowId, span);
+    }
+    desktops.remove(key.desktop);
+    QSet<QString> placed;
+    for (const int desktop : std::as_const(desktops)) {
+        const TilingStateKey own{key.screenId, desktop, key.activity};
+        const PhosphorTiles::TilingState* const existing = m_states.stateForKey(own);
+        if (existing && existing->windowCount() > 0) {
+            continue;
+        }
+        PhosphorTiles::TilingState* const copy = pinned->clone().release();
+        copy->setParent(this);
+        PhosphorTiles::TilingAlgorithm* const algorithm = effectiveAlgorithm(key.screenId);
+        for (const QString& windowId : windows) {
+            const PhosphorEngine::DesktopSpan span = spans.value(windowId);
+            if (!span.coversKey(own)) {
+                const int index = copy->tiledWindowIndex(windowId);
+                if (algorithm && algorithm->supportsLifecycleHooks() && index >= 0) {
+                    algorithm->onWindowRemoved(copy, index);
+                }
+                copy->removeWindow(windowId);
+            }
+        }
+        // A rule on the count of the tiles can choose the mode, so the copy is there before the question.
+        PhosphorTiles::TilingState* const empty = m_states.takeState(own);
+        m_states.insertState(own, copy);
+        if (!contextRunsAutotile(own)) {
+            m_states.takeState(own)->deleteLater();
+            if (empty) {
+                m_states.insertState(own, empty);
+            }
+            continue;
+        }
+        if (empty) {
+            empty->deleteLater();
+        }
+        // The copy is newer than the split tree and the values from the last time that this desktop stopped tiling.
+        m_scriptStateStash.erase(own);
+        for (const QString& windowId : windows) {
+            const PhosphorEngine::DesktopSpan span = spans.value(windowId);
+            if (!span.coversKey(own)) {
+                continue;
+            }
+            m_states.addMembership(windowId, own);
+            placed.insert(windowId);
+            if (m_overflow.isOverflowIn(windowId, key)) {
+                m_overflow.markOverflow(windowId, own);
+            } else if (copy->isFloating(windowId) && !copy->isEngineFloat(windowId) && !span.coversKey(key)) {
+                // The record of the desktop that the window leaves goes below.
+                recordUserFloat(windowId, own);
+            }
+        }
+        copyContextTuning(key, own);
+        noteBackgroundChange(own);
+        Q_EMIT pinnedStateCopied(key, own);
+        qCInfo(PhosphorTileEngine::lcTileEngine) << "Desktop" << desktop << "of" << key.screenId << "gets its"
+                                                 << copy->windowCount() << "window(s) from the pinned desktop";
+    }
+    // The windows that are not on this desktop leave it here. When the desktop runs another mode, its state goes before
+    // the membership pass, and a window that is still in it would leave each desktop.
+    bool hasLeft = false;
+    for (const QString& windowId : windows) {
+        if (!placed.contains(windowId) || spans.value(windowId).coversKey(key)) {
+            continue;
+        }
+        releaseMembership(windowId, key);
+        forgetRecordedUserFloats(m_windowTracker, windowId, engineId(),
+                                 [&key](const PhosphorEngine::PlacementStateKey& other) {
+                                     return other == key;
+                                 });
+        hasLeft = true;
+    }
+    if (hasLeft) {
+        scheduleRetileForScreen(key.screenId);
+    }
+}
+
+void AutotileEngine::copyContextTuning(const TilingStateKey& key, const TilingStateKey& newKey)
+{
+    for (QSet<TilingStateKey>* const tuned : {&m_userTunedSplitRatio, &m_userTunedMasterCount}) {
+        if (tuned->contains(key)) {
+            tuned->insert(newKey);
+        } else {
+            tuned->remove(newKey);
+        }
+    }
+    // The inputs of the cap name no desktop, so it is right for the copy of the state too.
+    if (const auto cap = m_minFitCaps.constFind(key); cap != m_minFitCaps.cend()) {
+        const MinFitCap copied = *cap;
+        m_minFitCaps.insert(newKey, copied);
+    } else {
+        m_minFitCaps.remove(newKey);
+    }
+}
+
 bool AutotileEngine::isWindowOnContexts(const QString& windowId, std::initializer_list<TilingStateKey> keys) const
 {
+    const PhosphorEngine::DesktopSpan span = reportedSpan(windowId);
+    return std::ranges::all_of(keys, [&span](const TilingStateKey& key) {
+        return span.coversKey(key);
+    });
+}
+
+PhosphorEngine::DesktopSpan AutotileEngine::reportedSpan(const QString& windowId) const
+{
+    PhosphorEngine::DesktopSpan span;
     const auto reported = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
     if (!reported) {
-        return false;
+        return span;
     }
-    PhosphorEngine::DesktopSpan span;
     // The report of the service stands in for one that has no sticky value.
     span.sticky = reported->sticky ? *reported->sticky : m_windowTracker && m_windowTracker->isWindowSticky(windowId);
     span.desktops = reported->desktopSet().value_or(QSet<int>{});
     span.known = span.sticky || !span.desktops.isEmpty();
     span.activity = reported->activity;
     span.activities = reported->activities;
-    return std::ranges::all_of(keys, [&span](const TilingStateKey& key) {
-        return span.coversKey(key);
-    });
+    return span;
 }
 
 void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)

@@ -21,6 +21,7 @@
 #include <PhosphorScrollEngine/ScrollEngine.h>
 
 #include "scrollstriptestutils.h"
+#include "scrollstubtracking.h"
 
 #include <QCoreApplication>
 #include <QSignalSpy>
@@ -32,6 +33,97 @@ using namespace PhosphorScrollEngine;
 using ScrollTestUtils::defaultScreenRect;
 using ScrollTestUtils::GeometryFn;
 using ScrollTestUtils::makeProviderEngine;
+
+namespace {
+
+/// One window is on all desktops and alone on the screen. The screen shows desktop 2 with the strip of desktop 1.
+struct PinnedScreen
+{
+    const QString screen = QStringLiteral("S1");
+    const QString both = QStringLiteral("app|sticky");
+    const QString second = QStringLiteral("app|second");
+    QObject owner;
+    PhosphorEngine::WindowRegistry* const windows = new PhosphorEngine::WindowRegistry(&owner);
+    ScrollTestUtils::StubWindowTracking* const tracking = new ScrollTestUtils::StubWindowTracking(&owner);
+    ScrollEngine* const engine = makeProviderEngine(&owner, {screen}, {}, {}, tracking);
+    QHash<QString, PhosphorEngine::DesktopSpan> spans;
+    PhosphorEngine::StickyWindowHandling handling;
+
+    explicit PinnedScreen(
+        const QString& activity = QString(),
+        PhosphorEngine::StickyWindowHandling handling = PhosphorEngine::StickyWindowHandling::TreatAsNormal)
+        : handling(handling)
+    {
+        engine->setWindowRegistry(windows);
+        tracking->stickyWindows = {both};
+        engine->setCurrentActivity(activity);
+        engine->setCurrentDesktopForScreen(screen, 1);
+        giveOverrides(1);
+        report(both, {});
+        engine->windowOpened(both, screen, 0, 0);
+        QCoreApplication::processEvents();
+        switchTo(2);
+    }
+
+    /// No desktop or no activity: on all of them.
+    void report(const QString& windowId, const QSet<int>& desktops, const QString& activity = QString())
+    {
+        PhosphorEngine::DesktopSpan span;
+        span.known = true;
+        span.sticky = desktops.isEmpty();
+        span.desktops = desktops;
+        span.activity = activity;
+        spans.insert(windowId, span);
+        QList<int> sorted(desktops.cbegin(), desktops.cend());
+        std::ranges::sort(sorted);
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.appId = QStringLiteral("app");
+        metadata.isSticky = span.sticky;
+        metadata.activity = activity;
+        metadata.virtualDesktop = sorted.value(0);
+        if (sorted.size() > 1) {
+            metadata.virtualDesktops = sorted;
+        }
+        windows->upsert(windowId.section(QLatin1Char('|'), 1), metadata);
+    }
+
+    void openSecond(const QSet<int>& desktops)
+    {
+        QCOMPARE(engine->stickyPinnedDesktopForScreen(screen), 1);
+        report(second, desktops);
+        engine->windowOpened(second, screen, 0, 0);
+        QCoreApplication::processEvents();
+    }
+
+    /// The host gives the overrides of the desktop that shows. The strip of desktop 2 is vertical.
+    void giveOverrides(int desktop)
+    {
+        engine->applyPerScreenConfig(screen,
+                                     {{ScrollPerScreenKeys::stripAxis(), desktop == 2 ? 2 : 1},
+                                      {ScrollPerScreenKeys::stickyWindowHandling(), static_cast<int>(handling)}});
+    }
+
+    /// The steps of a host at a switch.
+    void switchTo(int desktop, bool isScrolling = true)
+    {
+        const PhosphorEngine::StickyPredicate sticky = [this](const QString& windowId) {
+            return spans.value(windowId).sticky;
+        };
+        engine->updateStickyScreenPins(sticky, PhosphorEngine::StickyPinPhase::Acquire);
+        engine->setCurrentDesktopForScreen(screen, desktop);
+        engine->updateStickyScreenPins(sticky, PhosphorEngine::StickyPinPhase::Release);
+        engine->setActiveScreens(isScrolling ? QSet<QString>{screen} : QSet<QString>{});
+        if (isScrolling) {
+            giveOverrides(desktop);
+        }
+        engine->reconcileDesktopMemberships(screen, [this](const QString& windowId) {
+            return spans.value(windowId);
+        });
+        QCoreApplication::processEvents();
+    }
+};
+
+} // namespace
 
 class TestScrollEngineStripContext : public QObject
 {
@@ -59,6 +151,13 @@ private Q_SLOTS:
     void aSpanWindowJoinsOnlyTheDesktopsItCovers();
     void announcedStripEpochsMatchTheAnnouncements();
     void aStickyWindowKeepsTheAppliedRectOfEachDesktop();
+    void pinThatEnds_givesAWindowItsDesktop_data();
+    void pinThatEnds_givesAWindowItsDesktop();
+    void pinThatEnds_copiesNoStickyWindowThatTheSettingKeepsOut();
+    void pinThatEnds_leavesOtherActivitiesAlone();
+    void pinThatEnds_countsTheWindowsOfTheCopy_data();
+    void pinThatEnds_countsTheWindowsOfTheCopy();
+    void pinThatEnds_leavesNoOldColumnsThatWait();
     void theTilesOfAStripHaveTheirOwnPlaces();
     void theTilesOfAHiddenStripAreThoseOfTheSwitch_data();
     void theTilesOfAHiddenStripAreThoseOfTheSwitch();
@@ -646,6 +745,168 @@ void TestScrollEngineStripContext::unpinMigratesOntoTheDesktopBeingEnteredNotThe
     QVERIFY(held.has_value());
     QCOMPARE(held->desktop, 2);
     QCOMPARE(held->screenId, kS1);
+}
+
+// A window on all desktops is alone on the screen, so desktop 1 holds the strip of each desktop. A window that opens
+// on desktop 2 then has its column there after the next switch.
+void TestScrollEngineStripContext::pinThatEnds_givesAWindowItsDesktop_data()
+{
+    QTest::addColumn<int>("shown"); // after desktop 2
+    QTest::addColumn<QSet<int>>("desktops"); // of the second window
+    QTest::addColumn<bool>("isFloat");
+    QTest::addColumn<bool>("isScrolling"); // the desktop that shows then
+    QTest::newRow("back to the first desktop") << 1 << QSet<int>{2} << false << true;
+    QTest::newRow("to a third desktop") << 3 << QSet<int>{2} << false << true;
+    QTest::newRow("a window that the user floats") << 1 << QSet<int>{2} << true << true;
+    QTest::newRow("a window on both desktops") << 1 << QSet<int>{1, 2} << false << true;
+    QTest::newRow("to a third desktop without a strip") << 3 << QSet<int>{2} << false << false;
+    QTest::newRow("back to the first desktop without a strip") << 1 << QSet<int>{2} << false << false;
+}
+
+void TestScrollEngineStripContext::pinThatEnds_givesAWindowItsDesktop()
+{
+    QFETCH(int, shown);
+    QFETCH(QSet<int>, desktops);
+    QFETCH(bool, isFloat);
+    QFETCH(bool, isScrolling);
+    PinnedScreen world;
+    ScrollEngine* const engine = world.engine;
+    const QString& s1 = world.screen;
+    const QString& both = world.both;
+    const QString& second = world.second;
+    world.openSecond(desktops);
+    if (isFloat) {
+        engine->setWindowFloat(second, true);
+    }
+    QCoreApplication::processEvents();
+    const QVector<ScrollStripPlacedTile> before = engine->stripTilesForDesktop(s1, 2);
+    QCOMPARE(before.size(), isFloat ? 1 : 2);
+    const QRect stickyRect = engine->lastManagedRect(both);
+    const QRect secondRect = engine->lastManagedRect(second);
+    QVERIFY(stickyRect.isValid());
+
+    QSignalSpy placement(engine, &ScrollEngine::placementChanged);
+    QSignalSpy released(engine, &ScrollEngine::windowsReleased);
+    world.switchTo(shown, isScrolling);
+    QCOMPARE(engine->stickyPinnedDesktopForScreen(s1), 0);
+    QVERIFY(placement.count() > 0);
+    const PhosphorEngine::IPlacementState* const own = engine->stateForContext(s1, 2, {});
+    QVERIFY(own);
+    QVERIFY(own->containsWindow(both) && own->containsWindow(second));
+    QCOMPARE(own->isFloating(second), isFloat);
+    // The desktop out of view keeps its strip, with its own axis.
+    QCOMPARE(engine->stripTilesForDesktop(s1, 2), before);
+    if (!isScrolling) {
+        // The window does not go to the mode of a desktop where it is not.
+        QCOMPARE(released.count(), 1);
+        QCOMPARE(released.at(0).at(0).toStringList(), QStringList{both});
+        return;
+    }
+    QCOMPARE(released.count(), 0);
+    const PhosphorEngine::IPlacementState* const inView = engine->stateForContext(s1, shown, {});
+    QVERIFY(inView && inView->containsWindow(both));
+    QCOMPARE(inView->containsWindow(second), desktops.contains(shown));
+
+    // At the next switch, the engine knows where the windows were, so that none of them arrives.
+    engine->setCurrentDesktopForScreen(s1, 2);
+    QCOMPARE(engine->lastManagedRect(both), stickyRect);
+    if (!isFloat) {
+        QCOMPARE(engine->lastManagedRect(second), secondRect);
+    }
+    engine->setCurrentDesktopForScreen(s1, shown);
+    world.switchTo(2);
+    QCOMPARE(engine->stripTilesForDesktop(s1, 2), before);
+}
+
+// The setting keeps a window on all desktops out of the strips. A visit to desktop 2 does not take it along, so the
+// copy does not either.
+void TestScrollEngineStripContext::pinThatEnds_copiesNoStickyWindowThatTheSettingKeepsOut()
+{
+    PinnedScreen world(QString(), PhosphorEngine::StickyWindowHandling::IgnoreAll);
+    QVERIFY(world.engine->isWindowFloatingInScroll(world.both));
+    world.openSecond({2});
+    world.switchTo(1);
+    QCOMPARE(world.engine->stickyPinnedDesktopForScreen(world.screen), 0);
+    const PhosphorEngine::IPlacementState* const own = world.engine->stateForContext(world.screen, 2, {});
+    QVERIFY(own && own->containsWindow(world.second));
+    QVERIFY(!own->containsWindow(world.both));
+    const PhosphorEngine::IPlacementState* const inView = world.engine->stateForContext(world.screen, 1, {});
+    QVERIFY(inView && inView->isFloating(world.both));
+}
+
+// The window went to desktop 2 of another activity, so desktop 2 of this one has nothing to get.
+void TestScrollEngineStripContext::pinThatEnds_leavesOtherActivitiesAlone()
+{
+    const QString activity = QStringLiteral("work");
+    PinnedScreen world(activity);
+    world.openSecond({2});
+    world.report(world.second, {2}, QStringLiteral("home"));
+    QSignalSpy copied(world.engine, &ScrollEngine::pinnedStateCopied);
+    world.switchTo(1);
+    QCOMPARE(world.engine->stickyPinnedDesktopForScreen(world.screen), 0);
+    QCOMPARE(copied.count(), 0);
+    const PhosphorEngine::IPlacementState* const other = world.engine->stateForContext(world.screen, 2, activity);
+    QVERIFY(!other || !other->containsWindow(world.both));
+}
+
+// A rule lets desktop 2 scroll from two windows on. The copy has them.
+void TestScrollEngineStripContext::pinThatEnds_countsTheWindowsOfTheCopy_data()
+{
+    QTest::addColumn<int>("least");
+    QTest::newRow("enough windows") << 2;
+    QTest::newRow("too few windows") << 3;
+}
+
+void TestScrollEngineStripContext::pinThatEnds_countsTheWindowsOfTheCopy()
+{
+    QFETCH(int, least);
+    PinnedScreen world;
+    world.openSecond({2});
+    const auto tiles = [&world] {
+        const PhosphorEngine::IPlacementState* const own = world.engine->stateForContext(world.screen, 2, {});
+        return own ? own->tiledWindowCount() : 0;
+    };
+    world.engine->setScrollingModeResolver([&tiles, least](const QString&, int desktop, const QString&) {
+        return desktop != 2 || tiles() >= least;
+    });
+    world.switchTo(1);
+    QCOMPARE(world.engine->stickyPinnedDesktopForScreen(world.screen), 0);
+    QCOMPARE(tiles(), least == 2 ? 2 : 0);
+}
+
+// Desktop 2 stopped to scroll once, and its old columns wait for their windows. The copy brings these windows. A
+// window that then comes back from its own workspace gets its place before the switch.
+void TestScrollEngineStripContext::pinThatEnds_leavesNoOldColumnsThatWait()
+{
+    PinnedScreen world;
+    const QString third = QStringLiteral("app|third");
+    world.openSecond({2});
+    world.switchTo(1);
+    world.switchTo(2);
+    QCOMPARE(world.engine->stickyPinnedDesktopForScreen(world.screen), 0);
+    world.engine->setActiveScreens({});
+    world.switchTo(1);
+    world.engine->windowOpened(world.both, world.screen, 0, 0);
+    QCoreApplication::processEvents();
+    world.switchTo(2);
+    world.openSecond({2});
+    world.switchTo(1);
+
+    world.switchTo(2);
+    world.report(third, {2});
+    world.engine->windowOpened(third, world.screen, 0, 0);
+    QCoreApplication::processEvents();
+    world.engine->holdForOwnWorkspace(third);
+    world.engine->handoffRelease(third);
+    world.report(third, {3});
+    world.switchTo(3);
+    world.engine->windowOpened(third, world.screen, 0, 0);
+    QCoreApplication::processEvents();
+    world.engine->returnFromOwnWorkspace(third);
+    QSignalSpy hidden(world.engine, &ScrollEngine::hiddenWindowsTiled);
+    world.engine->prepareReveal(world.screen, 2);
+    QCOMPARE(hidden.count(), 1);
+    QVERIFY(hidden.first().first().toString().contains(third));
 }
 
 void TestScrollEngineStripContext::allStickyScreenIsNotPinnedWhenAnotherDesktopHasAStrip()

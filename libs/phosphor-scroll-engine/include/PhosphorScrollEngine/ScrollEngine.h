@@ -1549,6 +1549,19 @@ private:
                          const PhosphorEngine::PlacementStateKey& newKey, QStringList& displacedWindows,
                          QSet<QString>& displacedScreens);
 
+    /// A desktop that the screen no longer shows, with its overrides when it had some.
+    struct LeftDesktop
+    {
+        int desktop = 0;
+        std::optional<QVariantMap> overrides = std::nullopt;
+    };
+    /// A pin that ended leaves in @p key the windows that opened on other desktops under it. Gives each of these
+    /// desktops a copy of the strip with the windows that are there, and takes the windows that are not on the desktop
+    /// of @p key out of it. @p left is the desktop that the screen showed last under the pin.
+    /// @return The desktops that got a strip. The caller drops their old stashed columns and sends placementChanged.
+    QList<PhosphorEngine::PlacementStateKey> copyPinnedStateToOwnDesktops(const PhosphorEngine::PlacementStateKey& key,
+                                                                          const LeftDesktop& left);
+
     /// Emit windowsReleased for the windows migrateStateKey displaced, then
     /// sweep their per-window side maps. Split from the migration so a caller
     /// moving several keys releases once, and so the ordering contract holds:
@@ -1767,6 +1780,10 @@ private:
     /// Drop @p windowId from @p key alone. NOT a float-back: it stays managed
     /// on the desktops its span still covers, so nothing needs restoring.
     void releaseMembership(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
+    /// The part of releaseMembership() before placementChanged. @return Whether @p key had a strip.
+    bool takeFromContext(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
+    /// Keep the rect that the window has now, and its edge when it is parked, for the next return to @p key.
+    void parkContextMemo(const PhosphorEngine::PlacementStateKey& key, const QString& windowId);
     /// Drop @p windowId from every context but @p keepKey (a default key
     /// keeps none). For the paths on which the window leaves the engine or
     /// its screen, all of which clean the context they resolved and then have
@@ -1777,6 +1794,10 @@ private:
     void dropFromReleasedContext(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
     void dropFromContexts(const QString& windowId,
                           const std::function<bool(const PhosphorEngine::PlacementStateKey&)>& isDropped);
+    /// The desktops and activities of the window in the registry. Not known without a report.
+    PhosphorEngine::DesktopSpan reportedSpan(const QString& windowId) const;
+    /// Write into the record of the window that the user floats it in @p key.
+    void recordUserFloat(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
     /// Whether the registry says that the window is on the desktop and the activity of both keys.
     bool isWindowOnBothContexts(const QString& windowId, const PhosphorEngine::PlacementStateKey& first,
                                 const PhosphorEngine::PlacementStateKey& second) const;
@@ -2193,6 +2214,8 @@ private:
     /// entering context's are put back. Entries die with their membership.
     QHash<PhosphorEngine::PlacementStateKey, QHash<QString, QRect>> m_contextRectMemory;
     QHash<PhosphorEngine::PlacementStateKey, QHash<QString, QString>> m_contextParkedEdge;
+    /// For each pinned screen, the desktop that the last switch left. Empty after the release of the pins.
+    QHash<QString, int> m_desktopsLeftUnderPin;
     /// What a floated/minimized window's column held, so unfloat restores
     /// the slot AND the user's width/display intent (a Proportion/Preset
     /// column must not come back as the default width). Value type in
