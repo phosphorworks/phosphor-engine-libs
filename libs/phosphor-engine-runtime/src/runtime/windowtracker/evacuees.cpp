@@ -664,6 +664,14 @@ bool WindowTracker::readoptOnArrival(const QString& windowId, const QString& scr
     return false;
 }
 
+void WindowTracker::dropPlacesOfRemovedActivities()
+{
+    const QStringList activities = m_activityManager ? m_activityManager->activities() : QStringList();
+    if (m_service && !activities.isEmpty()) {
+        m_service->forgetUserFloatsOfOtherActivities(activities);
+    }
+}
+
 void WindowTracker::dropParkedOutsideSpan(const QString& windowId, const PhosphorEngine::DesktopSpan& span)
 {
     const QString canonical = shadowWindowId(windowId);

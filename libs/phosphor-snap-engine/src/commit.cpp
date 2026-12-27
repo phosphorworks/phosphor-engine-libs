@@ -119,10 +119,10 @@ void SnapEngine::commitSnapImpl(const QString& windowId, const QStringList& zone
         // to a zone. The routed call still runs for its own bookkeeping; when
         // only the own bit was set, the pre-float capture is cleared to match.
         // Without a place in view, the primary store can be that of one more
-        // context. The float there is not the one that this commit ends.
+        // context of this screen. The float there is not the one that this commit ends.
         PhosphorEngine::PlacementStateKey primary;
-        const bool isPrimaryElsewhere =
-            m_states.forWindow(canonical, &primary) && primary != targetKey && primary != viewKey;
+        const bool isPrimaryElsewhere = m_states.forWindow(canonical, &primary) && primary.screenId == screenId
+            && primary != targetKey && primary != viewKey;
         const bool ownFloating =
             (!isPrimaryElsewhere && isFloating(windowId)) || (target && target->isFloating(canonical));
         const bool routedCleared = !isPrimaryElsewhere && m_windowTracker->clearFloatingForSnap(windowId);

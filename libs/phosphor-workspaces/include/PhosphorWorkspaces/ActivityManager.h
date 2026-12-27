@@ -38,9 +38,9 @@ public:
     void start();
     void stop();
 
-    /// The last activity the service reported. Kept through a service outage
-    /// rather than cleared, so a restart of the service is not a switch.
-    /// Before the service has named one, it is the one of setLastKnownActivity().
+    /// The last activity the service reported, or that of setLastKnownActivity()
+    /// until it reports one. Kept through a service outage rather than cleared,
+    /// so a restart of the service is not a switch.
     QString currentActivity() const;
     /// Whether this manager has activities to report at all: it has a
     /// backend. Activities are a property of the desktop, not of the moment,

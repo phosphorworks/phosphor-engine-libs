@@ -12,8 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
-- `phosphor-engine`: `IPlacementEngine::takeRecordedPlaces()` lets an engine take the recorded places of a window before a
-  move. A host calls it before `reconcileWindowMemberships()`.
+- `phosphor-engine`, `phosphor-placement`: `IWindowTrackingService::recordPlace()` writes the place of a window in one
+  context to its record.
+- `phosphor-engine`: `IPlacementEngine::takeRecordedPlaces()` lets an engine take the recorded places of a window before
+  a move. A host calls it before `reconcileWindowMemberships()`.
 - `phosphor-engine-runtime`: `EngineRuntime::settingsFileMistake()` gives the text of a message for each faulty save of
   `config.json` and `rules.json`, and for a `layout-settings.json` that is empty, too large or no JSON. A wrong rule
   keeps its version from before, or does not count when it has none, and stays in the file. All other rules count. The
@@ -239,7 +241,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   - A float in tiling or scrolling no longer takes the zone to which a float of snapping on that desktop goes back.
   - `SnapEngine::isUserFloat()` and `WindowTracker::isUnchosenFloat()` tell who made a float.
 - `phosphor-snap-engine`: `SnapEngine::ShouldRestorePredicate` gets the activity as a third argument. The engine asks it
-  for activities out of view too.
+  for activities out of view too. `resolveCrossDesktopZone()` gets the activity of the layout as an optional argument.
 - `phosphor-engine-runtime`: a wrong value in `config.json` keeps the value from before, or the default at the start.
   Before, it took the default or the nearest limit, and the next save removed it from the file. Now the entry stays in
   the file until the user corrects it or changes that setting in a program. The settings of one screen and the splits
@@ -457,8 +459,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   its place in each of them.
 - `phosphor-engine`: a window whose last place was in a removed activity has no zone and no float after a restart.
   Before, it got the zone of the removed activity in another one.
-- `phosphor-snap-engine`: a float is in the record at once. Before, a window that floated and then went out of view could
-  get its zone back after a restart.
+- `phosphor-snap-engine`, `phosphor-engine-runtime`: a float that the user gives to a minimized window is in the record at
+  once, as one of the user. Before, a restart could give the window its zone back.
+- `phosphor-snap-engine`: a window that goes to another desktop or activity while the program is stopped takes the float of
+  the user along. Before, a tiling mode then started it as a tile.
 - `phosphor-snap-engine`: a window without a zone does not float after a restart. Before, a move took this float to the
   next activity, and the window lost the zone that it had in another one.
 - `phosphor-snap-engine`: a zone on a desktop out of view no longer ends a float that the window has in another context.

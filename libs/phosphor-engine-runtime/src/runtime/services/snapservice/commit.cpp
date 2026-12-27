@@ -310,6 +310,7 @@ void SnapService::setWindowFloat(const QString& busId, bool floating)
         if (floating) {
             // The float of a minimized window is that of the user from now on.
             m_engine->setMinimizeFloat(windowId, false);
+            m_engine->setUserFloat(windowId, true);
         }
         suspendMinimized({screen});
     }

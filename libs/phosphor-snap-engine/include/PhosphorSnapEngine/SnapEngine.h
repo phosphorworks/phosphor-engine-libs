@@ -972,7 +972,8 @@ public:
     /// SnapState::isMinimizeFloat() of the float that isFloating() answers for.
     bool isMinimizeFloat(const QString& windowId) const;
     void setMinimizeFloat(const QString& windowId, bool isMinimizeFloat);
-    /// Tells whether the float comes from a key, a menu or a command of the user, and saves it.
+    /// Tells whether the float comes from a key, a menu or a command of the user, and saves it at once. The next
+    /// capture can come after the user left the context, and then it does not find the float.
     void setUserFloat(const QString& windowId, bool isUserFloat);
     bool isUserFloat(const QString& windowId) const;
     /// Ends the floats that a minimize made in contexts out of view. The window gets back the zones that the float took
