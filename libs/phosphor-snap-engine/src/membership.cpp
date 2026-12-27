@@ -129,20 +129,6 @@ void SnapEngine::takeOtherPlaces(const QString& rawWindowId, const PhosphorEngin
     takePlaces(windowId, places, span);
 }
 
-void SnapEngine::endOlderZonesLeft(const QString& windowId, const DesktopSpan& span)
-{
-    const auto own = m_windowTracker->placementStore().peekExact(windowId);
-    if (!own || !span.known || !own->slotFor(engineId()).placeByContext.isEmpty()) {
-        return;
-    }
-    const QList<int> desktops = own->slotFor(engineId()).zonesByDesktop.keys();
-    for (const int desktop : desktops) {
-        if (!span.coversDesktop(desktop)) {
-            m_windowTracker->forgetDesktopZones(windowId, engineId(), desktop);
-        }
-    }
-}
-
 void SnapEngine::forgetPlace(const QString& windowId, const PlacementStateKey& key, const DesktopSpan& span)
 {
     if (!m_windowTracker) {
@@ -770,7 +756,6 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                     pendingCarriesOf(m_pendingCarries).untold.insert(entry.windowId);
                     // A capture can refuse the window while its screen tiles.
                     if (m_windowTracker && (!isMinimizeFloat || !place.zoneIds.isEmpty())) {
-                        endOlderZonesLeft(entry.windowId, entry.span);
                         m_windowTracker->recordPlace(
                             entry.windowId, engineId(), screenId, {key.desktop, key.activity},
                             {place.isFloat && !isMinimizeFloat, place.zoneIds, place.isUnchosen});

@@ -7217,8 +7217,8 @@ private Q_SLOTS:
     }
 
     // The file is that of an older program, with zones on desktops 1 and 2. The window leaves desktop 2 while the host
-    // does not run, and opens minimized, so no capture writes its record. A move to an activity that does not show
-    // writes it. The zone of desktop 2 does not come back with that.
+    // does not run, opens minimized, and goes to an activity that does not show. The zone of desktop 2 does not come
+    // back.
     void zoneOfAnOldFile_endsAtAMoveToAHiddenActivity()
     {
         const QString home = QStringLiteral("home");
