@@ -603,7 +603,9 @@ struct Session
         return window;
     }
     /// The compositor moves @p window between the monitors, because the first one goes away or comes back.
-    quint32 settle(const QString& window, bool isBack, bool isShown = true, int moveResizeCount = 0) const
+    /// @p countAtDeparture is the count of the moves by the user when the monitor went away.
+    quint32 settle(const QString& window, bool isBack, bool isShown = true, int moveResizeCount = 0,
+                   int countAtDeparture = 0) const
     {
         PhosphorProtocol::OutputSettleRow row;
         row.windowId = window;
@@ -616,6 +618,7 @@ struct Session
         row.hasS0 = true;
         row.s0Uuid = QStringLiteral("uuid-a");
         row.s0ScreenId = kScreenA;
+        row.s0MoveResizeCount = countAtDeparture;
         const QRect frame(isBack ? 100 : 2700, 100, 800, 600);
         tracker()->setFrameGeometry(window, frame.x(), frame.y(), frame.width(), frame.height());
         const auto verdicts = tracker()->reportOutputSettle({row});
@@ -3454,6 +3457,59 @@ private Q_SLOTS:
         QVERIFY(record);
         QCOMPARE(record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).zoneIds,
                  QStringList{session.zone(0, 0)});
+    }
+
+    // The monitor comes back and the window does not, so the user moves it there. The state of the window when the
+    // monitor goes away again is the one that counts.
+    void placeWaitsForASecondAbsence_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("isMovedWhileAway");
+        for (const bool isMoved : {false, true}) {
+            const char* const what = isMoved ? "moved while away" : "not touched";
+            QTest::addRow("snapping, %s", what) << static_cast<int>(Session::Snapping) << isMoved;
+            QTest::addRow("autotile, %s", what) << static_cast<int>(Session::Autotile) << isMoved;
+            QTest::addRow("scrolling, %s", what) << static_cast<int>(Session::Scrolling) << isMoved;
+        }
+    }
+    void placeWaitsForASecondAbsence()
+    {
+        using Verdict = PhosphorProtocol::OutputSettleVerdict;
+        QFETCH(const int, mode);
+        QFETCH(const bool, isMovedWhileAway);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const auto placeOnA = [&](int zone) {
+            const QString window = session.announce(instance, kScreenA);
+            if (mode == Session::Snapping) {
+                session.world->runtime->snapService()->windowSnapped(window, session.zone(0, zone), kScreenA);
+                QCoreApplication::processEvents();
+            }
+            return window;
+        };
+        const QString window = placeOnA(1);
+        session.removeScreenA({window});
+        session.returnScreenA();
+        placeOnA(0);
+
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(session.settle(window, false, true, 1, 1), static_cast<quint32>(Verdict::EvacueeFloat));
+        QCOMPARE(session.waiting(window).size(), 1);
+        session.returnScreenA();
+        const quint32 verdict = session.settle(window, true, true, isMovedWhileAway ? 2 : 1, 1);
+        if (isMovedWhileAway) {
+            QVERIFY(verdict != static_cast<quint32>(Verdict::Readopt));
+            return;
+        }
+        QCOMPARE(verdict, static_cast<quint32>(Verdict::Readopt));
+        if (mode == Session::Snapping) {
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 0)});
+        } else {
+            QVERIFY(isIn(session.tilingEngine(), kScreenA, window, /*isFloating=*/false));
+        }
     }
 
     // Only the first arrival after a restart is no touch of the user. A place without content parks nothing.
