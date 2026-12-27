@@ -295,7 +295,16 @@ void TilingService::reconcileDesktopMemberships(const QString& screenId)
     }
     adoptFromOtherEngines(screenId, instances);
     for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_membershipEngines)) {
-        applyMembershipResult(engine, /*lifecycleEngine=*/false, engine->reconcileDesktopMemberships(screenId, spanOf));
+        // Snapping tells here again how the windows on the desktop are. The user did not touch them.
+        const auto reconcile = [&] {
+            applyMembershipResult(engine, /*lifecycleEngine=*/false,
+                                  engine->reconcileDesktopMemberships(screenId, spanOf));
+        };
+        if (m_windowTracker) {
+            m_windowTracker->placeWithoutUser(reconcile);
+        } else {
+            reconcile();
+        }
     }
     flushOffContextOpensForScreen(screenId);
 }

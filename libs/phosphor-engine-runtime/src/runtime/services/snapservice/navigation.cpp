@@ -182,6 +182,15 @@ bool SnapService::commitBatch(const QVector<ZoneAssignmentEntry>& entries, const
     return isPlaced;
 }
 
+void SnapService::restateBatch(const QVector<ZoneAssignmentEntry>& entries, const QString& action)
+{
+    if (m_adaptor) {
+        m_adaptor->placeWithoutUser([&] {
+            commitBatch(entries, action);
+        });
+    }
+}
+
 /// A batch whose every entry re-states a placement (the desktop carry, the
 /// re-apply on a switch) is relayed as "restate": no Snap Assist (F461).
 void SnapService::commitResnapBatch(const QVector<ZoneAssignmentEntry>& entries)
@@ -245,7 +254,7 @@ void SnapService::resnapCurrentAssignments(const QString& screenFilter)
                                              scope.isEmpty() ? m_adaptor->lastActiveScreenName() : scope);
         return;
     }
-    commitBatch(entries, QStringLiteral("resnap"));
+    restateBatch(entries, QStringLiteral("resnap"));
 }
 
 void SnapService::reapplySnapZones(const QStringList& screens)
@@ -262,7 +271,7 @@ void SnapService::reapplySnapZones(const QStringList& screens)
     for (ZoneAssignmentEntry& entry : entries) {
         entry.restatement = true;
     }
-    commitBatch(entries, QStringLiteral("restate"));
+    restateBatch(entries, QStringLiteral("restate"));
 }
 
 QSet<QString> SnapService::layOutAfterTiling(const QSet<QString>& screens, const QHash<QString, int>& zonePositions,
@@ -328,7 +337,7 @@ QSet<QString> SnapService::layOutAfterTiling(const QSet<QString>& screens, const
             }
         }
     }
-    commitBatch(entries, changesView ? QStringLiteral("resnap") : QStringLiteral("restate"));
+    restateBatch(entries, changesView ? QStringLiteral("resnap") : QStringLiteral("restate"));
     return laidOut;
 }
 
@@ -390,7 +399,7 @@ void SnapService::resnapForVirtualScreenReconfigure(const QString& physicalScree
     // Sequenced like the zone restores the same reconfigure flushes first
     // (EngineRuntime::flushPendingSnapZoneRestores), so this newer batch lands after
     // them and not ahead.
-    commitBatch(entries, QStringLiteral("vs_reconfigure"));
+    restateBatch(entries, QStringLiteral("vs_reconfigure"));
 }
 
 PhosphorProtocol::SnapAllResultList SnapService::calculateSnapAllWindows(const QStringList& busIds,
@@ -538,9 +547,11 @@ void SnapService::applyEngineResnap(const QString& resnapData)
     // The engine's batches come out of passes that can also change the
     // managed screen set (a desktop switch off a scrolling desktop), so the
     // emission waits for that pass's announce (commitBatch).
-    m_adaptor->placeWithoutUser([&] {
-        commitResnapBatch(entries);
-    });
+    if (m_adaptor) {
+        m_adaptor->placeWithoutUser([&] {
+            commitResnapBatch(entries);
+        });
+    }
 }
 
 void SnapService::handleBatchedResnap(const QString& resnapData, bool restoresAdmitted)

@@ -3499,7 +3499,8 @@ private Q_SLOTS:
         QCOMPARE(session.settle(window, false, true, 1, 1), static_cast<quint32>(Verdict::EvacueeFloat));
         QCOMPARE(session.waiting(window).size(), 1);
         session.returnScreenA();
-        const quint32 verdict = session.settle(window, true, true, isMovedWhileAway ? 2 : 1, 1);
+        // The state of the departure in the report of a return does not count.
+        const quint32 verdict = session.settle(window, true, true, isMovedWhileAway ? 2 : 1, 7);
         if (isMovedWhileAway) {
             QVERIFY(verdict != static_cast<quint32>(Verdict::Readopt));
             return;
@@ -3617,6 +3618,92 @@ private Q_SLOTS:
             const auto left = session.waiting(window);
             QCOMPARE(left.size(), 1);
             QCOMPARE(left.constFirst().physicalId, returnsToFirst ? kScreenB : kScreenA);
+        }
+    }
+
+    // The first monitor comes back before the second one, and the user resizes the tile there. When the first one goes
+    // away again, the newer place waits and the older one on the second monitor ends.
+    void aTouchEndsOnlyTheOlderPlace()
+    {
+        const QString third = QStringLiteral("Acme:DisplayC:3003");
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        const auto move = [&](const QString& from, const QString& to, bool isFromThere, int count) {
+            PhosphorProtocol::OutputSettleRow row;
+            row.windowId = window;
+            row.screenId = to;
+            row.outputUuid = to;
+            row.sourceScreenId = from;
+            row.sourceConnected = isFromThere;
+            row.placeableNow = true;
+            row.moveResizeCount = count;
+            row.hasS0 = !isFromThere;
+            row.s0ScreenId = from;
+            row.s0Uuid = from;
+            row.s0MoveResizeCount = count;
+            const auto verdicts = session.tracker()->reportOutputSettle({row});
+            QCoreApplication::processEvents();
+            return verdicts.isEmpty() ? 0 : static_cast<quint32>(verdicts.constFirst().verdict);
+        };
+        const auto remove = [&](const QString& screenId) {
+            session.world->screenSource->removeScreen(screenId);
+            QCoreApplication::processEvents();
+        };
+        remove(kScreenA);
+        move(kScreenA, kScreenB, false, 0);
+        session.world->screenSource->addScreen(PhysicalScreen{.name = QStringLiteral("DP-3"),
+                                                              .identifier = third,
+                                                              .geometry = QRect(4480, 0, 1920, 1080),
+                                                              .qscreen = nullptr});
+        QCoreApplication::processEvents();
+        remove(kScreenB);
+        move(kScreenB, third, false, 0);
+        QCOMPARE(session.waiting(window).size(), 2);
+        session.returnScreenA();
+        QCOMPARE(move(third, kScreenA, true, 0), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.waiting(window).size(), 1);
+
+        remove(kScreenA);
+        QCOMPARE(move(kScreenA, third, false, 1),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::EvacueeFloat));
+        const auto left = session.waiting(window);
+        QCOMPARE(left.size(), 1);
+        QCOMPARE(left.constFirst().physicalId, kScreenA);
+        session.returnScreenA();
+        QCOMPARE(move(third, kScreenA, true, 1), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QVERIFY(isIn(session.tilingEngine(), kScreenA, window, /*isFloating=*/false));
+    }
+
+    // The window is on both desktops and floats on the monitor that is left. A switch of the desktop there and back is
+    // no touch.
+    void placeWaitsOverADesktopSwitch()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        session.removeScreenA({window});
+        session.describe(QStringLiteral("one"), kScreenB, {1, 2});
+        const auto choose = [&](PhosphorZones::AssignmentEntry::Mode mode, const QString& id) {
+            const auto chosen =
+                session.world->runtime->layoutService()->chooseMode(kScreenB, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        session.tracker()->service()->recordFreeGeometry(window, kScreenB, QRect(2800, 200, 700, 500), true);
+        QVERIFY(choose(PhosphorZones::AssignmentEntry::Scrolling, QString()));
+        session.world->openAutotileWindow(window, kScreenB);
+        QVERIFY(choose(PhosphorZones::AssignmentEntry::Snapping, session.layouts.at(1)));
+        QCOMPARE(session.waiting(window).size(), 1);
+        for (const int desktop : {2, 1}) {
+            session.tracker()->screenDesktopChanged(kScreenB, desktop);
+            QCoreApplication::processEvents();
+            session.world->runtime->tilingService()->reconcileDesktopMemberships(kScreenB);
+            QCoreApplication::processEvents();
+            QCOMPARE(session.waiting(window).size(), 1);
         }
     }
 
