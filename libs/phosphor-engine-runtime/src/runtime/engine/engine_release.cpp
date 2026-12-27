@@ -165,7 +165,9 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             const PhosphorEngine::PlacementStateKey restoredKey{releasedOn, restored.desktop, restored.activity};
             const bool isHeldBeside = snap && snap->holdsOnlyBeside(windowId, restoredKey);
             const int restoreOn = isHeldBeside ? restored.desktop : releasedDesktop;
-            if (snap && known && !m_releasedContext && known->slotFor(snap->engineId()).placeIn(restored)) {
+            // Without a membership here, a question for the zone gets that of the other context.
+            if (snap && known && !m_releasedContext
+                && (isHeldBeside || known->slotFor(snap->engineId()).placeIn(restored))) {
                 const auto* const here = static_cast<const PhosphorSnapEngine::SnapState*>(
                     std::as_const(*snap).stateForContext(releasedOn, restored.desktop, restored.activity));
                 if (!here || !snap->holdsWindowInState(windowId, here)) {
