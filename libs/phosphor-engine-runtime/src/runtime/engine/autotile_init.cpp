@@ -32,6 +32,7 @@
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -395,6 +396,8 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     const bool wasAutotile = (currentMode == Mode::Autotile);
     const bool wasScrolling = (currentMode == Mode::Scrolling);
     const bool toSnapping = (target == Mode::Snapping);
+    const QScopedValueRollback<std::optional<QStringList>> zonesBeforeTileOrder(
+        m_zonesBeforeTileOrder, wasAutotile && toSnapping ? std::optional(QStringList()) : std::nullopt);
     qCInfo(lcDaemon) << "Mode toggle: currentAssignment=" << currentAssignment
                      << "currentMode=" << static_cast<int>(currentMode) << "target=" << static_cast<int>(target);
 
@@ -806,7 +809,9 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
         // collision. Also mark those windows as resnapped so
         // buildAutotileRestoreEntries doesn't additionally emit a pre-tile
         // geometry restore for them.
-        QStringList preClaimedZoneIds;
+        // The zones of the windows new to snapping are already sent, and one
+        // that floated past the tile limit is absent from the order too.
+        QStringList preClaimedZoneIds = m_zonesBeforeTileOrder.value_or(QStringList());
         for (const ZoneAssignmentEntry& e : m_pendingSnapFloatRestores) {
             // The RestoreSentinel arm is unreachable today — the
             // updateEngineScreens tail drain emitted every float
@@ -848,8 +853,8 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             // Filter out floating windows — windowsReleased already
             // restored their snap-float state. Resnapping them would override
             // the restored float with a zone snap.
-            // Also skip windows that were never snapped — they get pre-autotile
-            // geometry via buildAutotileRestoreEntries + emitBatchedResnap.
+            // Also skip windows that have no zone, also not one from the release
+            // above — they get pre-autotile geometry via buildAutotileRestoreEntries + emitBatchedResnap.
             // "Never snapped" is judged by recordedSnapZones (live assignment
             // OR the durable record snap slot), NOT the live cache alone: after
             // a daemon restart the live cache is cold, so a live-only check

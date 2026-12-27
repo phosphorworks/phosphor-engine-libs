@@ -5,6 +5,9 @@
 // Part of SnapEngine — split into its own translation unit for SRP.
 
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorIdentity/WindowId.h>
+#include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorEngine/WindowPlacementStore.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorZones/Layout.h>
@@ -16,6 +19,8 @@
 #include <PhosphorSnapEngine/ISnapSettings.h>
 #include "snapenginelogging.h"
 #include <QUuid>
+
+#include <algorithm>
 
 namespace PhosphorSnapEngine {
 
@@ -279,50 +284,166 @@ SnapResult SnapEngine::calculateSnapToLastZone(const QString& windowId, const QS
     return result;
 }
 
-SnapResult SnapEngine::calculateSnapToEmptyZone(const QString& windowId, const QString& windowScreenId,
-                                                bool isSticky) const
+bool SnapEngine::fillsFreeZones(const PhosphorZones::Layout* layout, bool isSticky) const
+{
+    const auto* const settings = snapSettings();
+    if (isSticky && settings) {
+        // It is an automatic snap, and not a restore.
+        const StickyWindowHandling handling = settings->snappingStickyWindowHandling();
+        if (handling == StickyWindowHandling::IgnoreAll || handling == StickyWindowHandling::RestoreOnly) {
+            return false;
+        }
+    }
+    // The setting for all layouts (#370) counts also for a layout that has its own option off.
+    return layout && (layout->autoAssign() || (settings && settings->autoAssignAllLayouts()));
+}
+
+QString SnapEngine::firstFreeZone(PhosphorZones::Layout* layout, const QString& screenId, int desktop,
+                                  const QSet<QUuid>& reserved) const
+{
+    const QString first = m_windowTracker->findEmptyZoneInLayout(layout, screenId, desktop);
+    if (first.isEmpty() || !reserved.contains(QUuid::fromString(first))) {
+        return first;
+    }
+    const QSet<QUuid> occupied = m_windowTracker->buildOccupiedZoneSet(screenId, desktop);
+    QVector<PhosphorZones::Zone*> zones = layout->zones();
+    PhosphorZones::LayoutUtils::sortZonesByNumber(zones);
+    const auto free = std::ranges::find_if(zones, [&](const PhosphorZones::Zone* zone) {
+        return !occupied.contains(zone->id()) && !reserved.contains(zone->id());
+    });
+    return free == zones.end() ? QString() : (*free)->id().toString();
+}
+
+QSet<QUuid> SnapEngine::zonesOfOtherRecords(const QString& windowId, const PhosphorEngine::PlacementStateKey& context,
+                                            bool keepsZonesForLost) const
+{
+    using PhosphorEngine::WindowPlacement;
+    QSet<QUuid> zones;
+    QList<QStringList> ofOldLayout;
+    const PhosphorZones::Layout* const layout = m_layoutManager
+        ? m_layoutManager->layoutForScreen(context.screenId, context.desktop, context.activity)
+        : nullptr;
+    if (!layout) {
+        return zones;
+    }
+    const auto& store = m_windowTracker->placementStore();
+    const QHash<QString, int> positions =
+        PhosphorZones::LayoutUtils::buildGlobalZonePositionMap(m_layoutManager->layouts());
+    for (const WindowPlacement& record : store.records()) {
+        if (record.screenId != context.screenId || !store.isLiveInstance(record.windowId)
+            || PhosphorIdentity::WindowId::sameWindowInstance(record.windowId, windowId)) {
+            continue;
+        }
+        const PhosphorEngine::EngineSlot slot = record.slotFor(WindowPlacement::snapEngineId());
+        QStringList held = slot.zonesIn({context.desktop, context.activity});
+        const bool tellsOfDesktop = record.virtualDesktop == 0 || record.virtualDesktop == context.desktop;
+        if (slot.placeByContext.isEmpty() && slot.zonesByDesktop.isEmpty() && tellsOfDesktop
+            && slot.state == WindowPlacement::stateSnapped()) {
+            held = slot.zoneIds;
+        }
+        if (held.isEmpty()) {
+            continue;
+        }
+        if (!PhosphorZones::LayoutUtils::layoutHoldsZones(layout, held)) {
+            ofOldLayout.append(held);
+            continue;
+        }
+        for (const QString& zone : PhosphorZones::LayoutUtils::sameNumberedZones(held, layout, positions)) {
+            zones.insert(QUuid::fromString(zone));
+        }
+    }
+    int withoutOwn = 0;
+    for (const QStringList& held : std::as_const(ofOldLayout)) {
+        const qsizetype before = zones.size();
+        // The window goes to the zone with the same number when the layout changed.
+        for (const QString& zone : PhosphorZones::LayoutUtils::sameNumberedZones(held, layout, positions)) {
+            zones.insert(QUuid::fromString(zone));
+        }
+        withoutOwn += keepsZonesForLost && zones.size() == before ? 1 : 0;
+    }
+    // The last free zones wait for these windows.
+    QVector<PhosphorZones::Zone*> all = layout->zones();
+    PhosphorZones::LayoutUtils::sortZonesByNumber(all);
+    for (auto it = all.crbegin(); it != all.crend() && withoutOwn > 0; ++it) {
+        if (!zones.contains((*it)->id())) {
+            zones.insert((*it)->id());
+            --withoutOwn;
+        }
+    }
+    return zones;
+}
+
+std::optional<SnapResult> SnapEngine::calculateSnapForNewcomer(const QString& windowId,
+                                                               const PhosphorEngine::PlacementStateKey& context,
+                                                               const QSet<QUuid>& taken, bool keepsZonesForLost) const
+{
+    if (!isEnabled() || !m_layoutManager || !m_windowTracker) {
+        return std::nullopt;
+    }
+    const auto& [screenId, desktop, activity] = context;
+    PhosphorZones::Layout* const layout = m_layoutManager->layoutForScreen(screenId, desktop, activity);
+    const bool isSticky = m_windowTracker->isWindowSticky(windowId);
+    if (!fillsFreeZones(layout, isSticky)
+        || (m_shouldRestorePredicate && !m_shouldRestorePredicate(screenId, desktop, activity))
+        || isWindowExcludedAt(windowId, screenId, desktop)) {
+        return std::nullopt;
+    }
+    if (m_placementZonesResolver) {
+        PlacementDirective directive = m_placementZonesResolver(windowId, screenId);
+        if (directive.targetDesktop < 1) {
+            directive.targetDesktop = desktop;
+        }
+        const SnapResult ruled = calculateSnapToPlacementRule(windowId, screenId, isSticky, directive);
+        if (ruled.shouldSnap) {
+            // A rule for another place does not move a window that is open.
+            return ruled.screenId == screenId && ruled.virtualDesktop == desktop ? std::optional(ruled) : std::nullopt;
+        }
+    }
+    if (m_floatPredicate && m_floatPredicate(windowId, screenId)) {
+        return SnapResult::noSnap();
+    }
+    const QString zone =
+        firstFreeZone(layout, screenId, desktop, zonesOfOtherRecords(windowId, context, keepsZonesForLost) + taken);
+    const QRect geometry = zone.isEmpty() ? QRect() : m_windowTracker->zoneGeometry(zone, screenId);
+    if (geometry.isValid()) {
+        return SnapResult{true, geometry, zone, {zone}, screenId};
+    }
+    if (desktop != currentVirtualDesktopForScreen(screenId)) {
+        return SnapResult::noSnap();
+    }
+    const SnapResult last = calculateSnapToLastZone(windowId, screenId, isSticky);
+    return last.shouldSnap && last.screenId == screenId ? last : SnapResult::noSnap();
+}
+
+SnapResult SnapEngine::calculateSnapToEmptyZone(const QString& windowId, const QString& windowScreenId, bool isSticky,
+                                                const QSet<QUuid>& reserved) const
 {
     // Do NOT skip floating windows here: this is called when the user explicitly dropped
     // a window on a monitor (dragStopped, no zone snap). If that monitor has auto-assign,
     // filling the first empty zone is intended. Floating list is for restore/last-zone
     // auto-snap; we clear floating state when we assign in snapToEmptyZone.
 
-    // Check sticky window handling (auto-assign is an auto-snap, not a restore)
-    if (auto* s = snapSettings(); isSticky && s) {
-        auto handling = s->snappingStickyWindowHandling();
-        if (handling == PhosphorEngine::StickyWindowHandling::IgnoreAll
-            || handling == PhosphorEngine::StickyWindowHandling::RestoreOnly) {
-            qCDebug(PhosphorSnapEngine::lcSnapEngine)
-                << "snapToEmptyZone: window" << m_windowTracker->currentAppIdFor(windowId) << "sticky handling"
-                << static_cast<int>(handling);
-            return SnapResult::noSnap();
-        }
-    }
-
     // Check the effective auto-assign gate. Autotile screens are filtered out
     // upstream (lifecycle.cpp short-circuits before reaching here), so by the
     // time we evaluate this gate we're always operating on a manual layout.
-    // The global "all layouts" master toggle (#370) is a force-on override
-    // that lights up auto-assign for any such layout regardless of its
-    // per-layout flag; when the global toggle is off, the per-layout flag
-    // remains the sole gate.
     PhosphorZones::Layout* layout = m_layoutManager->resolveLayoutForScreen(windowScreenId);
     if (!layout) {
         qCDebug(PhosphorSnapEngine::lcSnapEngine) << "snapToEmptyZone: no layout for screen" << windowScreenId;
         return SnapResult::noSnap();
     }
-    auto* settings = snapSettings();
-    const bool effectiveAuto = layout->autoAssign() || (settings && settings->autoAssignAllLayouts());
-    if (!effectiveAuto) {
-        qCDebug(PhosphorSnapEngine::lcSnapEngine) << "snapToEmptyZone: layout" << layout->name() << "autoAssign=false";
+    if (!fillsFreeZones(layout, isSticky)) {
+        qCDebug(PhosphorSnapEngine::lcSnapEngine)
+            << "snapToEmptyZone:" << m_windowTracker->currentAppIdFor(windowId) << "gets no automatic zone of layout"
+            << layout->name() << (layout->autoAssign() ? "autoAssign=true" : "autoAssign=false")
+            << "sticky=" << isSticky;
         return SnapResult::noSnap();
     }
 
-    // Reuse findEmptyZoneInLayout() with already-resolved layout to avoid double resolution.
+    // Reuse firstFreeZone() with already-resolved layout to avoid double resolution.
     // Filter occupancy by the current virtual desktop so windows parked on other desktops
     // don't prevent auto-snap placement on the current desktop.
     const int desktopFilter = currentVirtualDesktopForScreen(windowScreenId);
-    QString emptyZoneId = m_windowTracker->findEmptyZoneInLayout(layout, windowScreenId, desktopFilter);
+    QString emptyZoneId = firstFreeZone(layout, windowScreenId, desktopFilter, reserved);
     if (emptyZoneId.isEmpty()) {
         qCDebug(PhosphorSnapEngine::lcSnapEngine) << "snapToEmptyZone: no empty zone on" << windowScreenId;
         return SnapResult::noSnap();

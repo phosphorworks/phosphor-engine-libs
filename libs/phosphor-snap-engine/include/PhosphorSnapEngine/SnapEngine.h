@@ -978,8 +978,21 @@ public:
                                                             bool isSticky, const PlacementDirective& directive) const;
     PhosphorEngine::SnapResult calculateSnapToLastZone(const QString& windowId, const QString& windowScreenId,
                                                        bool isSticky) const;
+    /// The first free zone. A zone in @p reserved does not count as free.
     PhosphorEngine::SnapResult calculateSnapToEmptyZone(const QString& windowId, const QString& windowScreenId,
-                                                        bool isSticky) const;
+                                                        bool isSticky, const QSet<QUuid>& reserved = {}) const;
+    /// The place of a window that comes from a tiling engine and is new to
+    /// snapping in @p context (WindowPlacement::isNewToSnapping). A zone rule
+    /// comes first, then the first free zone, then the last used zone. The
+    /// zones that the records give to other windows, and those of @p taken, are
+    /// not free. No snap means that the window floats, by a rule or because no
+    /// zone is left. There is no value where the window is not placed as a new
+    /// one: automatic zones are off, or a rule excludes it or names another place.
+    /// @p keepsZonesForLost is that of zonesOfOtherRecords().
+    std::optional<PhosphorEngine::SnapResult> calculateSnapForNewcomer(const QString& windowId,
+                                                                       const PhosphorEngine::PlacementStateKey& context,
+                                                                       const QSet<QUuid>& taken = {},
+                                                                       bool keepsZonesForLost = false) const;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Resnap / rotation calculations (moved from WTS)
@@ -1370,6 +1383,16 @@ private:
     /// ExcludePlacement rule or the minimum-size thresholds exclude the window on @p screenId, the
     /// screen the verb acts on (passed as the query's hint).
     bool isWindowExcludedForAction(const QString& windowId, const QString& action, const QString& screenId);
+    /// Whether a new window gets a free zone of @p layout by itself.
+    bool fillsFreeZones(const PhosphorZones::Layout* layout, bool isSticky) const;
+    /// The free zone of @p layout with the lowest number, or an empty id.
+    QString firstFreeZone(PhosphorZones::Layout* layout, const QString& screenId, int desktop,
+                          const QSet<QUuid>& reserved) const;
+    /// The zones of the layout of @p context that the records give there to open windows other than @p windowId. With
+    /// @p keepsZonesForLost, a window whose zone the layout does not have keeps one zone too, because the caller gives
+    /// it any zone that is left.
+    QSet<QUuid> zonesOfOtherRecords(const QString& windowId, const PhosphorEngine::PlacementStateKey& context,
+                                    bool keepsZonesForLost) const;
     /// isWindowExcluded with the query's desktop set to @p desktop (>= 1), for a move not landed yet.
     bool isWindowExcludedAt(const QString& windowId, const QString& screenHint, int desktop) const;
     /// The query both exclusion paths judge: the provider's full attributes

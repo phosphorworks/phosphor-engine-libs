@@ -1429,7 +1429,9 @@ private:
      * updateEngineScreens tail drain) only the float half is consumed and
      * the snap-ZONE entries stay in m_pendingSnapFloatRestores for the
      * mode-toggle / autotile-disable consumers that run after the
-     * recompute. Without it (resnap-buffer consumers, prune-origin drains)
+     * recompute. The zone of a window that is new to snapping goes out with
+     * the floats, because no consumer knows it and a second recompute would
+     * drop it. Without it (resnap-buffer consumers, prune-origin drains)
      * the whole buffer is consumed — remaining zone entries are handed to
      * an in-flight resnapToNewLayout when one exists, else dropped.
      */
@@ -2258,6 +2260,9 @@ private:
     QVector<ZoneAssignmentEntry> m_pendingSnapFloatRestores;
     /// The context that each scrolling screen showed at the last updateScrollingScreens.
     QHash<QString, PhosphorEngine::PlacementStateKey> m_scrolledContexts;
+    /// Has a value while the mode key takes autotile to snapping: the zones that the windows new to snapping got. A
+    /// tile whose zone the layout does not have then gets any other zone that is left, in the order of the tiles.
+    std::optional<QStringList> m_zonesBeforeTileOrder;
     /// EnteredTiles::floats, while releaseTilesOfEnteredActivity runs.
     QStringList m_enteredFloats;
     /// The screens where a tiling engine released a window whose place there only the record names.

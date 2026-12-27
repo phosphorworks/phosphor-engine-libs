@@ -425,6 +425,29 @@ struct WindowPlacement
         return slot;
     }
 
+    /// Whether the window floats in a tiling engine, and not by the verdict of that engine. A record of an older
+    /// program has no mark for a float of the user.
+    bool isUserFloatInTiling() const
+    {
+        return std::ranges::any_of(engines.asKeyValueRange(), [](const auto& entry) {
+            return entry.first != snapEngineId() && entry.second.state == stateFloating()
+                && !entry.second.engineDecided;
+        });
+    }
+
+    /// Whether the window never had a zone in @p context of snapping, and the user did not float it there or in a
+    /// tiling engine. A float that snapping made by itself does not count as a place. A window with a place on
+    /// a monitor that is away waits for that monitor, so it is not new.
+    bool isNewToSnapping(const DesktopContext& context) const
+    {
+        const EngineSlot slot = slotFor(snapEngineId());
+        const EngineSlot here = snapSlotIn(context);
+        const bool keepsUserFloat =
+            slot.placeByContext.isEmpty() && slot.state == stateFloating() && slot.isUnchosen == false;
+        return waiting.isEmpty() && here.state != stateSnapped() && here.zoneIds.isEmpty() && !keepsUserFloat
+            && !slot.isSnapFloatOfUser(context) && !isUserFloatInTiling();
+    }
+
     /// Whether the close of the window on @p closeScreen tells @p tilingEngine
     /// nothing. The engine never had the window, for example because the desktop
     /// did not show since the start, and the user did not float it in snapping.
