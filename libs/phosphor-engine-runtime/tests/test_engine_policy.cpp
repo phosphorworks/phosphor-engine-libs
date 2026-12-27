@@ -57,9 +57,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRect>
+#include <QSaveFile>
 #include <QScopeGuard>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUuid>
 #include <QtTest/QtTest>
 
@@ -393,6 +396,22 @@ PhosphorRules::Rule makeExcludeRule(const QString& appId, QLatin1StringView acti
     action.type = QString(actionType);
     rule.actions.append(action);
     return rule;
+}
+
+PhosphorScreens::VirtualScreenConfig twoPartsOfScreenA()
+{
+    PhosphorScreens::VirtualScreenConfig split;
+    split.physicalScreenId = kScreenA;
+    for (int i = 0; i < 2; ++i) {
+        split.screens.append(PhosphorScreens::VirtualScreenDef{
+            .id = QStringLiteral("%1/vs:%2").arg(kScreenA).arg(i),
+            .physicalScreenId = kScreenA,
+            .displayName = QString::number(i),
+            .region = QRectF(0.5 * i, 0.0, 0.5, 1.0),
+            .index = i,
+        });
+    }
+    return split;
 }
 
 bool resetRules(EngineRuntime& runtime)
@@ -1301,6 +1320,9 @@ private Q_SLOTS:
         if (isOtherOn) {
             installTwoZoneLayout(*runtime, kScreenB);
             QCOMPARE(tracker->getZoneForWindow(other), zoneOfOther);
+            // The files of the layouts are read again some time after a write. This ends no zone.
+            runtime->layoutManager()->loadLayouts();
+            QCOMPARE(tracker->getZoneForWindow(other), zoneOfOther);
         }
         if (away == QLatin1String("removed")) {
             const QSignalSpy renumbered(runtime->virtualDesktopManager(),
@@ -1327,6 +1349,191 @@ private Q_SLOTS:
         QCOMPARE(moves.at(0).at(1).toString(), QStringLiteral("restate"));
         QVERIFY(changeTheLayouts());
         QCOMPARE(tracker->getZoneForWindow(window), newZone);
+    }
+
+    /// A desktop gets another layout, and the windows move a moment later. A change of any layout in between keeps the
+    /// zone, so the window goes to the zone with the same number.
+    void zoneWaitsForTheMoveToAnotherLayout_data()
+    {
+        QTest::addColumn<bool>("isRuleEdit"); ///< In rules.json, or in a batch of a client
+        QTest::addColumn<QString>("change");
+        for (const bool isRuleEdit : {false, true}) {
+            for (const char* const change :
+                 {"new layout", "edited layout", "files read again", "files read again after a silent switch"}) {
+                QTest::addRow("%s, %s", isRuleEdit ? "rules.json" : "batch", change)
+                    << isRuleEdit << QString::fromLatin1(change);
+            }
+        }
+    }
+    void zoneWaitsForTheMoveToAnotherLayout()
+    {
+        QFETCH(const bool, isRuleEdit);
+        QFETCH(const QString, change);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->settings()->setSnappingEnabled(true);
+        auto* const tracker = runtime->windowTracker();
+        auto* const layouts = runtime->layoutService();
+        auto* const registry = runtime->layoutManager();
+        auto* const unrelated = installTwoZoneLayout(*runtime, kScreenA);
+        const QString oldZone = installTwoZoneLayout(*runtime, kScreenB)->zones().at(1)->id().toString();
+        auto* const next = installTwoZoneLayout(*runtime, kScreenA);
+        const QString nextLayout = next->id().toString();
+        const QString newZone = next->zones().at(1)->id().toString();
+        const QString window = QStringLiteral("org.example.app|next1");
+        pushWindow(*runtime, QStringLiteral("next1"), QStringLiteral("org.example.app"), QStringLiteral("Next 1"),
+                   QRect(2700, 100, 800, 600), 1, WindowType::Normal, {{QString(MetaKey::IsMinimized), false}});
+        runtime->snapService()->windowSnapped(window, oldZone, kScreenB);
+        QCOMPARE(tracker->getZoneForWindow(window), oldZone);
+
+        const auto changeTheLayouts = [&] {
+            if (change == QLatin1String("edited layout")) {
+                auto* const zone = new PhosphorZones::Zone(unrelated);
+                zone->setZoneNumber(3);
+                zone->setRelativeGeometry(QRectF(0.25, 0.25, 0.5, 0.5));
+                unrelated->addZone(zone);
+                return true;
+            }
+            if (change.startsWith(QLatin1String("files"))) {
+                if (change.endsWith(QLatin1String("switch"))) {
+                    // The runtime does this when it follows the assignment of a context.
+                    const QSignalBlocker blocker(registry);
+                    registry->setActiveLayout(registry->activeLayout() == unrelated ? next : unrelated);
+                }
+                registry->loadLayouts();
+                return true;
+            }
+            return !layouts->createLayout(QStringLiteral("Unrelated"), QStringLiteral("columns")).isEmpty();
+        };
+        bool isChanged = false;
+        QString zoneBetween;
+        const auto changeInBetween = [&] {
+            isChanged = changeTheLayouts();
+            zoneBetween = tracker->getZoneForWindow(window);
+        };
+        if (isRuleEdit) {
+            // The runtime learns of the edit first, and it moves the windows in the next turn of the event loop.
+            const auto edited = connect(
+                registry, &PhosphorZones::LayoutRegistry::outsideRuleEdit, this,
+                [&] {
+                    QTimer::singleShot(0, this, changeInBetween);
+                },
+                Qt::SingleShotConnection);
+            const auto editGuard = qScopeGuard([&edited] {
+                disconnect(edited);
+            });
+            QFile file(PhosphorEngineRuntime::ConfigDefaults::rulesFilePath());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QByteArray rules = file.readAll();
+            file.close();
+            const QByteArray oldLayout = registry->layoutForScreen(kScreenB, 1, QString())->id().toString().toUtf8();
+            QVERIFY(rules.contains(oldLayout));
+            rules.replace(oldLayout, nextLayout.toUtf8());
+            QSaveFile edit(file.fileName());
+            QVERIFY(edit.open(QIODevice::WriteOnly));
+            QCOMPARE(edit.write(rules), rules.size());
+            QVERIFY(edit.commit());
+            QTRY_VERIFY(isChanged);
+        } else {
+            layouts->setSaveBatchMode(true);
+            layouts->setAssignmentEntry(kScreenB, 0, QString(), 0, nextLayout, QString());
+            changeInBetween();
+            QVERIFY(isChanged);
+            layouts->applyAssignmentChanges();
+        }
+        QCOMPARE(zoneBetween, oldZone);
+        QTRY_COMPARE(tracker->getZoneForWindow(window), newZone);
+    }
+
+    /// The file of the layout of a desktop is away for a time, so the desktop runs the default layout. When the file is
+    /// back, the windows go to the zones of the layout that the desktop shows then.
+    void windowsFollowALayoutWhoseFileComesBack_data()
+    {
+        QTest::addColumn<bool>("hasFewerZones"); ///< No zone for the window, and it has no free position
+        QTest::newRow("as many zones") << false;
+        QTest::newRow("fewer zones") << true;
+    }
+    void windowsFollowALayoutWhoseFileComesBack()
+    {
+        QFETCH(const bool, hasFewerZones);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->settings()->setSnappingEnabled(true);
+        auto* const tracker = runtime->windowTracker();
+        auto* const registry = runtime->layoutManager();
+        const PhosphorZones::Layout* const fallback = installTwoZoneLayout(*runtime, kScreenA);
+        const QString fallbackId = fallback->id().toString();
+        const QString fallbackZone = fallback->zones().at(1)->id().toString();
+        runtime->settings()->setDefaultLayoutId(fallbackId);
+        PhosphorZones::Layout* const own = installTwoZoneLayout(*runtime, kScreenB);
+        const QString ownId = own->id().toString();
+        const QString ownZone = hasFewerZones ? QString() : own->zones().at(1)->id().toString();
+        if (hasFewerZones) {
+            own->removeZone(own->zones().at(1));
+        }
+        const QString path = own->sourcePath();
+        const auto shownLayout = [registry] {
+            const PhosphorZones::Layout* const layout = registry->resolveLayoutForScreen(kScreenB);
+            return layout ? layout->id().toString() : QString();
+        };
+        QCOMPARE(shownLayout(), ownId);
+
+        QVERIFY(QFile::rename(path, path + QStringLiteral(".away")));
+        registry->loadLayouts();
+        QCOMPARE(shownLayout(), fallbackId);
+        const QString window = QStringLiteral("org.example.app|file1");
+        pushWindow(*runtime, QStringLiteral("file1"), QStringLiteral("org.example.app"), QStringLiteral("File 1"),
+                   QRect(2700, 100, 800, 600), 1, WindowType::Normal, {{QString(MetaKey::IsMinimized), false}});
+        runtime->snapService()->windowSnapped(window, fallbackZone, kScreenB);
+        QCOMPARE(tracker->getZoneForWindow(window), fallbackZone);
+
+        QVERIFY(QFile::rename(path + QStringLiteral(".away"), path));
+        registry->loadLayouts();
+        QCOMPARE(shownLayout(), ownId);
+        QTRY_COMPARE(tracker->getZoneForWindow(window), ownZone);
+    }
+
+    /// A client gives a split monitor another layout. The windows are on its parts, and they go to the new zones.
+    void windowsOfASplitMonitorFollowItsLayout()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        auto* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        const PhosphorScreens::VirtualScreenConfig split = twoPartsOfScreenA();
+        settings->setVirtualScreenConfig(kScreenA, split);
+        const auto clearSplit = qScopeGuard([settings] {
+            settings->setVirtualScreenConfigs({});
+            settings->save();
+        });
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->screenManager()->hasVirtualScreens(kScreenA));
+        const PhosphorZones::Layout* const next = installTwoZoneLayout(*runtime, kScreenA);
+        const QString nextLayout = next->id().toString();
+        const QString newZone = next->zones().at(1)->id().toString();
+        const QString oldZone = installTwoZoneLayout(*runtime, kScreenA)->zones().at(1)->id().toString();
+        const QString window = QStringLiteral("org.example.app|part1");
+        pushWindow(*runtime, QStringLiteral("part1"), QStringLiteral("org.example.app"), QStringLiteral("Part 1"),
+                   QRect(100, 100, 400, 300), 1, WindowType::Normal, {{QString(MetaKey::IsMinimized), false}});
+        runtime->snapService()->windowSnapped(window, oldZone, split.screens.at(0).id);
+        QCOMPARE(runtime->windowTracker()->getZoneForWindow(window), oldZone);
+        runtime->layoutService()->setAssignmentEntry(kScreenA, 0, QString(), 0, nextLayout, QString());
+        QTRY_COMPARE(runtime->windowTracker()->getZoneForWindow(window), newZone);
     }
 
     void snapAssistCandidatesFromEngine()

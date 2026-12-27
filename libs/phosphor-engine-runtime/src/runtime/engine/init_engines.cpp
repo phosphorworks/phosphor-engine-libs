@@ -555,9 +555,13 @@ void EngineRuntime::initEnginesAndWiring()
     // dead-id guard in initLayoutAndSettingsWiring). Nothing on the rulesChanged
     // path fires for that, so the published active-layout map kept naming a
     // layout the user removed and the effect's ActiveLayout matcher with it.
-    // Republish only — no reconcile: the resnap/OSD apply belongs to assignment
-    // edits, and diffActiveAssignments reads layouts without mutating them, so
-    // this cannot re-enter layoutsChanged.
+    // No reconcile: the OSD apply belongs to assignment edits, and
+    // diffActiveAssignments reads layouts without mutating them, so this
+    // cannot re-enter layoutsChanged. The windows of a screen that runs another
+    // layout now go to its zones, for example when the file of its layout is
+    // back. A changed assignment is in the snapshot already, and its own apply
+    // moves the windows. A reconcile that waits goes first, and this takes
+    // only what it left.
     //
     // Disconnect-first for the same reason as the rulesChanged sweep above:
     // m_layoutManager survives a stop() → init() cycle, and it is a mixed sender
@@ -565,7 +569,26 @@ void EngineRuntime::initEnginesAndWiring()
     // handler sits on this signal, so the targeted sweep only drops our own.
     disconnect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::layoutsChanged, this, nullptr);
     connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::layoutsChanged, this, [this]() {
+        const QHash<QString, ActiveAssignmentSnapshot> before = m_activeAssignmentByScreen;
         diffActiveAssignments();
+        if (m_shuttingDown) {
+            return;
+        }
+        QSet<QString> screens;
+        for (const auto& [screenId, now] : m_activeAssignmentByScreen.asKeyValueRange()) {
+            if (const auto old = before.constFind(screenId); old != before.cend() && old->layoutId != now.layoutId) {
+                screens.insert(screenId);
+            }
+        }
+        if (!m_reconcileAssignmentsPending) {
+            layOutZonesOfAnotherLayout(screens);
+            return;
+        }
+        QTimer::singleShot(0, this, [this, screens] {
+            if (!m_shuttingDown) {
+                layOutZonesOfAnotherLayout(screens);
+            }
+        });
     });
 
     // Prime the snapshot from the initial rule set so the first real rule edit
