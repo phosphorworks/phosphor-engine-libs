@@ -138,6 +138,9 @@ public:
     /// override SnapEngine inherits IPlacementEngine's `return false` default,
     /// which made every snap engine a no-op to any isEnabled() caller.
     bool isEnabled() const noexcept override;
+    /// Snapping is on and not disabled in @p key's (screen, desktop, activity) context. Where it is off, a layout
+    /// switch moves no window, so the stale-zone prune keeps the zones there.
+    bool snapsInContext(const PhosphorEngine::PlacementStateKey& key) const;
     using IPlacementEngine::windowOpened;
     void windowOpened(const QString& windowId, const QString& screenId, int minWidth, int minHeight) override;
 
@@ -1120,8 +1123,6 @@ private:
 
     /// Snapping's master switch is off (settings wired and saying so).
     bool snappingSwitchedOff() const;
-    /// Snapping is on and not disabled in @p key's (screen, desktop) context.
-    bool snapsInContext(const PhosphorEngine::PlacementStateKey& key) const;
     /// The desktop a restored window lands on: the registry's answer, else the
     /// record's when it still names a zone there, else the screen's current.
     int restoreDesktopFor(const QString& windowId, const PhosphorEngine::WindowPlacement& rec,

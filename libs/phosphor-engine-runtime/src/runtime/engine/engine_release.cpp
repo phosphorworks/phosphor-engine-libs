@@ -25,7 +25,14 @@
 #include <PhosphorEngineRuntime/Constants.h>
 #include <PhosphorEngineRuntime/Logging.h>
 
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
+
+#include <QHash>
 #include <QRect>
+#include <QSet>
+
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -314,6 +321,75 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
     if (!m_updateEngineScreensInProgress) {
         emitPendingSnapFloatRestoresForResnapBuffer();
     }
+}
+
+namespace {
+
+/// The contexts in view that were off at the last look of @p runtime. A program creates an EngineRuntime with the size
+/// that it was built with, so a patch release adds no member. The entry ends with the runtime.
+QSet<PhosphorEngine::PlacementStateKey>& contextsOffOf(const EngineRuntime* runtime)
+{
+    static QHash<const QObject*, QSet<PhosphorEngine::PlacementStateKey>> contexts;
+    if (!contexts.contains(runtime)) {
+        QObject::connect(runtime, &QObject::destroyed, [runtime]() {
+            contexts.remove(runtime);
+        });
+    }
+    return contexts[runtime];
+}
+
+} // namespace
+
+void EngineRuntime::noteContextsOff()
+{
+    const auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    if (!snap || !m_screenManager) {
+        return;
+    }
+    QSet<PhosphorEngine::PlacementStateKey>& contextsOff = contextsOffOf(this);
+    for (const QString& screenId : m_screenManager->effectiveScreenIds()) {
+        const PhosphorEngine::PlacementStateKey key{screenId, currentDesktopForScreen(screenId), currentActivity()};
+        if (!snap->snapsInContext(key)) {
+            contextsOff.insert(key);
+        }
+    }
+}
+
+QSet<QString> EngineRuntime::takeScreensOnAgain()
+{
+    const QSet<PhosphorEngine::PlacementStateKey> before = std::exchange(contextsOffOf(this), {});
+    noteContextsOff();
+    const QSet<PhosphorEngine::PlacementStateKey>& contextsOff = contextsOffOf(this);
+    QSet<QString> screens;
+    for (const PhosphorEngine::PlacementStateKey& key : before) {
+        if (key.desktop == currentDesktopForScreen(key.screenId) && key.activity == currentActivity()
+            && !contextsOff.contains(key)) {
+            screens.insert(key.screenId);
+        }
+    }
+    return screens;
+}
+
+void EngineRuntime::layOutZonesOfAnotherLayout(QSet<QString> screens)
+{
+    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    if (!snap || !m_windowTracker || screens.isEmpty()) {
+        return;
+    }
+    auto* const service = m_windowTracker->service();
+    screens.intersect(service->screensWithZonesOfAnotherLayout());
+    if (screens.isEmpty()) {
+        return;
+    }
+    // None of these screens tiles, so none is excluded.
+    service->populateResnapBufferForAllScreens({}, screens, currentDesktop());
+    QVector<ZoneAssignmentEntry> entries = snap->calculateResnapFromPreviousLayout();
+    // The user did not snap these windows now, so no Snap Assist opens, and the last used zone stays.
+    for (ZoneAssignmentEntry& entry : entries) {
+        entry.restatement = true;
+    }
+    // No prune here: it judges all screens, also one that was never off and keeps its old zones for now.
+    snap->emitBatchedResnap(entries);
 }
 
 } // namespace PhosphorEngineRuntime

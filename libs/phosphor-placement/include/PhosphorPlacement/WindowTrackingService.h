@@ -840,10 +840,13 @@ public:
     };
 
     /// Drop stale zones in the store holding each: an id no layout holds, in every context, and for a context in
-    /// view that runs snapping, a zone its layout lacks (None keeps them). A window left in no zone and not
-    /// floating gives up its snap record slot. First re-slots a removed layout's minimized windows
-    /// (bufferWindowsOfRemovedLayout, F1035). The adaptor relays the result.
+    /// view that runs snapping, a zone its layout lacks (None keeps them, and so does a context with snapping off). A
+    /// window left in no zone and not floating gives up its snap record slot. First re-slots a removed layout's
+    /// minimized windows (bufferWindowsOfRemovedLayout, F1035). The adaptor relays the result.
     ZonePruneResult pruneStaleZoneAssignments();
+    /// The screens that snap now and have a window in view with zones of another layout only. The layout changed while
+    /// snapping was off there, so no switch moved the window. Floats do not count.
+    QSet<QString> screensWithZonesOfAnotherLayout() const;
     /// The prune alone; the adaptor calls pruneStaleZoneAssignments to relay.
     void onLayoutChanged();
 
@@ -1112,6 +1115,10 @@ private:
     /// Every store, for aggregate iteration. Elements are never null (see the
     /// resolver's `allStates` contract), so callers deref them directly.
     QList<PhosphorSnapEngine::SnapState*> snapAllStates() const;
+    /// Whether snapping runs LIVE on a screen in view. A configured tiling mode whose engine is off runs snapping and
+    /// is judged like it (F112). Where the user turned snapping off, a layout switch moves no window, so the zones wait
+    /// for its return as on a tiling screen. Without a snap engine (unit tests) the configured id answers.
+    bool snapsInView(const QString& screenId, int shownDesktop, const QString& activity) const;
     /// Invoke @p fn once per (window, store) zone assignment the window is a
     /// MEMBER of (a leftover in another store is skipped), with its zones and
     /// screen, the store's context and the store itself. @p desktop is 0 for a

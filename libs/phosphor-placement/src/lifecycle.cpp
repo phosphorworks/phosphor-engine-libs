@@ -10,6 +10,7 @@
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorZones/Zone.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -19,6 +20,7 @@
 #include "placementlogging.h"
 #include <QScreen>
 #include <QUuid>
+#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -92,21 +94,11 @@ WindowTrackingService::ZonePruneResult WindowTrackingService::pruneStaleZoneAssi
     const QHash<QString, int> liveIds =
         PhosphorZones::LayoutUtils::buildGlobalZonePositionMap(m_layoutManager->layouts());
 
-    // Whether snapping runs LIVE on a screen: a configured tiling mode whose
-    // engine is off runs snapping and is judged like it (F112). Without a
-    // snap engine (unit tests) the configured id answers.
     QHash<QString, bool> snapsLive;
     const auto runsSnapping = [&](const QString& screenId, int shownDesktop) {
         auto it = snapsLive.constFind(screenId);
         if (it == snapsLive.constEnd()) {
-            bool live = false;
-            if (m_snapEngine) {
-                live = m_snapEngine->isActiveOnScreen(screenId);
-            } else {
-                const QString id = m_layoutManager->assignmentIdForScreen(screenId, shownDesktop, currentActivity);
-                live = !PhosphorLayout::LayoutId::isAutotile(id) && !PhosphorLayout::LayoutId::isScrolling(id);
-            }
-            it = snapsLive.insert(screenId, live);
+            it = snapsLive.insert(screenId, snapsInView(screenId, shownDesktop, currentActivity));
         }
         return *it;
     };
@@ -132,9 +124,9 @@ WindowTrackingService::ZonePruneResult WindowTrackingService::pruneStaleZoneAssi
         }
         // A membership in view on a screen snapping runs on also loses the
         // zones its context's layout lacks. Another desktop or activity keeps
-        // them for its own layout, a tiling screen keeps them for its return
-        // to snapping, and an unknown current desktop is not in view. A None
-        // context (no layout) keeps every zone it holds (F264).
+        // them for its own layout, a screen that tiles or is off keeps them for
+        // its return to snapping, and an unknown current desktop is not in
+        // view. A None context (no layout) keeps every zone it holds (F264).
         const int shown = m_layoutManager->currentVirtualDesktopForScreen(screenId);
         const bool inView =
             (desktop == 0 || (shown > 0 && desktop == shown)) && activityInView(activity, currentActivity);
@@ -204,6 +196,43 @@ WindowTrackingService::ZonePruneResult WindowTrackingService::pruneStaleZoneAssi
         }
     }
     return result;
+}
+
+bool WindowTrackingService::snapsInView(const QString& screenId, int shownDesktop, const QString& activity) const
+{
+    if (!m_snapEngine) {
+        const QString id = m_layoutManager->assignmentIdForScreen(screenId, shownDesktop, activity);
+        return !PhosphorLayout::LayoutId::isAutotile(id) && !PhosphorLayout::LayoutId::isScrolling(id);
+    }
+    const auto* const snap = qobject_cast<const PhosphorSnapEngine::SnapEngine*>(m_snapEngine.data());
+    return m_snapEngine->isActiveOnScreen(screenId)
+        && (!snap || snap->snapsInContext({screenId, shownDesktop, activity}));
+}
+
+QSet<QString> WindowTrackingService::screensWithZonesOfAnotherLayout() const
+{
+    QSet<QString> screens;
+    if (!hasSnapState() || !m_layoutManager) {
+        return screens;
+    }
+    const QString currentActivity = m_layoutManager->currentActivity();
+    forEachZoneAssignedWindow([&](const QString& windowId, const QStringList& zoneIds, const QString& screenId,
+                                  int desktop, const QString& activity, const PhosphorSnapEngine::SnapState* store) {
+        const int shown = m_layoutManager->currentVirtualDesktopForScreen(screenId);
+        if (zoneIds.isEmpty() || screens.contains(screenId) || store->isFloating(windowId)
+            || (desktop != 0 && (shown <= 0 || desktop != shown)) || !activityInView(activity, currentActivity)) {
+            return;
+        }
+        const PhosphorZones::Layout* const layout = m_layoutManager->resolveLayoutForScreen(screenId);
+        const bool isInLayout = !layout || std::ranges::any_of(zoneIds, [layout](const QString& zoneId) {
+            const auto uuid = parseUuid(zoneId);
+            return uuid && layout->zoneById(*uuid);
+        });
+        if (!isInLayout && snapsInView(screenId, shown, currentActivity)) {
+            screens.insert(screenId);
+        }
+    });
+    return screens;
 }
 
 bool WindowTrackingService::holdsAnyZone(const QString& windowId) const

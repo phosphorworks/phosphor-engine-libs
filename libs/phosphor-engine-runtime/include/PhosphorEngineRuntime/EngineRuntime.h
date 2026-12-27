@@ -907,6 +907,13 @@ private:
     /// definition in engine_release.cpp.
     void handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine* releasingEngine, const QStringList& windowIds,
                                      const QSet<QString>& releasedScreenIds);
+    /// Remember the contexts in view where the user turned snapping off. A layout switch moves no window there.
+    void noteContextsOff();
+    /// The screens in view that snap again since the last call. After this, only the contexts that are off now are
+    /// remembered.
+    QSet<QString> takeScreensOnAgain();
+    /// The windows in view on @p screens that have only zones of another layout go to the zones of the layout now.
+    void layOutZonesOfAnotherLayout(QSet<QString> screens);
 
     /**
      * @brief Capture autotile window order for all autotile screens
