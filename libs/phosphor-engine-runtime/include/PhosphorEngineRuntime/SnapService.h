@@ -532,6 +532,8 @@ private:
     /// emit the resulting applyGeometriesBatch through emitPlacementBatch.
     /// True when anything was committed.
     bool commitBatch(const QVector<ZoneAssignmentEntry>& entries, const QString& action);
+    /// commitBatch() for zones that the windows hold. That is no touch by the user (WindowTracker::placeWithoutUser).
+    void restateBatch(const QVector<ZoneAssignmentEntry>& entries, const QString& action);
     /// commitBatch, relayed as "restate" (no Snap Assist) when every
     /// entry re-states a placement, else as "resnap".
     void commitResnapBatch(const QVector<ZoneAssignmentEntry>& entries);

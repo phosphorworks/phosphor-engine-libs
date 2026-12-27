@@ -77,8 +77,8 @@ struct EvacueeLedger
     /// arrival on the output they landed on, in a mode that owes them the
     /// float, adopts them floating instead of placing them (F643, F1047).
     QHash<QString, PendingFloat> evacueeFloatPending;
-    /// Set while the ledger itself places a window, so the engines' float
-    /// announcements from that placement do not read as the user's touch.
+    /// Set while the ledger or the runtime itself places a window, so the
+    /// engines' announcements from that placement do not read as the user's touch.
     bool adoptInProgress = false;
     /// The daemon's retire primitive, for a settle that reports an output
     /// gone before the daemon's own screen-removed handler ran.

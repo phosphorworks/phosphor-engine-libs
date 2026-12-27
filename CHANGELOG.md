@@ -419,9 +419,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`, `phosphor-placement-ipc`: the tiles of a screen are empty when its last tile went to another
   screen, floats, or is on another desktop. The list had this window until the next layout with a tile.
 - `phosphor-engine-runtime`: a window with a place on a monitor that is away keeps that place when the other monitor goes
-  from scrolling to snapping, also when it is a column there. Before, the change of the mode ended it.
+  from a tiling mode to snapping, also when it has a tile or a column there. It keeps the place too when that monitor
+  shows another desktop, and when the windows get their zones again. Before, these ended it. The shortcut that puts the
+  windows back in their zones does not end it either.
 - `phosphor-engine-runtime`: a window keeps its zone on a monitor that goes away a second time. Before, it lost the zone
-  when the user had put it back on that monitor after the first time.
+  when the user had put it back on that monitor after the first time. For this, the host reports the state of the window
+  at each departure (`OutputSettleRow::hasS0`).
+- `phosphor-engine-runtime`: when a window waits for two monitors, a move by the user on the one that came back ends only
+  the place on the other one.
 - `phosphor-scroll-engine`: a window that floats on another monitor gives up its waiting column on the monitor that it
   left. Before, only a window with a column there did.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that opens where tiling runs can take the

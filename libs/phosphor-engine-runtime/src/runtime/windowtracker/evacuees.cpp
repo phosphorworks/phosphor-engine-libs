@@ -456,6 +456,27 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
                     entry.fullscreen = row.s0Fullscreen;
                 }
             }
+            // What the user did before the window left this output ends its places on the others that are away. The
+            // place that it has here is newer.
+            const auto isLeft = [&row](const EvacueeLedger::Entry& e) {
+                return VirtualScreenId::samePhysical(e.physicalId, row.sourceScreenId);
+            };
+            if (!row.sourceConnected && std::ranges::any_of(entries, isLeft)) {
+                entries.removeIf([&](const EvacueeLedger::Entry& e) {
+                    if (isLeft(e) || !e.hasS0 || stateEqualsS0(row, e)) {
+                        return false;
+                    }
+                    for (PhosphorEngine::PlacementEngineBase* engine :
+                         std::array<PhosphorEngine::PlacementEngineBase*, 3>{
+                             m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+                        if (engine) {
+                            engine->dropParked(windowId, e.physicalId, 0, QString());
+                        }
+                    }
+                    Q_EMIT parkDropped(row.windowId, e.outputUuid);
+                    return true;
+                });
+            }
             // Returned to the output it was parked for, by uuid when known (a
             // connector renamed on a re-dock keeps its uuid, F748).
             const auto returned = std::find_if(entries.begin(), entries.end(), [&](const EvacueeLedger::Entry& e) {
