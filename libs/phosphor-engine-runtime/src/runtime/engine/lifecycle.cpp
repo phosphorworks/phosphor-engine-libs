@@ -574,6 +574,7 @@ void EngineRuntime::stop()
         auto* wts = m_windowTracker->service();
         wts->setSuspendedPlaceResolver({});
         wts->setEngineFloatResolver({});
+        wts->setContextFloatResolver({});
         wts->setEngineFloatWriter({});
         wts->setEngineFloatLister({});
         wts->setAutotileModePredicate({});

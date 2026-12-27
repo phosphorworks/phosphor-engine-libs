@@ -43,6 +43,20 @@ namespace PhosphorPlacement {
 // Navigation Helpers
 // ═══════════════════════════════════════════════════════════════════════════════
 
+bool WindowTrackingService::isFloatingInContext(const QString& windowId, const QString& screenId, int desktop,
+                                                const QString& activity) const
+{
+    // A snap float holds no zone (assignWindowToZones clears the store's bit), so for a store with a zone this
+    // finds only a window that another engine floats.
+    // isWindowFloating() has one answer for each window. A window on several desktops has one float for each, so a
+    // desktop out of view needs its own answer.
+    const int shown = m_virtualDesktopManager ? m_virtualDesktopManager->currentDesktopForScreen(screenId) : 0;
+    if (m_contextFloatResolver && desktop > 0 && shown > 0 && desktop != shown) {
+        return m_contextFloatResolver(windowId, PhosphorEngine::PlacementStateKey{screenId, desktop, activity});
+    }
+    return isWindowFloating(windowId);
+}
+
 QSet<QUuid> WindowTrackingService::buildOccupiedZoneSet(const QString& screenFilter, int desktopFilter) const
 {
     return buildOccupiedZoneSetWithout({}, screenFilter, desktopFilter);
@@ -88,10 +102,7 @@ QSet<QUuid> WindowTrackingService::buildOccupiedZoneSetWithout(const QStringList
         if (ctx.without.contains(windowId)) {
             return;
         }
-        // A window the engine of its tracked screen floats does not occupy the
-        // zone. A snap float holds no zone here (assignWindowToZones clears the
-        // store's bit), so this skips only a window another engine floats.
-        if (ctx.self->isWindowFloating(windowId)) {
+        if (ctx.self->isFloatingInContext(windowId, windowScreen, windowDesktop, activity)) {
             return;
         }
         for (const QString& zoneId : zoneIds) {
@@ -179,7 +190,7 @@ QString WindowTrackingService::findEmptyZoneInLayout(PhosphorZones::Layout* layo
             if (!ctx.screenId.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(windowScreen, ctx.screenId)) {
                 return;
             }
-            if (ctx.self->isWindowFloating(windowId)) {
+            if (ctx.self->isFloatingInContext(windowId, windowScreen, windowDesktop, activity)) {
                 return;
             }
             for (const QString& zoneId : zoneIds) {
