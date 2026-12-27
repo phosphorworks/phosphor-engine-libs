@@ -368,6 +368,12 @@ struct EngineFixture
         QCoreApplication::processEvents();
     }
 
+    bool isTileOn(int desktop, const QString& id) const
+    {
+        const PhosphorEngine::IPlacementState* const state = engine.stateForContext(kScreen, desktop, QString());
+        return state && state->containsWindow(id) && !state->isFloating(id);
+    }
+
     void useAlgorithm(const QString& algorithmId)
     {
         engine.setAlgorithm(algorithmId);
@@ -980,6 +986,98 @@ private Q_SLOTS:
         fx.showOnBoth(2);
         QVERIFY(fx.state()->containsWindow(wid));
         QCOMPARE(fx.state()->isFloating(wid), isKept);
+    }
+
+    /// The float of the user on desktop 2 is kept. The user then drops the
+    /// window into the tiles of desktop 2. That ends the float, so the window
+    /// is a tile when desktop 2 leaves tiling and comes back.
+    void dropEndsTheKeptFloatOfItsDesktop()
+    {
+        // The registry outlives the engine that reads it.
+        PhosphorEngine::WindowRegistry windows;
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        fx.openWindows({0, 0, 0});
+        fx.showOnBoth(2);
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QVERIFY(fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.releaseHiddenContext({kScreen, 2, QString()});
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.virtualDesktop = 1;
+        metadata.virtualDesktops = {1, 2};
+        windows.upsert(QStringLiteral("win-0"), metadata);
+        fx.engine.setWindowRegistry(&windows);
+        fx.engine.setCurrentDesktop(2);
+        const PhosphorEngine::IPlacementState* const second = fx.engine.stateForContext(kScreen, 2, QString());
+        QVERIFY(!second || !second->containsWindow(wid));
+        QVERIFY(fx.isTileOn(1, wid));
+        // The float shortcut does not reach the hidden place either.
+        fx.engine.toggleWindowFloat(wid, kScreen);
+        QVERIFY(fx.isTileOn(1, wid));
+        QVERIFY(fx.engine.beginDragInsertPreview(wid, kScreen));
+        fx.engine.commitDragInsertPreview();
+        QCoreApplication::processEvents();
+        QVERIFY(fx.isTileOn(1, wid));
+        QVERIFY(fx.isTileOn(2, wid));
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.releaseHiddenContext({kScreen, 2, QString()});
+        fx.showOnBoth(2);
+        QVERIFY(fx.state()->containsWindow(wid));
+        QVERIFY(!fx.state()->isFloating(wid));
+    }
+
+    /// The window has a place on desktop 1 only. A drop on desktop 2 floats it there. The float has the focus and is
+    /// saved. A minimize gives it no place on desktop 2.
+    void floatOnADesktopWithoutAPlace_data()
+    {
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<bool>("isFocused");
+        QTest::addRow("drop") << false << true;
+        QTest::addRow("another window has the focus") << false << false;
+        QTest::addRow("minimize") << true << true;
+    }
+    void floatOnADesktopWithoutAPlace()
+    {
+        QFETCH(bool, isMinimized);
+        QFETCH(bool, isFocused);
+        // The registry outlives the engine that reads it.
+        PhosphorEngine::WindowRegistry windows;
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        const QString tile = EngineFixture::windowId(5);
+        fx.openWindows({0});
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.virtualDesktop = 1;
+        metadata.virtualDesktops = {1, 2};
+        metadata.isMinimized = isMinimized;
+        windows.upsert(QStringLiteral("win-0"), metadata);
+        fx.engine.setWindowRegistry(&windows);
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowOpened(tile, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        // Without a sticky setting, the next pass of the event loop gives the window a tile here.
+        fx.engine.windowFocused(wid, kScreen);
+        if (!isFocused) {
+            fx.engine.windowFocused(tile, kScreen);
+        }
+        QVERIFY(!fx.state()->containsWindow(wid));
+        QSignalSpy changed(&fx.engine, &AutotileEngine::placementChanged);
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QCoreApplication::processEvents();
+        const PhosphorEngine::IPlacementState* const first = fx.engine.stateForContext(kScreen, 1, QString());
+        QVERIFY(first && first->containsWindow(wid));
+        QCOMPARE(first->isFloating(wid), isMinimized);
+        QCOMPARE(fx.state()->containsWindow(wid), !isMinimized);
+        if (isMinimized) {
+            return;
+        }
+        QVERIFY(fx.state()->isFloating(wid));
+        QVERIFY(!changed.isEmpty());
+        QSignalSpy activated(&fx.engine, &AutotileEngine::activateWindowRequested);
+        fx.engine.switchFocusBetweenFloatingAndTiling(kScreen);
+        QCOMPARE(activated.size(), 1);
+        QCOMPARE(activated.constFirst().constFirst().toString(), isFocused ? tile : wid);
     }
 
     /// A window has a place on desktop 1, and it gets the focus on desktop 2.

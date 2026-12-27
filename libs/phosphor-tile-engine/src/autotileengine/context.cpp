@@ -540,6 +540,13 @@ bool AutotileEngine::isWindowOnContexts(const QString& windowId, std::initialize
     });
 }
 
+bool AutotileEngine::hasPlaceOnlyOnAnotherDesktop(const QString& windowId, const TilingStateKey& key) const
+{
+    // The primary key is the one in view when the window has a place there.
+    const auto held = m_states.windowKey(windowId);
+    return held && *held != key && held->screenId == key.screenId && isWindowOnContexts(windowId, {*held, key});
+}
+
 PhosphorEngine::DesktopSpan AutotileEngine::reportedSpan(const QString& windowId) const
 {
     PhosphorEngine::DesktopSpan span;

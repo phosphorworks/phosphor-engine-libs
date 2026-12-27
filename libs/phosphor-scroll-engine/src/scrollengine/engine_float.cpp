@@ -250,6 +250,7 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
     // held them — the capture is what lets the insert-refused restore arm
     // put the pair back.
     const bool wasFloatFocus = state->floatingHasFocus() && state->lastFloatingFocus() == windowId;
+    const bool wasWithoutSlot = state->isFloatWithoutSlot(windowId);
     const bool wasEngineFloat = state->isEngineFloat(windowId);
 
     if (!state->removeFloating(windowId)) {
@@ -282,8 +283,7 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
         key.screenId.isEmpty() ? layoutParamsForScreen(contextScreen) : layoutParamsForKey(key);
     // Restore the remembered column slot (minimize/unminimize and float
     // round-trips keep their place); fall back to next-to-focus.
-    const bool hadSlot = m_floatRestore.contains(windowId);
-    const FloatRestore restore = m_floatRestore.take(windowId);
+    const auto [restore, hadSlot] = takeFloatRestore(windowId, key, wasWithoutSlot);
     bool inserted = false;
     if (hadSlot && restore.tileIndex >= 0) {
         // The window left a SHARED column: return to the surviving stack.
@@ -366,6 +366,9 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
         qCWarning(lcScrollEngine) << "unfloatWindowInternal: every insert refused for" << windowId
                                   << "— restoring floating state";
         state->addFloating(windowId, wasEngineFloat);
+        if (wasWithoutSlot) {
+            state->markFloatWithoutSlot(windowId);
+        }
         if (hadSlot) {
             m_floatRestore.insert(windowId, restore);
         }
@@ -561,6 +564,14 @@ void ScrollEngine::setWindowFloatAnnounced(const QString& rawWindowId, bool shou
         return;
     }
 
+    if (shouldFloat && !screenId.isEmpty() && isActiveOnScreen(screenId) && !isMinimizedOrSuspended(windowId)) {
+        const PhosphorEngine::PlacementStateKey viewKey = currentKeyForScreen(screenId);
+        if (hasPlaceOnlyOnAnotherDesktop(windowId, viewKey)) {
+            addFloatInView(windowId, viewKey, announce);
+            return;
+        }
+    }
+
     if (shouldFloat) {
         // The float of a minimize lasts until the window shows again, so it is
         // not a float of the user.
@@ -569,6 +580,29 @@ void ScrollEngine::setWindowFloatAnnounced(const QString& rawWindowId, bool shou
     } else {
         unfloatWindowInternal(state, windowId, key.screenId, true, announce);
     }
+}
+
+void ScrollEngine::addFloatInView(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
+                                  FloatAnnounce announce)
+{
+    ScrollState* const state = stateForKey(key, true);
+    if (!state) {
+        return;
+    }
+    const QSize minSize = windowMinimumSize(windowId);
+    state->addFloating(windowId);
+    state->markFloatWithoutSlot(windowId);
+    // The window keeps the focus that it has, so no new report tells of it.
+    if (m_lastReportedFocus == windowId) {
+        state->setLastFloatingFocus(windowId);
+        state->setFloatingHasFocus(true);
+    }
+    seedFloatRestoreForOpen(windowId, minSize.width(), minSize.height());
+    m_scrollFloatedWindows.insert(windowId);
+    m_states.addMembership(windowId, key);
+    parkOtherContextMemo(windowId, key);
+    announceFloat(announce, windowId, true, key.screenId);
+    Q_EMIT placementChanged(key.screenId);
 }
 
 bool ScrollEngine::setWindowFullscreenFloat(const QString& rawWindowId, bool floating, const QString& screenId)

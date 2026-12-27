@@ -160,6 +160,16 @@ QSize ScrollEngine::windowMinimumSize(const QString& rawWindowId) const
     // whatever state the window is in, and answering 0x0 hands the receiving
     // engine an unclamped window.
     const auto it = m_floatRestore.constFind(windowId);
+    if (it != m_floatRestore.constEnd()) {
+        return QSize(it->minWidth, it->minHeight);
+    }
+    // The float of another desktop took the entry back to its column.
+    for (const PhosphorEngine::PlacementStateKey& held : m_states.membershipsForWindow(windowId)) {
+        const ScrollState* const state = m_states.stateForKey(held);
+        if (state && state->strip().containsWindow(windowId)) {
+            return state->strip().windowMinimumSize(windowId);
+        }
+    }
     // Unknown window: an INVALID QSize, deliberately, and a divergence from
     // the sibling engines — AutotileEngine answers 0x0 for an unknown window,
     // which is also what an unconstrained known window answers. The two cases
@@ -169,7 +179,7 @@ QSize ScrollEngine::windowMinimumSize(const QString& rawWindowId) const
     // 0x0 clamp from a missing answer. Callers that just want a clamp can
     // treat both alike, since an invalid QSize's width/height are -1 and every
     // clamp site takes a qMax against 0.
-    return it != m_floatRestore.constEnd() ? QSize(it->minWidth, it->minHeight) : QSize();
+    return QSize();
 }
 
 void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth, int minHeight)

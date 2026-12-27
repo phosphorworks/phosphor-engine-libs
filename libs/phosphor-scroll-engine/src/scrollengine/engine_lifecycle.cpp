@@ -804,6 +804,11 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
     // window to another engine's cross-screen restore. (The adaptor's open
     // dispatch releases the slots of a window whose own record names another
     // screen first.)
+    // The open places the window, so a hold that still names it must not place
+    // it once more at the drop. The next tick of the drag begins a new hold.
+    if (m_dragInsertPreview && m_dragInsertPreview->windowId == windowId) {
+        m_dragInsertPreview.reset();
+    }
     // A window that is on both desktops of its screen does not move. It keeps
     // its column or its float on the other one.
     const bool keepsOldPlace =

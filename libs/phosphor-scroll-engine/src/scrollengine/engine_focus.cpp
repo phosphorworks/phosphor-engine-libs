@@ -16,12 +16,18 @@
 
 namespace PhosphorScrollEngine {
 
+void ScrollEngine::focusReported(const QString& rawWindowId)
+{
+    m_lastReportedFocus = canonicalizeForLookup(rawWindowId);
+}
+
 void ScrollEngine::windowFocused(const QString& rawWindowId, const QString& screenId)
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);
     if (!screenId.isEmpty() && m_scrollingScreens.contains(screenId)) {
         m_activeScreen = screenId;
     }
+    focusReported(windowId);
     // Resolved once, ahead of the echo filter: its adopt arm reads the
     // strip's active slot, and every arm below works on the same state.
     PhosphorEngine::PlacementStateKey key;

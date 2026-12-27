@@ -46,6 +46,7 @@ public:
         copy->m_strip = m_strip;
         copy->m_floating = m_floating;
         copy->m_engineFloats = m_engineFloats;
+        copy->m_floatsWithoutSlot = m_floatsWithoutSlot;
         copy->m_lastFloatingFocus = m_lastFloatingFocus;
         copy->m_floatingHasFocus = m_floatingHasFocus;
         copy->m_lastAppliedViewOffset = m_lastAppliedViewOffset;
@@ -98,6 +99,18 @@ public:
     {
         return m_engineFloats.contains(windowId);
     }
+    /// The window floats here without having left a column of this strip. Its FloatRestore is that of another desktop.
+    /// No effect on a window that does not float.
+    void markFloatWithoutSlot(const QString& windowId)
+    {
+        if (m_floating.contains(windowId)) {
+            m_floatsWithoutSlot.insert(windowId);
+        }
+    }
+    bool isFloatWithoutSlot(const QString& windowId) const
+    {
+        return m_floatsWithoutSlot.contains(windowId);
+    }
     /// Whether anything floats out of this strip, without building the sorted
     /// list floatingWindows() returns — the emptiness question has a caller on
     /// the relayout path (applyLayout's empty-strip arm), where allocating and
@@ -117,6 +130,7 @@ public:
             m_floatingHasFocus = false;
         }
         m_engineFloats.remove(windowId);
+        m_floatsWithoutSlot.remove(windowId);
         return m_floating.remove(windowId);
     }
 
@@ -409,6 +423,8 @@ private:
     QSet<QString> m_floating;
     /// The windows of m_floating that the user did not float
     QSet<QString> m_engineFloats;
+    /// The windows of m_floating that left no column of this strip
+    QSet<QString> m_floatsWithoutSlot;
     QString m_lastFloatingFocus;
     bool m_floatingHasFocus = false;
     int m_lastAppliedViewOffset = 0;

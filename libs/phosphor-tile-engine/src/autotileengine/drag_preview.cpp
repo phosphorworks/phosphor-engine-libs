@@ -80,8 +80,10 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
     // m_states hash lookup in the cross-screen branch.
     PhosphorTiles::TilingState* priorState = nullptr;
     // The membership the drag STARTED from, which for a multi-desktop window
-    // is the one on the desktop in view — the primary.
-    if (const auto priorKey = m_states.windowKey(windowId)) {
+    // is the one on the desktop in view — the primary. A window with a place
+    // on another of its desktops only gets a new one here.
+    if (const auto priorKey = m_states.windowKey(windowId);
+        priorKey && !hasPlaceOnlyOnAnotherDesktop(windowId, targetKey)) {
         preview.hadPriorState = true;
         preview.priorKey = *priorKey;
         // Whole-KEY equality (screen AND desktop AND activity), so the name

@@ -535,12 +535,18 @@ void AutotileEngine::windowClosed(const QString& rawWindowId)
     cleanupCanonical(rawWindowId);
 }
 
+void AutotileEngine::focusReported(const QString& rawWindowId)
+{
+    m_lastReportedFocus = canonicalizeForLookup(rawWindowId);
+}
+
 void AutotileEngine::windowFocused(const QString& rawWindowId, const QString& screenId)
 {
     if (!warnIfEmptyWindowId(rawWindowId, "windowFocused")) {
         return;
     }
     const QString windowId = canonicalizeWindowId(rawWindowId);
+    focusReported(windowId);
 
     // Detect cross-screen moves. When a window's focus moves to a different
     // screen, migrate its PhosphorTiles::TilingState membership so m_states and the

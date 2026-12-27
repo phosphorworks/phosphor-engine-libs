@@ -466,6 +466,8 @@ struct DragInsertPreview
     bool wasScrollFloated = false;
     /// Whether the user did not make the float (ScrollState::isEngineFloat) that begin ended.
     bool wasEngineFloat = false;
+    /// Whether that float left no column of its strip (ScrollState::isFloatWithoutSlot).
+    bool wasFloatWithoutSlot = false;
     /// Whether the floating window held the state's float-focus memory pair
     /// (lastFloatingFocus + floatingHasFocus) at begin time. Captured BEFORE
     /// begin's removeFloating, which clears both halves when this window

@@ -1279,6 +1279,7 @@ public:
      * @param screenId Screen where the window is located
      */
     void windowFocused(const QString& windowId, const QString& screenId) override;
+    void focusReported(const QString& windowId) override;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Retile helpers (public — used by extracted classes)
@@ -1626,6 +1627,11 @@ private:
     bool floatsOnOtherContext(const QString& windowId, const PhosphorEngine::TilingStateKey& key) const;
     /// Whether the registry says that the window is on the desktop and the activity of each key.
     bool isWindowOnContexts(const QString& windowId, std::initializer_list<PhosphorEngine::TilingStateKey> keys) const;
+    /// Whether the window is on the desktop of @p key without a place there, and stays on the desktop of its place. A
+    /// drag or a float on @p key then takes nothing from the other desktop.
+    bool hasPlaceOnlyOnAnotherDesktop(const QString& windowId, const PhosphorEngine::TilingStateKey& key) const;
+    /// Give the window a float in the context in view @p key, beside its places on the other desktops.
+    void addFloatInView(const QString& windowId, const PhosphorEngine::TilingStateKey& key);
     /// The desktops and activities of the window in the registry. Not known without a report.
     PhosphorEngine::DesktopSpan reportedSpan(const QString& windowId) const;
     /// The tiles of @p key changed while it is not on screen. Its next return
@@ -2409,6 +2415,8 @@ private:
         QString screenId;
     };
     PendingFocusReseed m_pendingFocusReseed;
+    /// The window of the last focus report. The states remember one window for each desktop, not which one is current.
+    QString m_lastReportedFocus;
 
     // The live drag-insert preview; DragInsertPreview is in AutotileEngineTypes.h.
     std::optional<DragInsertPreview> m_dragInsertPreview;

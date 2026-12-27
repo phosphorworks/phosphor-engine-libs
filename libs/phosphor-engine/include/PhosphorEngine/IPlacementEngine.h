@@ -1489,6 +1489,14 @@ public:
         Q_UNUSED(screenId)
         return std::nullopt;
     }
+
+    /// OPTIONAL: a window gained focus, on a screen of any engine. Each engine
+    /// gets this for each report, but windowFocused() goes to one engine only.
+    /// The default does nothing. Appended last for ABI.
+    virtual void focusReported(const QString& windowId)
+    {
+        Q_UNUSED(windowId)
+    }
 };
 
 } // namespace PhosphorEngine

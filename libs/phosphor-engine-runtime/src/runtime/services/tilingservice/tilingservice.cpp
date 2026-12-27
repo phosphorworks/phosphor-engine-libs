@@ -1267,6 +1267,10 @@ void TilingService::notifyWindowFocused(const QString& windowId, const QString& 
         return;
     }
     qCDebug(lcDbusTiling) << "notifyWindowFocused: windowId=" << windowId << "screen=" << screenId;
+    // The window keeps its focus when another desktop with another mode shows.
+    for (PhosphorEngine::IPlacementEngine* const engine : std::as_const(m_lifecycleEngines)) {
+        engine->focusReported(windowId);
+    }
     // R2 fix: Pass screen ID to engine so m_windowToScreen is updated on focus
     // change. This also addresses R5 (cross-screen window movement detection) since
     // focus events carry the current screen, updating stale m_windowToScreen entries.
