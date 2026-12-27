@@ -392,6 +392,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: a sanitizer build with GCC reports no error when a program reads or writes a gap in
+  `SettingsService`. The code was correct, but the vptr check of GCC did not know the kind of call.
 - `phosphor-engine-runtime`: a late announce from the old output leaves a window that scrolling took to another output
   where it is, also before the next save. Before, a window with a rule for its old output went back there.
 - `phosphor-engine-runtime`: a late announce does not run the open rules again for a window that scrolling holds on a
