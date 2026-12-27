@@ -7,6 +7,10 @@
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PerScreenResolver.h>
 
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonObject>
+
 #include <memory>
 
 namespace PhosphorEngineRuntime {
@@ -37,7 +41,32 @@ std::unique_ptr<PhosphorConfig::JsonBackend> makeBackend(const QString& path)
 
 std::unique_ptr<PhosphorConfig::IBackend> createConfigBackend(const QString& path)
 {
-    return makeBackend(path);
+    auto backend = makeBackend(path);
+    // ensureHostConfig() ran before. A file of an old version means that the migration of the host failed. A file
+    // without a version can also be one that the user made by hand while the program runs, and that one applies. Only
+    // the host knows whether its migration failed on such a file. It is a rule of this function, not
+    // setRequiresCurrentVersion(), so that each read can leave out a file that is read-only.
+    auto isDue = configMigrationHost().conversionIsDue;
+    if (isDue && QDir::cleanPath(path) != QDir::cleanPath(ConfigDefaults::configFilePath())) {
+        isDue = nullptr;
+    }
+    backend->setConversionCheck([path, isDue](const QJsonObject& document) {
+        const int current = configSchemaVersion();
+        const bool isOld = document.value(ConfigDefaults::versionKey()).toInt(current) < current;
+        return (isOld || (isDue && isDue(document))) && !isConfigReadOnly(path);
+    });
+    return backend;
+}
+
+bool isConfigReadOnly(const QString& path)
+{
+    const QFileInfo file(path);
+    if (!file.exists()) {
+        return false;
+    }
+    // A save replaces the target of a link, and makes a new file beside it first.
+    const QFileInfo target(file.canonicalFilePath());
+    return !target.isWritable() || !QFileInfo(target.absolutePath()).isWritable();
 }
 
 std::unique_ptr<PhosphorConfig::IBackend> createDefaultConfigBackend()

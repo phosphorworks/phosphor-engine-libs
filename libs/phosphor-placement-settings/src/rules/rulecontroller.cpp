@@ -607,6 +607,13 @@ void RuleController::asyncCommit(bool force)
         return;
     }
     const auto refuseUnwritten = [this] {
+        if (!m_ruleStore->maySave()) {
+            Q_EMIT applyResult(
+                false,
+                PlacementI18n::tr(
+                    "Your old settings could not be converted yet. Log out and log in again to try again."));
+            return;
+        }
         Q_EMIT applyResult(false,
                            PlacementI18n::tr("Could not save window rules to disk. Check that rules.json is "
                                              "readable and writable."));

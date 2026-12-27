@@ -31,6 +31,8 @@ public:
     virtual void defaults() = 0;
     virtual QString configFilePath() const = 0;
     virtual bool configUnreadable() const = 0;
+    /// configUnreadable() because the file is not converted yet, and not for a fault in it.
+    virtual bool configWaitsForConversion() const = 0;
     /// The QObject whose lifetime is the lifetime of the session. A holder
     /// that can outlive the session watches it, and stops calling the
     /// session when it is destroyed.

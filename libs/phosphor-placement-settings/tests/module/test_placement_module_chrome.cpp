@@ -14,10 +14,12 @@
 #include <PhosphorControl/PageToggle.h>
 #include <PhosphorControl/StagingDomain.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 
 #include <QFile>
 #include <QQmlPropertyMap>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -155,6 +157,30 @@ private Q_SLOTS:
         QVERIFY(!notice->text().isEmpty());
         QVERIFY(notice->detail().contains(QLatin1String("cannot be read")));
         QVERIFY(h.app.notices().contains(notice));
+    }
+
+    /// A config file that its host could not migrate has a notice of its own, and nothing else blames the file.
+    void notice_tellsOfAFileThatIsNotConverted()
+    {
+        const auto host = PhosphorEngineRuntime::configMigrationHost();
+        const auto restore = qScopeGuard([host] {
+            PhosphorEngineRuntime::setConfigMigrationHost(host);
+        });
+        auto changed = host;
+        changed.schemaVersion = 3;
+        PhosphorEngineRuntime::setConfigMigrationHost(changed);
+        bool written = false;
+        ModuleHarness h([&written](const QString& configPath) {
+            QFile file(configPath);
+            written = file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                && file.write(R"({"_version": 2, "Old": {}})") > 0;
+        });
+        QVERIFY(written);
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QList<Notice*> notices = h.host->notices(ModuleHarness::moduleId());
+        QCOMPARE(notices.size(), 1);
+        QVERIFY2(notices.first()->text().contains(QLatin1String("could not be converted")),
+                 qPrintable(notices.first()->text()));
     }
 
     /// A readable config file shows no notice.

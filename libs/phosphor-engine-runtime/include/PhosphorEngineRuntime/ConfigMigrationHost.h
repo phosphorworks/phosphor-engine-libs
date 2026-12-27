@@ -92,6 +92,16 @@ struct ConfigMigrationHost
     /// convertLegacyConfig converts, count as version 1. 0 when the host has
     /// no such version, so every file is let in.
     int oldestImportOverRules = 0;
+    /// Whether ensureConfig must still convert older settings of the user, for
+    /// example a config file of an earlier format. @p config is the document of
+    /// the runtime's config file, or empty when that file does not exist. While
+    /// it returns true, the runtime shows the defaults and writes no config, no
+    /// rules and no quick layouts, because new files would hide the old
+    /// settings from the next start. The runtime checks the schema version
+    /// itself. When @p config has no version, return true only when ensureConfig
+    /// failed on that file. A user can also make such a file by hand while the
+    /// program runs, and it applies. Null when a conversion has no other parts.
+    bool (*conversionIsDue)(const QJsonObject& config) = nullptr;
 };
 
 /// Install the host's config history. Call once at startup, before the first

@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `ConfigMigrationHost::conversionIsDue` tells that the program could not convert older settings
+  yet. Until then, no save writes the settings, the rules, the layouts or the quick layouts, so the next start tries
+  again.
 - `phosphor-engine`: `WindowPlacementStore::takeForReopen()` takes the desktops and activities of the new window, and
   `DesktopSpan::orOnly()` gives those of one desktop when none are known.
 - `phosphor-engine`: `IPlacementEngine::focusReported()` tells each engine which window got the focus, also when another
@@ -418,6 +421,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the file kept zone IDs of another layout.
 - `phosphor-zones`: a new layout without zones, or one whose first save failed, stays when the program reads the layout
   files again. Before, the program dropped it.
+- `phosphor-engine-runtime`: a save no longer deletes the settings of an old `config.json` whose migration failed, for
+  example because the disk was full. Before, the first save removed each entry of the old version, and the user got the
+  defaults for them. Such a file now counts as one that cannot be read. Nothing writes it, and the next start tries the
+  migration again. `Settings::configWaitsForConversion()` tells this state from a faulty file. The rules and
+  the quick layouts are not written until then either, because the conversion keeps files that exist. A
+  `config.json` that the program cannot write, such as a link into a read-only store, does not wait. It applies as
+  before. `isConfigReadOnly()` tells this. A file without a version applies too, because a user can make it by hand. The
+  host tells in its conversion check whether its migration failed on such a file.
+- `phosphor-placement-settings`: the messages tell when the old settings could not be converted.
 - `phosphor-placement`, `phosphor-engine-runtime`: a window has a zone after the user gave its desktop another layout
   while placement was off there. It goes to the zone with the same number when placement comes on. Before, the next
   change of any layout ended the zone. This is the same for a monitor or an activity that is off, and for snapping that

@@ -7,6 +7,7 @@
 
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
+#include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
@@ -17,6 +18,7 @@
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
@@ -24,6 +26,9 @@
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/Zone.h>
 
 #include <QDir>
 #include <QFile>
@@ -40,6 +45,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <unistd.h>
 
 using namespace PhosphorEngineRuntime;
 
@@ -76,14 +82,60 @@ bool testHostMachineScoped(const QString& group, const QString& key)
     return group == hostGroup() && key == hostKey();
 }
 
-// The test host's config history: version 3, and a migration that only counts
-// its calls.
+// The test host's config history: version 3, and a migration that counts its
+// calls.
 constexpr int TestSchemaVersion = 3;
 int s_ensureConfigCalls = 0;
-bool countEnsureConfig()
+bool s_canMigrate = true;
+bool s_hasStep = false;
+bool migrateTestConfig()
 {
     ++s_ensureConfigCalls;
-    return true;
+    if (!s_canMigrate) {
+        return false;
+    }
+    QFile file(ConfigDefaults::configFilePath());
+    if (!s_hasStep || !file.open(QIODevice::ReadWrite)) {
+        return true;
+    }
+    // The step moves "Old.On" to the key that turns the workspaces on.
+    QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    if (root.value(ConfigDefaults::versionKey()).toInt() == TestSchemaVersion) {
+        return true;
+    }
+    const QJsonValue on = root.take(QStringLiteral("Old")).toObject().value(QStringLiteral("On"));
+    root.insert(ConfigDefaults::workspacesBehaviorGroup().section(QLatin1Char('.'), 0, 0),
+                QJsonObject{{ConfigDefaults::workspacesBehaviorGroup().section(QLatin1Char('.'), 1),
+                             QJsonObject{{ConfigDefaults::enabledKey(), on}}}});
+    root.insert(ConfigDefaults::versionKey(), TestSchemaVersion);
+    file.resize(0);
+    file.seek(0);
+    return file.write(QJsonDocument(root).toJson()) > 0;
+}
+
+/// Writes an old config.json that turns the workspaces on, and a host whose migration fails until s_canMigrate.
+[[nodiscard]] auto writeOldConfig(const QByteArray& version = {})
+{
+    const QString path = ConfigDefaults::configFilePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write("{" + version + R"("Old": {"On": true}})");
+    }
+    const ConfigMigrationHost host = configMigrationHost();
+    ConfigMigrationHost failing = host;
+    failing.conversionIsDue = [](const QJsonObject& config) {
+        // The migration failed on the file without a version.
+        return !s_canMigrate && !config.isEmpty() && !config.contains(ConfigDefaults::versionKey());
+    };
+    setConfigMigrationHost(failing);
+    s_canMigrate = false;
+    s_hasStep = true;
+    return qScopeGuard([host] {
+        s_canMigrate = true;
+        setConfigMigrationHost(host);
+        s_hasStep = false;
+    });
 }
 
 // The test host's migration of a profile delta: it stamps the version and
@@ -153,7 +205,7 @@ private Q_SLOTS:
     {
         PhosphorPaths::setAppDirectoryName(QStringLiteral("phosphor-engine-runtime-test"));
         setHostSettingsExtension({&appendTestHostSchema, &testHostMachineScoped, nullptr});
-        setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig});
+        setConfigMigrationHost({TestSchemaVersion, &migrateTestConfig});
     }
 
     void init()
@@ -230,9 +282,9 @@ private Q_SLOTS:
         QVERIFY(migrateHostProfile(untouched, false));
         QCOMPARE(untouched, (QJsonObject{{ConfigDefaults::versionKey(), 1}}));
 
-        setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig, 2, &stampTestProfile});
+        setConfigMigrationHost({TestSchemaVersion, &migrateTestConfig, 2, &stampTestProfile});
         const auto restoreHost = qScopeGuard([] {
-            setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig});
+            setConfigMigrationHost({TestSchemaVersion, &migrateTestConfig});
         });
         QCOMPARE(configMigrationHost().oldestProfileVersion, 2);
         QJsonObject child{{ConfigDefaults::versionKey(), 2}};
@@ -246,13 +298,13 @@ private Q_SLOTS:
     void quarantineCopiesComeFromTheHost()
     {
         QVERIFY(hostQuarantineCopies(QStringLiteral("/config.json")).isEmpty());
-        ConfigMigrationHost host{TestSchemaVersion, &countEnsureConfig};
+        ConfigMigrationHost host{TestSchemaVersion, &migrateTestConfig};
         host.quarantineCopies = [](const QString& filePath) {
             return QStringList{filePath + QStringLiteral(".broken")};
         };
         setConfigMigrationHost(host);
         const auto restoreHost = qScopeGuard([] {
-            setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig});
+            setConfigMigrationHost({TestSchemaVersion, &migrateTestConfig});
         });
         QCOMPARE(hostQuarantineCopies(QStringLiteral("/config.json")),
                  QStringList{QStringLiteral("/config.json.broken")});
@@ -1067,12 +1119,12 @@ private Q_SLOTS:
     void oldestProfileVersionOutOfRangeWarns()
     {
         const auto restoreHost = qScopeGuard([] {
-            setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig});
+            setConfigMigrationHost({TestSchemaVersion, &migrateTestConfig});
         });
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("oldest profile version")));
-        setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig, TestSchemaVersion + 1, nullptr});
+        setConfigMigrationHost({TestSchemaVersion, &migrateTestConfig, TestSchemaVersion + 1, nullptr});
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("oldest profile version")));
-        setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig, 0, nullptr});
+        setConfigMigrationHost({TestSchemaVersion, &migrateTestConfig, 0, nullptr});
     }
 
     /// The shipped tabs are those of the design system: 4 px between them, and
@@ -1310,6 +1362,325 @@ private Q_SLOTS:
         QCOMPARE(s_ensureConfigCalls, 1);
         settings.setWorkspacesEnabled(true);
         QVERIFY(settings.save());
+        QCOMPARE(readConfigFile().value(ConfigDefaults::versionKey()).toInt(), TestSchemaVersion);
+    }
+
+    /// The host could not migrate config.json. Nothing writes the file, and a migration by another program ends this.
+    void anOldConfigStaysAsItIs_data()
+    {
+        QTest::addColumn<QByteArray>("version");
+        QTest::newRow("no version") << QByteArray();
+        QTest::newRow("an old version") << QByteArray(R"("_version": 2, )");
+    }
+    void anOldConfigStaysAsItIs()
+    {
+        QFETCH(const QByteArray, version);
+        const auto restore = writeOldConfig(version);
+        const QJsonObject old = readConfigFile();
+        {
+            Settings settings;
+            settings.setWindowOpacity(0.5);
+        }
+        QCOMPARE(readConfigFile(), old);
+
+        Settings settings;
+        QVERIFY(settings.configUnreadable() && settings.configWaitsForConversion());
+        QVERIFY(!settings.workspacesEnabled());
+        const bool value = !settings.showOsd();
+        settings.setShowOsd(value);
+        QVERIFY(!settings.save());
+        QVERIFY(!settings.reset());
+        const QString monitor = QStringLiteral("Acme:DisplayA:1001");
+        QVERIFY(!settings.saveVirtualScreenConfig(monitor, splitOf(monitor)));
+        QVERIFY(settings.changeTogether(
+                    [] {
+                        return true;
+                    },
+                    [] {
+                        return true;
+                    },
+                    {})
+                == Settings::ChangeResult::NotWritten);
+        QCOMPARE(readConfigFile(), old);
+
+        // The entries of the old version are no mistakes of the user. No message about mistakes comes while it waits.
+        const auto mistakes = [&settings](int fileVersion) {
+            return settings
+                .wrongFileEntries(QJsonObject{{ConfigDefaults::versionKey(), fileVersion},
+                                              {ConfigDefaults::shadersGroup(), QStringLiteral("text")}})
+                .size();
+        };
+        QCOMPARE(mistakes(TestSchemaVersion - 1), 0);
+        QCOMPARE(mistakes(TestSchemaVersion), 0);
+
+        // The file gets a syntax error, and then the user puts the old one back. The user needs another message then.
+        const auto write = [](const QByteArray& bytes) {
+            QFile file(ConfigDefaults::configFilePath());
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QSignalSpy changed(&settings, &Settings::configUnreadableChanged);
+        QVERIFY(write("{"));
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(settings.configUnreadable() && !settings.configWaitsForConversion());
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(write(QJsonDocument(old).toJson()));
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(settings.configUnreadable() && settings.configWaitsForConversion());
+        QCOMPARE(changed.count(), 2);
+
+        s_canMigrate = true;
+        QVERIFY(migrateTestConfig());
+        QVERIFY(settings.save());
+        QVERIFY(!settings.configUnreadable() && !settings.configWaitsForConversion());
+        QVERIFY(settings.workspacesEnabled());
+        QCOMPARE(settings.showOsd(), value);
+        QCOMPARE(readConfigFile().value(ConfigDefaults::versionKey()).toInt(), TestSchemaVersion);
+        QCOMPARE(mistakes(TestSchemaVersion - 1), 0);
+        QCOMPARE(mistakes(TestSchemaVersion), 1);
+    }
+
+    /// The host could not convert its file of an earlier format. A save does not hide that file.
+    void anUnconvertedConfigIsNotHiddenByASave()
+    {
+        static QString s_old;
+        const auto host = configMigrationHost();
+        const auto restore = qScopeGuard([host] {
+            setConfigMigrationHost(host);
+        });
+        auto changed = host;
+        changed.conversionIsDue = [](const QJsonObject&) {
+            return QFile::exists(s_old);
+        };
+        setConfigMigrationHost(changed);
+        const QString path = ConfigDefaults::configFilePath();
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        s_old = m_home->filePath(QStringLiteral("oldrc"));
+        QFile old(s_old);
+        QVERIFY(old.open(QIODevice::WriteOnly) && old.write("[A]\n") > 0);
+        old.close();
+
+        QVERIFY(!createConfigBackend(m_home->filePath(QStringLiteral("other.json")))->loadFailed());
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        QVERIFY(settings.configUnreadable() && settings.configWaitsForConversion());
+        const bool value = !settings.showOsd();
+        settings.setShowOsd(value);
+        QVERIFY(!settings.save());
+        QVERIFY(!QFile::exists(path));
+        // The rules and the quick layouts come from the conversion too.
+        QVERIFY(!store.save());
+        QVERIFY(!QFile::exists(ConfigDefaults::rulesFilePath()));
+        {
+            PhosphorZones::LayoutRegistry layouts(&store, ConfigDefaults::layoutsSubdir());
+            layouts.setQuickLayoutSlot(PhosphorZones::AssignmentEntry::Snapping, 1, QUuid::createUuid().toString());
+            layouts.saveAutotileOverrides(QStringLiteral("bsp"), QJsonObject{{QStringLiteral("a"), 1}});
+            PhosphorZones::Layout layout(QStringLiteral("Mine"));
+            layout.addZone(new PhosphorZones::Zone(QRectF(0, 0, 1, 1), &layout));
+            layout.markDirty();
+            layouts.saveLayout(&layout);
+            QVERIFY(layout.isDirty());
+        }
+        QVERIFY(!QFile::exists(ConfigDefaults::quickLayoutsFilePath()));
+        QVERIFY(!QFile::exists(QFileInfo(path).absolutePath() + QStringLiteral("/layout-settings.json")));
+        {
+            // A program that starts beside a config file with a mistake does not make rules.json either.
+            QFile faulty(path);
+            QVERIFY(faulty.open(QIODevice::WriteOnly) && faulty.write("{") == 1);
+            faulty.close();
+            PhosphorRules::RuleStore otherStore(ConfigDefaults::rulesFilePath());
+            const Settings other(&otherStore, nullptr);
+            QVERIFY(other.configUnreadable() && !other.configWaitsForConversion());
+            QVERIFY(!otherStore.save());
+            QVERIFY(faulty.remove());
+        }
+
+        // Another program converts it. The save takes the new file and keeps the change.
+        QFile converted(path);
+        QVERIFY(converted.open(QIODevice::WriteOnly));
+        QVERIFY(converted.write(QJsonDocument(QJsonObject{{ConfigDefaults::versionKey(), configSchemaVersion()},
+                                                          {QStringLiteral("Foreign"), QJsonObject{}}})
+                                    .toJson())
+                > 0);
+        converted.close();
+        QVERIFY(QFile::remove(s_old));
+        QVERIFY(settings.save());
+        QVERIFY(!settings.configUnreadable() && store.save());
+        QCOMPARE(Settings().showOsd(), value);
+    }
+
+    void aReadOnlyConfigDoesNotWait_data()
+    {
+        QTest::addColumn<QByteArray>("version");
+        QTest::newRow("no version") << QByteArray();
+        QTest::newRow("an old version") << QByteArray(R"("_version": 2, )");
+    }
+
+    /// A link to a file that no program can write, as a package manager makes it. No migration can convert it, and no
+    /// save can hide it. So it applies as it is, and the rules and the layouts are saved. The same file waits when it
+    /// is writable.
+    void aReadOnlyConfigDoesNotWait()
+    {
+        if (::geteuid() == 0) {
+            QSKIP("Root can write a file and a folder that are read-only.");
+        }
+        QFETCH(QByteArray, version);
+        const auto restore = writeOldConfig(version);
+        const QString path = ConfigDefaults::configFilePath();
+        const QString store = m_home->filePath(QStringLiteral("store"));
+        const QString target = store + QStringLiteral("/config.json");
+        QVERIFY(QDir().mkpath(store));
+        QJsonObject old = readConfigFile();
+        const QString group = ConfigDefaults::workspacesBehaviorGroup();
+        old.insert(
+            group.section(QLatin1Char('.'), 0, 0),
+            QJsonObject{{group.section(QLatin1Char('.'), 1), QJsonObject{{ConfigDefaults::enabledKey(), true}}}});
+        QFile file(target);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(old).toJson()) > 0);
+        file.close();
+        QVERIFY(QFile::remove(path) && QFile::link(target, path));
+        const auto writable = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+        const auto unlock = qScopeGuard([&] {
+            QFile::setPermissions(store, writable);
+            QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner);
+        });
+
+        const auto rulesOf = [](PhosphorRules::RuleStore& rules) {
+            return rules.setAllRules({PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                QStringLiteral("a"), QStringLiteral("a"), 0, QString(), QStringLiteral("snapping"),
+                QUuid::createUuid().toString(), QString(), 80, QString())});
+        };
+        {
+            PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePath());
+            const Settings settings(&rules, nullptr);
+            QVERIFY(settings.configWaitsForConversion() && !settings.workspacesEnabled());
+            QVERIFY(!rules.maySave());
+        }
+
+        // Either the file or its folder is enough.
+        for (const bool isFolder : {false, true}) {
+            QVERIFY(QFile::setPermissions(target, isFolder ? QFile::ReadOwner | QFile::WriteOwner : QFile::ReadOwner));
+            QVERIFY(QFile::setPermissions(store, isFolder ? QFile::ReadOwner | QFile::ExeOwner : writable));
+            PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePath());
+            Settings settings(&rules, nullptr);
+            QVERIFY(!settings.configUnreadable() && !settings.configWaitsForConversion());
+            QVERIFY(settings.workspacesEnabled());
+            settings.setShowOsdOnLayoutSwitch(!settings.showOsdOnLayoutSwitch());
+            QVERIFY(!settings.save());
+            QVERIFY(rulesOf(rules));
+            QVERIFY(QFile::exists(ConfigDefaults::rulesFilePath()));
+            QCOMPARE(readConfigFile(), old);
+
+            // Each read asks again.
+            QVERIFY(QFile::setPermissions(store, writable));
+            QVERIFY(QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner));
+            settings.reloadPreservingLocalEdits();
+            QVERIFY(settings.configWaitsForConversion() && !rules.maySave());
+            QVERIFY(QFile::remove(ConfigDefaults::rulesFilePath()));
+        }
+    }
+
+    /// Another program converts the settings. The rules that this one kept in memory are gone before a listener hears
+    /// of a change, because a listener can save rules.
+    void theConvertedRulesComeBeforeEachSignal()
+    {
+        const auto restore = writeOldConfig(R"("_version": 2, )");
+        const QString path = ConfigDefaults::rulesFilePath();
+        const auto rule = [](const QString& name) {
+            return PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                name, name, 0, QString(), QStringLiteral("snapping"), QUuid::createUuid().toString(), QString(), 80,
+                QString());
+        };
+        const PhosphorRules::Rule converted = rule(QStringLiteral("converted"));
+        PhosphorRules::RuleStore store(path);
+        Settings settings(&store, nullptr);
+        QVERIFY(!store.addRule(rule(QStringLiteral("held"))) || !store.save());
+        QCOMPARE(store.count(), 1);
+
+        // A mistake in the file does not end the wait.
+        const QByteArray old = QJsonDocument(readConfigFile()).toJson();
+        const auto write = [](const QByteArray& bytes) {
+            QFile file(ConfigDefaults::configFilePath());
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(write("{"));
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(settings.configUnreadable() && !settings.configWaitsForConversion());
+        QVERIFY(!store.save());
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(write(old));
+
+        s_canMigrate = true;
+        QVERIFY(migrateTestConfig());
+        QVERIFY(PhosphorRules::RuleStore(path).setAllRules({converted}));
+        QList<QUuid> seen;
+        connect(&settings, &Settings::workspacesEnabledChanged, &settings, [&] {
+            for (const PhosphorRules::Rule& each : store.ruleSet().rules()) {
+                seen.append(each.id);
+            }
+        });
+        // A load of the rules finds the converted settings. No event of the config file is necessary.
+        store.load();
+        QCOMPARE(store.count(), 1);
+        QTRY_VERIFY(!settings.configUnreadable());
+        QCOMPARE(seen, QList<QUuid>{converted.id});
+        QVERIFY(store.save());
+        QCOMPARE(PhosphorRules::RuleStore(path).ruleSet().rules().constFirst().id, converted.id);
+    }
+
+    /// A user makes a small file by hand, and it has no version. No migration failed on it, so it applies, and a save
+    /// of it works. It does not matter whether the program runs then, or whether it has a file already.
+    void aFileWithoutAVersionApplies()
+    {
+        const auto write = [](const QByteArray& bytes) {
+            const QString path = ConfigDefaults::configFilePath();
+            QFile file(path);
+            return QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly)
+                && file.write(bytes) == bytes.size();
+        };
+        const QString group = ConfigDefaults::workspacesBehaviorGroup();
+        const QByteArray byHand =
+            QJsonDocument(QJsonObject{{group.section(QLatin1Char('.'), 0, 0),
+                                       QJsonObject{{group.section(QLatin1Char('.'), 1),
+                                                    QJsonObject{{ConfigDefaults::enabledKey(), true}}}}}})
+                .toJson();
+        PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePath());
+        Settings running(&rules, nullptr);
+        QVERIFY(!running.workspacesEnabled());
+        QVERIFY(write(byHand));
+        running.reloadPreservingLocalEdits();
+        QVERIFY(!running.configUnreadable() && !running.configWaitsForConversion());
+        QVERIFY(running.workspacesEnabled() && rules.maySave());
+        const bool value = !running.showOsd();
+        running.setShowOsd(value);
+        QVERIFY(running.save());
+        // The next start must not migrate it as version 1.
+        QCOMPARE(readConfigFile().value(ConfigDefaults::versionKey()).toInt(), TestSchemaVersion);
+
+        Settings next;
+        QVERIFY(!next.configUnreadable() && next.workspacesEnabled());
+        QCOMPARE(next.showOsd(), value);
+        QVERIFY(write(byHand));
+        next.reloadPreservingLocalEdits();
+        QVERIFY(!next.configUnreadable() && next.workspacesEnabled());
+    }
+
+    /// Only the version key goes away after the first save of a new file. That file is not old.
+    void aRemovedVersionOfASavedFileComesBack()
+    {
+        Settings settings;
+        settings.setWorkspacesEnabled(true);
+        QVERIFY(settings.save());
+        QJsonObject root = readConfigFile();
+        root.remove(ConfigDefaults::versionKey());
+        QFile file(ConfigDefaults::configFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(root).toJson()) > 0);
+        file.close();
+        settings.load();
+        s_ensureConfigCalls = 0;
+        settings.setShowOsd(!settings.showOsd());
+        QVERIFY(settings.save());
+        QCOMPARE(s_ensureConfigCalls, 0);
         QCOMPARE(readConfigFile().value(ConfigDefaults::versionKey()).toInt(), TestSchemaVersion);
     }
 

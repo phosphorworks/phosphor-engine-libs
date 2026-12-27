@@ -107,6 +107,9 @@ target_link_libraries(test_tiled_count_context
     PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules PhosphorZones::PhosphorZones)
 target_compile_definitions(test_tiled_count_context
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
+phosphorengineruntime_add_test(test_conversion_elsewhere)
+target_link_libraries(test_conversion_elsewhere PRIVATE PhosphorEngineRules::PhosphorEngineRules
+                                                        PhosphorRules::PhosphorRules PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_interactive_resize)
 target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine
                                                       PhosphorScrollEngine::PhosphorScrollEngine)

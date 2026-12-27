@@ -38,7 +38,7 @@ bool LayoutRegistry::saveAutotileOverrides(const QString& algorithmId, const QJs
     LayoutSettingsStore candidate = m_layoutSettings;
     candidate.setSettingsFor(key, overrides);
     const LayoutSettingsStore intended = candidate;
-    if (!candidate.saveToFile(layoutSettingsFilePath())) {
+    if (!writeLayoutSettings(candidate)) {
         qCWarning(lcZonesLib) << "Failed to persist autotile overrides for" << algorithmId;
         return false;
     }
@@ -56,6 +56,16 @@ bool LayoutRegistry::saveAutotileOverrides(const QString& algorithmId, const QJs
         Q_EMIT layoutSettingsChanged();
     }
     return true;
+}
+
+bool LayoutRegistry::writeLayoutSettings(LayoutSettingsStore& settings)
+{
+    const QString path = layoutSettingsFilePath();
+    if (m_ruleStore && !m_ruleStore->maySave()) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: not writing" << path << "yet, because its conversion is still due";
+        return false;
+    }
+    return settings.saveToFile(path);
 }
 
 void LayoutRegistry::seedDefaultLayoutSettingsIfFresh(const QJsonObject& defaults)
@@ -82,7 +92,7 @@ void LayoutRegistry::seedDefaultLayoutSettingsIfFresh(const QJsonObject& default
     // on-disk copy written here is authoritative. A failed write degrades
     // benignly to "everything visible" (logged below), not a crash.
     QDir().mkpath(QFileInfo(settingsPath).absolutePath());
-    if (!m_layoutSettings.saveToFile(settingsPath)) {
+    if (!writeLayoutSettings(m_layoutSettings)) {
         qCWarning(lcZonesLib) << "Failed to seed default layout-settings.json";
     }
 }

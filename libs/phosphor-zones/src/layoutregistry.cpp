@@ -651,7 +651,7 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     if (!removedSettings.isEmpty()) {
         m_layoutSettings.removeLayout(layoutIdStr);
         const LayoutSettingsStore intendedSettings = m_layoutSettings;
-        if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+        if (!writeLayoutSettings(m_layoutSettings)) {
             m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
             qCWarning(lcZonesLib) << "Failed to persist the layout settings sidecar — keeping layout" << layoutIdStr
                                   << "rather than leaving its settings orphaned on disk";
@@ -668,7 +668,7 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
         if (!removedSettings.isEmpty()) {
             m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
             const LayoutSettingsStore restoredSettings = m_layoutSettings;
-            if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+            if (!writeLayoutSettings(m_layoutSettings)) {
                 qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr;
             }
             if (m_layoutSettings != restoredSettings) {
