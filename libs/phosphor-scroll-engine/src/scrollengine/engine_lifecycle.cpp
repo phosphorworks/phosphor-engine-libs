@@ -65,14 +65,19 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     }
     // The user floated the window here before the desktop had another mode.
     const PhosphorEngine::PlacementStateKey currentKey = currentKeyForScreen(screenId);
-    // The window can have left a desktop or an activity before a restart, and
-    // then no reconcile tells. So it gives up its waiting columns there, also
-    // when it floats here. A key under the sticky pin is the pin's, as in
-    // reconcileWindowMemberships. The other columns wait for it.
+    // A window arriving here has left every other screen, and a column stashed
+    // for it there is given up first: no engine releases the arriving one's
+    // stash on a move, and the strip's return to scrolling would pull the
+    // window back across monitors (F648). It can also have left a desktop or
+    // an activity before a restart, and then no reconcile tells. So it gives up
+    // its waiting columns there too. Both also when it floats here. A key under
+    // the sticky pin is the pin's, as in reconcileWindowMemberships. The other
+    // columns wait for it.
     forgetStashedWindowWhere(
         windowId, [this, &currentKey, span = reportedSpan(windowId)](const PhosphorEngine::PlacementStateKey& key) {
-            return span.known && key.screenId == currentKey.screenId && key != currentKey && !span.coversKey(key)
-                && key.desktop != m_context.stickyPinnedDesktop(key.screenId);
+            return key.screenId != currentKey.screenId
+                || (span.known && key != currentKey && !span.coversKey(key)
+                    && key.desktop != m_context.stickyPinnedDesktop(key.screenId));
         });
     claimStashedTilesOnOtherDesktops(currentKey, windowId);
     // On a desktop that is new to the window, its other desktops tell.
@@ -260,14 +265,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // unrelated same-app window through the cross-session claim). The seed
     // entry is still consumed so it cannot linger past the adoption.
     //
-    // A window arriving here has left every other screen, and a column stashed
-    // for it there is given up first: no engine releases the arriving one's
-    // stash on a move, and the strip's return to scrolling would pull the
-    // window back across monitors (F648).
-    forgetStashedWindowWhere(windowId, [&screenId](const PhosphorEngine::PlacementStateKey& key) {
-        return key.screenId != screenId;
-    });
-    // And a column a move recorded for it on another desktop of this screen
+    // A column a move recorded for it on another desktop of this screen
     // is one it did not reach: it is arriving here instead (C41).
     forgetMovedColumnsElsewhere(windowId, currentKeyForScreen(screenId));
     // A window back from its own workspace to an origin whose strip is still

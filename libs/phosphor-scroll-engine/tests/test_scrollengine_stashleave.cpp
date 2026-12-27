@@ -119,6 +119,24 @@ private Q_SLOTS:
         QCOMPARE(Ax::mainLen(engine->lastManagedRect(kC)), kDefaultMain);
     }
 
+    // b floats on the other monitor, because it is too large for a column. It
+    // gives up the column on S1 all the same.
+    void floatOnAnotherScrollScreen()
+    {
+        QObject owner;
+        ScrollEngine* engine = stripWithWidenedB(&owner, {kS1, kS2});
+        engine->setCurrentDesktopForScreen(kS2, 1);
+        engine->setActiveScreens({kS2});
+
+        engine->windowOpened(kB, kS2, 9000, 9000);
+        QCOMPARE(engine->columnIndexForWindow(kS2, kB), -1);
+        engine->handoffRelease(kB);
+
+        engine->setActiveScreens({kS1, kS2});
+        reopenS1(engine);
+        QCOMPARE(Ax::mainLen(engine->lastManagedRect(kB)), kDefaultMain);
+    }
+
     // b moves to desktop 2 while S1 is in another mode, and back. The
     // reconcile for its new desktop set reaches the stash although no strip
     // tracks b any more (F696).
