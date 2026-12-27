@@ -604,8 +604,10 @@ struct Session
     }
     /// The compositor moves @p window between the monitors, because the first one goes away or comes back.
     /// @p countAtDeparture is the count of the moves by the user when the monitor went away.
+    /// @p isLateSource is for a compositor that moves the window before it looks: it names the monitor of now as the
+    /// one that the window left.
     quint32 settle(const QString& window, bool isBack, bool isShown = true, int moveResizeCount = 0,
-                   int countAtDeparture = 0) const
+                   int countAtDeparture = 0, bool isLateSource = false) const
     {
         PhosphorProtocol::OutputSettleRow row;
         row.windowId = window;
@@ -613,6 +615,10 @@ struct Session
         row.screenId = isBack ? kScreenA : kScreenB;
         row.sourceScreenId = isBack ? kScreenB : kScreenA;
         row.sourceConnected = isBack;
+        if (isLateSource) {
+            row.sourceScreenId = row.screenId;
+            row.sourceConnected = true;
+        }
         row.placeableNow = isShown;
         row.moveResizeCount = moveResizeCount;
         row.hasS0 = true;
@@ -3465,11 +3471,20 @@ private Q_SLOTS:
     {
         QTest::addColumn<int>("mode");
         QTest::addColumn<bool>("isMovedWhileAway");
-        for (const bool isMoved : {false, true}) {
-            const char* const what = isMoved ? "moved while away" : "not touched";
-            QTest::addRow("snapping, %s", what) << static_cast<int>(Session::Snapping) << isMoved;
-            QTest::addRow("autotile, %s", what) << static_cast<int>(Session::Autotile) << isMoved;
-            QTest::addRow("scrolling, %s", what) << static_cast<int>(Session::Scrolling) << isMoved;
+        QTest::addColumn<bool>("isReported");
+        QTest::addColumn<bool>("isLateSource");
+        const std::array<std::pair<const char*, Session::Mode>, 3> modes{
+            {{"snapping", Session::Snapping}, {"autotile", Session::Autotile}, {"scrolling", Session::Scrolling}}};
+        for (const auto& [name, mode] : modes) {
+            for (const bool isMoved : {false, true}) {
+                const char* const what = isMoved ? "moved while away" : "not touched";
+                QTest::addRow("%s, %s", name, what) << static_cast<int>(mode) << isMoved << true << false;
+                QTest::addRow("%s, %s, the report names the other monitor", name, what)
+                    << static_cast<int>(mode) << isMoved << true << true;
+                // The monitor is back before the report, or no monitor was on in between.
+                QTest::addRow("%s, %s, no report while it is away", name, what)
+                    << static_cast<int>(mode) << isMoved << false << false;
+            }
         }
     }
     void placeWaitsForASecondAbsence()
@@ -3477,6 +3492,8 @@ private Q_SLOTS:
         using Verdict = PhosphorProtocol::OutputSettleVerdict;
         QFETCH(const int, mode);
         QFETCH(const bool, isMovedWhileAway);
+        QFETCH(const bool, isReported);
+        QFETCH(const bool, isLateSource);
         Session session;
         session.mode = static_cast<Session::Mode>(mode);
         QVERIFY(session.start(false));
@@ -3496,11 +3513,14 @@ private Q_SLOTS:
 
         session.world->screenSource->removeScreen(kScreenA);
         QCoreApplication::processEvents();
-        QCOMPARE(session.settle(window, false, true, 1, 1), static_cast<quint32>(Verdict::EvacueeFloat));
+        if (isReported) {
+            QCOMPARE(session.settle(window, false, true, 1, 1, isLateSource),
+                     static_cast<quint32>(Verdict::EvacueeFloat));
+        }
         QCOMPARE(session.waiting(window).size(), 1);
         session.returnScreenA();
-        // The state of the departure in the report of a return does not count.
-        const quint32 verdict = session.settle(window, true, true, isMovedWhileAway ? 2 : 1, 7);
+        // After a report of the departure, the state in the report of the return does not count.
+        const quint32 verdict = session.settle(window, true, true, isMovedWhileAway ? 2 : 1, isReported ? 7 : 1);
         if (isMovedWhileAway) {
             QVERIFY(verdict != static_cast<quint32>(Verdict::Readopt));
             return;
@@ -3623,20 +3643,45 @@ private Q_SLOTS:
 
     // The first monitor comes back before the second one, and the user resizes the tile there. When the first one goes
     // away again, the newer place waits and the older one on the second monitor ends.
+    // With the late source, the report names the monitor that the window is on as the one that it left.
+    void aTouchEndsOnlyTheOlderPlace_data()
+    {
+        QTest::addColumn<bool>("isLateSource");
+        QTest::addColumn<bool>("isReturnReported");
+        QTest::newRow("the source is right") << false << true;
+        QTest::newRow("late source") << true << true;
+        // Snapping keeps the entry of a monitor until a report tells of the return.
+        QTest::newRow("snapping, no report of the return") << false << false;
+    }
     void aTouchEndsOnlyTheOlderPlace()
     {
+        QFETCH(const bool, isLateSource);
+        QFETCH(const bool, isReturnReported);
         const QString third = QStringLiteral("Acme:DisplayC:3003");
         Session session;
-        session.mode = Session::Autotile;
+        session.mode = isReturnReported ? Session::Autotile : Session::Snapping;
         QVERIFY(session.start(false));
         const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        const auto snapOnA = [&](int zone) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, zone), kScreenA);
+            QCoreApplication::processEvents();
+        };
+        if (session.mode == Session::Snapping) {
+            snapOnA(1);
+            // Only a tiling mode keeps a place for the window that comes to the second monitor.
+            const auto autotile = static_cast<int>(PhosphorZones::AssignmentEntry::Mode::Autotile);
+            QVERIFY(session.world->runtime->layoutService()
+                        ->chooseMode(kScreenB, 1, QString(), autotile, QStringLiteral("bsp"))
+                        .has_value());
+            QCoreApplication::processEvents();
+        }
         const auto move = [&](const QString& from, const QString& to, bool isFromThere, int count) {
             PhosphorProtocol::OutputSettleRow row;
             row.windowId = window;
             row.screenId = to;
             row.outputUuid = to;
-            row.sourceScreenId = from;
-            row.sourceConnected = isFromThere;
+            row.sourceScreenId = isLateSource ? to : from;
+            row.sourceConnected = isLateSource || isFromThere;
             row.placeableNow = true;
             row.moveResizeCount = count;
             row.hasS0 = !isFromThere;
@@ -3662,8 +3707,14 @@ private Q_SLOTS:
         move(kScreenB, third, false, 0);
         QCOMPARE(session.waiting(window).size(), 2);
         session.returnScreenA();
-        QCOMPARE(move(third, kScreenA, true, 0), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
-        QCOMPARE(session.waiting(window).size(), 1);
+        if (isReturnReported) {
+            QCOMPARE(move(third, kScreenA, true, 0),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            QCOMPARE(session.waiting(window).size(), 1);
+        } else {
+            session.announce(QStringLiteral("one"), kScreenA);
+            snapOnA(0);
+        }
 
         remove(kScreenA);
         QCOMPARE(move(kScreenA, third, false, 1),
@@ -3673,7 +3724,65 @@ private Q_SLOTS:
         QCOMPARE(left.constFirst().physicalId, kScreenA);
         session.returnScreenA();
         QCOMPARE(move(third, kScreenA, true, 1), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
-        QVERIFY(isIn(session.tilingEngine(), kScreenA, window, /*isFloating=*/false));
+        if (session.mode == Session::Snapping) {
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 0)});
+        } else {
+            QVERIFY(isIn(session.tilingEngine(), kScreenA, window, /*isFloating=*/false));
+        }
+    }
+    // The user moves the window after its monitor went away and before the report.
+    void aTouchBeforeTheReportIsAMoveOfTheUser()
+    {
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(session.settle(window, false, true, 1, 0, /*isLateSource=*/true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::UserMove));
+        QCOMPARE(session.waiting(window).size(), 0);
+    }
+    // The host reported the first departure without a state. That place is not newer than the other one forever: a
+    // later touch by the user ends both.
+    void aTouchEndsAPlaceWithoutAState()
+    {
+        const QString third = QStringLiteral("Acme:DisplayC:3003");
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA);
+        const auto report = [&](const QString& from, const QString& to, bool hasState, int count) {
+            PhosphorProtocol::OutputSettleRow row;
+            row.windowId = window;
+            row.screenId = to;
+            row.outputUuid = to;
+            row.sourceScreenId = from;
+            row.sourceConnected = from == to;
+            row.placeableNow = true;
+            row.moveResizeCount = count;
+            row.hasS0 = hasState;
+            row.s0ScreenId = from;
+            row.s0Uuid = from;
+            session.tracker()->reportOutputSettle({row});
+            QCoreApplication::processEvents();
+        };
+        const auto remove = [&](const QString& screenId) {
+            session.world->screenSource->removeScreen(screenId);
+            QCoreApplication::processEvents();
+        };
+        remove(kScreenA);
+        report(kScreenA, kScreenB, /*hasState=*/false, 0);
+        session.world->screenSource->addScreen(PhysicalScreen{.name = QStringLiteral("DP-3"),
+                                                              .identifier = third,
+                                                              .geometry = QRect(4480, 0, 1920, 1080),
+                                                              .qscreen = nullptr});
+        QCoreApplication::processEvents();
+        remove(kScreenB);
+        report(kScreenB, third, /*hasState=*/true, 0);
+        QCOMPARE(session.waiting(window).size(), 2);
+        report(third, third, /*hasState=*/false, 1);
+        QCOMPARE(session.waiting(window).size(), 0);
     }
 
     // The window is on both desktops and floats on the monitor that is left. A switch of the desktop there and back is

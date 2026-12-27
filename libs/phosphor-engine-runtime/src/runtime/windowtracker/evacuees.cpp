@@ -362,11 +362,15 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
             known->userFloating = userFloating;
             known->isRestored = false;
             known->owesArrival = false;
+            // The user can have changed the window since the last time, so the next report tells its state again.
+            known->hasS0 = false;
+            known->leftNow = true;
         } else {
             EvacueeLedger::Entry entry;
             entry.physicalId = physicalScreenId;
             entry.snapFloating = snapFloating;
             entry.userFloating = userFloating;
+            entry.leftNow = true;
             entries.append(entry);
         }
         // The record's snap slot naming the output that went away goes before
@@ -440,14 +444,15 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
         auto entriesIt = m_evacuees->entries.find(windowId);
         if (entriesIt != m_evacuees->entries.end()) {
             QList<EvacueeLedger::Entry>& entries = entriesIt.value();
-            // S0 is that of the last time that the window left the output. A report of another move keeps it (F766).
+            QStringList leftNow;
             for (EvacueeLedger::Entry& entry : entries) {
                 // This report says where the window is, and floats it there.
                 entry.owesArrival = false;
-                const bool leavesNow =
-                    !row.sourceConnected && VirtualScreenId::samePhysical(entry.physicalId, row.sourceScreenId);
-                if (row.hasS0 && (!entry.hasS0 || leavesNow)
-                    && VirtualScreenId::samePhysical(entry.physicalId, row.s0ScreenId)) {
+                if (std::exchange(entry.leftNow, false)) {
+                    leftNow.append(entry.physicalId);
+                }
+                // S0 is written once after each departure (F766).
+                if (row.hasS0 && !entry.hasS0 && VirtualScreenId::samePhysical(entry.physicalId, row.s0ScreenId)) {
                     entry.hasS0 = true;
                     entry.outputUuid = row.s0Uuid;
                     entry.moveResizeCount = row.s0MoveResizeCount;
@@ -458,12 +463,9 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
             }
             // What the user did before the window left this output ends its places on the others that are away. The
             // place that it has here is newer.
-            const auto isLeft = [&row](const EvacueeLedger::Entry& e) {
-                return VirtualScreenId::samePhysical(e.physicalId, row.sourceScreenId);
-            };
-            if (!row.sourceConnected && std::ranges::any_of(entries, isLeft)) {
+            if (!leftNow.isEmpty()) {
                 entries.removeIf([&](const EvacueeLedger::Entry& e) {
-                    if (isLeft(e) || !e.hasS0 || stateEqualsS0(row, e)) {
+                    if (leftNow.contains(e.physicalId) || !e.hasS0 || stateEqualsS0(row, e)) {
                         return false;
                     }
                     for (PhosphorEngine::PlacementEngineBase* engine :
