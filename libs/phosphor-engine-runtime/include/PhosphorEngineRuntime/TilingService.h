@@ -558,6 +558,10 @@ public Q_SLOTS:
      * is released, and the screen's batch is dropped when it leaves the
      * managed set. "[]" when nothing is held. Implemented in mapmodel.cpp.
      *
+     * The replay has no tile that its engine does not have there any more: a layout without tiles sends no batch.
+     * A batch leaves out the window that the user holds. On a tiling screen, the replay gives it with the place that it
+     * would get, so a picture of the layout has no hole there. A client must not move a window by the replay.
+     *
      * @param screenId Screen whose last batch to replay
      * @return JSON array string
      */

@@ -504,7 +504,17 @@ void AutotileEngine::setInteractiveDragWindow(const QString& windowId)
     // floats the window out and that write retiles, a canceled move has
     // KWin restore the frame), and a defensive retile here would race the
     // async float call.
+    // m_heldTiles stays: a canceled drag has no layout, and the last batch still leaves the window out.
     m_interactiveDragWindow = canonicalizeForLookup(windowId);
+}
+
+std::optional<AutotileEngine::HeldTile> AutotileEngine::heldTile(const QString& screenId) const
+{
+    const auto it = m_heldTiles.constFind(screenId);
+    // A desktop without tiles gets no layout that ends the place.
+    const bool isHere = it != m_heldTiles.constEnd() && it->first == currentKeyForScreen(screenId)
+        && isWindowTiled(it->second.windowId) && heldScreenForWindow(it->second.windowId) == screenId;
+    return isHere ? std::optional(it->second) : std::nullopt;
 }
 
 int AutotileEngine::computeDragInsertIndexAtPoint(const QString& screenId, const QPoint& cursorPos) const

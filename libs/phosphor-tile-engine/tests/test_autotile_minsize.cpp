@@ -59,6 +59,43 @@ QVector<QRect> equalColumns(const TilingParams& params, int count)
     return zones;
 }
 
+/// Gives each window the whole screen. It has no layout for less than minimumCount windows.
+class TestStackAlgorithm final : public TilingAlgorithm
+{
+    Q_OBJECT
+
+public:
+    explicit TestStackAlgorithm(int minimumCount, QObject* parent = nullptr)
+        : TilingAlgorithm(parent)
+        , m_minimumCount(minimumCount)
+    {
+    }
+
+    QString name() const override
+    {
+        return QStringLiteral("Test Stack");
+    }
+
+    QString description() const override
+    {
+        return QStringLiteral("Headless monocle test algorithm");
+    }
+
+    int defaultMaxWindows() const override
+    {
+        return 32;
+    }
+
+    QVector<QRect> calculateZones(const TilingParams& params) const override
+    {
+        return params.windowCount < m_minimumCount ? QVector<QRect>()
+                                                   : QVector<QRect>(params.windowCount, params.screenGeometry);
+    }
+
+private:
+    int m_minimumCount = 0;
+};
+
 /// Equal columns, left to right, with the gaps. It leaves the minimum sizes to the engine.
 /// With followsWindowCount false it lays out every tiled window of the state whatever
 /// windowCount asks, as an algorithm that cannot lay out fewer windows would.
@@ -274,6 +311,8 @@ struct EngineFixture
         screenManager.start();
         registry.registerAlgorithm(QStringLiteral("test-columns"), new TestColumnsAlgorithm(true, &registry));
         registry.registerAlgorithm(QStringLiteral("test-all-columns"), new TestColumnsAlgorithm(false, &registry));
+        registry.registerAlgorithm(QStringLiteral("test-stack"), new TestStackAlgorithm(0, &registry));
+        registry.registerAlgorithm(QStringLiteral("test-stack-of-three"), new TestStackAlgorithm(3, &registry));
         registry.registerAlgorithm(QStringLiteral("test-memory"), new TestMemoryAlgorithm(&registry));
         registry.registerAlgorithm(QStringLiteral("test-sidebar"), new TestSidebarAlgorithm(&registry));
 
@@ -1038,6 +1077,127 @@ private Q_SLOTS:
         QCOMPARE(fx.zones().size(), 3);
         QCOMPARE(fx.state()->tiledWindowIndex(EngineFixture::windowId(1)), 1);
         QCOMPARE(fx.state()->tiledWindowIndex(EngineFixture::windowId(2)), 2);
+    }
+
+    /// The layout leaves the window that the user holds out of its frames, but keeps a place for it. A picture of the
+    /// layout can show that place until the drop.
+    void aHeldWindowKeepsAPlace()
+    {
+        EngineFixture fx;
+        fx.openWindows({300, 300, 300});
+        const QString held = EngineFixture::windowId(0);
+        QVERIFY(!fx.engine.heldTile(kScreen));
+
+        fx.engine.setInteractiveDragWindow(held);
+        QVERIFY(!fx.engine.heldTile(kScreen));
+        QVERIFY(fx.engine.beginDragInsertPreview(held, kScreen));
+        fx.engine.updateDragInsertPreview({.primary = 1});
+        QCoreApplication::processEvents();
+        const auto place = fx.engine.heldTile(kScreen);
+        QVERIFY(place);
+        QCOMPARE(place->windowId, held);
+        QCOMPARE(place->index, 1);
+        QCOMPARE(place->rect, fx.zones().at(1));
+        QVERIFY(!place->maximizedToEdges);
+        QVERIFY(fx.engine.toggleMaximizeToEdges(kScreen, held));
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        const auto maximized = fx.engine.heldTile(kScreen);
+        QVERIFY(maximized && maximized->maximizedToEdges);
+        QCOMPARE(maximized->rect, QRect(0, 0, 2000, 1200));
+        QVERIFY(!maximized->monocle);
+
+        // The window leaves the layout, and then the drag ends.
+        fx.engine.cancelDragInsertPreview(true);
+        fx.state()->setFloating(held, true);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.engine.heldTile(kScreen));
+        fx.state()->setFloating(held, false);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.engine.heldTile(kScreen));
+        // A canceled drag has no layout. The next one has the window again.
+        fx.engine.setInteractiveDragWindow(QString());
+        QVERIFY(fx.engine.heldTile(kScreen));
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.engine.heldTile(kScreen));
+    }
+
+    void aHeldWindowOfAStackIsMonocle()
+    {
+        EngineFixture fx;
+        fx.engine.setAlgorithm(QStringLiteral("test-stack"));
+        fx.openWindows({0, 0});
+        QCOMPARE(fx.zones().size(), 2);
+        fx.engine.setInteractiveDragWindow(EngineFixture::windowId(0));
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        const auto place = fx.engine.heldTile(kScreen);
+        QVERIFY(place);
+        QVERIFY(place->monocle);
+        QCOMPARE(place->rect, fx.zones().first());
+    }
+
+    /// A layout that fails sends no batch, so the last place stays.
+    void aHeldPlaceOutlivesAFailedLayout()
+    {
+        EngineFixture fx;
+        fx.engine.setAlgorithm(QStringLiteral("test-stack-of-three"));
+        fx.openWindows({0, 0, 0});
+        const QString held = EngineFixture::windowId(0);
+        fx.engine.setInteractiveDragWindow(held);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        const auto before = fx.engine.heldTile(kScreen);
+        QVERIFY(before);
+        fx.engine.windowClosed(EngineFixture::windowId(2));
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QCOMPARE(fx.state()->tiledWindowCount(), 2);
+        const auto after = fx.engine.heldTile(kScreen);
+        QVERIFY(after);
+        QCOMPARE(after->windowId, held);
+        QCOMPARE(after->rect, before->rect);
+    }
+
+    /// The place is on the screen that the window goes to. The layout of the screen that it left does not end it.
+    void aHeldWindowHasItsPlaceOnTheNextScreen()
+    {
+        EngineFixture fx(QRect(0, 0, 2000, 1200), /*twoScreens=*/true);
+        fx.openWindows({300, 300});
+        const QString held = EngineFixture::windowId(0);
+        fx.engine.setInteractiveDragWindow(held);
+        QVERIFY(fx.engine.beginDragInsertPreview(held, kScreen2));
+        fx.engine.retile(kScreen2);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        const auto place = fx.engine.heldTile(kScreen2);
+        QVERIFY(place);
+        QVERIFY(!fx.engine.heldTile(kScreen));
+        QCOMPARE(place->rect, QRect(2000, 0, 2000, 1200));
+    }
+
+    /// A canceled drag has no layout. The next drag, on another screen, does not end the place.
+    void aHeldPlaceOutlivesADragOnTheNextScreen()
+    {
+        EngineFixture fx(QRect(0, 0, 2000, 1200), /*twoScreens=*/true);
+        fx.openWindows({300, 300});
+        fx.engine.windowOpened(EngineFixture::windowId(5), kScreen2, 300, 0);
+        QCoreApplication::processEvents();
+        for (const auto& [window, screen] :
+             {std::pair(EngineFixture::windowId(0), kScreen), std::pair(EngineFixture::windowId(5), kScreen2)}) {
+            fx.engine.setInteractiveDragWindow(window);
+            QVERIFY(fx.engine.beginDragInsertPreview(window, screen));
+            fx.engine.cancelDragInsertPreview(true);
+            QCoreApplication::processEvents();
+            fx.engine.setInteractiveDragWindow(QString());
+        }
+        QVERIFY(fx.engine.heldTile(kScreen));
+        QCOMPARE(fx.engine.heldTile(kScreen)->windowId, EngineFixture::windowId(0));
+        QVERIFY(fx.engine.heldTile(kScreen2));
+        QCOMPARE(fx.engine.heldTile(kScreen2)->windowId, EngineFixture::windowId(5));
     }
 
     /// A host that reports minimums live keeps the minimum of a window that

@@ -845,8 +845,21 @@ void AutotileEngine::applyTiling(const QString& screenId, const QStringList& rec
     const QString stacking =
         (stackAlgo && stackAlgo->producesOverlappingZones()) ? stackAlgo->overlapStacking() : QString();
 
+    // Not above: a layout that fails sends no batch, and the last place stays.
+    m_heldTiles.remove(screenId);
     QJsonArray arr;
     for (int i = 0; i < applyCount; ++i) {
+        if (!m_interactiveDragWindow.isEmpty() && windows[i] == m_interactiveDragWindow) {
+            // A picture of the layout still shows this place, see heldTile().
+            const bool isMaximized = maximizeArea.isValid() && m_maximizedToEdgesWindows.contains(windows[i]);
+            m_heldTiles.insert(screenId,
+                               {currentKeyForScreen(screenId),
+                                HeldTile{.windowId = windows[i],
+                                         .rect = isMaximized ? maximizeArea : zones[i],
+                                         .index = i,
+                                         .monocle = useMonocleMode,
+                                         .maximizedToEdges = isMaximized}});
+        }
         if (filterForPreview && windows[i] == filteredWindowId) {
             continue;
         }

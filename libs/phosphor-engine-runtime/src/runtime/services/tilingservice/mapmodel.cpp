@@ -25,6 +25,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <algorithm>
+
 namespace PhosphorEngineRuntime {
 
 namespace {
@@ -358,12 +360,55 @@ QString TilingService::currentTilesJson(const QString& screenId) const
     if (screenId.isEmpty()) {
         return QStringLiteral("[]");
     }
-    const auto it = m_lastTileBatchPerScreen.constFind(screenId);
-    if (it == m_lastTileBatchPerScreen.constEnd()) {
-        return QStringLiteral("[]");
+    using PhosphorScreens::ScreenIdentity::screensMatch;
+    PhosphorProtocol::TileRequestList batch = m_lastTileBatchPerScreen.value(screenId);
+    // A layout without tiles sends no batch, so the last one can have a window that left the screen, that floats now
+    // or that is on another desktop. The engine of the screen decides for each open window. Another engine can have it,
+    // or no engine can have it on its way to a desktop of another mode.
+    const auto isOpen = [this](const QString& windowId) {
+        const auto tracksIt = [&windowId](const PhosphorEngine::IPlacementEngine* const engine) {
+            return engine->isWindowTracked(windowId);
+        };
+        return (m_windowRegistry && m_windowRegistry->contains(PhosphorIdentity::WindowId::extractInstanceId(windowId)))
+            || std::ranges::any_of(m_lifecycleEngines, tracksIt) || std::ranges::any_of(m_membershipEngines, tracksIt);
+    };
+    for (const PhosphorEngine::IPlacementEngine* const engine : m_lifecycleEngines) {
+        if (!engine->isActiveOnScreen(screenId)) {
+            continue;
+        }
+        // Scrolling takes the held window out of its strip until the drop, and its batch can still have the column.
+        const bool hasPreviewHere =
+            engine->hasDragInsertPreview() && screensMatch(engine->dragInsertPreviewScreenId(), screenId);
+        batch.removeIf([&](const PhosphorProtocol::TileRequestEntry& entry) {
+            const bool isHere = screensMatch(engine->heldScreenForWindow(entry.windowId), screenId)
+                && (entry.floating || engine->isWindowTiled(entry.windowId));
+            const bool isHeld =
+                hasPreviewHere && m_windowTracker && m_windowTracker->isInteractiveDragWindow(entry.windowId);
+            return !isHere && !isHeld && isOpen(entry.windowId);
+        });
+    }
+    for (const PhosphorEngine::IPlacementEngine* const engine : m_lifecycleEngines) {
+        const auto held = engine->isActiveOnScreen(screenId) ? engine->heldTile(screenId) : std::nullopt;
+        if (!held) {
+            continue;
+        }
+        batch.removeIf([&held](const PhosphorProtocol::TileRequestEntry& entry) {
+            return entry.windowId == held->windowId;
+        });
+        PhosphorProtocol::TileRequestEntry entry;
+        entry.windowId = held->windowId;
+        entry.x = held->rect.x();
+        entry.y = held->rect.y();
+        entry.width = held->rect.width();
+        entry.height = held->rect.height();
+        entry.screenId = screenId;
+        entry.monocle = held->monocle;
+        entry.maximizedToEdges = held->maximizedToEdges;
+        batch.insert(std::min<qsizetype>(held->index, batch.size()), entry);
+        break;
     }
     QJsonArray arr;
-    for (const PhosphorProtocol::TileRequestEntry& entry : it.value()) {
+    for (const PhosphorProtocol::TileRequestEntry& entry : std::as_const(batch)) {
         QJsonObject obj;
         obj[windowIdKey()] = entry.windowId;
         // A floating entry carries no rect: the parser skips the four
