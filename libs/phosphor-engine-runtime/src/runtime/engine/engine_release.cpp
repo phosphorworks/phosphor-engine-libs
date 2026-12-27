@@ -257,9 +257,8 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             const bool wasMinimized =
                 wts->windowRegistry() && wts->windowRegistry()->minimizedState(windowId).value_or(false);
             // Outside a recompute the context ends. A window that floated on this desktop in autotile, also past the
-            // tile limit, is already where the user has it. The float of a minimized tile is no such float.
-            const bool leavesTile = m_updateEngineScreensInProgress
-                && (!m_floatsBeforeRelease.contains(windowId) || wasMinimized)
+            // tile limit, is already where the user has it.
+            const bool leavesTile = m_updateEngineScreensInProgress && !m_floatsBeforeRelease.contains(windowId)
                 && (!known
                     || known->slotFor(releasingEngine->engineId()).state
                         != PhosphorEngine::WindowPlacement::stateFloating());
