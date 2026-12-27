@@ -2725,6 +2725,9 @@ private:
     QSet<QString> m_snapOpenPlacements;
     /// Windows that endOpenRouting() names. The same keys and the same end.
     QSet<QString> m_endedOpenRoutes;
+    /// Whether the frame of @p windowId is on another screen than its record names. Not for a record of an output that
+    /// is absent, nor for a window that fills the output.
+    bool hasLeftRecordedScreen(const QString& windowId) const;
     bool m_startupLeaveSweepDone = false; // True once pruneStaleWindows ran its once-per-daemon leave release
 
     // Evacuee park helpers (evacuees.cpp).

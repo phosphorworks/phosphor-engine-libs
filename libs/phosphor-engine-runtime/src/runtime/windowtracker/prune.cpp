@@ -24,6 +24,25 @@
 
 namespace PhosphorEngineRuntime {
 
+bool WindowTracker::hasLeftRecordedScreen(const QString& windowId) const
+{
+    const QRect frame = m_frameGeometry.value(windowId);
+    if (!m_service || !frame.isValid()) {
+        return false;
+    }
+    // A center on no output (a window hanging past an edge) says nothing
+    // about which screen the window is on, so it left none.
+    PhosphorScreens::ScreenManager* const screens = m_service->screenManager();
+    const QString frameScreen = WindowTrackingInternal::screenContaining(screens, frame.center());
+    const auto own = m_service->placementStore().peekExact(windowId);
+    if (frameScreen.isEmpty() || !own || !PhosphorEngine::ownRecordLeftScreen(*own, frameScreen)
+        || (screens && !screens->physicalScreenFor(own->screenId).isValid())) {
+        return false;
+    }
+    return !(m_windowRegistry && m_windowRegistry->fillsOutputState(windowId).value_or(false)
+             && PhosphorIdentity::VirtualScreenId::samePhysical(own->screenId, frameScreen));
+}
+
 void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
 {
     // Fail CLOSED on an empty alive set, agreeing with both callees
@@ -128,32 +147,14 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
     // virtual screen holds the output's center.
     if (!m_startupLeaveSweepDone) {
         m_startupLeaveSweepDone = true;
-        PhosphorScreens::ScreenManager* screens = m_service->screenManager();
         for (auto it = m_frameGeometry.constBegin(); it != m_frameGeometry.constEnd(); ++it) {
-            if (!it.value().isValid()
-                || !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(it.key()))) {
-                continue;
-            }
-            // A center on no output (a window hanging past an edge) says
-            // nothing about which screen the window is on, so it left none.
-            const QString frameScreen = WindowTrackingInternal::screenContaining(screens, it.value().center());
-            if (frameScreen.isEmpty()) {
-                continue;
-            }
-            const auto own = m_service->placementStore().peekExact(it.key());
-            if (!own || !PhosphorEngine::ownRecordLeftScreen(*own, frameScreen)) {
-                continue;
-            }
-            if (screens && !screens->physicalScreenFor(own->screenId).isValid()) {
-                continue;
-            }
-            if (m_windowRegistry && m_windowRegistry->fillsOutputState(it.key()).value_or(false)
-                && PhosphorIdentity::VirtualScreenId::samePhysical(own->screenId, frameScreen)) {
+            if (!aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(it.key()))
+                || !hasLeftRecordedScreen(it.key())) {
                 continue;
             }
             PhosphorEngine::PlacementEngineBase::releaseLeftRecord(m_service, it.key());
-            qCInfo(lcDbusWindow) << "pruneStaleWindows:" << it.key() << "left its recorded screen" << own->screenId
-                                 << "for" << frameScreen << "while no daemon ran — its slots are released";
+            qCInfo(lcDbusWindow) << "pruneStaleWindows:" << it.key() << "left its recorded screen while no daemon ran"
+                                 << "— its slots are released";
         }
     }
     int persistedPruned = m_service->pruneStaleAssignments(alive);

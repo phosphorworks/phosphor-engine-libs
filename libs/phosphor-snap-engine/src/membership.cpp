@@ -80,89 +80,82 @@ QString SnapEngine::recordedActivity(const PhosphorEngine::WindowPlacement& reco
     return now.isEmpty() ? record.activity : now;
 }
 
-void SnapEngine::seedPersistedDesktopZones(const QString& windowId, const PhosphorEngine::WindowPlacement& record,
-                                           const QString& screenId, int restoreDesktop)
+PhosphorEngine::DesktopSpan SnapEngine::spanOfWindow(const PhosphorEngine::WindowDesktopContext& window)
 {
-    const PhosphorEngine::EngineSlot slot = record.slotFor(engineId());
-    const QString activity = currentActivity();
-    const QString placesOf = recordedActivity(record);
-    // A restored record carries the zone the window occupied on EVERY desktop
-    // it was present on. The open path applies only the one for the desktop
-    // being restored onto; the rest have to be put back into their own stores
-    // here, or switching to those desktops after a restart would find nothing
-    // and leave the window wherever it happens to be.
-    //
-    // A desktop the record names but the session no longer has (the count
-    // shrank while the daemon was down) gets a store like any other; the
-    // first membership pass on the screen finds the window's span does not
-    // cover it and releases it, forgetting the persisted entry with it.
-    QHash<int, PhosphorEngine::DesktopPlace> places;
-    // The map without activities tells only of a record that has no places.
-    if (slot.placeByContext.isEmpty()) {
-        for (auto it = slot.zonesByDesktop.constBegin(); it != slot.zonesByDesktop.constEnd(); ++it) {
-            places.insert(it.key(), {false, it.value()});
-        }
+    DesktopSpan span;
+    span.sticky = window.sticky.value_or(false);
+    span.desktops = span.sticky ? QSet<int>{} : window.desktopSet().value_or(QSet<int>{});
+    span.known = span.sticky || !span.desktops.isEmpty();
+    span.activity = window.activity;
+    span.activities = window.activities;
+    return span;
+}
+
+void SnapEngine::takeOtherPlaces(const QString& rawWindowId, const PhosphorEngine::WindowPlacement& record,
+                                 const PlacementStateKey& shown)
+{
+    // The caller gives the window the place where it shows, and holds it there.
+    // The others go into their stores now: the occupancy of their zones counts
+    // on each desktop, and a switch to one finds the place.
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    DesktopSpan span = window ? spanOfWindow(*window) : DesktopSpan{};
+    if (!span.known) {
+        // Nothing tells where the window is not (F263).
+        span.sticky = true;
+        span.known = true;
     }
-    for (auto it = slot.placeByContext.constBegin(); it != slot.placeByContext.constEnd(); ++it) {
-        if (const auto place = slot.placeIn({it.key().desktop, placesOf})) {
-            places.insert(it.key().desktop, *place);
-        }
+    PhosphorEngine::WindowPlacement here = record;
+    here.screenId = shown.screenId;
+    // The older form names no activity, and can be the record of another window. Its zones count in the one of @p
+    // shown, and go along from there when the window is in another one.
+    const bool isOlderForm = here.slotFor(engineId()).placeByContext.isEmpty();
+    if (isOlderForm) {
+        here.activity = shown.activity;
     }
-    if (places.isEmpty() || screenId.isEmpty()) {
+    RecordedPlaces places = recordedKeys(here, span);
+    // The place of a desktop that the window is not on ends, so that a later
+    // capture does not revive it. A desktop with another layout keeps its
+    // place in the record: the user may switch that layout back (#1104).
+    places.removeIf([&](const auto& entry) {
+        const int desktop = entry.first.desktop;
+        if (span.coversDesktop(desktop)) {
+            return entry.first == shown
+                || !(isOlderForm ? canHoldPlace(windowId, entry.first, entry.second) : span.coversKey(entry.first));
+        }
+        forgetPlace(windowId, entry.first, span);
+        return true;
+    });
+    takePlaces(windowId, places, span);
+}
+
+void SnapEngine::endOlderZonesLeft(const QString& windowId, const DesktopSpan& span)
+{
+    const auto own = m_windowTracker->placementStore().peekExact(windowId);
+    if (!own || !span.known || !own->slotFor(engineId()).placeByContext.isEmpty()) {
         return;
     }
-    // Memberships are keyed by the canonical id everywhere else in this
-    // engine (stateForWindowOnScreen canonicalizes before it adds), so the
-    // same form here, or the restore desktop's membership and the seeded ones
-    // would sit under two different keys and never count as one window.
-    const QString canonical = canonicalWindowId(windowId);
-    // The desktops the window is on NOW, when the registry knows: a record
-    // written while the window was on {1,2} and restored onto a window the
-    // compositor put on {2} alone must not seed desktop 1, where the window
-    // is not; the membership pass would only release it again, and until it
-    // ran the zone counted a phantom occupant. A known, narrower span drops
-    // the persisted entry with the seed, so a later capture does not revive
-    // it. Sticky, or unknown, seeds everything the record names. A window on
-    // one desktop is a span of one, not unknown (F263).
-    std::optional<QSet<int>> presentOn;
-    if (m_windowRegistry) {
-        if (const auto ctx = m_windowRegistry->desktopContext(windowId)) {
-            presentOn = ctx->desktopSet();
+    const QList<int> desktops = own->slotFor(engineId()).zonesByDesktop.keys();
+    for (const int desktop : desktops) {
+        if (!span.coversDesktop(desktop)) {
+            m_windowTracker->forgetDesktopZones(windowId, engineId(), desktop);
         }
     }
-    for (auto it = places.constBegin(); it != places.constEnd(); ++it) {
-        const int desktop = it.key();
-        if (desktop < 1 || desktop == restoreDesktop || (!it->isFloat && it->zoneIds.isEmpty())) {
-            continue; // the restore desktop is applied by the caller
-        }
-        if (presentOn && !presentOn->contains(desktop)) {
-            if (m_windowTracker) {
-                m_windowTracker->forgetDesktopZones(windowId, engineId(), desktop);
-                m_windowTracker->forgetUserFloats(windowId, engineId(),
-                                                  [desktop](const PhosphorEngine::DesktopContext& context) {
-                                                      return context.desktop == desktop;
-                                                  });
-            }
-            continue;
-        }
-        // A desktop whose layout was switched while the window was away no
-        // longer holds the remembered zone; seeding it anyway would put the
-        // window back into a layout the desktop does not run (discussion
-        // #1104). The entry stays on disk on purpose: the store merges the
-        // per-desktop map rather than replacing it, so a capture's silence
-        // never drops it, and the user may switch that layout back. It goes
-        // when a fresh snap on that desktop overwrites its key or a forget
-        // (span shrank, unsnap, close) removes it.
-        const PlacementStateKey key{screenId, desktop, activity};
-        if (!canHoldPlace(windowId, key, *it)) {
-            qCInfo(lcSnapEngine) << "seedPersistedDesktopZones: not seeding" << windowId << "into zone(s)"
-                                 << it->zoneIds << "on desktop" << desktop << "of" << screenId
-                                 << "— that desktop does not snap, or its layout does not hold them";
-            continue;
-        }
-        restorePlace(windowId, key, *it);
-        m_states.addMembership(canonical, key);
+}
+
+void SnapEngine::forgetPlace(const QString& windowId, const PlacementStateKey& key, const DesktopSpan& span)
+{
+    if (!m_windowTracker) {
+        return;
     }
+    // A window that left the desktop left it in all activities.
+    const bool isOnDesktop = span.coversDesktop(key.desktop);
+    m_windowTracker->forgetDesktopZones(windowId, engineId(), key.desktop,
+                                        isOnDesktop ? std::optional(key.activity) : std::nullopt);
+    m_windowTracker->forgetUserFloats(
+        windowId, engineId(), [&key, isOnDesktop](const PhosphorEngine::DesktopContext& context) {
+            return context.desktop == key.desktop && (!isOnDesktop || context.activity == key.activity);
+        });
 }
 
 bool SnapEngine::canHoldPlace(const QString& windowId, const PlacementStateKey& key,
@@ -360,13 +353,15 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
     // The whole span on a shared layout, its first zone's slot on another
     // (span_carry_kwin_desktop_move, F959). Mirrors
     // calculateResnapFromPreviousLayout's span policy.
-    const auto slotFor = [this, &screenId](const QStringList& zones, int fromDesktop, const QString& fromActivity,
-                                           int toDesktop, const QString& toActivity) -> std::pair<QStringList, QRect> {
+    const auto slotFor = [this, &screenId](const QStringList& zones, int toDesktop,
+                                           const QString& toActivity) -> std::pair<QStringList, QRect> {
         if (zones.isEmpty()) {
             return {};
         }
-        if (m_layoutManager->layoutForScreen(screenId, fromDesktop, fromActivity)
-            == m_layoutManager->layoutForScreen(screenId, toDesktop, toActivity)) {
+        // Asked of the zones and not of the layouts: the desktop that the window
+        // leaves can have a new layout since the window got them (#1104).
+        if (PhosphorZones::LayoutUtils::contextLayoutHoldsZones(m_layoutManager, screenId, toDesktop, toActivity,
+                                                                zones)) {
             return {zones, m_windowTracker->resolveZoneGeometry(zones, screenId)};
         }
         const auto [zoneId, geometry] = resolveCrossDesktopZone(zones.first(), screenId, toDesktop, toActivity);
@@ -428,8 +423,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 : isFloating                     ? QStringList{}
                                                  : state->zonesForWindow(entry.windowId);
             for (const PhosphorEngine::DesktopContext& target : std::as_const(targets)) {
-                const QStringList slot =
-                    slotFor(from, stale.desktop, stale.activity, target.desktop, target.activity).first;
+                const QStringList slot = slotFor(from, target.desktop, target.activity).first;
                 if (isFloating || !slot.isEmpty()) {
                     plan.hiddenPlaces.append({{screenId, target.desktop, target.activity},
                                               {isFloating, slot, !state->isUserFloat(entry.windowId)},
@@ -486,15 +480,13 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         // What the window held on one desktop of the context it left.
         struct CarrySource
         {
-            int desktop = 0;
             bool floating = false;
             QStringList zones;
             QStringList preFloat;
             bool isMinimizeFloat = false;
             bool isUserFloat = false;
         };
-        const CarrySource firstFound{source.desktop, plan.sourceFloating, zones,
-                                     preFloat,       isMinimizeFloat,     isUserFloat};
+        const CarrySource firstFound{plan.sourceFloating, zones, preFloat, isMinimizeFloat, isUserFloat};
         // An activity move plans each desktop from the store the window held
         // on that desktop of the activity it left: its own zone there, or its
         // float. The store found first above would otherwise decide for every
@@ -516,11 +508,11 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 }
                 if (state->isFloating(entry.windowId)) {
                     ownSources.insert(stale.desktop,
-                                      {stale.desktop, true, QStringList{}, state->preFloatZones(entry.windowId),
+                                      {true, QStringList{}, state->preFloatZones(entry.windowId),
                                        state->isMinimizeFloat(entry.windowId), state->isUserFloat(entry.windowId)});
                     plan.sourceFloating = true;
                 } else if (const QStringList held = state->zonesForWindow(entry.windowId); !held.isEmpty()) {
-                    ownSources.insert(stale.desktop, {stale.desktop, false, held, QStringList{}, false});
+                    ownSources.insert(stale.desktop, {false, held, QStringList{}, false});
                 }
             }
         }
@@ -563,6 +555,10 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 != PhosphorZones::AssignmentEntry::Mode::Snapping) {
                 continue; // tiling or scrolling owns the arrival on that desktop
             }
+            // Its own place there waits for the layout that has the zone.
+            if (keepsPlaceInRecord(entry.windowId, key)) {
+                continue;
+            }
             // A desktop the user disabled snapping on, or one running no
             // layout, takes nothing, like a desktop another mode owns (F445).
             if ((m_shouldRestorePredicate && !m_shouldRestorePredicate(screenId, desktop, currentActivity()))
@@ -577,16 +573,14 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 }
                 if (from.isMinimizeFloat) {
                     plan.minimizeFloats.insert(desktop);
-                    if (const QStringList mapped =
-                            slotFor(from.preFloat, from.desktop, source.activity, desktop, currentActivity()).first;
+                    if (const QStringList mapped = slotFor(from.preFloat, desktop, currentActivity()).first;
                         !mapped.isEmpty()) {
                         plan.preFloats.insert(desktop, mapped);
                     }
                 }
                 continue;
             }
-            const auto [slotZones, rect] =
-                slotFor(from.zones, from.desktop, source.activity, desktop, currentActivity());
+            const auto [slotZones, rect] = slotFor(from.zones, desktop, currentActivity());
             if (!slotZones.isEmpty() && rect.isValid()) {
                 zoned.append({desktop, slotZones, rect, false});
                 plan.wrote.insert(desktop);
@@ -736,16 +730,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             // Through the tracker's wrapper, not the store: only the wrapper
             // marks the placements dirty, and a forget that stays in memory
             // never reaches disk — which is where this one has to land.
-            if (m_windowTracker) {
-                // A window that left the desktop left it in all activities.
-                const bool isOnDesktop = entry.span.coversDesktop(stale.desktop);
-                m_windowTracker->forgetDesktopZones(entry.windowId, engineId(), stale.desktop,
-                                                    isOnDesktop ? std::optional(stale.activity) : std::nullopt);
-                m_windowTracker->forgetUserFloats(
-                    entry.windowId, engineId(), [&stale, isOnDesktop](const PhosphorEngine::DesktopContext& context) {
-                        return context.desktop == stale.desktop && (!isOnDesktop || context.activity == stale.activity);
-                    });
-            }
+            forgetPlace(entry.windowId, stale, entry.span);
             if (plan && plan->zoneAfter) {
                 // Not reported while a zone remains on this screen: the daemon
                 // answers a release by telling the effect the window occupies
@@ -785,6 +770,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                     pendingCarriesOf(m_pendingCarries).untold.insert(entry.windowId);
                     // A capture can refuse the window while its screen tiles.
                     if (m_windowTracker && (!isMinimizeFloat || !place.zoneIds.isEmpty())) {
+                        endOlderZonesLeft(entry.windowId, entry.span);
                         m_windowTracker->recordPlace(
                             entry.windowId, engineId(), screenId, {key.desktop, key.activity},
                             {place.isFloat && !isMinimizeFloat, place.zoneIds, place.isUnchosen});
@@ -825,7 +811,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                         if (entry.isFromRecord) {
                             // The other desktops too, so that a change of the window's desktops finds them.
                             pendingCarriesOf(m_pendingCarries).untold.insert(entry.windowId);
-                            seedPersistedDesktopZones(entry.windowId, *rec, screenId, currentKey.desktop);
+                            takeOtherPlaces(entry.windowId, *rec, currentKey);
                         }
                     } else if (!place.zoneIds.isEmpty()) {
                         qCInfo(lcSnapEngine) << "reconcileDesktopMemberships: not restoring" << entry.windowId
@@ -891,7 +877,11 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         } else if (plan->sourceFloating && plan->statedZoned) {
             carry.floatStatement = false;
         }
-        if (carry.floatStatement) {
+        // Nothing told the zone of a window that the record gave back, so the end
+        // of its float is not the whole statement.
+        const bool isZoneUntold =
+            carry.floatStatement == false && m_pendingCarries && m_pendingCarries->untold.contains(entry.windowId);
+        if (carry.floatStatement && !isZoneUntold) {
             statedThisPass.insert(entry.windowId);
         }
         // A float kept on a desktop out of view, by a window that was snapped
@@ -913,7 +903,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         // A window arriving on the desktop in view is an arrival, focused
         // like an open when "Focus new windows" is on (focus_new_windows_rule,
         // F564).
-        carry.focus = entry.adopt && carriedIntoCurrentContext;
+        carry.focus = entry.adopt && carriedIntoCurrentContext && !m_movesFromRecord;
         after.append(carry);
     }
 
@@ -1232,9 +1222,18 @@ MembershipReconcileResult SnapEngine::reconcileDesktopMemberships(const QString&
             if (!record.slotFor(engineId()).placeIn(context) || !m_states.membershipsForWindow(windowId).isEmpty()) {
                 continue;
             }
+            // One that is minimized waits until it shows. One that moved
+            // while the host did not run, also to another screen, waits for
+            // its restore or its next change.
+            const DesktopSpan span = spanOf(windowId);
+            if ((m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false))
+                || hasLeftOneOf(recordedKeys(record, span), span)
+                || (m_leftScreenPredicate && m_leftScreenPredicate(windowId, /*isVisit=*/true))) {
+                continue;
+            }
             // A closed window has no span, and nothing is adopted for it.
             const qsizetype before = pending.size();
-            collectMembershipWork(windowId, screenId, currentKey, spanOf(windowId), pending);
+            collectMembershipWork(windowId, screenId, currentKey, span, pending);
             if (pending.size() > before) {
                 pending.last().isFromRecord = true;
             }

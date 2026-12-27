@@ -93,15 +93,19 @@ void endPlacesOfRemovedDesktops(PhosphorPlacement::WindowTrackingService* servic
     }
     const int changed = service->placementStore().transform([&](WindowPlacement& record) {
         const auto slot = record.engines.find(WindowPlacement::snapEngineId());
-        if (slot == record.engines.end() || slot->state == WindowPlacement::stateReleased() || record.virtualDesktop < 1
+        if (slot == record.engines.end() || slot->state == WindowPlacement::stateReleased()
+            || (slot->zoneIds.isEmpty() && slot->placeByContext.isEmpty()) || record.virtualDesktop < 1
             || remap.map(record.virtualDesktop) != 0 || (applies && !applies(record))
             || registry->modeForScreen(record.screenId, record.virtualDesktop, record.activity)
                 == PhosphorZones::AssignmentEntry::Snapping) {
             return false;
         }
         slot->zoneIds.clear();
-        slot->state = QString(WindowPlacement::stateReleased());
-        slot->isUnchosen.reset();
+        // Without places, a float is not known to be that of this desktop.
+        if (slot->state == WindowPlacement::stateSnapped() || !slot->placeByContext.isEmpty()) {
+            slot->state = QString(WindowPlacement::stateReleased());
+            slot->isUnchosen.reset();
+        }
         return true;
     });
     if (changed > 0) {

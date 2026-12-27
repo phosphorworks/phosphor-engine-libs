@@ -7,6 +7,7 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QScopedValueRollback>
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/ICrossSurfaceResolver.h>
 #include <PhosphorEngine/OverflowTarget.h>
@@ -196,76 +197,116 @@ bool isPlace(const PhosphorEngine::DesktopPlace& place)
     return place.isFloat || !place.zoneIds.isEmpty();
 }
 
-/// The place that a window takes along to @p here, where it has none: that of the first context that it left and that
-/// snaps. As in a move that the host sees, the context has the desktop or the activity of @p here.
-std::optional<PhosphorEngine::DesktopPlace>
-placeThatGoesAlong(const QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace>& places,
-                   const PhosphorEngine::WindowDesktopContext& windowNow, const PhosphorEngine::DesktopContext& here,
-                   const std::function<bool(const PhosphorEngine::DesktopContext&)>& snapsIn)
+/// Whether @p slot has a zone in @p context.
+bool hasZoneIn(const PhosphorEngine::EngineSlot& slot, const PhosphorEngine::DesktopContext& context)
 {
-    for (const PhosphorEngine::DesktopContext& context : sortedContexts(places)) {
-        const PhosphorEngine::DesktopPlace place = places.value(context);
-        if ((context.desktop == here.desktop || context.activity == here.activity) && isPlace(place)
-            && !isWindowIn(windowNow, context) && snapsIn(context)) {
-            // A float leaves its zone behind.
-            return place.isFloat ? PhosphorEngine::DesktopPlace{true, {}, place.isUnchosen} : place;
-        }
+    return !slot.zonesIn(context).isEmpty();
+}
+
+/// The places of @p record in snapping. An older program told a zone for each desktop, but no activity: they count in
+/// that of the record.
+QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace>
+recordedPlaces(const PhosphorEngine::WindowPlacement& record)
+{
+    const PhosphorEngine::EngineSlot slot = record.slotFor(PhosphorEngine::WindowPlacement::snapEngineId());
+    if (!slot.placeByContext.isEmpty()) {
+        return slot.placeByContext;
     }
-    return std::nullopt;
+    QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace> places;
+    for (auto it = slot.zonesByDesktop.constBegin(); it != slot.zonesByDesktop.constEnd(); ++it) {
+        places.insert({it.key(), record.activity}, {false, it.value()});
+    }
+    return places;
 }
 } // namespace
 
-void SnapEngine::restorePlaces(const QString& windowId, const PhosphorEngine::WindowPlacement& record,
-                               const PhosphorEngine::WindowDesktopContext& windowNow)
+std::optional<PhosphorEngine::WindowPlacement> SnapEngine::recordToTake(const QString& windowId) const
 {
-    const QString canonical = canonicalWindowId(windowId);
-    const QHash<PhosphorEngine::DesktopContext, PhosphorEngine::DesktopPlace> places =
-        record.slotFor(engineId()).placeByContext;
-    for (const PhosphorEngine::DesktopContext& context : sortedContexts(places)) {
-        const PhosphorEngine::DesktopPlace place = places.value(context);
-        // While no activity is known, only the places of the last one can show.
-        PhosphorEngine::PlacementStateKey key{record.screenId, context.desktop, context.activity};
-        if (currentActivity().isEmpty()) {
-            if (key.activity != record.activity) {
-                continue;
-            }
-            key.activity.clear();
-        }
-        if (!isWindowIn(windowNow, {key.desktop, QString()})) {
-            // The window left the desktop while the host did not run.
-            const int desktop = key.desktop;
-            m_windowTracker->forgetDesktopZones(windowId, engineId(), desktop);
-            m_windowTracker->forgetUserFloats(windowId, engineId(),
-                                              [desktop](const PhosphorEngine::DesktopContext& left) {
-                                                  return left.desktop == desktop;
-                                              });
-        } else if (isWindowIn(windowNow, {key.desktop, key.activity}) && canHoldPlace(windowId, key, place)) {
-            restorePlace(windowId, key, place);
-            m_states.addMembership(canonical, key);
-            pendingCarriesOf(m_pendingCarries).untold.insert(canonical);
-        }
+    if (!isEnabled() || !m_windowTracker) {
+        return std::nullopt;
     }
+    auto own = m_windowTracker->placementStore().peekExact(windowId);
+    // The state of an older program is not that of one known desktop, so the restore alone reads it.
+    if (!own || own->screenId.isEmpty() || own->slotFor(engineId()).placeByContext.isEmpty()
+        || isWindowExcluded(windowId, own->screenId)) {
+        return std::nullopt;
+    }
+    // A monitor that is not connected is not one that the window left.
+    const PhosphorScreens::ScreenManager* const screens = m_windowTracker->screenManager();
+    const QList<PhosphorEngine::PlacementStateKey> held = m_states.membershipsForWindow(windowId);
+    if ((screens && !screens->physicalScreenFor(own->screenId).isValid())
+        || std::ranges::any_of(held, [&own](const PhosphorEngine::PlacementStateKey& key) {
+               return key.screenId != own->screenId;
+           })) {
+        return std::nullopt;
+    }
+    return own;
 }
 
 void SnapEngine::takeRecordedPlaces(const QString& rawWindowId, const PhosphorEngine::DesktopSpan& span)
 {
     const QString windowId = canonicalWindowId(rawWindowId);
-    const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
-    if (!own || !span.known) {
+    const auto own = recordToTake(windowId);
+    // Only the restore judges a window on another screen that snapping holds nowhere.
+    const bool isHeld = !m_states.membershipsForWindow(windowId).isEmpty();
+    if (!own || !span.known
+        || (!isHeld && m_leftScreenPredicate && m_leftScreenPredicate(windowId, /*isVisit=*/false))) {
         return;
     }
-    // Not only the held contexts: a place in the record can be the only one that the window leaves.
-    const auto places = own->slotFor(engineId()).placeByContext;
-    if (std::ranges::all_of(places.keyBegin(), places.keyEnd(), [&](const PhosphorEngine::DesktopContext& place) {
-            return span.coversKey({own->screenId, place.desktop, place.activity});
-        })) {
-        return;
+    const RecordedPlaces places = recordedKeys(*own, span);
+    if (!hasLeftOneOf(places, span)) {
+        // A window that shows again gets its place now. Without one that it can have here, its restore decides.
+        const auto here =
+            std::ranges::find(places, currentKeyForScreen(own->screenId), &RecordedPlaces::value_type::first);
+        if (isHeld || here == places.end() || !canHoldPlace(windowId, here->first, here->second)
+            || (m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false))) {
+            return;
+        }
     }
-    for (const PhosphorEngine::DesktopContext& context : sortedContexts(places)) {
-        const PhosphorEngine::DesktopPlace place = places.value(context);
-        const PhosphorEngine::PlacementStateKey key{own->screenId, context.desktop, context.activity};
-        if (!key.activity.isEmpty() && key.activity != currentActivity() && !m_states.hasMembership(windowId, key)
-            && canHoldPlace(windowId, key, place)) {
+    takePlaces(windowId, places, span);
+}
+
+SnapEngine::RecordedPlaces SnapEngine::recordedKeys(const PhosphorEngine::WindowPlacement& record,
+                                                    const PhosphorEngine::DesktopSpan& span) const
+{
+    // A place without an activity counts in the activity that shows the window, else in its own one.
+    const QString shown = span.coversActivity(currentActivity()) ? currentActivity() : span.activity;
+    const QString counting = shown.isEmpty() ? record.activity : shown;
+    const bool leftActivity = !record.activity.isEmpty() && !span.coversActivity(record.activity);
+    const auto recorded = recordedPlaces(record);
+    RecordedPlaces keys;
+    for (const PhosphorEngine::DesktopContext& context : sortedContexts(recorded)) {
+        const PhosphorEngine::DesktopPlace place = recorded.value(context);
+        // As in EngineSlot::placeIn(), it counts only where the activity has none of its own.
+        const bool isReplaced =
+            context.activity.isEmpty() && !counting.isEmpty() && recorded.contains({context.desktop, counting});
+        if (!isPlace(place) || isReplaced) {
+            continue;
+        }
+        // While no activity is known, the stores have none for the last one.
+        const bool isLast = currentActivity().isEmpty() && context.activity == record.activity && !leftActivity;
+        const QString activity = context.activity.isEmpty() ? shown : isLast ? QString() : context.activity;
+        keys.append({{record.screenId, context.desktop, activity}, place});
+    }
+    return keys;
+}
+
+bool SnapEngine::hasLeftOneOf(const RecordedPlaces& places, const PhosphorEngine::DesktopSpan& span)
+{
+    return span.known && !std::ranges::all_of(places, [&span](const auto& entry) {
+               return span.coversKey(entry.first);
+           });
+}
+
+void SnapEngine::takePlaces(const QString& windowId, const RecordedPlaces& places,
+                            const PhosphorEngine::DesktopSpan& span)
+{
+    for (const auto& [key, place] : places) {
+        // A member without a zone or a float has not got its place yet. The move itself judges a context that the
+        // window left.
+        const SnapState* const state = m_states.hasMembership(windowId, key) ? m_states.stateForKey(key) : nullptr;
+        if (!(state && (state->isFloating(windowId) || state->isWindowSnapped(windowId)))
+            && (!span.coversKey(key) || canHoldPlace(windowId, key, place))) {
             restorePlace(windowId, key, place);
             m_states.addMembership(windowId, key);
             pendingCarriesOf(m_pendingCarries).untold.insert(windowId);
@@ -273,44 +314,125 @@ void SnapEngine::takeRecordedPlaces(const QString& rawWindowId, const PhosphorEn
     }
 }
 
-bool SnapEngine::holdAtPlaces(const QString& windowId, const QString& screenId, PhosphorEngine::RestoreReason reason)
+bool SnapEngine::keepsPlaceInRecord(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) const
+{
+    const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
+    if (!own || own->screenId != key.screenId) {
+        return false;
+    }
+    const auto place = own->slotFor(engineId()).placeIn({key.desktop, recordedActivity(*own)});
+    return place && isPlace(*place) && !canHoldPlace(windowId, key, *place);
+}
+
+SnapEngine::RequestedPlaces SnapEngine::placesForRequest(const QString& rawWindowId, const QString& screenId,
+                                                         PhosphorEngine::RestoreReason reason)
+{
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto own = recordToTake(windowId);
+    const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    if (!own || own->screenId != screenId || !window) {
+        return {};
+    }
+    const PhosphorEngine::DesktopSpan span = spanOfWindow(*window);
+    RecordedPlaces places = recordedKeys(*own, span);
+    const auto isZone = [](const auto& entry) {
+        return !entry.second.isFloat;
+    };
+    // Only a genuine open asks the setting. The floats stay.
+    if (reason == PhosphorEngine::RestoreReason::Open && std::ranges::any_of(places, isZone)
+        && m_managedRestorePredicate && !m_managedRestorePredicate(windowId)) {
+        for (const auto& [key, place] : std::as_const(places)) {
+            if (!place.isFloat) {
+                m_windowTracker->forgetDesktopZones(windowId, engineId(), key.desktop);
+            }
+        }
+        places.removeIf(isZone);
+        // On a tiling desktop, no new placement of snapping follows that writes the slot. That of a window that was
+        // minimized tells of a float with the zone.
+        const PhosphorEngine::EngineSlot slot = own->slotFor(engineId());
+        if (!isSnapModeScreen(screenId)
+            && (slot.state == PhosphorEngine::WindowPlacement::stateSnapped()
+                || hasZoneIn(slot, {own->virtualDesktop, own->activity}))) {
+            m_windowTracker->releaseSlotKeepingPlaces(windowId, engineId());
+        }
+    }
+    return {places, span};
+}
+
+void SnapEngine::endLeftPlaces(const QString& rawWindowId)
+{
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto own = recordToTake(windowId);
+    const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    if (!own || !window) {
+        return;
+    }
+    const PhosphorEngine::DesktopSpan span = spanOfWindow(*window);
+    for (const auto& [key, place] : recordedKeys(*own, span)) {
+        if (span.known && !span.coversKey(key)) {
+            forgetPlace(windowId, key, span);
+        }
+    }
+}
+
+bool SnapEngine::moveFromRecordedPlaces(const QString& rawWindowId, const RequestedPlaces& requested)
+{
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto& places = requested.places;
+    const PhosphorEngine::DesktopSpan& span = requested.span;
+    if (!m_states.membershipsForWindow(windowId).isEmpty() || !hasLeftOneOf(places, span)) {
+        return false;
+    }
+    takePlaces(windowId, places, span);
+    // The window moved some time ago, so it is no arrival that takes the focus.
+    const QScopedValueRollback movesFromRecord(m_movesFromRecord, true);
+    reconcileWindowMemberships(windowId, [&span](const QString&) {
+        return span;
+    });
+    const QList<PhosphorEngine::PlacementStateKey> held = m_states.membershipsForWindow(windowId);
+    if (std::ranges::none_of(held, [&](const PhosphorEngine::PlacementStateKey& key) {
+            const SnapState* const state = m_states.stateForKey(key);
+            return state && (state->isFloating(windowId) || state->isWindowSnapped(windowId));
+        })) {
+        // No place went along. A float in the state of the record would come back at the next request.
+        m_windowTracker->releaseSlotKeepingPlaces(windowId, engineId());
+    }
+    return true;
+}
+
+bool SnapEngine::holdOutOfView(const QString& rawWindowId, const QString& screenId, const RequestedPlaces& requested)
 {
     // After a restart, a window can be on a desktop or in an activity that does
     // not show, or it shows on a desktop that tiles. Snapping holds it in the
     // contexts of its places, as it did before the restart, so a move of the
     // window finds them.
-    const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
-    const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
-    if (!own || own->screenId != screenId || !window
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const PhosphorEngine::DesktopSpan& span = requested.span;
+    if (!span.known
         || (isSnapModeScreen(screenId)
-            && isWindowIn(*window, {currentVirtualDesktopForScreen(screenId), currentActivity()}))) {
+            && span.coversKey({screenId, currentVirtualDesktopForScreen(screenId), currentActivity()}))) {
         return false;
     }
-    const auto places = own->slotFor(engineId()).placeByContext;
-    if (std::none_of(places.keyBegin(), places.keyEnd(), [&](const PhosphorEngine::DesktopContext& place) {
-            // One that was saved without an activity counts as the state of an older program does.
-            return (!place.activity.isEmpty() || currentActivity().isEmpty()) && isWindowIn(*window, place);
-        })) {
-        return false;
-    }
-    // A genuine open asks the setting. Without it, the caller forgets the places.
-    if (reason == PhosphorEngine::RestoreReason::Open && m_managedRestorePredicate
-        && !m_managedRestorePredicate(windowId)) {
-        return false;
+    RecordedPlaces places = requested.places;
+    places.removeIf([&span](const auto& entry) {
+        return !span.coversKey(entry.first);
+    });
+    const auto own = m_windowTracker->placementStore().peekExact(windowId);
+    if (places.isEmpty() || !own) {
+        // The move took all of them. Snapping would give the window its place in the activity that shows.
+        return !requested.places.isEmpty() && !span.coversActivity(currentActivity());
     }
     // On the desktop where it opens, the window can get its place at once.
     const PhosphorEngine::PlacementStateKey target{screenId, restoreDesktopFor(windowId, *own, screenId),
                                                    currentActivity()};
-    if (own->slotFor(engineId()).placeIn({target.desktop, recordedActivity(*own)}) && isSnapModeScreen(screenId)
-        && isWindowIn(*window, {target.desktop, target.activity})
+    if (std::ranges::contains(places, target, &RecordedPlaces::value_type::first) && isSnapModeScreen(screenId)
+        && span.coversKey(target)
         && (!m_layoutManager
             || m_layoutManager->modeForScreen(screenId, target.desktop, target.activity)
                 == PhosphorZones::AssignmentEntry::Mode::Snapping)) {
         return false;
     }
-    if (m_states.membershipsForWindow(canonicalWindowId(windowId)).isEmpty()) {
-        restorePlaces(windowId, *own, *window);
-    }
+    takePlaces(windowId, places, span);
     return true;
 }
 
@@ -395,7 +517,9 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
         qCDebug(PhosphorSnapEngine::lcSnapEngine)
             << "resolveWindowRestore:" << windowId << "opens on non-snap-mode screen" << screenId
             << "— snap defers to the owning engine";
-        holdAtPlaces(windowId, screenId, reason);
+        const RequestedPlaces requested = placesForRequest(windowId, screenId, reason);
+        moveFromRecordedPlaces(windowId, requested);
+        holdOutOfView(windowId, screenId, requested);
         return SnapResult::noSnap();
     }
 
@@ -490,7 +614,16 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     // A place in the context that shows now would replace the one that a window
     // out of view has in its own.
     const auto windowNow = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
-    if (!placementRuleWins && holdAtPlaces(windowId, screenId, reason)) {
+    // A window that moved while the host did not run moves now, from its
+    // recorded places. What follows then finds the record of that move.
+    RequestedPlaces requested;
+    if (placementRuleWins) {
+        endLeftPlaces(windowId);
+    } else {
+        requested = placesForRequest(windowId, screenId, reason);
+    }
+    const bool movedNow = moveFromRecordedPlaces(windowId, requested);
+    if (holdOutOfView(windowId, screenId, requested)) {
         return SnapResult::noSnap();
     }
 
@@ -676,32 +809,22 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
             if (place && !isPlace(*place)) {
                 place.reset();
             }
-            // Without one, a window that left another context takes the place
-            // from there, as in a move that the host sees. Else it is free here.
-            // An older program recorded no places, and one that was saved
-            // before the activity was known tells nothing of this one.
-            const bool hasPlaces = !slot.placeByContext.isEmpty() && isOwnRecord && windowNow
-                && (windowNow->sticky.value_or(false) || windowNow->desktopSet())
-                && (restoreActivity.isEmpty() || !rec->activity.isEmpty());
-            const auto snapsIn = [&](const PhosphorEngine::DesktopContext& context) {
-                return !m_layoutManager
-                    || m_layoutManager->modeForScreen(restoreScreen, context.desktop, context.activity)
-                    == PhosphorZones::AssignmentEntry::Mode::Snapping;
-            };
-            if (!place && hasPlaces) {
-                place = placeThatGoesAlong(slot.placeByContext, *windowNow, here, snapsIn);
-            }
+            // Without one, it is free here. An older program recorded no places.
+            // The request can have forgotten them all since.
+            const PhosphorEngine::EngineSlot before =
+                own && isOwnRecord ? own->slotFor(engineId()) : PhosphorEngine::EngineSlot{};
+            const bool hasPlaces = (!slot.placeByContext.isEmpty() || !before.placeByContext.isEmpty()) && isOwnRecord
+                && windowNow && (windowNow->sticky.value_or(false) || windowNow->desktopSet());
             const PhosphorEngine::DesktopContext recorded{rec->virtualDesktop, rec->activity};
-            // The rest of the record tells of a window without such places. It
-            // does not leave a tiling desktop either.
-            const auto places = slot.placeByContext;
-            const bool leftOtherMode = isOwnRecord && windowNow && !isWindowIn(*windowNow, recorded)
-                && (places.isEmpty() ? slot.state == WindowPlacement::stateSnapped() && !snapsIn(recorded)
-                                     : std::none_of(places.keyBegin(), places.keyEnd(), snapsIn));
             // The place of the window ended, for example with its activity.
             const bool hasNoPlaceLeft = isOwnRecord && slot.state == WindowPlacement::stateReleased();
             // An older program told the zone of each desktop, but no activity.
             const bool hasOldZone = slot.placeByContext.isEmpty() && slot.zonesByDesktop.contains(restoreDesktop);
+            // Its snapped window does not take the zone along from a desktop that tiles.
+            const bool leftOtherMode = isOwnRecord && windowNow && !isWindowIn(*windowNow, recorded)
+                && slot.placeByContext.isEmpty() && slot.state == WindowPlacement::stateSnapped() && m_layoutManager
+                && m_layoutManager->modeForScreen(restoreScreen, recorded.desktop, recorded.activity)
+                    != PhosphorZones::AssignmentEntry::Mode::Snapping;
             const bool isFreeHere = !place && !hasOldZone && (hasPlaces || leftOtherMode || hasNoPlaceLeft);
             QStringList restoreZones;
             if (place) {
@@ -733,7 +856,13 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                     m_windowTracker->forgetDesktopZones(windowId, engineId(), it.key().desktop);
                 }
             };
-            if (!restoreZones.isEmpty()) {
+            // A window in view that would be free opens as a new one instead, and
+            // so does one whose zone here the request forgot.
+            const bool hadZoneHere = !place && restoreZones.isEmpty() && hasZoneIn(before, here);
+            const bool isFreeInView = isFreeHere && !leftOtherMode && windowNow
+                && isWindowIn(*windowNow, {currentVirtualDesktopForScreen(screenId), currentActivity()});
+            const bool opensAsNew = (hadZoneHere || isFreeInView) && !managedRestoreAllowed();
+            if (!restoreZones.isEmpty() || opensAsNew) {
                 // A stored snap is subject to BOTH the disabled-context gate and
                 // the managed-restore gate above. Either veto falls the window
                 // through to the normal auto-snap chain rather than re-applying
@@ -783,9 +912,11 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                         // A window this daemon lifetime already committed to these
                         // zones (windowOpened after the D-Bus resolve, a
                         // DesktopArrival re-drive) needs no re-commit, which would
-                        // only be a redundant apply: no-op.
+                        // only be a redundant apply: no-op. The move above
+                        // committed them too, but this answer still has to
+                        // give the compositor the rectangle.
                         const SnapState* liveState = stateForWindow(windowId);
-                        if (liveState && liveState->isWindowSnapped(windowId)
+                        if (!movedNow && liveState && liveState->isWindowSnapped(windowId)
                             && liveState->zonesForWindow(windowId) == zoneIds) {
                             qCInfo(PhosphorSnapEngine::lcSnapEngine)
                                 << "resolveWindowRestore: placement(snapped) already assigned, no-op for" << windowId;
@@ -803,7 +934,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                                                                                restoreActivity};
                             ensureStateForKey(restoreKey);
                             m_states.addMembership(canonicalWindowId(windowId), restoreKey);
-                            seedPersistedDesktopZones(windowId, *rec, restoreScreen, restoreDesktop);
+                            takeOtherPlaces(windowId, *rec, {restoreScreen, restoreDesktop, restoreActivity});
                         }
                         if (!PhosphorIdentity::VirtualScreenId::samePhysical(restoreScreen, screenId)) {
                             qCInfo(PhosphorSnapEngine::lcSnapEngine)
@@ -885,7 +1016,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // restore gate a snapped restore answers to (F395).
                 if (!slot.zonesByDesktop.isEmpty() || !slot.placeByContext.isEmpty()) {
                     if (managedRestoreAllowed()) {
-                        seedPersistedDesktopZones(windowId, *rec, restoreScreen, restoreDesktop);
+                        takeOtherPlaces(windowId, *rec, {restoreScreen, restoreDesktop, restoreActivity});
                     } else {
                         forgetRememberedDesktops();
                     }
@@ -961,6 +1092,12 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
         snappedState && snappedState->isWindowSnapped(windowId)) {
         qCDebug(PhosphorSnapEngine::lcSnapEngine)
             << "resolveWindowRestore:" << windowId << "already snapped, skipping auto-snap";
+        return SnapResult::noSnap();
+    }
+
+    // A window that moved with no place to take along is free, also when its
+    // record is too empty for the store block above.
+    if (movedNow) {
         return SnapResult::noSnap();
     }
 
@@ -1294,9 +1431,14 @@ std::optional<PhosphorEngine::WindowPlacement> SnapEngine::capturePlacementAtDes
         slot.placeByContext = storedSlot.placeByContext;
         hasStoredMap = !storedSlot.zonesByDesktop.isEmpty();
         // An older program told no activity. Its zones become places of the
-        // one in view.
+        // one in view, on the desktops where the window is now.
         if (slot.placeByContext.isEmpty()) {
+            const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+            const std::optional<QSet<int>> presentOn = window ? window->desktopSet() : std::nullopt;
             for (auto it = storedSlot.zonesByDesktop.cbegin(); it != storedSlot.zonesByDesktop.cend(); ++it) {
+                if (presentOn && !presentOn->contains(it.key())) {
+                    continue;
+                }
                 slot.placeByContext.insert({it.key(), p.activity}, {false, it.value()});
             }
         }
