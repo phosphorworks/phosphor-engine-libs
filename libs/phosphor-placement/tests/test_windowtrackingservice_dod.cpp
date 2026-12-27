@@ -431,6 +431,23 @@ private Q_SLOTS:
         QVERIFY(entries().isEmpty());
         QCOMPARE(fx.wts->placementStore().peekExact(win)->slotFor(engine).state,
                  QString(PhosphorEngine::WindowPlacement::stateReleased()));
+
+        // The slot of the engine that keeps the window stays, without the places of the other screen.
+        const QString snapping = PhosphorEngine::WindowPlacement::snapEngineId();
+        for (const bool isFloat : {false, true}) {
+            const QString state = isFloat ? QString(PhosphorEngine::WindowPlacement::stateFloating())
+                                          : QString(PhosphorEngine::WindowPlacement::stateSnapped());
+            PhosphorEngine::EngineSlot held;
+            held.state = state;
+            held.zoneIds = {z1};
+            held.placeByContext.insert({1, QString()}, {isFloat, {z1}});
+            placement.engines.insert(snapping, held);
+            QVERIFY(fx.wts->placementStore().record(placement));
+            PhosphorEngine::PlacementEngineBase::releaseLeftRecord(fx.wts.get(), win, snapping);
+            const PhosphorEngine::EngineSlot after = fx.wts->placementStore().peekExact(win)->slotFor(snapping);
+            QVERIFY(after.placeByContext.isEmpty());
+            QCOMPARE(after.state, state);
+        }
         fx.wts->takeDirty();
 
         // All-empty multi-zone assign is a no-op.

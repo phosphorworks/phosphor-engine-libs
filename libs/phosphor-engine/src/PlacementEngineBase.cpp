@@ -165,6 +165,16 @@ void PlacementEngineBase::forgetRecordedUserFloats(IWindowTrackingService* track
             tracker->forgetUserFloats(windowId, it.key(), [&](const DesktopContext& context) {
                 return pred({stored->screenId, context.desktop, context.activity});
             });
+            const auto left = tracker->placementStore().peekExact(windowId);
+            const EngineSlot slot = left ? left->slotFor(it.key()) : EngineSlot{};
+            if (slot.placeByContext.size() < it->placeByContext.size() && slot.state == WindowPlacement::stateSnapped()
+                && std::ranges::none_of(slot.placeByContext, [](const DesktopPlace& place) {
+                       return !place.isFloat && !place.zoneIds.isEmpty();
+                   })) {
+                // The state told of a zone that is gone. Without places it would read as a record of an older program,
+                // and the window would get the zone on any desktop.
+                tracker->releaseSlotKeepingPlaces(windowId, it.key());
+            }
         }
     }
 }
@@ -176,10 +186,13 @@ void PlacementEngineBase::releaseLeftRecord(IWindowTrackingService* tracker, con
     if (!stored) {
         return;
     }
-    forgetRecordedUserFloats(tracker, windowId, QString(), [](const PlacementStateKey&) {
-        return true;
-    });
     for (auto it = stored->engines.constBegin(); it != stored->engines.constEnd(); ++it) {
+        // Not forgetRecordedUserFloats(), which can release the slot to keep.
+        if (!it->placeByContext.isEmpty()) {
+            tracker->forgetUserFloats(windowId, it.key(), [](const DesktopContext&) {
+                return true;
+            });
+        }
         if (keepEngineId.isEmpty() || it.key() != keepEngineId) {
             tracker->releaseEngineSlot(windowId, it.key());
         }

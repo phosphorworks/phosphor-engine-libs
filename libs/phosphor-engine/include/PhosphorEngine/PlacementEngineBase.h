@@ -329,7 +329,8 @@ protected:
                                         const QString& engineId, const PlacementStateKey& key);
 
     /// Drop the entries of @p windowId's record that @p pred names. @p tracker
-    /// can be null, and an empty @p engineId stands for all engines.
+    /// can be null, and an empty @p engineId stands for all engines. A slot whose
+    /// state told of a dropped zone is released.
     static void forgetRecordedUserFloats(IWindowTrackingService* tracker, const QString& windowId,
                                          const QString& engineId,
                                          const std::function<bool(const PlacementStateKey&)>& pred);
