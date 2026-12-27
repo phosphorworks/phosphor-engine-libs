@@ -647,7 +647,7 @@ void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey&
                 continue;
             }
             if (auto record = capturePlacementIn(windowId, state, key)) {
-                m_windowTracker->placementStore().record(*record);
+                m_windowTracker->recordPlacement(*record);
             }
         }
     }
@@ -944,7 +944,7 @@ void ScrollEngine::releaseScreenState(const PhosphorEngine::PlacementStateKey& k
                 continue;
             }
             if (auto record = capturePlacementIn(windowId, state, key)) {
-                m_windowTracker->placementStore().record(*record);
+                m_windowTracker->recordPlacement(*record);
             }
         }
     }
@@ -1082,7 +1082,7 @@ void ScrollEngine::recordSurvivingPlacement(const QString& windowId)
         // The store can have the new desktop numbers already, and the keys
         // here the old ones. The store keeps the floats that it has.
         record->engines[engineId()].placeByContext.clear();
-        m_windowTracker->placementStore().record(*record);
+        m_windowTracker->recordPlacement(*record);
     }
 }
 

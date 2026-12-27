@@ -493,7 +493,7 @@ void AutotileEngine::recordUserFloat(const QString& windowId, const TilingStateK
     slot.placeByContext = userFloatsForRecord(windowId, key.screenId);
     slot.placeByContext.insert({key.desktop, key.activity}, true);
     placement.engines.insert(engineId(), slot);
-    m_windowTracker->placementStore().record(placement);
+    m_windowTracker->recordPlacement(placement);
 }
 
 std::optional<bool>

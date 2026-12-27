@@ -131,6 +131,13 @@ void WindowTrackingService::forgetDesktopZones(const QString& windowId, const QS
     }
 }
 
+void WindowTrackingService::recordPlacement(PhosphorEngine::WindowPlacement placement)
+{
+    if (m_placementStore.record(std::move(placement))) {
+        markDirty(DirtyWindowPlacements);
+    }
+}
+
 void WindowTrackingService::recordPlace(const QString& windowId, const QString& engineId, const QString& screenId,
                                         const PhosphorEngine::DesktopContext& context,
                                         const PhosphorEngine::DesktopPlace& place)

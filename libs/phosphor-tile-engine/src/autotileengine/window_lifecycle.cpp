@@ -683,7 +683,7 @@ bool AutotileEngine::releaseScreenStateForTeardown(const PhosphorEngine::TilingS
                 if (!rec) {
                     continue;
                 }
-                m_windowTracker->placementStore().record(*rec);
+                m_windowTracker->recordPlacement(*rec);
             }
         };
         captureAll(floated);

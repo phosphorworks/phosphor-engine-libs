@@ -737,7 +737,7 @@ void SnapEngine::handoffReceive(const HandoffContext& ctx)
             if (pinned > 0) {
                 if (auto placement = capturePlacementAtDesktop(ctx.windowId, pinned)) {
                     placement->virtualDesktop = pinned;
-                    m_windowTracker->placementStore().record(std::move(*placement));
+                    m_windowTracker->recordPlacement(std::move(*placement));
                 } else {
                     qCDebug(PhosphorSnapEngine::lcSnapEngine)
                         << "handoffReceive: capturePlacement miss for" << ctx.windowId

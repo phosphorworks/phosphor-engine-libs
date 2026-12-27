@@ -628,7 +628,7 @@ bool SnapEngine::tryCrossDesktopMove(const QString& windowId, const QString& dir
     }
     if (auto placement = capturePlacementAtDesktop(windowId, targetDesktop)) {
         placement->virtualDesktop = targetDesktop;
-        m_windowTracker->placementStore().record(std::move(*placement));
+        m_windowTracker->recordPlacement(std::move(*placement));
     } else {
         qCDebug(PhosphorSnapEngine::lcSnapEngine) << "tryCrossDesktopMove: capturePlacement miss for" << windowId
                                                   << "— placement-store desktop not updated to" << targetDesktop;
@@ -873,7 +873,7 @@ void SnapEngine::restoreFocusedWindow(const NavigationContext& ctx)
     stateForWindowOnScreen(windowId, screenId)
         ->setFloatingOnScreen(windowId, screenId, currentVirtualDesktopForScreen(screenId));
     if (auto placement = capturePlacement(windowId)) {
-        m_windowTracker->placementStore().record(std::move(*placement));
+        m_windowTracker->recordPlacement(std::move(*placement));
     }
     Q_EMIT windowFloatingChanged(windowId, true, screenId);
     Q_EMIT applyGeometryRequested(windowId, result.x, result.y, result.width, result.height, QString(), screenId,

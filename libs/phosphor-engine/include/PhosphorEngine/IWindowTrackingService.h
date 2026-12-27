@@ -255,6 +255,12 @@ public:
     {
         placementStore().releaseSlotKeepingPlaces(windowId, engineId);
     }
+    /// Write what an engine captured of a window to the record of the window (WindowPlacementStore::record). A host
+    /// that saves the record overrides this and marks the placements dirty.
+    virtual void recordPlacement(WindowPlacement placement)
+    {
+        placementStore().record(std::move(placement));
+    }
     /// Write one entry of EngineSlot::placeByContext (WindowPlacementStore::recordPlace).
     virtual void recordPlace(const QString& windowId, const QString& engineId, const QString& screenId,
                              const DesktopContext& context, const DesktopPlace& place)

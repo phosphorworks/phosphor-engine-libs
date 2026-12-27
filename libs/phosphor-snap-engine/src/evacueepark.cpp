@@ -233,7 +233,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
                     if (auto placement = capturePlacementAtDesktop(windowId, desktop)) {
                         placement->virtualDesktop = desktop;
                         placement->activity = activity;
-                        m_windowTracker->placementStore().record(std::move(*placement));
+                        m_windowTracker->recordPlacement(std::move(*placement));
                     }
                 }
                 if (contexts.size() == 1 && !windowShownOn(key)) {

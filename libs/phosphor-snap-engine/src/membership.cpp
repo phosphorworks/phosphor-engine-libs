@@ -941,7 +941,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         if (carry.recordDesktop >= 1 && m_windowTracker) {
             if (auto placement = capturePlacementAtDesktop(carry.windowId, carry.recordDesktop)) {
                 placement->virtualDesktop = carry.recordDesktop;
-                m_windowTracker->placementStore().record(std::move(*placement));
+                m_windowTracker->recordPlacement(std::move(*placement));
             } else {
                 qCDebug(lcSnapEngine) << "reconcileDesktopMemberships: capturePlacement miss for" << carry.windowId
                                       << "— placement-store desktop not updated to" << carry.recordDesktop;
