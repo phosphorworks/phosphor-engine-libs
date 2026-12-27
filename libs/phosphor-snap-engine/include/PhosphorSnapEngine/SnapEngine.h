@@ -703,8 +703,6 @@ public:
     /// The recorded places for a restore on @p screenId. A genuine open without the restore to zones forgets the zones.
     RequestedPlaces placesForRequest(const QString& windowId, const QString& screenId,
                                      PhosphorEngine::RestoreReason reason);
-    /// Before the record of an older program gets places: drops its zones on desktops that the window left.
-    void endOlderZonesLeft(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
     /// Drops the recorded place of @p key, a context that a window with @p span left.
     void forgetPlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                      const PhosphorEngine::DesktopSpan& span);
