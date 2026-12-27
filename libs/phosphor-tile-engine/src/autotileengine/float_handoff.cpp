@@ -622,6 +622,16 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
     }
     const QString windowId = canonicalizeWindowId(rawWindowId);
 
+    // The float of a minimize goes to the place that the window has.
+    if (shouldFloat && !callerScreenId.isEmpty() && isAutotileScreen(callerScreenId)
+        && !isMinimizedOrSuspended(windowId)) {
+        const TilingStateKey viewKey = currentKeyForScreen(callerScreenId);
+        if (hasPlaceOnlyOnAnotherDesktop(windowId, viewKey)) {
+            addFloatInView(windowId, viewKey);
+            return;
+        }
+    }
+
     // floatWindow checks autotile screen membership; unfloatWindow does not
     // (window might be on a screen that was removed from autotile after it was floated)
     if (shouldFloat && !isAutotileScreen(m_states.keyForWindow(windowId).screenId)) {
@@ -905,6 +915,25 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
     // User float toggles (Meta+F) go through performToggleFloat, which
     // continues to emit windowFloatingChanged so geometry is restored.
     Q_EMIT windowFloatingStateSynced(windowId, shouldFloat, screenId);
+}
+
+void AutotileEngine::addFloatInView(const QString& windowId, const TilingStateKey& key)
+{
+    PhosphorTiles::TilingState* const state = tilingStateForKey(key);
+    if (!state || !state->addWindow(windowId)) {
+        Q_EMIT windowFloatingStateSynced(windowId, false, key.screenId);
+        return;
+    }
+    state->setFloating(windowId, true);
+    // The window keeps the focus that it has, so no new report tells of it.
+    if (m_lastReportedFocus == windowId) {
+        state->setFocusedWindow(windowId);
+    }
+    m_states.addMembership(windowId, key);
+    queuePlacementChanged(key.screenId);
+    qCInfo(PhosphorTileEngine::lcTileEngine)
+        << "floatWindow:" << windowId << "floats on desktop" << key.desktop << "of" << key.screenId;
+    Q_EMIT windowFloatingStateSynced(windowId, true, key.screenId);
 }
 
 void AutotileEngine::floatWindow(const QString& windowId)

@@ -326,8 +326,10 @@ bool ScrollEngine::beginDragInsertPreview(const QString& rawWindowId, const QStr
     ScrollState* priorState = nullptr;
     // The membership the drag STARTED from: for a multi-desktop window that is
     // the one on the desktop in view, which is the strip the user is dragging
-    // out of.
-    if (const auto priorKey = m_states.windowKey(windowId)) {
+    // out of. A window with a place on another of its desktops only gets a new
+    // one here.
+    if (const auto priorKey = m_states.windowKey(windowId);
+        priorKey && !hasPlaceOnlyOnAnotherDesktop(windowId, targetKey)) {
         preview.hadPriorState = true;
         preview.priorKey = *priorKey;
         preview.priorSameKey = (preview.priorKey == targetKey);
@@ -348,8 +350,10 @@ bool ScrollEngine::beginDragInsertPreview(const QString& rawWindowId, const QStr
     // design.
     if (preview.hadPriorState && priorState) {
         if (preview.priorFloating) {
-            preview.hadFloatRestoreEntry = m_floatRestore.contains(windowId);
-            preview.floatRestoreEntry = m_floatRestore.take(windowId);
+            preview.wasFloatWithoutSlot = priorState->isFloatWithoutSlot(windowId);
+            EndedFloat ended = takeFloatRestore(windowId, preview.priorKey, preview.wasFloatWithoutSlot);
+            preview.hadFloatRestoreEntry = ended.isTaken;
+            preview.floatRestoreEntry = std::move(ended.slot);
             preview.wasScrollFloated = m_scrollFloatedWindows.remove(windowId);
             // Before removeFloating, which clears the pair when this window
             // holds it — same capture-then-clear as unfloatWindowInternal.
@@ -420,6 +424,9 @@ bool ScrollEngine::beginDragInsertPreview(const QString& rawWindowId, const QStr
     } else {
         preview.carried.width = params.defaultColumnWidth;
         preview.carried.display = effectiveDefaultColumnDisplay(screenId);
+        const QSize minSize = windowMinimumSize(windowId).expandedTo(QSize(0, 0));
+        preview.carried.minWidth = minSize.width();
+        preview.carried.minHeight = minSize.height();
     }
     // Defensive: a stale forward state left the window in the target strip
     // without a matching reverse-map entry — clear it so commit cannot
@@ -798,7 +805,11 @@ void ScrollEngine::commitDragInsertPreview()
     // user asking for the middle in so many words, so there the drop centers
     // instead — see reanchorForDropCommit.
     strip.reanchorForDropCommit(preDropViewOffset, params);
-    m_states.addMembership(p.windowId, p.targetKey);
+    // A window with a place here at begin has had the memo of its other desktop parked by the switch.
+    if (!m_states.hasMembership(p.windowId, p.targetKey)) {
+        m_states.addMembership(p.windowId, p.targetKey);
+        parkOtherContextMemo(p.windowId, p.targetKey);
+    }
     // The user gives the window a column here, which ends its float here.
     m_states.forgetUserFloats(p.windowId, [&p](const PhosphorEngine::PlacementStateKey& key) {
         return key == p.targetKey;
@@ -809,6 +820,9 @@ void ScrollEngine::commitDragInsertPreview()
     // What its client's commits taught went ahead of the insert above.
     if (crossOutput) {
         dropFromOtherContexts(p.windowId, p.targetKey);
+        m_floatRestore.remove(p.windowId); // the column that a float left on the prior output
+    } else if (p.wasScrollFloated && floatsOnOtherContext(p.windowId, p.targetKey)) {
+        m_scrollFloatedWindows.insert(p.windowId);
     }
 
     // Drop the last-applied memory so the re-tile emit survives the
@@ -924,6 +938,9 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
             }
             if (targetState) {
                 targetState->addFloating(p.windowId, p.wasEngineFloat);
+                if (p.wasFloatWithoutSlot) {
+                    targetState->markFloatWithoutSlot(p.windowId);
+                }
                 // begin's removeFloating cleared the focus-memory pair when
                 // this window held it; the window is a float again, so put
                 // both halves back (unfloatWindowInternal's restore idiom).
@@ -1014,6 +1031,7 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
             m_states.addMembership(p.windowId, p.targetKey);
             if (p.priorKey.screenId != p.targetScreenId) {
                 dropFromOtherContexts(p.windowId, p.targetKey); // re-homed onto another output
+                m_floatRestore.remove(p.windowId);
             }
             m_lastAppliedRect.remove(p.windowId);
             m_parkedScrollEdge.remove(p.windowId);
@@ -1039,6 +1057,9 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
 
     if (p.priorFloating) {
         priorState->addFloating(p.windowId, p.wasEngineFloat);
+        if (p.wasFloatWithoutSlot) {
+            priorState->markFloatWithoutSlot(p.windowId);
+        }
         if (p.hadFloatRestoreEntry) {
             m_floatRestore.insert(p.windowId, p.floatRestoreEntry);
         }

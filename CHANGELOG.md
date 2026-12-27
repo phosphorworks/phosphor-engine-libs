@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`: `IPlacementEngine::focusReported()` tells each engine which window got the focus, also when another
+  engine has the screen. `windowFocused()` still goes to one engine only.
 - `phosphor-engine-runtime`: `OverlayService::setAnimationsEnabled()` turns the animations of the overlays on or off
   without a change of the setting. The next change of the setting wins again.
 - `phosphor-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
@@ -416,6 +418,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   screen, floats, or is on another desktop. The list had this window until the next layout with a tile.
 - `phosphor-engine-runtime`: a window that floats and has a place on a monitor that is away keeps that place when the
   other monitor goes from scrolling to snapping. Before, the change of the mode ended it.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a drag on a desktop where the window has no place changes only that
+  desktop. Before, a drop with the insert key took the place that the window had on another desktop. A drop without the
+  key floated the window there. This occurred with a window on all desktops when the setting for such windows gave
+  them no place.
 - `phosphor-engine-runtime`: a late announce from the old output leaves a window that scrolling took to another output
   where it is, also before the next save. Before, a window with a rule for its old output went back there.
 - `phosphor-engine-runtime`: a late announce does not run the open rules again for a window that scrolling holds on a

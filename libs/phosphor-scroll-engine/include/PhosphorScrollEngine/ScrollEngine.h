@@ -175,6 +175,7 @@ public:
     void endArrivalBurst() override;
     void windowClosed(const QString& windowId) override;
     void windowFocused(const QString& windowId, const QString& screenId) override;
+    void focusReported(const QString& windowId) override;
     void windowMinSizeUpdated(const QString& windowId, int minWidth, int minHeight) override;
     /// The window's declared minimum as a FRAME size (Tile::minWidth), from its strip tile, falling
     /// back to the FloatRestore entry while it is floated (or minimized —
@@ -1802,6 +1803,20 @@ private:
     PhosphorEngine::DesktopSpan reportedSpan(const QString& windowId) const;
     /// Write into the record of the window that the user floats it in @p key.
     void recordUserFloat(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
+    /// Whether the window is on the desktop of @p key without a place there, and stays on the desktop of its place. A
+    /// drag or a float on @p key then takes nothing from the other desktop.
+    bool hasPlaceOnlyOnAnotherDesktop(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) const;
+    /// What the float of the window in @p key, which ends, goes back to. A float that left no column there
+    /// (ScrollState::isFloatWithoutSlot) has the minimum size only. The slot of a float on another desktop then stays.
+    struct EndedFloat
+    {
+        FloatRestore slot;
+        bool isTaken = false; ///< The entry of m_floatRestore is gone. Put @c slot back when the float stays after all.
+    };
+    EndedFloat takeFloatRestore(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
+                                bool isWithoutSlot);
+    /// Keep the applied rect of the window for its other context, when it has a place in @p key and one more.
+    void parkOtherContextMemo(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
     /// Whether the registry says that the window is on the desktop and the activity of both keys.
     bool isWindowOnBothContexts(const QString& windowId, const PhosphorEngine::PlacementStateKey& first,
                                 const PhosphorEngine::PlacementStateKey& second) const;
@@ -1870,6 +1885,8 @@ private:
         None ///< for a context out of view, whose float is not the one that the host tells of
     };
     void announceFloat(FloatAnnounce announce, const QString& windowId, bool floating, const QString& screenId);
+    /// Give the window a float in the context in view @p key, beside its places on the other desktops.
+    void addFloatInView(const QString& windowId, const PhosphorEngine::PlacementStateKey& key, FloatAnnounce announce);
     void setWindowFloatAnnounced(const QString& rawWindowId, bool shouldFloat, const QString& screenId,
                                  FloatAnnounce announce);
     /// A same-key re-announce of a held window ends the hold: the compositor lost its record of it.
@@ -2024,6 +2041,8 @@ private:
     /// teardown sweep (dropWindowBookkeeping) and the aliveness prune
     /// (pruneStaleWindows).
     QSet<QString> m_declinedOpenFocus;
+    /// The window of the last focus report. The states remember one window for each desktop, not which one is current.
+    QString m_lastReportedFocus;
     /// Arrival-burst bracket depth (IPlacementEngine::beginArrivalBurst).
     /// While positive, windowOpened defers its per-arrival applyLayout into
     /// m_burstPendingApplies (context key → whether a deferred arrival took

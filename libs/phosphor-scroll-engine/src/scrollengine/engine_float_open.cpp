@@ -80,6 +80,22 @@ void ScrollEngine::seedFloatRestoreForOpen(const QString& windowId, int minWidth
     m_floatRestore.insert(windowId, restore);
 }
 
+ScrollEngine::EndedFloat ScrollEngine::takeFloatRestore(const QString& windowId,
+                                                        const PhosphorEngine::PlacementStateKey& key,
+                                                        bool isWithoutSlot)
+{
+    if (!isWithoutSlot) {
+        const bool hasEntry = m_floatRestore.contains(windowId);
+        return {m_floatRestore.take(windowId), hasEntry};
+    }
+    const QSize minSize = windowMinimumSize(windowId).expandedTo(QSize(0, 0));
+    EndedFloat ended;
+    ended.slot.minWidth = minSize.width();
+    ended.slot.minHeight = minSize.height();
+    ended.isTaken = !floatsOnOtherContext(windowId, key) && m_floatRestore.remove(windowId);
+    return ended;
+}
+
 void ScrollEngine::finishFloatedOpen(ScrollState* state, const QString& windowId, const QString& screenId, int minWidth,
                                      int minHeight, bool migration, bool oversized, bool placedBefore,
                                      const PhosphorEngine::WindowPlacement* record, bool engineDecided)

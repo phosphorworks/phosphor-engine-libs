@@ -59,6 +59,7 @@
 #include <QUuid>
 #include <QtTest/QtTest>
 
+#include <array>
 #include <functional>
 #include <memory>
 
@@ -401,12 +402,14 @@ struct World
                                                     {{QStringLiteral("isMinimized"), isMinimized}});
     }
 
+    /// The first entry of @p numbers is the primary desktop. A list of one entry does not count without it.
     void showOnDesktops(const QString& instanceId, const QString& appId, const QVariantList& numbers,
                         bool isMinimized = false) const
     {
         const QVariantMap extended{{QStringLiteral("isMinimized"), isMinimized},
                                    {QString(MetaKey::VirtualDesktops), numbers}};
-        runtime->windowTracker()->setWindowMetadata(instanceId, appId, appId, instanceId, QString(), 100, 1, QString(),
+        runtime->windowTracker()->setWindowMetadata(instanceId, appId, appId, instanceId, QString(), 100,
+                                                    numbers.constFirst().toInt(), QString(),
                                                     static_cast<int>(WindowType::Normal), extended);
     }
 
@@ -5982,6 +5985,203 @@ private Q_SLOTS:
         for (int i = 1; i <= otherCount; ++i) {
             QCOMPARE(service->zoneForWindow(windows.at(i)), zone(i));
         }
+    }
+
+    // A window has a place on desktop 1. The user then puts it on all desktops, and the setting gives such a window no
+    // place on desktop 2. There the user drags it. Only its place on desktop 2 changes.
+    void dragOnADesktopWithoutAPlace_data()
+    {
+        QTest::addColumn<int>("firstMode");
+        QTest::addColumn<int>("secondMode");
+        QTest::addColumn<bool>("isFloatOnFirst");
+        QTest::addColumn<QString>("drag");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("onSecond");
+        const std::array names{"snapping", "tiling", "scrolling"};
+        // The rows of one mode are the ones where an engine holds the place of the other desktop. The rows of two
+        // modes guard that one engine leaves the other alone.
+        for (const int first : {Session::Snapping, Session::Autotile, Session::Scrolling}) {
+            for (const int second : {Session::Autotile, Session::Scrolling}) {
+                // Scrolling floats such a window when tiling had it on desktop 1.
+                const QString before = first == Session::Autotile && second == Session::Scrolling
+                    ? QStringLiteral("float")
+                    : QStringLiteral("none");
+                for (const bool isFloat : {false, true}) {
+                    for (const auto& [drag, result] : {std::pair{"insert", QStringLiteral("tile")},
+                                                       {"cancel", before},
+                                                       {"drop", QStringLiteral("float")}}) {
+                        if (result == before && qstrcmp(drag, "drop") == 0) {
+                            continue; // The drop changes nothing there.
+                        }
+                        QTest::addRow("%s, then %s, %s, %s", names.at(first), names.at(second),
+                                      isFloat ? "float" : "place", drag)
+                            << first << second << isFloat << QString::fromLatin1(drag) << before << result;
+                    }
+                }
+            }
+        }
+    }
+    void dragOnADesktopWithoutAPlace()
+    {
+        QFETCH(int, firstMode);
+        QFETCH(int, secondMode);
+        QFETCH(bool, isFloatOnFirst);
+        QFETCH(QString, drag);
+        QFETCH(QString, before);
+        QFETCH(QString, onSecond);
+        World world(1, 2);
+        QVERIFY(world.start());
+        auto* const settings = world.runtime->settings();
+        settings->setAutotileStickyWindowHandling(PhosphorEngine::StickyWindowHandling::IgnoreAll);
+        settings->setScrollingStickyWindowHandling(static_cast<int>(PhosphorEngine::StickyWindowHandling::IgnoreAll));
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        const auto engineOf = [&](int mode) -> PhosphorEngine::PlacementEngineBase* {
+            return mode == Session::Snapping ? static_cast<PhosphorEngine::PlacementEngineBase*>(world.snap())
+                : mode == Session::Autotile  ? world.runtime->autotileEngine()
+                                             : world.runtime->scrollEngine();
+        };
+        for (const auto& [desktop, mode] : {std::pair{1, firstMode}, {2, secondMode}}) {
+            if (mode != Session::Snapping) {
+                PhosphorZones::AssignmentEntry entry;
+                entry.mode = mode == Session::Autotile ? PhosphorZones::AssignmentEntry::Autotile
+                                                       : PhosphorZones::AssignmentEntry::Scrolling;
+                entry.tilingAlgorithm = QStringLiteral("bsp");
+                world.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, desktop, QString(), entry);
+            }
+        }
+        QCoreApplication::processEvents();
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("one");
+        const QString window = world.pushWindow(instance, app, QRect(100, 100, 800, 600));
+        world.showWindow(instance, app);
+        if (firstMode == Session::Snapping) {
+            world.runtime->snapService()->windowSnapped(window, layout->zones().first()->id().toString(), kScreenA);
+        } else {
+            world.openAutotileWindow(window, kScreenA);
+        }
+        if (isFloatOnFirst) {
+            tracker->setWindowFloating(window, true);
+        }
+        QCoreApplication::processEvents();
+        const auto placeOn = [&](int desktop) {
+            const auto* const engine = engineOf(desktop == 1 ? firstMode : secondMode);
+            const auto* const state = engine->stateForContext(kScreenA, desktop, QString());
+            return !state || !state->containsWindow(window) ? QStringLiteral("none")
+                : state->isFloating(window)                 ? QStringLiteral("float")
+                                                            : QStringLiteral("tile");
+        };
+        const QString first = isFloatOnFirst ? QStringLiteral("float") : QStringLiteral("tile");
+        QCOMPARE(placeOn(1), first);
+        // With a window of desktop 1 only, the desktops do not share their places.
+        const QString other = world.pushWindow(QStringLiteral("other"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("other"), app);
+        if (firstMode == Session::Snapping) {
+            world.runtime->snapService()->windowSnapped(other, layout->zones().at(1)->id().toString(), kScreenA);
+        } else {
+            world.openAutotileWindow(other, kScreenA);
+        }
+
+        tracker->setWindowSticky(window, true);
+        world.showOnDesktops(instance, app, {1, 2});
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(placeOn(1), first);
+        QCOMPARE(placeOn(2), before);
+
+        auto* const engine = engineOf(secondMode);
+        if (drag == QLatin1String("drop")) {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        } else {
+            QVERIFY(engine->beginDragInsertPreview(window, kScreenA));
+            QCoreApplication::processEvents();
+            if (drag == QLatin1String("insert")) {
+                engine->commitDragInsertPreview();
+            } else {
+                engine->cancelDragInsertPreview(false);
+            }
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(placeOn(1), first);
+        QCOMPARE(placeOn(2), onSecond);
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(placeOn(1), first);
+        QCOMPARE(tracker->service()->isWindowFloating(window), isFloatOnFirst);
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(placeOn(2), onSecond);
+    }
+
+    // Desktop 1 snaps. The window gets the focus there and keeps it when desktop 2 shows, where it has no place. A drop
+    // floats it on desktop 2. The switch between floats and tiles then goes to the tile.
+    void dropAfterAFocusInAnotherMode_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addRow("tiling") << false;
+        QTest::addRow("scrolling") << true;
+    }
+    void dropAfterAFocusInAnotherMode()
+    {
+        QFETCH(bool, isScrolling);
+        World world(1, 3);
+        QVERIFY(world.start());
+        auto* const settings = world.runtime->settings();
+        settings->setAutotileStickyWindowHandling(PhosphorEngine::StickyWindowHandling::IgnoreAll);
+        settings->setScrollingStickyWindowHandling(static_cast<int>(PhosphorEngine::StickyWindowHandling::IgnoreAll));
+        world.assignTwoZoneSnapping(kScreenA);
+        for (const int desktop : {2, 3}) {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode =
+                isScrolling ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            world.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, desktop, QString(), entry);
+        }
+        PhosphorEngine::PlacementEngineBase* engine = world.runtime->autotileEngine();
+        if (isScrolling) {
+            engine = world.runtime->scrollEngine();
+        }
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto open = [&](const QString& instance, int desktop) {
+            show(desktop);
+            const QString id = world.pushWindow(instance, app, QRect(100, 100, 800, 600), desktop);
+            world.showOnDesktops(instance, app, {desktop});
+            world.openAutotileWindow(id, kScreenA);
+            return id;
+        };
+        const auto placeOn = [&](int desktop, const QString& id) {
+            const auto* const state = engine->stateForContext(kScreenA, desktop, QString());
+            return !state || !state->containsWindow(id) ? QStringLiteral("none")
+                : state->isFloating(id)                 ? QStringLiteral("float")
+                                                        : QStringLiteral("tile");
+        };
+        const QString tile = open(QStringLiteral("tile"), 2);
+        const QString window = open(QStringLiteral("one"), 3);
+        open(QStringLiteral("other"), 3);
+        QCOMPARE(placeOn(3, window), QStringLiteral("tile"));
+        tracker->setWindowSticky(window, true);
+        world.showOnDesktops(QStringLiteral("one"), app, {3, 1, 2});
+        show(1);
+        QCOMPARE(placeOn(3, window), QStringLiteral("tile"));
+        world.runtime->tilingService()->notifyWindowFocused(window, kScreenA);
+        show(2);
+        QCOMPARE(placeOn(3, window), QStringLiteral("tile"));
+        QCOMPARE(placeOn(2, window), QStringLiteral("none"));
+        QCOMPARE(placeOn(2, tile), QStringLiteral("tile"));
+
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QCOMPARE(placeOn(2, window), QStringLiteral("float"));
+        QCOMPARE(placeOn(3, window), QStringLiteral("tile"));
+        QSignalSpy activated(engine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
+        engine->switchFocusBetweenFloatingAndTiling(kScreenA);
+        QCOMPARE(activated.size(), 1);
+        QCOMPARE(activated.constFirst().constFirst().toString(), tile);
     }
 };
 

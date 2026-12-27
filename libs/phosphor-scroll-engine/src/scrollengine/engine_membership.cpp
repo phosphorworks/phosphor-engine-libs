@@ -383,11 +383,7 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
     // swap skips single-membership windows), so it is parked under that
     // context now rather than dropped, and the switch back restores it. The
     // retile the caller schedules re-derives this context's own.
-    const QList<PlacementStateKey> priorHeld = m_states.membershipsForWindow(windowId);
-    if (priorHeld.size() == 2) { // this key was just added; the other is the source
-        const PlacementStateKey source = priorHeld.first() == key ? priorHeld.last() : priorHeld.first();
-        parkContextMemo(source, windowId);
-    }
+    parkOtherContextMemo(windowId, key);
     m_lastAppliedRect.remove(windowId);
     m_parkedScrollEdge.remove(windowId);
     m_lastAppliedWindowedFs.remove(windowId);
@@ -503,6 +499,14 @@ void ScrollEngine::parkContextMemo(const PlacementStateKey& key, const QString& 
     }
 }
 
+void ScrollEngine::parkOtherContextMemo(const QString& windowId, const PlacementStateKey& key)
+{
+    const QList<PlacementStateKey> held = m_states.membershipsForWindow(windowId);
+    if (held.size() == 2 && held.contains(key)) {
+        parkContextMemo(held.first() == key ? held.last() : held.first(), windowId);
+    }
+}
+
 void ScrollEngine::forgetContextMemo(const PlacementStateKey& key, const QString& windowId)
 {
     // find() rather than operator[]: a release must not mint an empty inner
@@ -558,6 +562,13 @@ bool ScrollEngine::isWindowOnBothContexts(const QString& windowId, const Placeme
 {
     const DesktopSpan span = reportedSpan(windowId);
     return span.coversKey(first) && span.coversKey(second);
+}
+
+bool ScrollEngine::hasPlaceOnlyOnAnotherDesktop(const QString& windowId, const PlacementStateKey& key) const
+{
+    // The primary key is the one in view when the window has a place there.
+    const auto held = m_states.windowKey(windowId);
+    return held && *held != key && held->screenId == key.screenId && isWindowOnBothContexts(windowId, *held, key);
 }
 
 DesktopSpan ScrollEngine::reportedSpan(const QString& windowId) const
