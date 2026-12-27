@@ -425,7 +425,9 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     // structure. The candidate is committed into the shared store only once
     // both files are down.
     LayoutSettingsStore candidateSettings = m_layoutSettings;
-    candidateSettings.setSettingsFor(layout->id().toString(), LayoutSettingsStore::extractSettings(full));
+    const QString idStr = layout->id().toString();
+    const QJsonObject storedSettings = m_layoutSettings.settingsFor(idStr);
+    candidateSettings.setSettingsFor(idStr, LayoutSettingsStore::updatedSettings(storedSettings, full));
 
     // The sidecar and the layout file are ONE unit, so both are STAGED through
     // QSaveFile (temp-write, no rename) before either is committed. Everything

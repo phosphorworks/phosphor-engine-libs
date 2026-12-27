@@ -47,6 +47,10 @@ public:
     /// UUID). Returns an empty object when the layout carries no settings.
     static QJsonObject extractSettings(const QJsonObject& fullLayout);
 
+    /// The settings of @p fullLayout with the keys of @p stored that are no settings of a layout. Those keys belong to
+    /// the host, such as an entry of an older version that still waits for its migration.
+    static QJsonObject updatedSettings(QJsonObject stored, const QJsonObject& fullLayout);
+
     /// Return the structural-only layout JSON: the full layout minus every
     /// settings key (and minus each zone's appearance block). This is what gets
     /// written to the layout `.json`.
