@@ -669,6 +669,7 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     m_openRoutes.remove(shadowId);
     m_openRoutePass.remove(shadowId);
     m_snapOpenPlacements.remove(shadowId);
+    m_endedOpenRoutes.remove(shadowId);
 
     // Drop registry state last: consumers subscribed to windowDisappeared may
     // rely on other WTS state still being present during their cleanup.

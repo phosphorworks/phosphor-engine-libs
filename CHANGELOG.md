@@ -24,6 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `withoutConfigMistakes()` corrects them for the migration of an old version. `Settings::withoutFileMistakes()` also
   corrects the settings of one screen and the splits of a screen.
   ([workspace#251](https://github.com/phosphorworks/workspace/issues/251))
+- `phosphor-engine-runtime`: `WindowTracker::endOpenRouting()` tells that the host placed a new window by the rules. The
+  rules then send the window to no other monitor or desktop when a tiling engine takes it later, for example when it
+  leaves fullscreen.
 - `phosphor-scroll-engine`: `ScrollEngine::stripTilesForDesktop()` gives each tile of a strip at its place on the strip,
   also for a tile outside the screen and for a desktop that is not in view. A host can draw a picture of a whole desktop
   with it. The host can name the windows, such as minimized ones, that leave the strip when the desktop comes into view.

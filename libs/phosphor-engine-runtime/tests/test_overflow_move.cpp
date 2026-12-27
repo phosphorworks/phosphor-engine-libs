@@ -27,6 +27,8 @@
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorScrollEngine/ScrollTypes.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
@@ -42,6 +44,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRect>
@@ -382,6 +385,27 @@ struct World
                                    {QString(MetaKey::VirtualDesktops), numbers}};
         runtime->windowTracker()->setWindowMetadata(instanceId, appId, appId, instanceId, QString(), 100, 1, QString(),
                                                     static_cast<int>(WindowType::Normal), extended);
+    }
+
+    /// A rule with @p action for the windows of org.example.routed.
+    bool addRule(const QString& action, const QJsonObject& params) const
+    {
+        PhosphorRules::Rule rule;
+        rule.id = QUuid::createUuid();
+        rule.name = action;
+        rule.match = PhosphorRules::MatchExpression::makeLeaf(
+            PhosphorRules::Field::AppId, PhosphorRules::Operator::Equals, QStringLiteral("org.example.routed"));
+        rule.actions = {PhosphorRules::RuleAction{action, params}};
+        const bool isAdded = runtime->ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact)));
+        QCoreApplication::processEvents();
+        return isAdded;
+    }
+
+    bool routeTo(const QString& screenId) const
+    {
+        return addRule(QString(PhosphorEngineRules::ActionType::RouteToScreen),
+                       {{QString(PhosphorEngineRules::ActionParam::TargetScreenId), screenId}});
     }
 
     void openAutotileWindow(const QString& wid, const QString& screenId) const
@@ -973,6 +997,153 @@ private Q_SLOTS:
         world.openAutotileWindow(wMove, kScreenB);
         QCOMPARE(moveSpy.count(), 0);
         QVERIFY(world.isAutotileFloating(kScreenB, wMove));
+    }
+
+    /// A rule names a screen. Each announce routes a window that no engine placed, unless the host ended the routing of
+    /// its open. A window that opens again with the same ID is routed.
+    void anAnnounceRoutesNoWindowWhoseRoutingEnded_data()
+    {
+        QTest::addColumn<bool>("isEnded");
+        QTest::addColumn<QString>("then");
+        QTest::addColumn<bool>("isOpen");
+        QTest::addColumn<QString>("screen");
+        QTest::newRow("announced again") << false << QString() << false << kScreenB;
+        QTest::newRow("ended, announced again") << true << QString() << false << kScreenA;
+        QTest::newRow("announced as an open") << false << QString() << true << kScreenB;
+        QTest::newRow("ended, announced as an open") << true << QString() << true << kScreenA;
+        QTest::newRow("ended, closed, opened again") << true << QStringLiteral("close") << false << kScreenB;
+        QTest::newRow("ended, gone, opened again") << true << QStringLiteral("prune") << false << kScreenB;
+        QTest::newRow("another class") << false << QStringLiteral("class") << false << kScreenB;
+        QTest::newRow("ended, another class") << true << QStringLiteral("class") << false << kScreenA;
+    }
+    void anAnnounceRoutesNoWindowWhoseRoutingEnded()
+    {
+        QFETCH(const bool, isEnded);
+        QFETCH(const QString, then);
+        QFETCH(const bool, isOpen);
+        QFETCH(const QString, screen);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+        QVERIFY(world.routeTo(kScreenB));
+        const auto push = [&](const QString& app = QStringLiteral("org.example.routed")) {
+            return world.pushWindow(QStringLiteral("routed"), app, QRect(100, 100, 800, 600));
+        };
+        QString window = then == u"class" ? push(QStringLiteral("org.example.before")) : push();
+        auto* const tracker = world.runtime->windowTracker();
+        if (isEnded) {
+            tracker->endOpenRouting(window);
+        }
+        if (then == u"close") {
+            tracker->windowClosed(window, kScreenA);
+        } else if (then == u"prune") {
+            tracker->pruneStaleWindows({QStringLiteral("org.example.other|other")});
+        }
+        if (!then.isEmpty()) {
+            window = push();
+        }
+        if (isOpen) {
+            world.runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
+        } else {
+            world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(world.autotile()->screenForTrackedWindow(window), screen);
+    }
+
+    /// An older window of the app closed on the right part of a split screen. A window that a rule places on the left
+    /// part does not take its place, also when the host ended the routing. A window without a rule does.
+    void aWindowOfARuleTakesNoOlderPlace_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<bool>("isEnded");
+        const QString screen = QString(PhosphorEngineRules::ActionType::RouteToScreen);
+        const QString zone = QString(PhosphorEngineRules::ActionType::SnapToZone);
+        QTest::newRow("no rule") << QString() << false;
+        QTest::newRow("no rule, ended") << QString() << true;
+        QTest::newRow("screen") << screen << false;
+        QTest::newRow("screen, ended") << screen << true;
+        QTest::newRow("zone") << zone << false;
+        QTest::newRow("zone, ended") << zone << true;
+    }
+    void aWindowOfARuleTakesNoOlderPlace()
+    {
+        QFETCH(const QString, action);
+        QFETCH(const bool, isEnded);
+        World world(1, 1);
+        QVERIFY(world.start());
+        const QString left = PhosphorIdentity::VirtualScreenId::make(kScreenA, 0);
+        const QString right = PhosphorIdentity::VirtualScreenId::make(kScreenA, 1);
+        PhosphorScreens::VirtualScreenConfig config{kScreenA, {}};
+        config.screens.append({left, kScreenA, QStringLiteral("Left"), QRectF(0, 0, 0.5, 1), 0});
+        config.screens.append({right, kScreenA, QStringLiteral("Right"), QRectF(0.5, 0, 0.5, 1), 1});
+        QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreenA, config));
+        QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), (QStringList{left, right}));
+        world.assignAutotile(left);
+        world.assignAutotile(right);
+
+        const QString app = QStringLiteral("org.example.routed");
+        const QString older = world.pushWindow(QStringLiteral("older"), app, QRect(1400, 100, 800, 600));
+        world.showWindow(QStringLiteral("older"), app);
+        world.openAutotileWindow(older, right);
+        QCOMPARE(world.autotile()->screenForTrackedWindow(older), right);
+        world.runtime->tilingService()->windowClosed(older);
+        world.runtime->windowTracker()->windowClosed(older, right);
+        QCoreApplication::processEvents();
+
+        if (action == PhosphorEngineRules::ActionType::RouteToScreen) {
+            QVERIFY(world.routeTo(left));
+        } else if (!action.isEmpty()) {
+            QVERIFY(world.addRule(action, {{QString(PhosphorEngineRules::ActionParam::Zones), QJsonArray{1}}}));
+        }
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        if (isEnded) {
+            world.runtime->windowTracker()->endOpenRouting(window);
+        }
+        world.openAutotileWindow(window, left);
+        QCOMPARE(world.autotile()->screenForTrackedWindow(window), action.isEmpty() ? right : left);
+    }
+
+    /// The user moved a window away from the monitor of its rule. An announce from before the move does not take it
+    /// back, also when the host ended the routing.
+    void aLateAnnounceTakesNoWindowOfARuleBack_data()
+    {
+        QTest::addColumn<bool>("isEnded");
+        QTest::newRow("routed") << false;
+        QTest::newRow("ended") << true;
+    }
+    void aLateAnnounceTakesNoWindowOfARuleBack()
+    {
+        QFETCH(const bool, isEnded);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+        QVERIFY(world.routeTo(kScreenA));
+        const QString app = QStringLiteral("org.example.routed");
+        const QString window = world.pushWindow(QStringLiteral("routed"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("routed"), app);
+        auto* const tracker = world.runtime->windowTracker();
+        if (isEnded) {
+            tracker->endOpenRouting(window);
+        }
+        world.openAutotileWindow(window, kScreenA);
+        QCOMPARE(world.autotile()->heldScreenForWindow(window), kScreenA);
+        PhosphorEngine::IPlacementEngine::HandoffContext move;
+        move.windowId = window;
+        move.fromEngineId = world.autotile()->engineId();
+        move.toScreenId = kScreenB;
+        world.autotile()->handoffReceive(move);
+        tracker->captureWindowPlacement(window, kScreenB, /*fromStateChange=*/true);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.autotile()->heldScreenForWindow(window), kScreenB);
+        QVERIFY(tracker->wasPlacedByAnyEngine(window));
+
+        world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.autotile()->heldScreenForWindow(window), kScreenB);
     }
 
     void autotile_targetRemovalWhilePending_cancelsAndFloats()

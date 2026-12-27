@@ -1380,11 +1380,29 @@ public:
     QString applyOpenRoutingForTiling(const QString& windowId, const QString& screenId,
                                       bool* directiveMatched = nullptr);
 
+    /// The host placed the window by the rules when it opened, so no announce
+    /// to a tiling engine routes it to the monitor or desktop of a rule.
+    /// Without this, a window that opened outside the engines, for example in
+    /// fullscreen, went back to the monitor of its rule when an engine took it
+    /// for the first time, also after the user moved it. The engines never
+    /// call this. Call it after the first metadata of the window. It holds
+    /// until the window closes, and not after a restart of the runtime.
+    /// It does not change SnapService::resolveWindowRestore(), which places
+    /// and routes in one step.
+    void endOpenRouting(const QString& windowId);
+    bool isOpenRoutingEnded(const QString& windowId) const;
+
+    /// Whether a rule names a monitor, a workspace or a zone for the window on
+    /// @p screenId. It moves nothing. A workspace that the engine does not know
+    /// counts too, because a host can have workspaces of its own.
+    bool hasOpenDirective(const QString& windowId, const QString& screenId);
+
     /// Whether the tiling channel's announce of @p entry is the window's
     /// FIRST placement, the only kind its open routing runs for: a genuine
     /// open (focusEligible), or a re-announce of a window the placement store
     /// holds no record of (one that opened while the daemon was down or not
-    /// yet ready). Read it before the open's placement claim.
+    /// yet ready). It is false after endOpenRouting(). Read it before the
+    /// open's placement claim.
     bool isFirstTilingPlacement(const PhosphorProtocol::WindowOpenedEntry& entry) const;
 
     /// Whether an engine ever placed @p windowId: its own placement record
@@ -2695,6 +2713,8 @@ private:
     /// Windows whose open the snap channel already placed as a first placement (see hasSnapOpenPlacement).
     /// Keyed by shadowWindowId. Dropped by windowClosed and pruneStaleWindows with the routing latch.
     QSet<QString> m_snapOpenPlacements;
+    /// Windows that endOpenRouting() names. The same keys and the same end.
+    QSet<QString> m_endedOpenRoutes;
     bool m_startupLeaveSweepDone = false; // True once pruneStaleWindows ran its once-per-daemon leave release
 
     // Evacuee park helpers (evacuees.cpp).
