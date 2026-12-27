@@ -21,6 +21,7 @@
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
@@ -80,6 +81,25 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
         const QStringList floatsLeft = releasedFromScroll ? scrollFloats(*m_scrollEngine)
             : m_autotileEngine                            ? tileFloats(*m_autotileEngine)
                                                           : QStringList();
+        // A split, or the end of one, replaces the screens of the monitor. The new screen where the window is takes it.
+        // A column can be out of view, and then a new screen that tiles takes it.
+        const QStringList screensNow = m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList();
+        const auto goesToANewScreenThatTiles = [&](const QString& windowId, const QString& releasedOn) {
+            if (releasedOn.isEmpty() || screensNow.contains(releasedOn)) {
+                return false;
+            }
+            // Autotile releases the parts of an old split before the recompute, so its sets do not know the new screen.
+            const auto tiles = [&](const QString& screenId) {
+                return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, releasedOn)
+                    && runningModeForContext(screenId, currentDesktopForScreen(screenId), currentActivity())
+                    != PhosphorZones::AssignmentEntry::Snapping;
+            };
+            const QRect frame = m_windowTracker->frameGeometry(windowId);
+            const QString under = frame.isValid() ? m_screenManager->effectiveScreenAt(frame.center()) : QString();
+            return PhosphorIdentity::VirtualScreenId::samePhysical(under, releasedOn)
+                ? tiles(under)
+                : std::ranges::any_of(screensNow, tiles);
+        };
         QHash<PhosphorEngine::PlacementStateKey, QSet<QUuid>> taken;
         for (const QString& windowId : windowIds) {
             // A window parked off an output that went away is not handed back
@@ -139,10 +159,19 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 ? runningModeForContext(m_releasedContext->screenId, releasedDesktop, currentActivity())
                     == otherTilingMode
                 : !releasedOn.isEmpty() && otherEngineClaims;
-            if (headedToOtherEngine) {
+            const bool isOfASplit = goesToANewScreenThatTiles(windowId, releasedOn);
+            if (headedToOtherEngine || isOfASplit) {
+                const bool endsFloat = isOfASplit && !outOfView && releasingEngine->isModeSpecificFloated(windowId);
                 clearFloatMarker(*releasingEngine, floatsLeft, windowId);
+                // An engine tells only of a float when it takes a window. The other engine can have it already.
+                const PhosphorEngine::IPlacementEngine* const other = releasedFromScroll
+                    ? static_cast<const PhosphorEngine::IPlacementEngine*>(m_autotileEngine.get())
+                    : m_scrollEngine.get();
+                if (endsFloat && !(other && other->isModeSpecificFloated(windowId))) {
+                    m_windowTracker->relayWindowFloatingChanged(windowId, false, releasedOn);
+                }
                 qCDebug(lcDaemon) << "windowsReleased: skipping" << windowId
-                                  << "- screen entering the other tiling mode";
+                                  << "- another tiling engine or screen takes it";
                 continue;
             }
             // The released desktop is out of view. A window that is also on
