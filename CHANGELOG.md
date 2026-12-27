@@ -416,6 +416,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   when it goes to another desktop before it shows again.
 - `phosphor-engine-runtime`: a removed desktop that tiled ends the float of snapping there, not only the zone. Before,
   the float showed on the next desktop when the desktop went while the program was stopped.
+  A record from the file of an older program keeps the float, because it does not tell the desktop of the float.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: with only sticky windows on a screen, a window that opens on another
   desktop keeps its place there when the screen shows its first desktop again. Before, that desktop had no layout until
   the user showed it.
