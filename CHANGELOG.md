@@ -378,6 +378,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: a late announce from the old output leaves a window that scrolling took to another output
+  where it is, also before the next save. Before, a window with a rule for its old output went back there.
+- `phosphor-engine-runtime`: a late announce on a part of a split monitor leaves a window of the other tiling engine
+  where it is. Before, the window could get the place of an older window of the app on another part, and two engines had
+  it then.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: with only sticky windows on a screen, a window that opens on another
   desktop keeps its place there when the screen shows its first desktop again. Before, that desktop had no layout until
   the user showed it.

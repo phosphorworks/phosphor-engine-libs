@@ -965,6 +965,9 @@ private:
     QList<ParkedOpen> m_unclaimedOpens;
     void dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowOpenedEntry& entry, bool allowPark,
                                       bool allowCrossScreenClaim = true);
+    /// Drop an announce of a window that a tiling engine holds in view on
+    /// another screen. Returns true when it did.
+    bool dropStaleArrival(const PhosphorProtocol::WindowOpenedEntry& entry);
     void removeUnclaimedOpen(const QString& windowId);
     /// The last part of reconcileDesktopMemberships, for the windows that
     /// another tiling engine holds. Also tells the tracker the float state that

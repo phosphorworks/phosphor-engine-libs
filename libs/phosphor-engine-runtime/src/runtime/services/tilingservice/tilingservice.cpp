@@ -424,6 +424,14 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
     if (m_windowTracker) {
         m_windowTracker->forgetReleasedEngineFloat(entry.windowId);
     }
+    // A re-announce from before a move changes nothing, and neither does an
+    // open whose routing the host ended. It stops here, before the open rules
+    // run again and before the claim below takes the record of an older window
+    // for it.
+    if ((!entry.focusEligible || (m_windowTracker && m_windowTracker->isOpenRoutingEnded(entry.windowId)))
+        && dropStaleArrival(entry)) {
+        return;
+    }
     // Whether this announce is the window's first placement, the only kind its
     // open routing runs for. Read before the claim below, which writes this
     // window's placement record.
@@ -484,9 +492,10 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
         }
     } else if (m_windowTracker && !wasPlaced && m_windowTracker->isOpenRoutingEnded(entry.windowId)) {
         // The host placed the window by this rule, so the record of another
-        // window does not move it either. A window that an engine placed has a
-        // record of its own. A late announce of it must still meet the check
-        // of the screen that holds it, which a directive turns off.
+        // window does not move it either. A window with a record of its own
+        // needs no directive for that, and an announce of it that waits must
+        // still meet the check of the screen that holds it, which a directive
+        // turns off.
         ruleRouted = m_windowTracker->hasOpenDirective(entry.windowId, entry.screenId);
     }
     // An explicit routing/placement directive outranks the
@@ -552,14 +561,9 @@ void TilingService::dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowO
     // already opened on still outranks the remembered placement
     // (dispatchWindowOpened documents the same distinction).
     if (allowCrossScreenClaim) {
-        for (PhosphorEngine::IPlacementEngine* engine : m_lifecycleEngines) {
-            if (engine->claimCrossScreenReopen(entry.windowId, entry.screenId, qMax(0, entry.minWidth),
-                                               qMax(0, entry.minHeight))) {
-                removeUnclaimedOpen(entry.windowId);
-                return;
-            }
-        }
-        // Post-claim ownership check. A claim onto another virtual screen
+        // Ownership check, BEFORE the claim: each engine declines a claim for a
+        // window that it holds itself, but it does not know what the other
+        // engine holds. An earlier claim onto another virtual screen
         // leaves the effect's already-queued announces carrying the ARRIVAL
         // screen (the claim's retile is queued and cannot have moved the
         // window yet). Dispatching one would hand the window to the arrival
@@ -581,13 +585,13 @@ void TilingService::dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowO
         // exclude a legitimately-floated adoption). Compared by SCREEN, never
         // by engine identity: an identity test would refuse a window whose
         // engine legitimately holds it on THIS screen in another context.
+        if (dropStaleArrival(entry)) {
+            return;
+        }
         for (PhosphorEngine::IPlacementEngine* engine : m_lifecycleEngines) {
-            const QString heldScreen = engine->heldScreenForWindow(entry.windowId);
-            if (!heldScreen.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(heldScreen, entry.screenId)) {
+            if (engine->claimCrossScreenReopen(entry.windowId, entry.screenId, qMax(0, entry.minWidth),
+                                               qMax(0, entry.minHeight))) {
                 removeUnclaimedOpen(entry.windowId);
-                qCInfo(lcDbusTiling) << "dispatchOpenToClaimingEngine:" << entry.windowId << "announced on"
-                                     << entry.screenId << "but already held on" << heldScreen
-                                     << "— ignoring the stale arrival (the reopen claim already placed it)";
                 return;
             }
         }
@@ -630,6 +634,20 @@ void TilingService::dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowO
     }
     qCDebug(lcDbusTiling) << "dispatchOpenToClaimingEngine: no pipeline engine claims" << entry.screenId << "for"
                           << entry.windowId << "- dropped (screen not engine-managed)";
+}
+
+bool TilingService::dropStaleArrival(const PhosphorProtocol::WindowOpenedEntry& entry)
+{
+    for (const PhosphorEngine::IPlacementEngine* const engine : std::as_const(m_lifecycleEngines)) {
+        const QString heldScreen = engine->heldScreenForWindow(entry.windowId);
+        if (!heldScreen.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(heldScreen, entry.screenId)) {
+            removeUnclaimedOpen(entry.windowId);
+            qCInfo(lcDbusTiling) << "dropStaleArrival:" << entry.windowId << "announced on" << entry.screenId
+                                 << "but already held on" << heldScreen << "— ignoring the stale arrival";
+            return true;
+        }
+    }
+    return false;
 }
 
 void TilingService::removeUnclaimedOpen(const QString& windowId)

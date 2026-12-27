@@ -1399,10 +1399,10 @@ public:
 
     /// Whether the tiling channel's announce of @p entry is the window's
     /// FIRST placement, the only kind its open routing runs for: a genuine
-    /// open (focusEligible), or a re-announce of a window the placement store
-    /// holds no record of (one that opened while the daemon was down or not
-    /// yet ready). It is false after endOpenRouting(). Read it before the
-    /// open's placement claim.
+    /// open (focusEligible), or a re-announce of a window that no tiling engine
+    /// holds and the placement store has no record of (one that opened while
+    /// the daemon was down or not yet ready). It is false after
+    /// endOpenRouting(). Read it before the open's placement claim.
     bool isFirstTilingPlacement(const PhosphorProtocol::WindowOpenedEntry& entry) const;
 
     /// Whether an engine ever placed @p windowId: its own placement record

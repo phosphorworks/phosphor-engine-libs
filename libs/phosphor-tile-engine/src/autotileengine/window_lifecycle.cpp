@@ -210,8 +210,8 @@ QString AutotileEngine::heldScreenForWindow(const QString& windowId) const
     // MEMBERSHIP-grade, unlike screenForTrackedWindow (raw reverse-map key):
     // the screen is answered only when a TilingState genuinely holds the
     // window, tiled or floating — a phantom key from a refused open answers
-    // empty. This is the predicate the adaptor's post-reclaim ownership
-    // check runs; see IPlacementEngine::heldScreenForWindow for why neither
+    // empty. This is the predicate the adaptor's ownership check of an
+    // announce runs; see IPlacementEngine::heldScreenForWindow for why neither
     // isWindowTracked nor isWindowManaged can serve, and why the answer is
     // scoped to the screen's CURRENT context.
     const QString canonical = canonicalizeForLookup(windowId);

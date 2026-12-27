@@ -1180,40 +1180,174 @@ private Q_SLOTS:
     /// back, also when the host ended the routing.
     void aLateAnnounceTakesNoWindowOfARuleBack_data()
     {
+        QTest::addColumn<bool>("isScrolling");
         QTest::addColumn<bool>("isEnded");
-        QTest::newRow("routed") << false;
-        QTest::newRow("ended") << true;
+        QTest::addColumn<bool>("isRecorded");
+        QTest::addColumn<QString>("announced");
+        QTest::addColumn<bool>("isOpen");
+        QTest::newRow("tiling, routed") << false << false << true << kScreenA << false;
+        QTest::newRow("tiling, ended") << false << true << true << kScreenA << false;
+        QTest::newRow("scrolling, routed") << true << false << true << kScreenA << false;
+        QTest::newRow("scrolling, ended") << true << true << true << kScreenA << false;
+        // The tile engine tells of the move at once, and that writes the record. The scroll engine does not.
+        QTest::newRow("scrolling, routed, before the record") << true << false << false << kScreenA << false;
+        QTest::newRow("scrolling, ended, before the record") << true << true << false << kScreenA << false;
+        QTest::newRow("scrolling, routed, before the record, on its new output")
+            << true << false << false << kScreenB << false;
+        QTest::newRow("tiling, ended, a late open") << false << true << true << kScreenA << true;
+        QTest::newRow("scrolling, ended, a late open") << true << true << true << kScreenA << true;
+        QTest::newRow("scrolling, ended, a late open before the record") << true << true << false << kScreenA << true;
     }
     void aLateAnnounceTakesNoWindowOfARuleBack()
     {
+        QFETCH(const bool, isScrolling);
         QFETCH(const bool, isEnded);
+        QFETCH(const bool, isRecorded);
+        QFETCH(const QString, announced);
+        QFETCH(const bool, isOpen);
         World world(2, 2);
         QVERIFY(world.start());
-        world.assignAutotile(kScreenA);
-        world.assignAutotile(kScreenB);
+        world.assignTiling(kScreenA, isScrolling);
+        world.assignTiling(kScreenB, isScrolling);
         QVERIFY(world.routeTo(kScreenA));
         const QString app = QStringLiteral("org.example.routed");
         const QString window = world.pushWindow(QStringLiteral("routed"), app, QRect(100, 100, 800, 600));
         world.showWindow(QStringLiteral("routed"), app);
         auto* const tracker = world.runtime->windowTracker();
+        PhosphorEngine::PlacementEngineBase* const engine =
+            isScrolling ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
         if (isEnded) {
             tracker->endOpenRouting(window);
         }
         world.openAutotileWindow(window, kScreenA);
-        QCOMPARE(world.autotile()->heldScreenForWindow(window), kScreenA);
+        QCOMPARE(engine->heldScreenForWindow(window), kScreenA);
         PhosphorEngine::IPlacementEngine::HandoffContext move;
         move.windowId = window;
-        move.fromEngineId = world.autotile()->engineId();
+        move.fromEngineId = engine->engineId();
         move.toScreenId = kScreenB;
-        world.autotile()->handoffReceive(move);
-        tracker->captureWindowPlacement(window, kScreenB, /*fromStateChange=*/true);
+        engine->handoffReceive(move);
+        if (isRecorded) {
+            tracker->captureWindowPlacement(window, kScreenB, /*fromStateChange=*/true);
+        }
         QCoreApplication::processEvents();
-        QCOMPARE(world.autotile()->heldScreenForWindow(window), kScreenB);
-        QVERIFY(tracker->wasPlacedByAnyEngine(window));
+        QCOMPARE(engine->heldScreenForWindow(window), kScreenB);
+        const auto record = tracker->service()->placementStore().peekExact(window);
+        QCOMPARE(record && !record->engines.isEmpty(), isRecorded);
 
+        if (isOpen) {
+            world.runtime->tilingService()->windowOpened(window, announced, 0, 0);
+        } else {
+            world.runtime->tilingService()->windowReannounced(window, announced, 0, 0);
+        }
+        QCOMPARE(tracker->wasPlacedByAnyEngine(window), isRecorded);
+        QCoreApplication::processEvents();
+        QCOMPARE(engine->heldScreenForWindow(window), kScreenB);
+    }
+
+    /// A window opens on a tiling output before the runtime is ready, and its rule names a snapping output. The tiling
+    /// engine takes the window first and leaves the rule to the snap channel, whose first sweep then applies it.
+    void aSnapRuleRunsAfterATilingEngineTookTheWindow_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("tiling") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void aSnapRuleRunsAfterATilingEngineTookTheWindow()
+    {
+        QFETCH(const bool, isScrolling);
+        World world(2, 1);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        world.assignTwoZoneSnapping(kScreenB);
+        QVERIFY(world.routeTo(kScreenB));
+        const QString app = QStringLiteral("org.example.routed");
+        const QString window = world.pushWindow(QStringLiteral("routed"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("routed"), app);
+        PhosphorEngine::PlacementEngineBase* const engine =
+            isScrolling ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
+        auto* const tracker = world.runtime->windowTracker();
         world.runtime->tilingService()->windowReannounced(window, kScreenA, 0, 0);
         QCoreApplication::processEvents();
-        QCOMPARE(world.autotile()->heldScreenForWindow(window), kScreenB);
+        QCOMPARE(engine->heldScreenForWindow(window), kScreenA);
+
+        QSignalSpy moved(tracker, &WindowTracker::windowOutputMoveExpected);
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+        bool shouldSnap = false;
+        world.runtime->snapService()->resolveWindowRestore(window, kScreenA, false,
+                                                           int(PhosphorEngine::RestoreReason::DaemonRestartSweep), x, y,
+                                                           width, height, shouldSnap);
+        QCoreApplication::processEvents();
+        QCOMPARE(moved.count(), 1);
+        QCOMPARE(moved.first().at(0).toString(), window);
+        QCOMPARE(moved.first().at(1).toString(), kScreenB);
+    }
+
+    /// One mode runs on the parts of a split monitor, and another one holds the window on the next monitor. A late
+    /// announce on a part does not give the window the place that an older window of the app had on the other part.
+    void aLateAnnounceOnASplitMonitorTakesNoHeldWindow_data()
+    {
+        QTest::addColumn<bool>("isSplitScrolling");
+        QTest::addColumn<bool>("isOpen");
+        QTest::newRow("tiling parts") << false << false;
+        QTest::newRow("scrolling parts") << true << false;
+        QTest::newRow("tiling parts, a late open") << false << true;
+        QTest::newRow("scrolling parts, a late open") << true << true;
+    }
+    void aLateAnnounceOnASplitMonitorTakesNoHeldWindow()
+    {
+        QFETCH(const bool, isSplitScrolling);
+        QFETCH(const bool, isOpen);
+        World world(2, 1);
+        QVERIFY(world.start());
+        const QString left = PhosphorIdentity::VirtualScreenId::make(kScreenA, 0);
+        const QString right = PhosphorIdentity::VirtualScreenId::make(kScreenA, 1);
+        PhosphorScreens::VirtualScreenConfig config{kScreenA, {}};
+        config.screens.append({left, kScreenA, QStringLiteral("Left"), QRectF(0, 0, 0.5, 1), 0});
+        config.screens.append({right, kScreenA, QStringLiteral("Right"), QRectF(0.5, 0, 0.5, 1), 1});
+        QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreenA, config));
+        QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), (QStringList{left, right, kScreenB}));
+        world.assignTiling(left, isSplitScrolling);
+        world.assignTiling(right, isSplitScrolling);
+        world.assignTiling(kScreenB, !isSplitScrolling);
+        PhosphorEngine::PlacementEngineBase* const splitEngine =
+            isSplitScrolling ? world.runtime->scrollEngine() : world.runtime->autotileEngine();
+        PhosphorEngine::PlacementEngineBase* const holder =
+            isSplitScrolling ? world.runtime->autotileEngine() : world.runtime->scrollEngine();
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString older = world.pushWindow(QStringLiteral("older"), app, QRect(1400, 100, 800, 600));
+        world.showWindow(QStringLiteral("older"), app);
+        world.openAutotileWindow(older, right);
+        QCOMPARE(splitEngine->heldScreenForWindow(older), right);
+        world.runtime->tilingService()->windowClosed(older);
+        world.runtime->windowTracker()->windowClosed(older, right);
+        QCoreApplication::processEvents();
+
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(2700, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, kScreenB);
+        QCOMPARE(holder->heldScreenForWindow(window), kScreenB);
+
+        if (isOpen) {
+            world.runtime->tilingService()->windowOpened(window, left, 0, 0);
+        } else {
+            world.runtime->tilingService()->windowReannounced(window, left, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(splitEngine->heldScreenForWindow(window), QString());
+        QCOMPARE(holder->heldScreenForWindow(window), kScreenB);
+        if (isOpen) {
+            return;
+        }
+
+        // The place of the older window is still free for the next one that opens on the monitor.
+        const QString next = world.pushWindow(QStringLiteral("next"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("next"), app);
+        world.openAutotileWindow(next, left);
+        QCOMPARE(splitEngine->heldScreenForWindow(next), right);
     }
 
     void autotile_targetRemovalWhilePending_cancelsAndFloats()

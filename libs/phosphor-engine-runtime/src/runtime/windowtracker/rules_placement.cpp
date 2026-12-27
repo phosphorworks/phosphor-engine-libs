@@ -526,8 +526,9 @@ bool WindowTracker::isFirstTilingPlacement(const PhosphorProtocol::WindowOpenedE
     // daemon restart's bring-up) is one only for a window that no engine
     // ever placed (see wasPlacedByAnyEngine): one that opened while the
     // daemon was down or not yet ready. A window that was placed once has an
-    // engine slot in its record, so its re-announce does not route it again
-    // and a window the user moved since stays where it is.
+    // engine slot in its record or is held by an engine, so its re-announce
+    // does not route it again and a window the user moved since stays where it
+    // is.
     // Read BEFORE the open's placement claim, which writes this window's
     // record.
     // The host can end the routing before each of them. An open can also wait
@@ -535,7 +536,19 @@ bool WindowTracker::isFirstTilingPlacement(const PhosphorProtocol::WindowOpenedE
     if (isOpenRoutingEnded(entry.windowId)) {
         return false;
     }
-    return entry.focusEligible || !wasPlacedByAnyEngine(entry.windowId);
+    if (entry.focusEligible) {
+        return true;
+    }
+    // A tiling engine has the window before its record is there, which can wait
+    // for the next save. The snap channel does not read this: its first pass
+    // applies the rule for a snapping screen after a tiling engine took the
+    // window.
+    for (const PhosphorEngine::PlacementEngineBase* const engine : {m_autotileEngine.data(), m_scrollEngine.data()}) {
+        if (engine && !engine->heldScreenForWindow(entry.windowId).isEmpty()) {
+            return false;
+        }
+    }
+    return !wasPlacedByAnyEngine(entry.windowId);
 }
 
 bool WindowTracker::isOpenRoutingEnded(const QString& windowId) const
