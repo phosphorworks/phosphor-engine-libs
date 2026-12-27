@@ -21,6 +21,7 @@
 #include <QPair>
 #include <QSet>
 #include <QThreadPool>
+#include <QUuid>
 #include <chrono>
 #include <expected>
 #include <functional>
@@ -1005,6 +1006,7 @@ private:
     /// remembered.
     QSet<QString> takeScreensOnAgain();
     /// The windows in view on @p screens that have only zones of another layout go to the zones of the layout now.
+    /// A window that gets no zone there and has no free position loses its zone.
     void layOutZonesOfAnotherLayout(QSet<QString> screens);
     /// What releaseTilesOfEnteredActivity released.
     struct EnteredTiles
@@ -1354,7 +1356,7 @@ private:
      * per changed screen. Callers that only want the snapshot refreshed still
      * pay that broadcast, which is the point: it is the daemon's single
      * publication point for which layout is active on which screen. Called by
-     * reconcileActiveAssignments (with apply) and, with the result discarded, to
+     * reconcileActiveAssignments (with apply) and, with the result not used, to
      * refresh the snapshot after a context switch or a legacy apply so a later
      * rule edit doesn't falsely re-resnap those screens.
      *
@@ -2179,6 +2181,8 @@ private:
     {
         QString assignmentId;
         QString shapeToken;
+        /// The layout that the assignment gives. It is another one while the file of the assigned layout is away.
+        QUuid layoutId;
         bool operator==(const ActiveAssignmentSnapshot&) const = default;
     };
     // Last-applied active assignment per effective screen (resolved for that

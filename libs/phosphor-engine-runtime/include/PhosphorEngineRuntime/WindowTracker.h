@@ -2287,8 +2287,9 @@ private Q_SLOTS:
      */
     void handleCrossModeFocus(const QString& targetScreenId, const QString& direction, bool* handled);
 
-    /// Active layout changed: prune and relay unless mid-removal, then restore.
-    void onLayoutChanged();
+    /// Active layout changed: prune and relay unless mid-removal, then restore. With @p isReload the layout is the one
+    /// from before, read from its file again.
+    void onLayoutChanged(bool isReload);
 
     /**
      * @brief Panel geometry became known (PhosphorScreens::ScreenManager).

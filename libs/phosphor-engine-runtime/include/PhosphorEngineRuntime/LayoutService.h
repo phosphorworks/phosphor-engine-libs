@@ -580,7 +580,8 @@ Q_SIGNALS:
 
     /**
      * @brief Emitted when the KCM requests resnap/retile after assignment changes
-     * @param changedScreenIds Screen IDs whose assignments were modified in this batch
+     * @param changedScreenIds Screen IDs whose assignments were modified in this batch, with the
+     *        parts of a split monitor that use the assignment of the monitor
      *
      * Typed as QStringList (not QSet) because this is a Q_SIGNAL on a
      * QDBusAbstractAdaptor subclass and is therefore auto-exposed over D-Bus;

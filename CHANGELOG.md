@@ -418,6 +418,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   A window whose zone number the new layout lacks goes to its free position. When the user deletes the old layout in
   between, the zone ends.
   - `SnapEngine::snapsInContext()` is public, and `WindowTrackingService::screensWithZonesOfAnotherLayout()` is new.
+- `phosphor-placement`, `phosphor-engine-runtime`: a window keeps its zone when a layout is new, edited or read again
+  from its file between a change of the assignment and the move of the windows. Before, the window lost its zone and did
+  not go to the new layout. This occurred when a program saved a layout and `rules.json` together.
+  - `WindowTrackingService::pruneGoneZones()` drops only the zones that no layout has. On the screens that it gets, it
+    also drops the zones of other layouts.
+- `phosphor-engine-runtime`: when the file of a layout comes back, the windows of its monitors go to its zones. Before,
+  they lost their zones.
+- `phosphor-engine-runtime`: when a client gives a split monitor another layout with one write, the windows on its parts
+  go to the new zones. Before, they lost their zones.
 - `phosphor-engine-runtime`: a sanitizer build with GCC reports no error when a program reads or writes a gap in
   `SettingsService`. The code was correct, but the vptr check of GCC did not know the kind of call.
 - `phosphor-engine-runtime`, `phosphor-placement-ipc`: the tiles of a tiling screen (`currentTilesJson()`,

@@ -622,8 +622,9 @@ void EngineRuntime::layOutZonesOfAnotherLayout(QSet<QString> screens)
     QVector<ZoneAssignmentEntry> entries = snap->calculateResnapFromPreviousLayout();
     // The user did not snap these windows now, so no Snap Assist opens, and the last used zone stays.
     restate(entries);
-    // No prune here: it judges all screens, also one that was never off and keeps its old zones for now.
     snap->emitBatchedResnap(entries);
+    // Only these screens, because the windows of another one can still wait for the resnap of theirs.
+    m_windowTracker->relayZonePrune(service->pruneGoneZones(screens));
 }
 
 EngineRuntime::EnteredTiles EngineRuntime::releaseTilesOfEnteredActivity()

@@ -737,6 +737,9 @@ QSet<QString> EngineRuntime::diffActiveAssignments()
         // The shape the verdict above was resolved under, for the shape
         // handlers to compare against (ScreenReshapeTracker::noteReshaped).
         snapshot.shapeToken = screenShapeToken(screenId);
+        if (const PhosphorZones::Layout* const layout = m_layoutManager->layoutForScreen(screenId, desktop, activity)) {
+            snapshot.layoutId = layout->id();
+        }
         next.insert(screenId, snapshot);
         if (m_activeAssignmentByScreen.value(screenId).assignmentId != snapshot.assignmentId) {
             changed.insert(screenId);
