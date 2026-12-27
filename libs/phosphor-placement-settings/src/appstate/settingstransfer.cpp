@@ -278,6 +278,11 @@ bool SettingsTransfer::exportAll(const QString& filePath)
         // written.
         if (m_settings.configUnreadable()) {
             qCWarning(lcCore) << "exportAll: config file unreadable, nothing exported:" << m_settings.configFilePath();
+            if (m_settings.configWaitsForConversion()) {
+                Q_EMIT failed(PlacementI18n::tr(
+                    "Your old settings could not be converted yet. Log out and log in again to try again."));
+                return false;
+            }
             Q_EMIT failed(PlacementI18n::tr("Nothing was exported because %1 cannot be read. Repair that file, then "
                                             "try again.")
                               .arg(m_settings.configFilePath()));

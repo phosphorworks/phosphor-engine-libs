@@ -233,9 +233,12 @@ void SettingsSession::adoptExternalConfigKeepingEdits()
 void SettingsSession::refreshConfigUnreadable()
 {
     const bool unreadable = m_s.settings->configUnreadable();
-    if (m_configUnreadable != unreadable) {
+    const bool waits = m_s.settings->configWaitsForConversion();
+    if (m_configUnreadable != unreadable || m_configWaitsForConversion != waits) {
+        const bool isNew = m_configUnreadable != unreadable;
         m_configUnreadable = unreadable;
-        if (unreadable) {
+        m_configWaitsForConversion = waits;
+        if (unreadable && isNew) {
             m_quarantineCopiesWhenUnreadable = quarantineCopyStamps(m_s.settings->configFilePath());
         }
         Q_EMIT configUnreadableChanged();

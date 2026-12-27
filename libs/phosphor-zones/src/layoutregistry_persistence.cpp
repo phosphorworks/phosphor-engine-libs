@@ -71,6 +71,34 @@ bool LayoutRegistry::isLayoutJsonValid(const QJsonObject& json, const QString& c
     return false;
 }
 
+namespace {
+/// The property of a registry whose last read came before the conversion.
+constexpr char ReadBeforeConversion[] = "_readBeforeConversion";
+} // namespace
+
+bool LayoutRegistry::mayWriteFiles() const
+{
+    // The question also makes the settings look again for a conversion.
+    const bool isConverted = !m_ruleStore || m_ruleStore->maySave();
+    return isConverted && !property(ReadBeforeConversion).toBool();
+}
+
+void LayoutRegistry::noteRead()
+{
+    if (m_ruleStore && !m_ruleStore->maySave()) {
+        setProperty(ReadBeforeConversion, true);
+    }
+}
+
+bool LayoutRegistry::readAfterConversion()
+{
+    if (!property(ReadBeforeConversion).toBool() || (m_ruleStore && !m_ruleStore->maySave())) {
+        return false;
+    }
+    loadLayouts();
+    return true;
+}
+
 void LayoutRegistry::loadLayouts()
 {
     ensureLayoutDirectory();
@@ -127,6 +155,11 @@ void LayoutRegistry::loadLayouts()
 
     // Load the per-layout settings sidecar once up front so each layout's
     // settings can be merged back onto its structural JSON as it loads.
+    noteRead();
+    if (property(ReadBeforeConversion).toBool() && (!m_ruleStore || m_ruleStore->maySave())) {
+        setProperty(ReadBeforeConversion, QVariant());
+        readQuickLayouts();
+    }
     m_layoutSettings.loadFromFile(layoutSettingsFilePath());
 
     // Load from ALL data locations (system directories first, then user)
@@ -401,6 +434,12 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
         qCDebug(lcZonesLib) << "saveLayout: skipping invalid layout (name empty or no zones)" << layout->id();
         return;
     }
+    if (!mayWriteFiles()) {
+        // The old layouts and their settings can still wait for their move, which keeps files that exist.
+        qCWarning(lcZonesLib) << "saveLayout: not saving" << layout->id()
+                              << "yet, because the conversion of older settings is still due";
+        return;
+    }
 
     ensureLayoutDirectory();
 
@@ -515,6 +554,7 @@ QString LayoutRegistry::layoutSettingsFilePath() const
 
 void LayoutRegistry::readQuickLayouts()
 {
+    noteRead();
     // Through slotIndexFor (the declared one authority) rather than raw
     // indices, so a slot-array change cannot leave persistence behind.
     auto& snappingSlots = m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)];
@@ -579,6 +619,12 @@ void LayoutRegistry::readQuickLayouts()
 
 void LayoutRegistry::writeQuickLayouts()
 {
+    // The conversion that makes rules.json makes this file too, and it keeps an existing one.
+    if (!mayWriteFiles()) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: not writing" << quickLayoutsFilePath()
+                              << "yet, because its conversion is still due";
+        return;
+    }
     QDir().mkpath(QFileInfo(quickLayoutsFilePath()).absolutePath());
     const auto modeSlotsToJson = [](const QHash<int, QString>& slots) {
         QJsonObject obj;

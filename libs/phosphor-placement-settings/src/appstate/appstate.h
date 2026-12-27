@@ -134,6 +134,9 @@ class ConfigFileState : public QObject
     Q_OBJECT
 
     Q_PROPERTY(QString path READ path CONSTANT)
+    /// True when unreadable is set because the file is not converted to the
+    /// current version yet. The next start of the program tries it again.
+    Q_PROPERTY(bool waitsForConversion READ waitsForConversion NOTIFY unreadableChanged)
     /// True while the config file cannot be read. Then the pages can show
     /// defaults, and a Save does not write that file.
     Q_PROPERTY(bool unreadable READ unreadable NOTIFY unreadableChanged)
@@ -143,6 +146,7 @@ public:
 
     QString path() const;
     bool unreadable() const;
+    bool waitsForConversion() const;
 
 Q_SIGNALS:
     void unreadableChanged();

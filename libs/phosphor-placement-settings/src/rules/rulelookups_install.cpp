@@ -172,6 +172,9 @@ void install(RuleController& rules, const Sources& sources)
     // daemon's LAST renumber: when a second renumber follows before this
     // call and the workspace controller started or stopped between the two,
     // the page moves the first one's rules by the second one's filter.
+    rules.setConversionWaitProvider([settings] {
+        return settings->configWaitsForConversion();
+    });
     rules.setWindowRulesHeldProvider([] {
         const QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::Rules),
                                                           QStringLiteral("windowRulesHeldOnRenumber"));
@@ -208,6 +211,7 @@ void clear(RuleController& rules)
     rules.setDefaultAssignmentProvider({});
     rules.setColorSchemeProvider({});
     rules.setWindowRulesHeldProvider({});
+    rules.setConversionWaitProvider({});
     // Re-emit the label roles once against the now-empty (identity)
     // lookups, so anything that paints during teardown reads raw ids
     // consistently rather than a mix of resolved and raw labels.

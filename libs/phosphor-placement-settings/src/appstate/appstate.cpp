@@ -121,6 +121,11 @@ QString ConfigFileState::path() const
     return m_session.configFilePath();
 }
 
+bool ConfigFileState::waitsForConversion() const
+{
+    return m_session.configWaitsForConversion();
+}
+
 bool ConfigFileState::unreadable() const
 {
     return m_session.configUnreadable();

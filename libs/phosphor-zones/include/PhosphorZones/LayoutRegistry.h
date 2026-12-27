@@ -222,6 +222,13 @@ public:
     // ─── Assignment persistence (via config backend) ──────────────────────
 
     Q_INVOKABLE void loadAssignments();
+
+    /// Read the layouts, their settings and the quick layouts again after the
+    /// conversion of older settings. This registry writes none of these files
+    /// when it read them before the conversion, because it would put its old
+    /// state over the converted files. Returns false and does nothing when no
+    /// conversion was due at the last read, or when it is still due.
+    bool readAfterConversion();
     Q_INVOKABLE void saveAssignments();
 
     // ─── Default-layout resolution ────────────────────────────────────────
@@ -1341,6 +1348,15 @@ private:
     QString layoutFilePath(const QUuid& id) const;
     QString quickLayoutsFilePath() const;
     QString layoutSettingsFilePath() const;
+    /// Whether the files of this registry can be written. Not while the
+    /// conversion of older settings is due, because it keeps a file that
+    /// exists, and not before readAfterConversion().
+    bool mayWriteFiles() const;
+    /// Remembers a read that came before the conversion. Not a member, because
+    /// the size of this class must stay in a patch release.
+    void noteRead();
+    /// Saves @p settings when mayWriteFiles().
+    bool writeLayoutSettings(const LayoutSettingsStore& settings);
     void readQuickLayouts();
     void writeQuickLayouts();
     /// Map a tiling mode to its @ref m_quickLayoutSlots array index — the

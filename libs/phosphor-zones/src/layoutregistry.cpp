@@ -616,7 +616,7 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     const QJsonObject removedSettings = m_layoutSettings.settingsFor(layoutIdStr);
     if (!removedSettings.isEmpty()) {
         m_layoutSettings.removeLayout(layoutIdStr);
-        if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+        if (!writeLayoutSettings(m_layoutSettings)) {
             m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
             qCWarning(lcZonesLib) << "Failed to persist the layout settings sidecar — keeping layout" << layoutIdStr
                                   << "rather than leaving its settings orphaned on disk";
@@ -637,7 +637,7 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
         qCWarning(lcZonesLib) << "Failed to delete the layout file" << filePath << "— keeping layout" << layoutIdStr;
         if (!removedSettings.isEmpty()) {
             m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
-            if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+            if (!writeLayoutSettings(m_layoutSettings)) {
                 qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr
                                       << "after its layout file could not be deleted";
             }

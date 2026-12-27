@@ -550,6 +550,12 @@ void RuleController::asyncCommit(bool force)
         Q_EMIT applyResult(true, QString());
         return;
     }
+    if (m_waitsForConversion && m_waitsForConversion()) {
+        Q_EMIT applyResult(
+            false,
+            PlacementI18n::tr("Your old settings could not be converted yet. Log out and log in again to try again."));
+        return;
+    }
     if (m_daemonChangedWhileDirty && !force) {
         qCWarning(lcConfig) << "RuleController::asyncCommit: refusing to push — daemon rules changed while the "
                                "page had staged edits; review or force-overwrite required";
@@ -631,6 +637,11 @@ RuleController::DaemonCalls RuleController::withDefaults(DaemonCalls calls)
         };
     }
     return calls;
+}
+
+void RuleController::setConversionWaitProvider(std::function<bool()> provider)
+{
+    m_waitsForConversion = std::move(provider);
 }
 
 void RuleController::setWindowRulesHeldProvider(std::function<bool()> provider)

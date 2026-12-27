@@ -76,6 +76,7 @@ private Q_SLOTS:
     void daemonRemapBeforeTheRenumberClearsTheConflict();
     void foreignWriteAfterARenumberStillConflicts();
     void liveWorkspacesHoldTheWindowRulesOfADraft();
+    void aSaveWaitsForTheConversion();
     void windowRulesMoveWhenTheDaemonDoesNotHoldThem();
     void unreadableDaemonReplyKeepsTheConflict();
     void cleanPageTakesTheDaemonsMovedRules();
@@ -1384,6 +1385,31 @@ void TestRuleController::foreignWriteAfterARenumberStillConflicts()
 
     QVERIFY(controller.daemonChangedWhileDirty());
     QCOMPARE(controller.model()->rules().size(), 2);
+}
+
+/// The old settings are not converted yet, so the daemon saves no rules. The save says that and sends nothing.
+void TestRuleController::aSaveWaitsForTheConversion()
+{
+    auto pushes = std::make_shared<QStringList>();
+    RuleController::DaemonCalls calls = fakeDaemon({}, true);
+    calls.setAllRules = [pushes](const QString& json) {
+        pushes->append(json);
+        return answered(true);
+    };
+    RuleController controller{scopedPageId(QStringLiteral("rules")), calls};
+    QVERIFY(daemonAnswers(controller, {}, true));
+    controller.setConversionWaitProvider([] {
+        return true;
+    });
+    controller.stageUserRules({floatApp(QStringLiteral("local-app"))});
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+    controller.asyncCommit();
+    QCOMPARE(applied.count(), 1);
+    QVERIFY(!applied.first().at(0).toBool());
+    QCOMPARE(applied.first().at(1).toString(),
+             QStringLiteral("Your old settings could not be converted yet. Log out and log in again to try again."));
+    QVERIFY(pushes->isEmpty());
+    QVERIFY(controller.isDirty());
 }
 
 /// While dynamic workspaces run, the daemon holds the window rules through a
