@@ -240,6 +240,9 @@ void TilingService::reconcileWindowMembership(const QString& windowId, const Pho
     // commit, a free window's screen change, the drop) for a background one.
     // Memberships under a screen's sticky pin are left to the engine's unpin
     // migration.
+    if (m_windowTracker) {
+        m_windowTracker->dropPlacesOfRemovedActivities();
+    }
     for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_membershipEngines)) {
         engine->takeRecordedPlaces(windowId, span);
     }

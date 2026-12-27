@@ -1073,6 +1073,9 @@ public:
     bool adoptPendingEvacueeFloat(const QString& windowId, const QString& screenId);
     /// A window announced on the output it is parked for: re-seated from the park. True when it was.
     bool readoptOnArrival(const QString& windowId, const QString& screenId);
+    /// Drop the recorded places in activities that do not exist. The start leaves those of a window that the
+    /// compositor did not announce yet.
+    void dropPlacesOfRemovedActivities();
     /// Drop the window's parked contexts on desktops and activities @p span no longer covers.
     void dropParkedOutsideSpan(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
     /// The registry-backed desktop span query the membership pass reads (TilingService wires it). Unset, every span

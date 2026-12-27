@@ -104,7 +104,7 @@ void SnapEngine::windowOpened(const QString& windowId, const QString& screenId, 
 // restore is served by the store block, not a chain level.
 //
 // Mostly decision logic: returns a SnapResult for the caller to apply geometry.
-// Side effects: marks floated windows floating
+// Side effects: marks floated windows, but not a free one, floating
 // (setFloatingOnScreen + windowFloatingChanged) on the floated-restore branch,
 // the float-by-rule terminal and the no-match default; geometryRestoreRequested
 // for the floated position restore; sizeRestoreRequested (via
@@ -220,10 +220,16 @@ void SnapEngine::takeRecordedPlaces(const QString& rawWindowId, const PhosphorEn
 {
     const QString windowId = canonicalWindowId(rawWindowId);
     const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
-    if (!own || !span.known || staleContexts(windowId, own->screenId, span).isEmpty()) {
+    if (!own || !span.known) {
         return;
     }
+    // Not only the held contexts: a place in the record can be the only one that the window leaves.
     const auto places = own->slotFor(engineId()).placeByContext;
+    if (std::ranges::all_of(places.keyBegin(), places.keyEnd(), [&](const PhosphorEngine::DesktopContext& place) {
+            return span.coversKey({own->screenId, place.desktop, place.activity});
+        })) {
+        return;
+    }
     for (auto it = places.cbegin(); it != places.cend(); ++it) {
         const PhosphorEngine::PlacementStateKey key{own->screenId, it.key().desktop, it.key().activity};
         if (!key.activity.isEmpty() && key.activity != currentActivity() && !m_states.hasMembership(windowId, key)
@@ -774,8 +780,8 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // the context runs (#1104), or zone gone (layout edit)
                 // → fall through to the legacy chain below.
             } else {
-                // FLOATED restore. Snapping has only two states — snapped (above) or
-                // floated — so any non-snapped record is floated. This also absorbs
+                // FLOATED restore, or that of a window that is free here (isFreeHere),
+                // which gets no float. Any other non-snapped record is floated. This also absorbs
                 // legacy `free` records (the retired third state): a `free` slot
                 // persisted by an older build is restored as floating, the single
                 // point where that mapping happens.
@@ -802,8 +808,12 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                     restoreState->setFloatingOnScreen(windowId, restoreScreen, restoreDesktop);
                 }
                 if (!isFreeHere && !floatedHere) {
-                    restoreState->setUserFloat(windowId,
-                                               slot.isSnapFloatOfUser({restoreDesktop, recordedActivity(*rec)}));
+                    // A float that went along while the host did not run has its place in the context that it left.
+                    restoreState->setUserFloat(
+                        windowId,
+                        slot.isSnapFloatOfUser(
+                            hasPlace ? PhosphorEngine::DesktopContext{restoreDesktop, recordedActivity(*rec)}
+                                     : PhosphorEngine::DesktopContext{rec->virtualDesktop, rec->activity}));
                 }
                 // A window floated FROM a snapped state carries its pre-float
                 // zones for the resnap path; a never-snapped floated window
@@ -881,7 +891,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                     restoreFreeSizeWhereItStands(m_windowTracker, windowId, restoreScreen, reason, placedBefore,
                                                  managedSizes());
                 }
-                // The window is floating regardless of whether a position was
+                // A window that is not free here floats regardless of whether a position was
                 // recorded — tell the compositor (matching toggleWindowFloat /
                 // setWindowFloat / handoffReceive), AFTER the geometry or size
                 // emit so the effect's float handler sees the reposition
@@ -890,8 +900,9 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 if (!alreadyFloating && !isFreeHere) {
                     Q_EMIT windowFloatingChanged(windowId, true, restoreScreen);
                 }
-                qCInfo(PhosphorSnapEngine::lcSnapEngine) << "resolveWindowRestore: placement(floated) for" << windowId
-                                                         << "->" << freeGeo << "move=" << moveRestored;
+                qCInfo(PhosphorSnapEngine::lcSnapEngine)
+                    << "resolveWindowRestore: placement" << (isFreeHere ? "(free) for" : "(floated) for") << windowId
+                    << "->" << freeGeo << "move=" << moveRestored;
                 return SnapResult::noSnap();
             }
         }

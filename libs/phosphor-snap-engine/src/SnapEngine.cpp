@@ -1110,7 +1110,8 @@ bool SnapEngine::isUserFloat(const QString& windowId) const
 
 void SnapEngine::setUserFloat(const QString& windowId, bool isUserFloat)
 {
-    if (!stateForWindow(windowId)->setUserFloat(windowId, isUserFloat) || !m_windowTracker) {
+    // Also without a change: the float can have been that of a minimize too, which the record does not have.
+    if ((!stateForWindow(windowId)->setUserFloat(windowId, isUserFloat) && !isUserFloat) || !m_windowTracker) {
         return;
     }
     if (auto placement = capturePlacement(windowId)) {

@@ -5524,6 +5524,7 @@ private Q_SLOTS:
     // The activity with the only zone of the window goes while the host does not run. The zone shows in no other one.
     void zoneOfAnActivityThatWentWhileStopped_doesNotComeBack()
     {
+        const QString play = QStringLiteral("play");
         const QString home = QStringLiteral("home");
         const QString work = QStringLiteral("work");
         auto world = std::make_unique<World>();
@@ -5541,7 +5542,7 @@ private Q_SLOTS:
         QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
         world.reset();
         world = std::make_unique<World>();
-        world->activities->setActivities({home});
+        world->activities->setActivities({home, play});
         world->activities->enter(home);
         QVERIFY(world->start());
         world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping)));
@@ -5549,6 +5550,44 @@ private Q_SLOTS:
         world->pushWindow();
         QVERIFY(!world->restoreWindow());
         QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+        // Also not when the window goes to an activity out of view.
+        world->pushWindow(1, false, {}, false, false, play);
+        settle();
+        world->enterActivity(play);
+        settle();
+        QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+    }
+
+    // The user floats a window that is minimized. The record has the float before the window is shown.
+    void floatOfAMinimizedWindow_isInTheRecord_data()
+    {
+        QTest::addColumn<bool>("bySnapping");
+        QTest::newRow("window tracker") << false;
+        QTest::newRow("snap service") << true;
+    }
+    void floatOfAMinimizedWindow_isInTheRecord()
+    {
+        QFETCH(bool, bySnapping);
+        const auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        world->useAllModes(layout);
+        world->assignModes(layout->id().toString());
+        world->pushWindow();
+        world->runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+        settle();
+        const PhosphorEngine::DesktopContext here{1, QString()};
+        world->pushWindow(1, true);
+        world->tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        settle();
+        QVERIFY(!world->snappingPlaces().value(here, true));
+        if (bySnapping) {
+            world->runtime->snapService()->setWindowFloat(kWindowId, true);
+        } else {
+            world->tracker()->setWindowFloating(kWindowId, true, QStringLiteral("test"));
+        }
+        QVERIFY(world->snappingPlaces().value(here, false));
+        QVERIFY(world->tracker()->snapEngine()->isUserFloat(kWindowId));
     }
 
     // Snapping is off in the activity in view only. The zone of the other one goes along to the next desktop.
@@ -6083,6 +6122,10 @@ private Q_SLOTS:
                                                                                      {Model::Float, 0, 48},
                                                                                      {Model::Enter, 1, 7},
                                                                                      {Model::RemoveActivity, 1, 52}};
+        QTest::newRow("after a restart, the only zone goes along when the window leaves its desktop")
+            << QList<Model::Step>{{Model::Span, 0, 1},    {Model::Show, 0, 1}, {Model::Enter, 0, 1},
+                                  {Model::Snap, 0, 0},    {Model::Show, 0, 0}, {Model::Enter, 0, 0},
+                                  {Model::Restart, 0, 0}, {Model::Span, 0, 1}, {Model::Enter, 0, 1}};
         QTest::newRow("a zone stays in its activity when tiling ends in another one")
             << QList<Model::Step>{{Model::Snap, 0, 0}, {Model::Mode, 0, 1}, {Model::Enter, 0, 1}, {Model::Mode, 0, 0}};
         QTest::newRow("a zone does not outlive its desktop that tiles")
@@ -6274,6 +6317,53 @@ private Q_SLOTS:
             std::as_const(*world->tracker()->snapEngine()).stateForContext(kScreen, desktop, activity));
         QCOMPARE(state ? state->zonesForWindow(kWindowId) : QStringList{},
                  isTiling ? QStringList{} : QStringList{zone});
+    }
+
+    // The window floats, and goes to another desktop or activity while the host does not run. The float goes along, and
+    // with it the one who made it.
+    void floatThatMovedWithoutTheHost_hasTheSameOrigin_data()
+    {
+        QTest::addColumn<int>("desktop");
+        QTest::addColumn<QString>("activity");
+        QTest::addColumn<bool>("isDrag");
+        for (const bool isDrag : {false, true}) {
+            const char* const origin = isDrag ? "a drag" : "a command";
+            QTest::addRow("another desktop, %s", origin) << 2 << QStringLiteral("home") << isDrag;
+            QTest::addRow("another activity, %s", origin) << 1 << QStringLiteral("work") << isDrag;
+        }
+    }
+    void floatThatMovedWithoutTheHost_hasTheSameOrigin()
+    {
+        QFETCH(int, desktop);
+        QFETCH(QString, activity);
+        QFETCH(bool, isDrag);
+        auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->enterActivity(QStringLiteral("home"));
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QString snapping = layout->id().toString();
+        world->useAllModes(layout);
+        world->assignModes(snapping);
+        world->pushWindow(1, false, {}, false, false, QStringLiteral("home"));
+        world->runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+        settle();
+        if (isDrag) {
+            world->tracker()->notifyDragOutUnsnap(kWindowId);
+        } else {
+            world->tracker()->setWindowFloating(kWindowId, true);
+        }
+        settle();
+        world.reset();
+        world = std::make_unique<World>();
+        QVERIFY(world->start());
+        world->enterActivity(activity);
+        world->useAllModes(world->runtime->layoutManager()->layoutById(QUuid::fromString(snapping)));
+        world->assignModes(snapping);
+        world->showDesktop(desktop);
+        world->pushWindow(desktop, false, {}, false, false, activity);
+        QVERIFY(!world->restoreWindow());
+        QVERIFY(world->tracker()->isWindowFloating(kWindowId));
+        QCOMPARE(world->tracker()->snapEngine()->isUserFloat(kWindowId), !isDrag);
     }
 
     // The window has a zone on desktop 1 in two activities. After a restart, only the record knows the one of the
