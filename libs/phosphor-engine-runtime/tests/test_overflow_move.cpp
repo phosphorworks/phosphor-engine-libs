@@ -6495,6 +6495,94 @@ private Q_SLOTS:
         QVERIFY(!tracker->isSuspendedPlace(window, world.autotile()->engineId(), {kScreenA, 1, QString()}));
     }
 
+    /// The user floated a window with a zone in snapping, and it is a tile at a restart. The first change to snapping
+    /// keeps the float as one of the user, with its zone. The window can be minimized then, or restored a moment ago,
+    /// or on a desktop out of view.
+    void aFloatKeepsItsZoneOverARestart_data()
+    {
+        QTest::addColumn<bool>("isOlder");
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<bool>("isRestored");
+        QTest::addColumn<bool>("isOutOfView");
+        QTest::addColumn<bool>("hasPosition");
+        for (const bool isOlder : {false, true}) {
+            const char* const file = isOlder ? "the file of an older program" : "a file of now";
+            QTest::addRow("%s, a tile", file) << isOlder << false << false << false << true;
+            QTest::addRow("%s, minimized", file) << isOlder << true << false << false << true;
+            QTest::addRow("%s, minimized, without a free position", file) << isOlder << true << false << false << false;
+            QTest::addRow("%s, just restored", file) << isOlder << true << true << false << true;
+            QTest::addRow("%s, out of view", file) << isOlder << false << false << true << true;
+        }
+    }
+    void aFloatKeepsItsZoneOverARestart()
+    {
+        QFETCH(const bool, isOlder);
+        QFETCH(const bool, isMinimized);
+        QFETCH(const bool, isRestored);
+        QFETCH(const bool, isOutOfView);
+        QFETCH(const bool, hasPosition);
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        Session session;
+        QVERIFY(session.start(false));
+        const auto choose = [&session](Mode mode, const QString& id) {
+            const auto chosen =
+                session.world->runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode), id);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        const QString name = QStringLiteral("one");
+        const QString window = session.announce(name, kScreenA);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        session.tracker()->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+        QVERIFY(session.world->snap()->isUserFloat(window));
+        QVERIFY(choose(Mode::Autotile, QStringLiteral("bsp")));
+        session.mode = Session::Autotile;
+        session.announce(name, kScreenA);
+        session.tracker()->setWindowFloating(window, false);
+        QCoreApplication::processEvents();
+        QVERIFY(isIn(session.world->autotile(), kScreenA, window, /*isFloating=*/false));
+
+        session.world.reset();
+        QVERIFY(!isOlder || makeSessionFileOlder());
+        QVERIFY(session.start(false));
+        session.announce(name, kScreenA);
+        QVERIFY(isIn(session.world->autotile(), kScreenA, window, /*isFloating=*/false));
+        if (isMinimized) {
+            session.describe(name, kScreenA, {1}, /*isMinimized=*/true);
+            session.tracker()->setWindowFloatingForScreen(window, kScreenA, true);
+            QVERIFY(isIn(session.world->autotile(), kScreenA, window, /*isFloating=*/true));
+        }
+        if (isRestored) {
+            session.describe(name, kScreenA);
+        }
+        if (!hasPosition) {
+            session.tracker()->service()->placementStore().clearFreeGeometry(window);
+        }
+        const auto show = [&session](int desktop) {
+            session.tracker()->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        if (isOutOfView) {
+            show(2);
+        }
+        QVERIFY(choose(Mode::Snapping, session.layouts.constFirst()));
+        if (isOutOfView) {
+            show(1);
+        }
+        if (isMinimized) {
+            QCoreApplication::processEvents();
+            session.describe(name, kScreenA);
+            session.tracker()->setWindowFloatingForScreen(window, kScreenA, false);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList());
+        QVERIFY(session.world->snap()->isUserFloat(window));
+        session.tracker()->setWindowFloating(window, false);
+        QCoreApplication::processEvents();
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
     /// A rule floats the window in autotile, and the user moves it. A change to snapping leaves it there.
     void aWindowThatARuleFloatsStaysWhereItIs_data()
     {
