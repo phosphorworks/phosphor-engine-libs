@@ -472,9 +472,8 @@ void OverlayService::applyShaderProfilesToAnimator(const PAS::ShaderProfileTree&
     const PhosphorShaders::ShaderPresetRegistry* presets = m_presetRegistry;
     // The m_shellHost check backs up the setupSurfaceAnimator qFatal for the
     // one lifetime window where its invariant no longer holds: ~OverlayService
-    // resets m_shellHost while the shaderProfileTreeChanged live-reload
-    // connection stays armed until ~QObject, so a delivery in that window
-    // would dereference a null host below.
+    // resets m_shellHost and then runs an event loop. The settings and the
+    // presets are disconnected by then, so this is only a second guard.
     if (!m_surfaceAnimator || !m_shellHost) {
         return;
     }

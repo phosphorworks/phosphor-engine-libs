@@ -2,17 +2,25 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorAnimation/PhosphorProfileRegistry.h>
+#include <PhosphorContext/IContextResolver.h>
 #include <PhosphorEngineRuntime/ISurfacePresentationHost.h>
 #include <PhosphorEngineRuntime/OverlayService.h>
+#include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ShaderRegistry.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorLayer/Surface.h>
 #include <PhosphorOverlay/ShellState.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/Zone.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QPointer>
@@ -21,11 +29,18 @@
 #include <QQuickItem>
 #include <QQuickRenderControl>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QTimer>
 #include <QtTest>
 
+#include <algorithm>
+#include <initializer_list>
 #include <memory>
+#include <utility>
 
 using namespace PhosphorEngineRuntime;
 using namespace PhosphorLayer;
@@ -134,6 +149,9 @@ public:
             shellRenderControl = rc;
             shellWindow = win;
         }
+        if (!args.scope.contains(QStringLiteral("keepalive"), Qt::CaseInsensitive)) {
+            ++*shellWindowCount;
+        }
         return win;
     }
 
@@ -153,7 +171,20 @@ public:
     {
     }
 
+    /// The window that keeps the graphics device.
+    QQuickWindow* keepAliveWindow() const
+    {
+        for (const QPointer<QQuickWindow>& window : createdWindows) {
+            if (window && window != shellWindow) {
+                return window;
+            }
+        }
+        return nullptr;
+    }
+
     int createWindowCount = 0;
+    /// The windows other than the one that keeps the graphics device. A test can keep it longer than the transport.
+    std::shared_ptr<int> shellWindowCount = std::make_shared<int>(0);
     int attachCount = 0;
     CompositorLostCookie nextCookie = 0;
     WindowCreateArgs lastCreateArgs;
@@ -189,6 +220,46 @@ public:
 
     void clearThumbnails() override
     {
+    }
+};
+
+/// Placement is on in each context.
+class OpenContexts final : public PhosphorContext::IContextResolver
+{
+public:
+    PhosphorContext::ContextHandle handleFor(const QString& screenId) const override
+    {
+        return handleForPersisted(screenId, 1, {});
+    }
+    PhosphorContext::ContextHandle globalHandle() const override
+    {
+        return {};
+    }
+    PhosphorContext::ContextHandle handleForMode(const QString& screenId,
+                                                 PhosphorZones::AssignmentEntry::Mode mode) const override
+    {
+        return {.screenId = screenId, .virtualDesktop = 1, .activity = {}, .mode = mode};
+    }
+    PhosphorContext::ContextHandle handleForPersisted(const QString& screenId, int virtualDesktop,
+                                                      const QString& activity) const override
+    {
+        return {.screenId = screenId, .virtualDesktop = virtualDesktop, .activity = activity};
+    }
+    int currentVirtualDesktop() const override
+    {
+        return 1;
+    }
+    QString currentActivity() const override
+    {
+        return {};
+    }
+    PhosphorContext::DisabledReason disabledReason(const PhosphorContext::ContextHandle& /*handle*/) const override
+    {
+        return PhosphorContext::DisabledReason::NotDisabled;
+    }
+    bool isLocked(const PhosphorContext::ContextHandle& /*handle*/) const override
+    {
+        return false;
     }
 };
 
@@ -350,6 +421,164 @@ private Q_SLOTS:
         osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}")});
         const QString layout = osd->property("messageText").toString();
         QVERIFY2(layout.contains(QStringLiteral("Focus on Zone 3")), qPrintable(layout));
+    }
+
+    /// The service runs an event loop while its windows go, and that loop delivers what is due. Each member must still
+    /// be there then, and no source may reach the service any more.
+    void anEventAtTheEndOfTheServiceDoesNotReachIt()
+    {
+        const QString screenId = QStringLiteral("DP-1");
+        const QRect area(0, 0, 1280, 720);
+        SingleScreenSource screenSource(PhysicalScreen{.name = screenId,
+                                                       .identifier = screenId,
+                                                       .geometry = area,
+                                                       .qscreen = QGuiApplication::primaryScreen()});
+        ScreenManager screenManager(
+            ScreenManager::Config{.physicalScreenSource = &screenSource, .useGeometrySensors = false});
+        screenManager.start();
+        screenManager.setCompositorAvailableGeometry(screenId, area);
+
+        QTemporaryDir dir;
+        const QString layoutDir = dir.filePath(QStringLiteral("layouts"));
+        const QString packDir = dir.filePath(QStringLiteral("packs/plain"));
+        QVERIFY(QDir().mkpath(layoutDir) && QDir().mkpath(packDir));
+        const auto writeFile = [](const QString& path, const QByteArray& bytes) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        PhosphorRules::RuleStore rules(dir.filePath(QStringLiteral("rules.json")));
+        PhosphorZones::LayoutRegistry registry(&rules, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        auto* const layout = new PhosphorZones::Layout(QStringLiteral("Only"), &registry);
+        auto* const zone = new PhosphorZones::Zone(layout);
+        zone->setZoneNumber(1);
+        zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+        layout->addZone(zone);
+        registry.addLayout(layout);
+        registry.setActiveLayout(layout);
+        QVERIFY(registry.activeLayout());
+
+        // A shader on the zones, so that the frame timer runs.
+        QVERIFY(writeFile(packDir + QLatin1String("/metadata.json"),
+                          R"({"id": "plain", "name": "Plain", "fragmentShader": "effect.frag"})"));
+        QVERIFY(writeFile(packDir + QLatin1String("/effect.frag"), "void main() {}\n"));
+        ShaderRegistry shaderRegistry;
+        shaderRegistry.addSearchPath(dir.filePath(QStringLiteral("packs")));
+        const auto packs = shaderRegistry.availableShaders();
+        const auto pack = std::ranges::find(packs, QStringLiteral("Plain"), &ShaderRegistry::ShaderInfo::name);
+        QVERIFY(pack != packs.cend());
+        Settings settings;
+        OverlayShaderTree shaders;
+        shaders.setBaseline({pack->id, {}});
+        settings.setOverlayShaderTree(shaders);
+        const auto resetShaders = qScopeGuard([&settings] {
+            settings.setOverlayShaderTree({});
+        });
+
+        PhosphorAnimation::PhosphorProfileRegistry profileRegistry;
+        OpenContexts contexts;
+        auto transport = std::make_unique<OffscreenRenderControlTransport>();
+        auto* const rawTransport = transport.get();
+        auto overlay = std::make_unique<OverlayService>(&screenManager, &shaderRegistry, &profileRegistry,
+                                                        std::move(transport), std::make_unique<NullPresentationHost>());
+        overlay->setSettings(&settings);
+        overlay->setLayoutManager(&registry);
+        overlay->setContextResolver(&contexts);
+        // Only the members of the service hold this, so it tells whether they are still there.
+        auto token = std::make_shared<int>(0);
+        const std::weak_ptr<int> members = token;
+        overlay->setLayoutSupportResolver([held = std::move(token)](const QString&) {
+            return *held;
+        });
+        overlay->show();
+        QVERIFY(overlay->isVisible());
+        const auto timerRuns = [service = static_cast<QObject*>(overlay.get())] {
+            return std::ranges::any_of(service->findChildren<QTimer*>(), &QTimer::isActive);
+        };
+        QVERIFY(timerRuns());
+
+        // The window that keeps the graphics device goes last, in the event loop of ~SurfaceManager.
+        QTRY_VERIFY(rawTransport->keepAliveWindow());
+        bool lastWindowGone = false;
+        bool membersThere = false;
+        bool timerRan = true;
+        QStringList stillConnected;
+        connect(rawTransport->keepAliveWindow(), &QObject::destroyed, this,
+                [&, service = static_cast<QObject*>(overlay.get())] {
+                    lastWindowGone = true;
+                    membersThere = !members.expired();
+                    timerRan = timerRuns();
+                    for (QObject* const sender : std::initializer_list<QObject*>{
+                             &registry, registry.activeLayout(), &settings, &shaderRegistry, &screenManager, qGuiApp}) {
+                        if (QObject::disconnect(sender, nullptr, service, nullptr)) {
+                            stillConnected.append(QString::fromLatin1(sender->metaObject()->className()));
+                        }
+                    }
+                    // Time for the refresh that the change below asked for. The loop goes on after this.
+                    QThread::msleep(40);
+                });
+        registry.activeLayout()->setShowZoneNumbers(!registry.activeLayout()->showZoneNumbers());
+        overlay.reset();
+        QVERIFY(lastWindowGone);
+        QVERIFY(membersThere);
+        QVERIFY(!timerRan);
+        QCOMPARE(stillConnected, QStringList());
+    }
+
+    void aDeferredCallAtTheEndOfTheServiceDoesNothing_data()
+    {
+        QTest::addColumn<bool>("pickerOpen");
+        QTest::newRow("warm up of the windows") << false;
+        QTest::newRow("hide of the layout picker") << true;
+    }
+
+    /// The host puts some calls off to a later pass of the event loop. The service can go before that.
+    void aDeferredCallAtTheEndOfTheServiceDoesNothing()
+    {
+        QFETCH(const bool, pickerOpen);
+        const QString screenId = QStringLiteral("DP-1");
+        SingleScreenSource screenSource(PhysicalScreen{.name = screenId,
+                                                       .identifier = screenId,
+                                                       .geometry = QRect(0, 0, 1280, 720),
+                                                       .qscreen = QGuiApplication::primaryScreen()});
+        ScreenManager screenManager(
+            ScreenManager::Config{.physicalScreenSource = &screenSource, .useGeometrySensors = false});
+        screenManager.start();
+        QTemporaryDir dir;
+        PhosphorRules::RuleStore rules(dir.filePath(QStringLiteral("rules.json")));
+        PhosphorZones::LayoutRegistry registry(&rules, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(dir.path());
+        auto* const layout = new PhosphorZones::Layout(QStringLiteral("Only"), &registry);
+        auto* const zone = new PhosphorZones::Zone(layout);
+        zone->setZoneNumber(1);
+        zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+        layout->addZone(zone);
+        registry.addLayout(layout);
+
+        ShaderRegistry shaderRegistry;
+        PhosphorAnimation::PhosphorProfileRegistry profileRegistry;
+        auto transport = std::make_unique<OffscreenRenderControlTransport>();
+        const std::shared_ptr<int> shellWindows = transport->shellWindowCount;
+        auto overlay = std::make_unique<OverlayService>(&screenManager, &shaderRegistry, &profileRegistry,
+                                                        std::move(transport), std::make_unique<NullPresentationHost>());
+        overlay->setLayoutManager(&registry);
+        if (pickerOpen) {
+            overlay->showLayoutPicker(screenId);
+            QVERIFY(overlay->isLayoutPickerVisible());
+        }
+        const int windowsBefore = *shellWindows;
+        bool ran = false;
+        QTimer::singleShot(0, overlay.get(), [&ran, pickerOpen, service = overlay.get()] {
+            ran = true;
+            if (pickerOpen) {
+                service->hideLayoutPicker();
+            } else {
+                service->warmUpNotifications();
+            }
+        });
+        overlay.reset();
+        QVERIFY(ran);
+        QCOMPARE(*shellWindows, windowsBefore);
     }
 
     void offscreenPassiveShellAndCheatsheetKeyDelivery()
