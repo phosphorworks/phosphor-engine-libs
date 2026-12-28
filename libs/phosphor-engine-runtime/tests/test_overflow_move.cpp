@@ -6622,6 +6622,84 @@ private Q_SLOTS:
         }
     }
 
+    /// A tile that snapping never had is on a monitor with automatic zones. The user splits the monitor, or ends the
+    /// split, and the new screens snap. The window gets a zone of the new screen where it is, and nothing names the
+    /// screen that is gone.
+    void aSplitGivesANewWindowAFreeZone_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isEnd");
+        for (const bool isScrolling : {false, true}) {
+            for (const bool isEnd : {false, true}) {
+                QTest::addRow("%s, %s", isScrolling ? "scrolling" : "autotile",
+                              isEnd ? "the end of a split" : "a split")
+                    << isScrolling << isEnd;
+            }
+        }
+    }
+    void aSplitGivesANewWindowAFreeZone()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isScrolling);
+        QFETCH(const bool, isEnd);
+        World world(1, 1);
+        QVERIFY(world.start());
+        const QString layout = world.assignTwoZoneSnapping(kScreenA)->id().toString();
+        world.runtime->settings()->setAutoAssignAllLayouts(true);
+        const auto choose = [&](const QString& screenId, Mode mode) {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = mode;
+            entry.snappingLayout = layout;
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            world.runtime->layoutManager()->setAssignmentEntryDirect(screenId, 0, QString(), entry);
+            QCoreApplication::processEvents();
+        };
+        PhosphorScreens::VirtualScreenConfig split;
+        split.physicalScreenId = kScreenA;
+        QStringList parts;
+        for (int i = 0; i < 2; ++i) {
+            parts.append(kScreenA + QStringLiteral("/vs:%1").arg(i));
+            split.screens.append(PhosphorScreens::VirtualScreenDef{.id = parts.constLast(),
+                                                                   .physicalScreenId = kScreenA,
+                                                                   .displayName = QStringLiteral("Part %1").arg(i),
+                                                                   .region = QRectF(i * 0.5, 0.0, 0.5, 1.0),
+                                                                   .index = i});
+        }
+        PhosphorScreens::VirtualScreenConfig whole;
+        whole.physicalScreenId = kScreenA;
+        const auto showSplit = [&](bool isSplit) {
+            QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreenA, isSplit ? split : whole));
+            QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), isSplit ? parts : QStringList{kScreenA});
+            QCoreApplication::processEvents();
+        };
+        showSplit(isEnd);
+        const QString before = isEnd ? parts.constFirst() : kScreenA;
+        const QStringList after = isEnd ? QStringList{kScreenA} : parts;
+        for (const QString& screenId : after) {
+            choose(screenId, Mode::Snapping);
+        }
+        choose(before, isScrolling ? Mode::Scrolling : Mode::Autotile);
+        const QString app = QStringLiteral("org.example.free");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, kOlderFree);
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, before);
+        auto* const service = world.runtime->windowTracker()->service();
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        showSplit(!isEnd);
+        QStringList named;
+        for (const auto& move : std::as_const(moves)) {
+            for (const PhosphorEngine::ZoneAssignmentEntry& entry :
+                 PhosphorEngine::GeometryUtils::deserializeZoneAssignments(move.first().toString())) {
+                named.append(entry.targetScreenId);
+            }
+        }
+        QVERIFY2(!named.contains(before), qPrintable(named.join(QLatin1Char(' '))));
+        // The client tells of its windows again on the new screens.
+        world.openSnapWindow(window, after.constFirst());
+        QCOMPARE(service->screenForWindow(window), after.constFirst());
+        QCOMPARE(service->zonesForWindow(window).size(), 1);
+    }
+
     /// The user floats the window on desktop 2. On desktop 1 it is a tile, and gets its free position when snapping
     /// takes over there. When it is past the tile limit there, it floats and stays where it is.
     void aTileBesideAFloatGetsItsPositionBack_data()

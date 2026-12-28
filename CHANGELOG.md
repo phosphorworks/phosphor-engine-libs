@@ -453,6 +453,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   or a float of snapping on that monitor was lost when the window also left the desktop that showed.
 - `phosphor-engine-runtime`: a minimized tile gets one place when the mode key ends tiling. Before, a window with a zone
   on another desktop got a second one, so the client had two orders for it.
+- `phosphor-engine-runtime`: with automatic zones, a tile gets a zone of the new screen when a split of its monitor
+  starts or ends and the new screens snap. Before, the zone named the screen that was gone, and the window could stay
+  without one.
 - `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
   the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
   its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on
