@@ -1208,13 +1208,8 @@ private:
     std::unique_ptr<SnapAssistThumbnailProvider> m_thumbnailProviderOwned;
     std::atomic<SnapAssistThumbnailProvider*> m_thumbnailProvider{nullptr};
     /// Connection of the engine-destroyed lambda that nulls the provider
-    /// atomic. Stored so ~OverlayService can disconnect it in its BODY:
-    /// m_surfaceManager is declared before the atomics, so reverse member
-    /// destruction destroys the atomics first and the engine teardown inside
-    /// ~m_surfaceManager would otherwise fire the lambda into
-    /// already-destructed storage (benign for trivially destructible
-    /// atomics, but formally UB — and a sanitizer finding waiting to
-    /// happen).
+    /// atomic. ~OverlayService nulls the atomic itself and disconnects this
+    /// before it destroys m_surfaceManager and the engine with it.
     QMetaObject::Connection m_engineProviderDestroyConnection;
     // Single-shot idle-grace timer, armed by scheduleSnapAssistCacheTrim
     // whenever snap-assist transitions to hidden (hideSnapAssist and the
