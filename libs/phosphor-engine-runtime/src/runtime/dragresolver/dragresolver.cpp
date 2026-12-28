@@ -82,11 +82,12 @@ DragResolver::DragResolver(IOverlayService* overlay, PhosphorZones::IZoneDetecto
     // Connect to layout change signals to invalidate cached zone geometry mid-drag
     // Uses PhosphorZones::LayoutRegistry (concrete) because PhosphorZones::LayoutRegistry is a pure interface without
     // signals
-    connect(m_layoutManager, &PhosphorZones::LayoutRegistry::activeLayoutChanged, this, &DragResolver::onLayoutChanged);
+    connect(m_layoutManager, &PhosphorZones::LayoutRegistry::activeLayoutChanged, this, &DragResolver::onLayoutsRead);
     connect(m_layoutManager, &PhosphorZones::LayoutRegistry::layoutAssigned, this,
             [this](const QString&, int, PhosphorZones::Layout*) {
                 onLayoutChanged();
             });
+    connect(m_layoutManager, &PhosphorZones::LayoutRegistry::layoutsChanged, this, &DragResolver::onLayoutsRead);
 
     // Escape-to-cancel during a drag is handled by the kwin-effect's keyboard
     // grab (grabbedKeyboardEvent -> callCancelSnap), not by a KGlobalAccel
@@ -1180,6 +1181,17 @@ void DragResolver::tryStorePreSnapGeometry(const QString& windowId, const QRect&
         const QString screenId = effectiveScreenIdAt(originalGeometry.center().x(), originalGeometry.center().y());
         m_windowTracking->service()->recordFreeGeometry(windowId, screenId, originalGeometry, false);
     }
+}
+
+void DragResolver::onLayoutsRead()
+{
+    // A read of the files gives only a changed layout a new object. The active layout can be the one of another screen.
+    if (m_currentZoneLayout && !m_currentZoneScreenId.isEmpty()
+        && m_layoutManager->resolveLayoutForScreen(m_currentZoneScreenId) == m_currentZoneLayout) {
+        m_suppressMemoScreenId.clear();
+        return;
+    }
+    onLayoutChanged();
 }
 
 void DragResolver::onLayoutChanged()

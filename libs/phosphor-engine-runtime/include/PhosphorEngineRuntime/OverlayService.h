@@ -792,6 +792,8 @@ private:
     // (zone geometry, appearance, overlay display mode) propagate to the live overlay
     // without waiting for a layout switch or daemon restart.
     void observeLayoutForLiveEdits(PhosphorZones::Layout* layout);
+    // Refresh the visible windows once at the next frame, after one or more changes of the layouts.
+    void scheduleLayoutRefresh();
 
     // Stop observing a layout (e.g. because the layout registry just removed it).
     // Disconnects the per-layout layoutModified signal and erases the entry

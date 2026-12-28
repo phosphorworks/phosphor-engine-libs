@@ -94,6 +94,7 @@ void DragResolver::handleZoneSpanModifier(int x, int y)
             // stale lets a later same-zone-id tick on another screen skip
             // the refresh and keep this screen's absolute rect.
             m_currentZoneScreenId = screenId;
+            m_currentZoneLayout = layout;
             m_currentAdjacentZoneIds = zoneIds;
             m_isMultiZoneMode = (zonesToSnap.size() > 1);
             m_currentMultiZoneGeometry = GeometryUtils::snapToRect(combinedGeom);
@@ -169,6 +170,7 @@ void DragResolver::handleMultiZoneModifier(int x, int y)
         if (!unchanged) {
             m_currentZoneId = primaryUuid.toString();
             m_currentZoneScreenId = screenId;
+            m_currentZoneLayout = layout;
             m_currentAdjacentZoneIds.clear();
             m_currentAdjacentZoneIds.reserve(result.adjacentZones.size() + 1);
             m_currentAdjacentZoneIds.append(primaryUuid);
@@ -209,6 +211,7 @@ void DragResolver::applySingleZoneTarget(PhosphorZones::Zone* zone, QScreen* scr
     const QString zoneId = zone->id().toString();
     m_currentZoneId = zoneId;
     m_currentZoneScreenId = screenId;
+    m_currentZoneLayout = layout;
     m_currentAdjacentZoneIds.clear();
     m_isMultiZoneMode = false;
     m_zoneDetector->highlightZone(zone);

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorAnimation/PhosphorProfileRegistry.h>
+#include <PhosphorContext/IContextResolver.h>
+#include <PhosphorEngineRules/MatchFields.h>
+#include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/ISurfacePresentationHost.h>
 #include <PhosphorEngineRuntime/OverlayInternal.h>
 #include <PhosphorEngineRuntime/OverlayService.h>
@@ -11,15 +14,22 @@
 #include <PhosphorLayer/Surface.h>
 #include <PhosphorOverlay/ShellState.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorRules/FieldRegistry.h>
+#include <PhosphorRules/RuleAction.h>
+#include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorSurface/SurfaceShaderRegistry.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/Zone.h>
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJSValue>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QPalette>
 #include <QPointer>
@@ -216,6 +226,46 @@ public:
 
     void clearThumbnails() override
     {
+    }
+};
+
+/// Placement is on in each context.
+class OpenContexts final : public PhosphorContext::IContextResolver
+{
+public:
+    PhosphorContext::ContextHandle handleFor(const QString& screenId) const override
+    {
+        return handleForPersisted(screenId, 1, {});
+    }
+    PhosphorContext::ContextHandle globalHandle() const override
+    {
+        return {};
+    }
+    PhosphorContext::ContextHandle handleForMode(const QString& screenId,
+                                                 PhosphorZones::AssignmentEntry::Mode mode) const override
+    {
+        return {.screenId = screenId, .virtualDesktop = 1, .activity = {}, .mode = mode};
+    }
+    PhosphorContext::ContextHandle handleForPersisted(const QString& screenId, int virtualDesktop,
+                                                      const QString& activity) const override
+    {
+        return {.screenId = screenId, .virtualDesktop = virtualDesktop, .activity = activity};
+    }
+    int currentVirtualDesktop() const override
+    {
+        return 1;
+    }
+    QString currentActivity() const override
+    {
+        return {};
+    }
+    PhosphorContext::DisabledReason disabledReason(const PhosphorContext::ContextHandle& /*handle*/) const override
+    {
+        return PhosphorContext::DisabledReason::NotDisabled;
+    }
+    bool isLocked(const PhosphorContext::ContextHandle& /*handle*/) const override
+    {
+        return false;
     }
 };
 
@@ -1024,6 +1074,78 @@ private Q_SLOTS:
             return tiles[i]->property("isZoneSelected").toBool();
         };
         QVERIFY(!selected(0) && !selected(1) && !selected(2) && selected(3));
+    }
+
+    /// Another program changes the file of a layout that a screen shows, but that is not the active one.
+    void anOpenOverlayFollowsTheFileOfAnAssignedLayout()
+    {
+        // The assignment of a layout is a rule.
+        PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
+        PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+        const QString screenId = QStringLiteral("DP-1");
+        const QRect area(0, 0, 1280, 720);
+        SingleScreenSource screenSource(PhysicalScreen{.name = screenId,
+                                                       .identifier = screenId,
+                                                       .geometry = area,
+                                                       .qscreen = QGuiApplication::primaryScreen()});
+        ScreenManager screenManager(
+            ScreenManager::Config{.physicalScreenSource = &screenSource, .useGeometrySensors = false});
+        screenManager.start();
+        screenManager.setCompositorAvailableGeometry(screenId, area);
+
+        QTemporaryDir dir;
+        const QString layoutDir = dir.filePath(QStringLiteral("layouts"));
+        QVERIFY(QDir().mkpath(layoutDir));
+        const auto writeLayout = [&layoutDir](PhosphorZones::Layout& layout) {
+            QFile file(layoutDir + QLatin1Char('/') + layout.id().toString(QUuid::WithoutBraces)
+                       + QLatin1String(".json"));
+            const QByteArray bytes = QJsonDocument(layout.toJson()).toJson();
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        const auto makeLayout = [](const QString& name) {
+            auto layout = std::make_unique<PhosphorZones::Layout>(name);
+            auto* const zone = new PhosphorZones::Zone(layout.get());
+            zone->setZoneNumber(1);
+            zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+            layout->addZone(zone);
+            return layout;
+        };
+        const auto active = makeLayout(QStringLiteral("Active"));
+        const auto shown = makeLayout(QStringLiteral("Shown"));
+        QVERIFY(writeLayout(*active) && writeLayout(*shown));
+        PhosphorRules::RuleStore rules(dir.filePath(QStringLiteral("rules.json")));
+        PhosphorZones::LayoutRegistry registry(&rules, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        registry.setActiveLayoutById(active->id());
+        registry.assignLayoutById(screenId, 0, QString(), shown->id().toString());
+
+        ShaderRegistry shaderRegistry;
+        PhosphorAnimation::PhosphorProfileRegistry profileRegistry;
+        auto transport = std::make_unique<OffscreenRenderControlTransport>();
+        auto* const rawTransport = transport.get();
+        Settings settings;
+        OpenContexts contexts;
+        OverlayService overlay(&screenManager, &shaderRegistry, &profileRegistry, std::move(transport),
+                               std::make_unique<NullPresentationHost>());
+        overlay.setSettings(&settings);
+        overlay.setLayoutManager(&registry);
+        overlay.setContextResolver(&contexts);
+        overlay.show();
+        QVERIFY(overlay.isVisible());
+        QVERIFY(rawTransport->shellWindow);
+        const QQuickItem* const slot = findMainOverlaySlot(rawTransport->shellWindow->contentItem());
+        QVERIFY(slot);
+        QTRY_COMPARE(slot->property("showNumbers").toBool(), true);
+
+        shown->setShowZoneNumbers(false);
+        QVERIFY(writeLayout(*shown));
+        registry.reloadChangedFiles();
+        QCOMPARE(registry.activeLayout()->id(), active->id());
+        QTRY_COMPARE(slot->property("showNumbers").toBool(), false);
+        // The overlay follows the edits of the new object too.
+        registry.layoutById(shown->id())->setShowZoneNumbers(true);
+        QTRY_COMPARE(slot->property("showNumbers").toBool(), true);
     }
 
     void offscreenPassiveShellAndCheatsheetKeyDelivery()

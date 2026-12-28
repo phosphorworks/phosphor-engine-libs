@@ -26,6 +26,9 @@
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/Zone.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -2094,6 +2097,74 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QCOMPARE(sizes, closes ? 0 : 1);
         QCOMPARE(states, closes ? 0 : 1);
+    }
+
+    void aLayoutFileChangesDuringADrag_data()
+    {
+        QTest::addColumn<bool>("isOther");
+        QTest::newRow("the file of another layout") << true;
+        QTest::newRow("the layout below the pointer loses the zone") << false;
+    }
+
+    /// The pointer does not move between the change and the release. The active layout is the one of another screen.
+    void aLayoutFileChangesDuringADrag()
+    {
+        QFETCH(const bool, isOther);
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        const QString screen = QStringLiteral("Acme:DisplayA:1001");
+        const QString window = QStringLiteral("win-reload-") + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        fixture.runtime->settings()->setDragActivationTriggers(
+            {QVariantMap{{QStringLiteral("modifier"), int(PhosphorEngineRuntime::DragModifier::AlwaysActive)},
+                         {QStringLiteral("mouseButton"), 0}}});
+        auto* const layouts = fixture.runtime->layoutService();
+        const QString shown = layouts->createLayout(QStringLiteral("Shown"), QStringLiteral("columns"));
+        const QString other = layouts->createLayout(QStringLiteral("Other"), QStringLiteral("columns"));
+        layouts->setAssignmentEntry(screen, 1, QString(), 0, shown, QString());
+        layouts->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+        auto* const registry = fixture.runtime->layoutManager();
+        const auto layoutOf = [registry](const QString& id) {
+            return registry->layoutById(QUuid::fromString(id));
+        };
+        registry->setActiveLayout(layoutOf(other));
+        registry->reloadChangedFiles();
+        const QString zone = layoutOf(shown)->zones().at(1)->id().toString();
+
+        auto* const drag = fixture.runtime->dragResolver();
+        (void)drag->beginDrag(window, 400, 400, 600, 400, screen, int(Qt::LeftButton));
+        drag->updateDragCursor(window, 1500, 500, 0, int(Qt::LeftButton));
+        QCoreApplication::processEvents();
+
+        QCOMPARE(registry->activeLayout(), layoutOf(other));
+        const QString path = layoutOf(isOther ? other : shown)->sourcePath();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject content = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        if (isOther) {
+            content.insert(QStringLiteral("name"), QStringLiteral("Changed"));
+        } else {
+            QJsonArray zones = content.value(QStringLiteral("zones")).toArray();
+            zones.removeAt(1);
+            content.insert(QStringLiteral("zones"), zones);
+        }
+        const QByteArray bytes = QJsonDocument(content).toJson();
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        registry->reloadChangedFiles();
+        QCOMPARE(layoutOf(isOther ? other : shown)->toJson().value(QStringLiteral("name")),
+                 content.value(QStringLiteral("name")));
+        QCOMPARE(layoutOf(shown)->zones().size(), content.value(QStringLiteral("zones")).toArray().size());
+
+        const PhosphorProtocol::DragOutcome outcome = drag->endDrag(window, 1500, 500, 0, int(Qt::LeftButton), false);
+        QCOMPARE(outcome.action == PhosphorProtocol::DragOutcome::ApplySnap, isOther);
+        QCOMPARE(outcome.zoneId, isOther ? zone : QString());
     }
 
     void dropProxyAcrossSnappingTilingScrollingAndShiftTab()

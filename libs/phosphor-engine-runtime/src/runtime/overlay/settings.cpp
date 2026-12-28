@@ -257,6 +257,7 @@ void OverlayService::setLayoutManager(PhosphorZones::IZoneLayoutRegistry* layout
         disconnect(m_layoutManager, &PhosphorZones::IZoneLayoutRegistry::layoutAssigned, this, nullptr);
         disconnect(m_layoutManager, &PhosphorZones::IZoneLayoutRegistry::layoutAdded, this, nullptr);
         disconnect(m_layoutManager, &PhosphorZones::IZoneLayoutRegistry::layoutRemoved, this, nullptr);
+        disconnect(m_layoutManager, &PhosphorZones::IZoneLayoutRegistry::contentsChanged, this, nullptr);
     }
     // Disconnect any per-PhosphorZones::Layout connections to active layouts the previous manager owned
     for (const QPointer<PhosphorZones::Layout>& layout : std::as_const(m_observedLayouts)) {
@@ -309,6 +310,15 @@ void OverlayService::setLayoutManager(PhosphorZones::IZoneLayoutRegistry* layout
         // unbounded growth during editor create/delete sessions.
         connect(m_layoutManager, &PhosphorZones::IZoneLayoutRegistry::layoutRemoved, this,
                 &OverlayService::stopObservingLayout);
+
+        // A read of the files gives a changed layout a new object, and the layout can be on a screen without being the
+        // active one.
+        connect(m_layoutManager, &PhosphorZones::IZoneLayoutRegistry::contentsChanged, this, [this]() {
+            for (PhosphorZones::Layout* const layout : m_layoutManager->layouts()) {
+                observeLayoutForLiveEdits(layout);
+            }
+            scheduleLayoutRefresh();
+        });
 
         // Observe EVERY loaded layout, not just the globally-active one.
         // A per-screen-assigned layout loaded from disk at startup never
@@ -363,33 +373,36 @@ void OverlayService::observeLayoutForLiveEdits(PhosphorZones::Layout* layout)
     // layoutModified dozens of times per second; refreshVisibleWindows is
     // the expensive path (rebuilds zone variant lists + uploads labels).
     // The shim schedules a single refresh at the next event-loop tick.
-    connect(layout, &PhosphorZones::Layout::layoutModified, this, [this]() {
-        if (m_refreshCoalescePending) {
-            return;
-        }
-        m_refreshCoalescePending = true;
-        // 16 ms ≈ one display frame - small enough that live-edit feels
-        // instant, large enough that a burst of Q_PROPERTY writes collapses
-        // into one refresh.
-        QTimer::singleShot(16, this, [this]() {
-            m_refreshCoalescePending = false;
-            // A layout overlayDisplayMode edit can flip a screen between rectangle
-            // and shader overlay modes. refreshVisibleWindows alone
-            // can't apply that flip: updateOverlayWindow's shader-apply branch
-            // is gated on the slot's CURRENT useShader mode, so a newly-enabled
-            // shader is skipped and the overlay keeps drawing rectangles until
-            // a hide/show (or daemon restart) rebuilds the slot. Run the
-            // type-mismatch recreate first — a no-op when no flip is needed —
-            // mirroring the overlayDisplayMode setting path so live edits take
-            // effect immediately. Only meaningful while visible; a hidden
-            // overlay rebuilds with the correct type on its next show.
-            if (m_visible) {
-                recreateOverlayWindowsOnTypeMismatch();
-            }
-            refreshVisibleWindows();
-        });
-    });
+    connect(layout, &PhosphorZones::Layout::layoutModified, this, &OverlayService::scheduleLayoutRefresh);
     m_observedLayouts.append(QPointer<PhosphorZones::Layout>(layout));
+}
+
+void OverlayService::scheduleLayoutRefresh()
+{
+    if (m_refreshCoalescePending) {
+        return;
+    }
+    m_refreshCoalescePending = true;
+    // 16 ms ≈ one display frame - small enough that live-edit feels
+    // instant, large enough that a burst of Q_PROPERTY writes collapses
+    // into one refresh.
+    QTimer::singleShot(16, this, [this]() {
+        m_refreshCoalescePending = false;
+        // A layout overlayDisplayMode edit can flip a screen between rectangle
+        // and shader overlay modes. refreshVisibleWindows alone
+        // can't apply that flip: updateOverlayWindow's shader-apply branch
+        // is gated on the slot's CURRENT useShader mode, so a newly-enabled
+        // shader is skipped and the overlay keeps drawing rectangles until
+        // a hide/show (or daemon restart) rebuilds the slot. Run the
+        // type-mismatch recreate first — a no-op when no flip is needed —
+        // mirroring the overlayDisplayMode setting path so live edits take
+        // effect immediately. Only meaningful while visible; a hidden
+        // overlay rebuilds with the correct type on its next show.
+        if (m_visible) {
+            recreateOverlayWindowsOnTypeMismatch();
+        }
+        refreshVisibleWindows();
+    });
 }
 
 void OverlayService::stopObservingLayout(PhosphorZones::Layout* layout)
