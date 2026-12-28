@@ -4929,6 +4929,68 @@ private Q_SLOTS:
         QCOMPARE(order(), before);
     }
 
+    // The user floats a window on desktop 2, which tiles or scrolls and does not show. The monitor goes off, one time
+    // or more. The list of the open windows says that the window floats.
+    void absences_keepTheFloatInTheListOfWindows_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<int>("absences");
+        QTest::addColumn<bool>("isFloat");
+        for (const bool scrolls : {false, true}) {
+            for (const int absences : {1, 2, 3}) {
+                for (const bool isFloat : {false, true}) {
+                    QTest::addRow("%s, absences: %d, %s", scrolls ? "scrolling" : "autotile", absences,
+                                  isFloat ? "a float" : "a tile")
+                        << scrolls << absences << isFloat;
+                }
+            }
+        }
+    }
+    void absences_keepTheFloatInTheListOfWindows()
+    {
+        QFETCH(const bool, scrolls);
+        QFETCH(const int, absences);
+        QFETCH(const bool, isFloat);
+        Session session;
+        QVERIFY(session.start(false));
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = scrolls ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+        QCoreApplication::processEvents();
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        show(2);
+        const QString window = session.describe(QStringLiteral("one"), kScreenA, {2});
+        session.world->runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        if (isFloat) {
+            session.tracker()->setWindowFloating(window, true);
+            QCoreApplication::processEvents();
+        }
+        show(1);
+        for (int i = 1; i <= absences; ++i) {
+            if (i > 1) {
+                session.returnScreenA();
+                session.settle(window, true, false);
+            }
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            if (i < absences) {
+                session.settle(window, false, false);
+            }
+        }
+        session.tracker()->setWaitingScreenResolver([](const QString&) {
+            return QString(kScreenA);
+        });
+        const auto windows = session.tracker()->openWindows(QString(), 0);
+        QCOMPARE(windows.size(), 1);
+        QVERIFY(windows.constFirst().isWaiting);
+        QCOMPARE(windows.constFirst().state.isFloating, isFloat);
+    }
+
     // Desktop 1 snaps and shows. Desktop 2 has three tiles or columns, and the second window can float. The monitor
     // goes away and comes back, one time or more, and nobody looks at desktop 2 in between. The windows have their old
     // places there, without the third one when it closed before or during the last absence.

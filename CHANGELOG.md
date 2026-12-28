@@ -450,6 +450,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: `WindowTracker::openWindows()` and `placement.windows()` say that a float on a scrolling
+  desktop floats, also when its monitor goes away again before somebody looks at that desktop. Before, they said that it
+  does not float.
 - `phosphor-engine-runtime`, `phosphor-placement-ipc`: a floating window that snapping keeps no screen for, such as one
   whose monitor went away, has the screen in `placement.windows()` that the center of its frame is on. Before, `screen`
   was empty, the filter for one screen did not find the window, and a move to another monitor sent no `windowsChanged`.
