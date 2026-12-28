@@ -279,6 +279,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-placement-ipc`: while the session is locked, the answers of `placement.windows` and `placement.window` have no
+  `title`. Before, they had an empty one. The table marks the field as private, so the reference tells it too.
 - `phosphor-placement-ipc`: when another program holds the lock of the file, `WRITE_FAILED` of the rules, the assignments
   and `placement.toggleTiling` says so and names the file, as `config.set` of the host does. Another reason keeps its
   text.
