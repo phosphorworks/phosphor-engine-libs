@@ -366,7 +366,8 @@ QJsonObject AssignmentsTarget::apply(const QJsonArray& changes, bool sessionOnly
                             updates.error().path);
     }
     if (!engine()->layoutService()->applyAssignmentUpdates(*updates, sessionOnly)) {
-        return fail(PhosphorIpc::ErrorCode::WriteFailed, QStringLiteral("the rules were not written"));
+        return fail(PhosphorIpc::ErrorCode::WriteFailed,
+                    notWritten(engine()->ruleService()->fileInUse(), QStringLiteral("the rules were not written")));
     }
     refreshAssignments();
     return {{QStringLiteral("revision"), m_revision}};
@@ -402,7 +403,7 @@ QJsonObject AssignmentsTarget::choose(const QString& screen, int desktop, const 
     const int number = desktop == 0 ? currentDesktop(*engine(), *id) : desktop;
     if (const auto chosen = engine()->layoutService()->chooseMode(*id, number, activity, int(*known), *stored);
         !chosen) {
-        return fail(refusalOf(chosen.error(),
+        return fail(refusalOf(*engine(), chosen.error(),
                               QStringLiteral("the desktop %1 of '%2' cannot have the mode '%3'")
                                   .arg(QString::number(number), *id, mode)));
     }
@@ -422,7 +423,9 @@ QJsonObject AssignmentsTarget::setSlots(const QJsonArray& changes)
         return failArgument(QStringLiteral("changes"), edits.error().message, edits.error().index, edits.error().path);
     }
     if (!engine()->layoutManager()->applyQuickLayoutSlotEdits(*edits)) {
-        return fail(PhosphorIpc::ErrorCode::WriteFailed, QStringLiteral("the number keys were not written"));
+        return fail(PhosphorIpc::ErrorCode::WriteFailed,
+                    notWritten(engine()->layoutManager()->quickLayoutsFileInUse(),
+                               QStringLiteral("the number keys were not written")));
     }
     return slots();
 }

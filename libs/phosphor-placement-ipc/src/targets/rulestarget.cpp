@@ -105,7 +105,8 @@ QJsonObject RulesTarget::failNoRule(const QString& id)
 
 QJsonObject RulesTarget::failWrite()
 {
-    return fail(PhosphorIpc::ErrorCode::WriteFailed, QStringLiteral("the rules were not written"));
+    return fail(PhosphorIpc::ErrorCode::WriteFailed,
+                notWritten(engine()->ruleService()->fileInUse(), QStringLiteral("the rules were not written")));
 }
 
 QJsonObject RulesTarget::save(const QJsonObject& rule)

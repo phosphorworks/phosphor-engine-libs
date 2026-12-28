@@ -274,6 +274,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-placement-ipc`: when another program holds the lock of the file, `WRITE_FAILED` of the rules, the assignments
+  and `placement.toggleTiling` says so and names the file, as `config.set` of the host does. Another reason keeps its
+  text.
+  `RuleService::fileInUse()` and `LayoutRegistry::quickLayoutsFileInUse()` tell the same to a program.
+  Programs that use the library need a rebuild.
 - `phosphor-engine`, `phosphor-snap-engine`, `phosphor-engine-runtime`: a window that comes from tiling or scrolling and
   was never in a zone of snapping counts as a new window there. Where new windows get a free zone by themselves
   (`autoAssignAllLayouts` or the option of the layout), it gets the first free zone. That holds for a change of the

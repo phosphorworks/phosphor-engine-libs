@@ -1601,6 +1601,7 @@ bool LayoutRegistry::readQuickLayouts()
 
 bool LayoutRegistry::writeQuickLayouts()
 {
+    m_quickLayoutsLockTimedOut = false;
     const QString path = quickLayoutsFilePath();
     // The conversion that makes rules.json makes this file too, and it keeps an existing one.
     if (m_ruleStore && !m_ruleStore->maySave()) {
@@ -1615,6 +1616,7 @@ bool LayoutRegistry::writeQuickLayouts()
 
     const auto lock = PhosphorFsLoader::FileLock::acquire(path);
     if (!lock.isLocked()) {
+        m_quickLayoutsLockTimedOut = lock.timedOut();
         qCWarning(lcZonesLib) << "LayoutRegistry: failed to acquire lock for" << path;
         return false;
     }

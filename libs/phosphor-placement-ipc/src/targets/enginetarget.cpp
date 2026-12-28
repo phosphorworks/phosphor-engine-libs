@@ -20,6 +20,11 @@ namespace {
 Q_LOGGING_CATEGORY(lcReads, "org.phosphor.placementipc.reads", QtInfoMsg)
 } // namespace
 
+QString notWritten(const QString& fileInUse, const QString& other)
+{
+    return fileInUse.isEmpty() ? other : QStringLiteral("Another program uses %1 now. Try again").arg(fileInUse);
+}
+
 void EngineTarget::logRead(const char* part)
 {
     qCDebug(lcReads) << part;

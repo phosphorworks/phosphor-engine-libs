@@ -13,8 +13,8 @@ else()
     endfunction()
 endif()
 
-foreach(package IN ITEMS PhosphorEngineRules PhosphorLayer PhosphorPaths PhosphorProtocol PhosphorRules
-                         PhosphorTileEngine PhosphorZones)
+foreach(package IN ITEMS PhosphorEngineRules PhosphorFsLoader PhosphorLayer PhosphorPaths PhosphorProtocol
+                         PhosphorRules PhosphorTileEngine PhosphorZones)
     if(NOT TARGET ${package}::${package})
         find_package(${package} CONFIG REQUIRED)
     endif()
@@ -54,6 +54,7 @@ foreach(name IN ITEMS Host Writes Edits Layouts Settings Bridge)
         PRIVATE
             PhosphorPlacementIpcHost::PhosphorPlacementIpcHost
             PhosphorEngineRules::PhosphorEngineRules
+            PhosphorFsLoader::PhosphorFsLoader
             PhosphorLayer::PhosphorLayer
             PhosphorPaths::PhosphorPaths
             PhosphorProtocol::PhosphorProtocol

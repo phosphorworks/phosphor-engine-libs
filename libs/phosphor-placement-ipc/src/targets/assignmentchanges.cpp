@@ -12,6 +12,7 @@
 #include <PhosphorEngineRuntime/AutotileService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIpc/IpcProtocol.h>
@@ -368,8 +369,9 @@ Outcome<void> applySlot(const EngineRuntime& engine, AssignmentEntry::Mode mode,
     update.entry.mode = mode;
     layoutOf(update.entry) = *layout;
     if (!engine.layoutService()->applyAssignmentUpdates({update}, sessionOnly)) {
-        return std::unexpected(Refusal{.code = QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
-                                       .message = QStringLiteral("the rules were not written")});
+        return std::unexpected(Refusal{
+            .code = QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+            .message = notWritten(engine.ruleService()->fileInUse(), QStringLiteral("the rules were not written"))});
     }
     return {};
 }

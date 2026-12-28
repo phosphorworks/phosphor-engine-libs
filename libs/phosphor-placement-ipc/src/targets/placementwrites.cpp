@@ -16,6 +16,7 @@
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorEngineRuntime/ScrollingService.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -438,13 +439,13 @@ bool isModeOn(const EngineRuntime& engine, const QString& screen, ScreenMode mod
     return isOn && !contexts->isDisabled(contexts->handleForMode(screen, mode));
 }
 
-Refusal refusalOf(PhosphorEngineRuntime::LayoutService::ModeChoiceFault fault, const QString& message)
+Refusal refusalOf(const EngineRuntime& engine, PhosphorEngineRuntime::LayoutService::ModeChoiceFault fault,
+                  const QString& message)
 {
     using PhosphorEngineRuntime::LayoutService;
-    return {.code = fault == LayoutService::ModeChoiceFault::NotSaved
-                ? QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed)
-                : QString(Error::Refused),
-            .message = message,
+    const bool isNotSaved = fault == LayoutService::ModeChoiceFault::NotSaved;
+    return {.code = isNotSaved ? QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed) : QString(Error::Refused),
+            .message = isNotSaved ? notWritten(engine.ruleService()->fileInUse(), message) : message,
             .reason = LayoutService::modeChoiceFaultName(fault)};
 }
 
@@ -474,7 +475,7 @@ Outcome<ScreenMode> toggleTiling(const EngineRuntime& engine, const QString& scr
         break;
     }
     return std::unexpected(
-        refusalOf(toggled.error(), QStringLiteral("the screen '%1' cannot have the other mode").arg(screen)));
+        refusalOf(engine, toggled.error(), QStringLiteral("the screen '%1' cannot have the other mode").arg(screen)));
 }
 
 namespace {

@@ -1381,6 +1381,13 @@ public:
     /// changes and returns false if the write fails or is refused.
     [[nodiscard]] bool applyQuickLayoutSlotEdits(const QList<QuickSlotEdit>& edits);
 
+    /// quicklayouts.json when its last write failed because another program
+    /// held the lock of the file, else empty.
+    QString quickLayoutsFileInUse() const
+    {
+        return m_quickLayoutsLockTimedOut ? quickLayoutsFilePath() : QString();
+    }
+
     bool quickLayoutsLoadFailed() const
     {
         return m_quickLayoutsLoadFailed;
@@ -2193,6 +2200,8 @@ private:
     /// Snapshot of quick-layout slots at the last load or save, for 3-way merge.
     QHash<int, QString> m_baseQuickLayouts[3];
     bool m_quickLayoutsLoadFailed = false;
+    /// Whether the last writeQuickLayouts() did not get the lock in time.
+    bool m_quickLayoutsLockTimedOut = false;
     bool m_quickLayoutsBlankFile = false;
     /// Per-layout settings sidecar (layout-settings.json), keyed by layout UUID.
     /// Settings are split out of the structural layout file on save and merged

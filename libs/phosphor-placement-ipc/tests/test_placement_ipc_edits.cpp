@@ -6,6 +6,7 @@
 
 #include "placementipcfixture.h"
 
+#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
@@ -15,6 +16,7 @@
 #include <QFileInfo>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 
 using namespace PlacementIpcTest;
@@ -55,6 +57,80 @@ private Q_SLOTS:
         QCOMPARE(rules("save", {QJsonObject()}).errorCode, code);
         QCOMPARE(rules("setEnabled", {QStringLiteral("x"), true}).errorCode, code);
         QCOMPARE(rules("remove", {QStringLiteral("x")}).errorCode, code);
+    }
+
+    /// The message tells of the other program only when its lock is the reason.
+    void aFileInUseIsTheReason()
+    {
+        const QString layout = addLayout();
+        const QString bsp = QStringLiteral("autotile:bsp");
+        const QJsonArray set{QJsonObject{{kMode, kTiling}, {QStringLiteral("slot"), 1}, {kLayout, bsp}}};
+        QCOMPARE(faultOf(setSlots(set)), kNoFault);
+        useMode(kScreenA, EngineMode::Snapping, layout);
+        // The rule is off, because it would lock the layout of the screen for the other calls.
+        QJsonObject rule = lockRule();
+        rule.insert(QStringLiteral("enabled"), false);
+        const IpcReply saved = rules("save", {rule});
+        QCOMPARE(faultOf(saved), kNoFault);
+        const QString id = saved.result.toObject().value(QLatin1StringView("id")).toString();
+
+        const QJsonArray changes{QJsonObject{{QStringLiteral("screen"), kScreenA}, {kMode, kTiling}}};
+        const QJsonArray slotChanges{QJsonObject{{kMode, kTiling}, {QStringLiteral("slot"), 1}, {kClear, true}}};
+        const QString noRules = QStringLiteral("the rules were not written");
+        struct Write
+        {
+            std::function<IpcReply()> run;
+            QString path;
+            QString otherReason;
+        };
+        const QList<Write> writes{
+            {[&] {
+                 return rules("save", {rule});
+             },
+             rulesPath(), noRules},
+            {[&] {
+                 return rules("setEnabled", {id, true});
+             },
+             rulesPath(), noRules},
+            {[&] {
+                 return rules("remove", {id});
+             },
+             rulesPath(), noRules},
+            {[&] {
+                 return applyChanges(changes);
+             },
+             rulesPath(), noRules},
+            {[&] {
+                 return assignments("applySlot", {kTiling, 1, kScreenA});
+             },
+             rulesPath(), noRules},
+            {[&] {
+                 return assignments("choose", {kScreenA, 1, QString(), kTiling, bsp});
+             },
+             rulesPath(), QStringLiteral("the desktop 1 of '%1' cannot have the mode 'tiling'").arg(kScreenA)},
+            {[&] {
+                 return setSlots(slotChanges);
+             },
+             slotsPath(), QStringLiteral("the number keys were not written")},
+        };
+        const PhosphorFsLoader::FileLock::ScopedTimeout noWait(std::chrono::milliseconds::zero());
+        for (const Write& write : writes) {
+            {
+                const auto other = PhosphorFsLoader::FileLock::acquire(write.path);
+                QVERIFY(other.isLocked());
+                const IpcReply reply = write.run();
+                QCOMPARE(reply.errorCode, QStringLiteral("WRITE_FAILED"));
+                QCOMPARE(reply.errorMessage, QStringLiteral("Another program uses %1 now. Try again").arg(write.path));
+            }
+            const RefusedWrites refused(write.path);
+            QVERIFY(refused.isReady());
+            const IpcReply reply = write.run();
+            QCOMPARE(reply.errorCode, QStringLiteral("WRITE_FAILED"));
+            QCOMPARE(reply.errorMessage, write.otherReason);
+        }
+        for (const Write& write : writes) {
+            QCOMPARE(faultOf(write.run()), kNoFault);
+        }
     }
 
     // One list can set, change the mode and clear.
