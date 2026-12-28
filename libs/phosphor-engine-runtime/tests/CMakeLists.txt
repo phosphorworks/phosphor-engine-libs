@@ -22,6 +22,8 @@ else()
     # module-level state that does not exist without the module.
     function(phosphor_apply_test_isolation _target)
     endfunction()
+    function(phosphor_apply_command_test_isolation)
+    endfunction()
     function(phosphor_append_test_environment _test_name)
         set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
     endfunction()
@@ -41,6 +43,32 @@ function(phosphorengineruntime_add_test name)
     # The settings model reads the palette for its theme-following colors, so
     # the tests that read it run a QGuiApplication on the offscreen platform.
     phosphor_append_test_environment(${name} "QT_QPA_PLATFORM=offscreen")
+endfunction()
+
+# For a program that needs much time: its test functions run as <parts> tests beside each other, <name>_1 to
+# <name>_<parts>. The program uses PARTED_TEST_MAIN, which gives each function to one part. Take so many parts that each
+# one needs less than a quarter of its time limit on a CI machine.
+#
+#   phosphorengineruntime_add_parted_test(<name> <parts> [ENVIRONMENT <variable>=<value>...])
+function(phosphorengineruntime_add_parted_test name parts)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "ENVIRONMENT")
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name}
+        PRIVATE
+            PhosphorEngineRuntime::PhosphorEngineRuntime
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Test
+    )
+    foreach(part RANGE 1 ${parts})
+        set(test ${name}_${part})
+        add_test(NAME ${test} COMMAND ${name} --part ${part}/${parts})
+        # The first call gives the program its private bus. The second one gives each part folders of its own.
+        phosphor_apply_test_isolation(${name} ${test})
+        phosphor_apply_command_test_isolation(${test})
+        set_property(TEST ${test} APPEND PROPERTY LABELS "phosphorengineruntime")
+        phosphor_append_test_environment(${test} "QT_QPA_PLATFORM=offscreen" ${arg_ENVIRONMENT})
+    endforeach()
 endfunction()
 
 phosphorengineruntime_add_test(test_settings_model)
@@ -68,7 +96,7 @@ phosphorengineruntime_add_test(test_screen_reshape_tracker)
 phosphorengineruntime_add_test(test_screen_rename_release)
 phosphorengineruntime_add_test(test_compositor_screens)
 target_link_libraries(test_compositor_screens PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
-phosphorengineruntime_add_test(test_config_autoreload)
+phosphorengineruntime_add_parted_test(test_config_autoreload 6)
 target_link_libraries(test_config_autoreload PRIVATE PhosphorEngineRules::PhosphorEngineRules
                                                      PhosphorFsLoader::PhosphorFsLoader
                                                      PhosphorProtocol::PhosphorProtocol PhosphorRules::PhosphorRules
@@ -82,17 +110,15 @@ target_link_libraries(test_engine_policy PRIVATE PhosphorEngineRules::PhosphorEn
                                                  PhosphorSnapEngine::PhosphorSnapEngine PhosphorZones::PhosphorZones)
 target_compile_definitions(test_engine_policy
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
-phosphorengineruntime_add_test(test_desktop_id_moves)
+# A screen with the name of a connector and no other data. The screen of the plain offscreen platform has no name.
+phosphorengineruntime_add_parted_test(test_desktop_id_moves 12
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
 target_link_libraries(test_desktop_id_moves PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                                                     PhosphorSnapEngine::PhosphorSnapEngine)
 target_compile_definitions(test_desktop_id_moves
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
-# A screen with the name of a connector and no other data. The screen of the plain offscreen platform has no name.
-phosphor_append_test_environment(test_desktop_id_moves
-    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
-# The random steps of 100 seeds and their restarts need up to 90 s on a free machine, and more beside other tests.
-set_tests_properties(test_desktop_id_moves PROPERTIES TIMEOUT 240)
-phosphorengineruntime_add_test(test_overflow_move)
+phosphorengineruntime_add_parted_test(test_overflow_move 5
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
 target_link_libraries(test_overflow_move PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                                                  PhosphorScrollEngine::PhosphorScrollEngine
                                                  PhosphorSnapEngine::PhosphorSnapEngine
@@ -100,8 +126,6 @@ target_link_libraries(test_overflow_move PRIVATE PhosphorEngineRules::PhosphorEn
                                                  PhosphorZones::PhosphorZones)
 target_compile_definitions(test_overflow_move
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
-phosphor_append_test_environment(test_overflow_move
-    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
 phosphorengineruntime_add_test(test_tiled_count_context)
 target_link_libraries(test_tiled_count_context
     PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules PhosphorZones::PhosphorZones)

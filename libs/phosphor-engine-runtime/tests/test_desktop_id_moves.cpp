@@ -8,6 +8,8 @@
 // took the number. These cases run a headless runtime over a desktop backend
 // that can remove a desktop as the compositor does.
 
+#include "parted_test_main.h"
+
 #include <PhosphorScrollEngine/ScrollState.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
@@ -6619,19 +6621,40 @@ private Q_SLOTS:
         QCOMPARE(world->tracker()->service()->zonesForWindow(kWindowId), QStringList{});
     }
 
-    // Random steps of a user. The environment variable PHOSPHOR_PLACEMENT_SEEDS="first:last" gives other seeds.
-    void randomSteps_keepTheChoicesOfTheUser()
+    // Random steps of a user. The seeds run in four functions, so that they can go to different parts of the program.
+    void randomSteps_keepTheChoicesOfTheUser_firstQuarter()
+    {
+        runRandomSteps(0);
+    }
+    void randomSteps_keepTheChoicesOfTheUser_secondQuarter()
+    {
+        runRandomSteps(1);
+    }
+    void randomSteps_keepTheChoicesOfTheUser_thirdQuarter()
+    {
+        runRandomSteps(2);
+    }
+    void randomSteps_keepTheChoicesOfTheUser_lastQuarter()
+    {
+        runRandomSteps(3);
+    }
+
+private:
+    // The environment variable PHOSPHOR_PLACEMENT_SEEDS="first:last" gives other seeds.
+    static void runRandomSteps(quint32 quarter)
     {
         QStringList range =
             qEnvironmentVariable("PHOSPHOR_PLACEMENT_SEEDS", QStringLiteral("1:100")).split(QLatin1Char(':'));
-        const quint32 last = range.last().toUInt();
+        const quint32 first = range.first().toUInt();
+        const quint32 count = range.last().toUInt() + 1 - first;
+        const quint32 end = first + count * (quarter + 1) / 4;
         QLoggingCategory::setFilterRules(QStringLiteral("*=false"));
         const auto logAgain = qScopeGuard([] {
             QLoggingCategory::setFilterRules(QString());
         });
         const int most = qEnvironmentVariableIntValue("PHOSPHOR_PLACEMENT_FAILURES");
         QStringList failures;
-        for (quint32 seed = range.first().toUInt(); seed <= last && failures.size() < std::max(1, most); ++seed) {
+        for (quint32 seed = first + count * quarter / 4; seed < end && failures.size() < std::max(1, most); ++seed) {
             const QList<PlacementModel::Step> steps = PlacementModel::stepsFor(seed);
             if (PlacementModel::run(steps).isEmpty()) {
                 continue;
@@ -6646,6 +6669,7 @@ private Q_SLOTS:
         QVERIFY2(failures.isEmpty(), qPrintable(QLatin1Char('\n') + failures.join(QLatin1Char('\n'))));
     }
 
+private Q_SLOTS:
     // The shortest sequences for faults that the random steps found.
     void chosenSteps_keepTheChoicesOfTheUser_data()
     {
@@ -12673,5 +12697,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestDesktopIdMoves)
+PARTED_TEST_MAIN(TestDesktopIdMoves)
 #include "test_desktop_id_moves.moc"

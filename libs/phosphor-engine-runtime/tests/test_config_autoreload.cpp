@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include "../src/runtime/engine/outsiderules.h"
+#include "parted_test_main.h"
 
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
@@ -3054,5 +3055,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestConfigAutoReload)
+PARTED_TEST_MAIN(TestConfigAutoReload)
 #include "test_config_autoreload.moc"
