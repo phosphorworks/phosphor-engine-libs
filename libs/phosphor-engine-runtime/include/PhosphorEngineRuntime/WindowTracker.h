@@ -780,14 +780,12 @@ public Q_SLOTS:
      *
      * A window that waits for a monitor that is off has no row, see
      * setWaitingScreenResolver.
-     * The rows are those of getAllWindowStates, and one row with no zone for
-     * each free window: an application window that no engine holds, such as a
-     * window that is open when the desktop changes from tiling to snapping.
-     * Only a snapping desktop has such rows.
-     * A dialog, a transient or a window that skips the taskbar has a row only
-     * when an engine holds it, and a floating window that skips the taskbar has
-     * none. A window on a different activity has none, also when an engine
-     * holds it.
+     * The rows are those of getAllWindowStates, where a float without a screen
+     * gets the one of its frame, and one row with no zone for each free window: an application window that no engine
+     * holds, such as a window that is open when the desktop changes from tiling to snapping. Only a snapping desktop
+     * has such rows. A dialog, a transient or a window that skips the taskbar has a row only when an engine holds it,
+     * and a floating window that skips the taskbar has none. A window on a different activity has none, also when an
+     * engine holds it.
      *
      * @p virtualDesktop is 1-based; 0 means the screen's current desktop.
      * A window is on a desktop when its last metadata push said so
@@ -1735,7 +1733,9 @@ Q_SIGNALS:
      *        isFloating set. The "closed" of a window that is gone comes at once and has no
      *        screenId, also for a window that an engine released first. All the others come after
      *        the engines have settled.
-     *        "screen_changed" sets isFloating for a floating window, false for an unsnapped one.
+     *        "screen_changed" sets isFloating for a floating window, false for an unsnapped one. For a
+     *        float that no engine has a screen for, it comes at once with the frame, and has no
+     *        screenId when the frame is on no screen.
      *        isSticky is query-only and always false here, and zoneIds is filled
      *        only on "snapped" entries; a subscriber needing either asks getWindowState.
      */

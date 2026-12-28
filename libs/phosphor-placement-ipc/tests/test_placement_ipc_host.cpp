@@ -756,6 +756,56 @@ private Q_SLOTS:
         QCOMPARE(windows().at(0).floating, state == WindowState::Floating);
     }
 
+    // Snapping keeps the float and forgets its screen when the monitor goes. The window is where its frame is.
+    void floatOfAMonitorThatWentAway_data()
+    {
+        QTest::addColumn<bool>("isFrameLate");
+        QTest::addColumn<bool>("isRecordFirst");
+        QTest::newRow("the frame first") << false << false;
+        QTest::newRow("the notice first") << true << false;
+        QTest::newRow("the record first") << true << true;
+    }
+
+    void floatOfAMonitorThatWentAway()
+    {
+        QFETCH(const bool, isFrameLate);
+        QFETCH(const bool, isRecordFirst);
+        PhosphorEngineRuntime::WindowTracker* const tracker = m_runtime->windowTracker();
+        useZones(kScreenA);
+        const QStringList zones = useZones(kScreenB);
+        pushWindow(QStringLiteral("Text"), QRect(2700, 100, 800, 600));
+        m_runtime->snapService()->windowSnapped(kWindow, zones.at(0), kScreenB);
+        tracker->setWindowFloatingForScreen(kWindow, kScreenB, true);
+        QTRY_COMPARE(windows().value(0).state, QString(WindowState::Floating));
+        QCOMPARE(windows().value(0).screen, kScreenB);
+        (void)tracker->parkOutput(kScreenB);
+        m_screens->removeScreen(QStringLiteral("DP-2"));
+        QCoreApplication::processEvents();
+        subscribe(Target::Placement, Event::WindowsChanged);
+        QTest::qWait(20);
+        m_events.clear();
+
+        if (isRecordFirst) {
+            // Sends the record with the new position, and then the frame.
+            pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600));
+        } else if (isFrameLate) {
+            tracker->reportWindowScreenCrossing(kWindow, kScreenB, kScreenA);
+            QTest::qWait(20);
+        }
+        tracker->setFrameGeometry(kWindow, 100, 100, 800, 600);
+        if (!isFrameLate) {
+            tracker->reportWindowScreenCrossing(kWindow, kScreenB, kScreenA);
+        }
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(changedWindows(0).value(0).screen, kScreenA);
+        QCOMPARE(windows().value(0).screen, kScreenA);
+        const QString filter = QStringLiteral("screen");
+        QCOMPARE(call(Target::Placement, QStringLiteral("windows"), {QJsonObject{{filter, kScreenA}}})
+                     .result.toArray()
+                     .size(),
+                 1);
+    }
+
     void tilesOfAScreen()
     {
         useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);

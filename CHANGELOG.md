@@ -446,6 +446,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`, `phosphor-placement-ipc`: a floating window that snapping keeps no screen for, such as one
+  whose monitor went away, has the screen in `placement.windows()` that the center of its frame is on. Before, `screen`
+  was empty, the filter for one screen did not find the window, and a move to another monitor sent no `windowsChanged`.
 - `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
   the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
   its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on

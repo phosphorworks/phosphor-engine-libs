@@ -1143,15 +1143,26 @@ void WindowTracker::storeFrameGeometry(const QString& shadowId, const QRect& fra
     // comes here for each step, so the engines are asked only when the screen
     // changes.
     const auto facts = m_shellWindowFacts.constFind(shadowId);
-    if (facts == m_shellWindowFacts.cend() || !facts->application) {
+    if (facts == m_shellWindowFacts.cend()) {
         m_frameGeometry[shadowId] = frame;
         return;
     }
+    const QString stoodOn = liveScreenForWindow(shadowId);
     const QString before = freeWindowScreen(shadowId);
     m_frameGeometry[shadowId] = frame;
     const QString now = freeWindowScreen(shadowId);
     if (now != before && isFreeApplicationWindow(shadowId)) {
         noteFreeWindowChange(shadowId, {.wasApplication = true, .wasFree = true, .toScreen = now});
+    }
+    // openWindows() shows a float that snapping keeps no screen for on the screen of its frame.
+    if (const QString standsOn = liveScreenForWindow(shadowId); m_service && standsOn != stoodOn) {
+        PhosphorProtocol::WindowStateEntry row = stateRowFor(shadowId);
+        if (row.isFloating && row.screenId.isEmpty()) {
+            row.screenId = standsOn;
+            row.changeType = QStringLiteral("screen_changed");
+            row.isSticky = false;
+            Q_EMIT windowStateChanged(shadowId, row);
+        }
     }
 }
 
