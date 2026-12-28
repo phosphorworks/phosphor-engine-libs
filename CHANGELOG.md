@@ -441,6 +441,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
+  the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
+  its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on
+  another desktop. `PerScreenStates` has a second template parameter for it. `ScrollState::floatSlot()`,
+  `ScrollState::setFloatSlot()` and `ScrollState::setFloatMinimumSize()` replace `ScrollState::markFloatWithoutSlot()` and
+  `ScrollState::isFloatWithoutSlot()`. Programs that use the library need a rebuild.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: `placement` resolves each host's config schema version from
   `HostDescriptor::configVersion` and passes it to `createConfigBackend()`. A foreign host without a declared version
   defaults to `1`. A version-1 host config loads and saves cleanly when a higher-version `ConfigMigrationHost` is

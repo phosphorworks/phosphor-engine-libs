@@ -56,52 +56,12 @@ ScrollEngine::OpenFloatVerdict ScrollEngine::openFloatVerdict(const ScrollState*
     return verdict;
 }
 
-void ScrollEngine::seedFloatRestoreForOpen(const QString& windowId, int minWidth, int minHeight)
-{
-    // windowMinimumSize reads the clamp out of this entry for every window
-    // that is floated rather than tiled, and the cross-engine handoff queries
-    // it whatever state the window is in: with no entry the answer is the
-    // "unknown" one, and the receiving engine gets an unclamped window. That
-    // bites hardest on exactly the windows these paths float — the oversized
-    // ones, whose clamp is why they could not take a column in the first
-    // place.
-    const auto existing = m_floatRestore.find(windowId);
-    if (existing != m_floatRestore.end()) {
-        // A real remembered slot is worth more than a slotless seed; only
-        // the clamp is refreshed.
-        existing->minWidth = qMax(0, minWidth);
-        existing->minHeight = qMax(0, minHeight);
-        return;
-    }
-    FloatRestore restore;
-    restore.column = -1; // no slot to go back to; unfloat opens a fresh column
-    restore.minWidth = qMax(0, minWidth);
-    restore.minHeight = qMax(0, minHeight);
-    m_floatRestore.insert(windowId, restore);
-}
-
-ScrollEngine::EndedFloat ScrollEngine::takeFloatRestore(const QString& windowId,
-                                                        const PhosphorEngine::PlacementStateKey& key,
-                                                        bool isWithoutSlot)
-{
-    if (!isWithoutSlot) {
-        const bool hasEntry = m_floatRestore.contains(windowId);
-        return {m_floatRestore.take(windowId), hasEntry};
-    }
-    const QSize minSize = windowMinimumSize(windowId).expandedTo(QSize(0, 0));
-    EndedFloat ended;
-    ended.slot.minWidth = minSize.width();
-    ended.slot.minHeight = minSize.height();
-    ended.isTaken = !floatsOnOtherContext(windowId, key) && m_floatRestore.remove(windowId);
-    return ended;
-}
-
 void ScrollEngine::finishFloatedOpen(ScrollState* state, const QString& windowId, const QString& screenId, int minWidth,
                                      int minHeight, bool migration, bool oversized, bool placedBefore,
                                      const PhosphorEngine::WindowPlacement* record, bool engineDecided)
 {
     state->addFloating(windowId, engineDecided);
-    seedFloatRestoreForOpen(windowId, minWidth, minHeight);
+    state->setFloatMinimumSize(windowId, minWidth, minHeight);
     // Engine-decided or record-decided, the float carries the mode marker
     // like every other float this engine makes: isModeSpecificFloated has to
     // answer true or the daemon captures the scroll-mode float into the snap

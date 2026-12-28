@@ -270,14 +270,21 @@ struct StashedStrip
 /// What a floated/minimized window's column held, so unfloat restores the
 /// slot AND the user's width/display intent (a Proportion/Preset column must
 /// not come back as the default width). Namespace-level like the stash types
-/// above; lifetime and ownership are documented on the engine's
-/// m_floatRestore member. It deliberately carries no committed floor, along
+/// above. Each ScrollState holds one for each window that floats on its
+/// desktop, so a float of one desktop leaves that of another one alone. It
+/// deliberately carries no committed floor, along
 /// the strip or across it: both live per window in
 /// ScrollEngine::m_committedExtents, which a float round trip leaves standing
 /// (see CommittedExtent below). A drag that drops the float back in as an
 /// arrival sized by its client is the exception, and forgets them.
 struct FloatRestore
 {
+    /// Whether the float left a column that it can go back to.
+    bool hasColumn() const
+    {
+        return column >= 0 || tileIndex >= 0;
+    }
+
     int column = -1;
     ColumnWidth width;
     ColumnDisplay display = ColumnDisplay::Normal;
@@ -468,15 +475,12 @@ struct DragInsertPreview
     bool priorFloating = false;
     /// The tiled slot at begin time (valid when !priorFloating).
     FloatRestore priorSlot;
-    /// The m_floatRestore entry begin consumed when it silently
-    /// unfloated the window; re-inserted verbatim on cancel.
-    bool hadFloatRestoreEntry = false;
-    FloatRestore floatRestoreEntry;
+    /// The slot of the float (ScrollState::floatSlot) that begin ended. A
+    /// cancel gives it back.
+    FloatRestore floatSlot;
     bool wasScrollFloated = false;
     /// Whether the user did not make the float (ScrollState::isEngineFloat) that begin ended.
     bool wasEngineFloat = false;
-    /// Whether that float left no column of its strip (ScrollState::isFloatWithoutSlot).
-    bool wasFloatWithoutSlot = false;
     /// Whether the floating window held the state's float-focus memory pair
     /// (lastFloatingFocus + floatingHasFocus) at begin time. Captured BEFORE
     /// begin's removeFloating, which clears both halves when this window

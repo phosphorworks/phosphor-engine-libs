@@ -147,27 +147,32 @@ PhosphorEngine::CenteredResize::Span ScrollEngine::centeredResizeSpan(const QStr
 QSize ScrollEngine::windowMinimumSize(const QString& rawWindowId) const
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);
-    if (const ScrollState* state = stateForWindow(windowId)) {
+    const auto minimumIn = [&windowId](const ScrollState* state) -> std::optional<QSize> {
+        if (!state) {
+            return std::nullopt;
+        }
         if (state->strip().containsWindow(windowId)) {
             // Verbatim, including one-axis clamps like 900x0: the strip
             // answers (0, 0) only for a window it does not hold.
             return state->strip().windowMinimumSize(windowId);
         }
+        // A floated (or, via the effect's minimize-as-float model, minimized)
+        // window is not a strip tile, but its clamp is not unknown: the float
+        // carries it. The cross-engine handoff queries this whatever state the
+        // window is in, and answering 0x0 hands the receiving engine an
+        // unclamped window.
+        if (state->isFloating(windowId)) {
+            const FloatRestore slot = state->floatSlot(windowId);
+            return QSize(slot.minWidth, slot.minHeight);
+        }
+        return std::nullopt;
+    };
+    if (const auto minimum = minimumIn(stateForWindow(windowId))) {
+        return *minimum;
     }
-    // A floated (or, via the effect's minimize-as-float model, minimized)
-    // window is not a strip tile, but its clamp is not unknown — the
-    // FloatRestore entry carries it. The cross-engine handoff queries this
-    // whatever state the window is in, and answering 0x0 hands the receiving
-    // engine an unclamped window.
-    const auto it = m_floatRestore.constFind(windowId);
-    if (it != m_floatRestore.constEnd()) {
-        return QSize(it->minWidth, it->minHeight);
-    }
-    // The float of another desktop took the entry back to its column.
     for (const PhosphorEngine::PlacementStateKey& held : m_states.membershipsForWindow(windowId)) {
-        const ScrollState* const state = m_states.stateForKey(held);
-        if (state && state->strip().containsWindow(windowId)) {
-            return state->strip().windowMinimumSize(windowId);
+        if (const auto minimum = minimumIn(m_states.stateForKey(held))) {
+            return *minimum;
         }
     }
     // Unknown window: an INVALID QSize, deliberately, and a divergence from
@@ -186,9 +191,9 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);
     // qMax(0, ...): same negative-floor contract as insertOpenedWindow's
-    // boundary clamp and seedFloatRestoreForOpen — a negative floor flows from
+    // boundary clamp and ScrollState::setFloatMinimumSize — a negative floor flows from
     // here into Tile::minWidth/minHeight (directly, or through the
-    // FloatRestore entry an unfloat re-applies), and the relayout slack math
+    // float slot an unfloat re-applies), and the relayout slack math
     // is not written for one. (No live crash today; every consumer happens to
     // guard, but this is exported LGPL API and the sibling paths all clamp at
     // the boundary.)
@@ -197,7 +202,7 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
     PhosphorEngine::PlacementStateKey key;
     ScrollState* state = stateForWindow(windowId, &key);
     // The minimum this report replaces, read before any write below: the
-    // strip tile while the window tiles, the FloatRestore entry while it
+    // strip tile while the window tiles, the float slot while it
     // floats (windowMinimumSize answers both).
     QSize previousMin = windowMinimumSize(windowId);
     // A window parked with its output has its minimum in the park.
@@ -206,14 +211,7 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
             previousMin = *parked;
         }
     }
-    // While the window floats there is no tile to write to, and unfloat
-    // re-applies the captured clamp — so without this write-through the
-    // restore puts back whatever the client reported at float time.
-    if (const auto it = m_floatRestore.find(windowId); it != m_floatRestore.end()) {
-        it->minWidth = clampedMinWidth;
-        it->minHeight = clampedMinHeight;
-    }
-    // The same write-through for a window a live drag-insert preview holds
+    // A write-through for a window a live drag-insert preview holds
     // detached: it is in no strip and has no float slot for the hold, so the
     // writes here would land nowhere, and the commit or the cancel would put
     // the window back with the minimum it had at begin. The preview's copies
@@ -230,9 +228,7 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
         writeMinimum(preview.carried);
         writeMinimum(preview.priorSlot);
         writeMinimum(preview.defensiveSlot);
-        if (preview.hadFloatRestoreEntry) {
-            writeMinimum(preview.floatRestoreEntry);
-        }
+        writeMinimum(preview.floatSlot);
     }
     // A LOWERED minimum along a strip's main axis is the client saying it can
     // now be narrower there, so what its earlier commits taught on that axis
@@ -275,6 +271,10 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
     bool minChanged = false;
     for (const PhosphorEngine::PlacementStateKey& member : m_states.membershipsForWindow(windowId)) {
         ScrollState* memberState = m_states.stateForKey(member);
+        if (memberState) {
+            // An unfloat gives the tile the minimum that the float has.
+            memberState->setFloatMinimumSize(windowId, clampedMinWidth, clampedMinHeight);
+        }
         if (memberState && memberState->strip().setWindowMinimumSize(windowId, clampedMinWidth, clampedMinHeight)
             && member == key) {
             minChanged = true;
@@ -293,7 +293,7 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
     // nothing here may still be the only one this state ever gets.
     // floatWindowInternal owns the whole transition (slot memory for the
     // eventual unfloat, float-focus seeding, context-guarded apply,
-    // placementChanged), and the strip write above means the FloatRestore it
+    // placementChanged), and the strip write above means the float slot it
     // captures carries the new clamp. The reverse transition is deliberately
     // absent — a min that shrinks back below the work area does not
     // auto-unfloat, because the float may have been rearranged meanwhile and
@@ -301,10 +301,8 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
     //
     // Judged in the context in view only (the membership stateForWindow
     // resolves). A window that holds columns on other desktops stays tiled
-    // there at the oversized clamp: the unfloat slot is per WINDOW
-    // (m_floatRestore), so floating it in several contexts at once would
-    // overwrite one context's slot with another's and the unfloat would
-    // misplace it. The relayout clamps those columns to the work area until
+    // there at the oversized clamp: the report answers for the tile that the
+    // user sees. The relayout clamps those columns to the work area until
     // the window is floated or the client lowers its minimum.
     // A window under the fullscreen hold is judged, and its column laid out,
     // when the hold ends (setWindowFullscreenFloat's return). A fullscreen

@@ -975,7 +975,7 @@ void TestScrollEngineSmoke::minSizeOutgrowingWorkAreaFloatsTheWindow()
     QCOMPARE(floatSpy.last().at(1).toBool(), true);
     QCOMPARE(activeSpy.count(), 0);
     // Engine-decided float, so it carries the mode marker (the daemon's
-    // mode-transition capture keys off it) and the restore entry holds the
+    // mode-transition capture keys off it) and the float holds the
     // clamp that forced the float.
     QVERIFY(engine->isModeSpecificFloated(QStringLiteral("app|a")));
     QCOMPARE(engine->windowMinimumSize(QStringLiteral("app|a")), min1300);
@@ -1885,7 +1885,7 @@ void TestScrollEngineSmoke::minSizeSurvivesFloatRoundTrip()
     engine->windowOpened(QStringLiteral("app|a"), QStringLiteral("S1"), 500, 400);
     QCOMPARE(engine->windowMinimumSize(QStringLiteral("app|a")), QSize(500, 400));
     engine->setWindowFloat(QStringLiteral("app|a"), true, QStringLiteral("S1"));
-    // WHILE floated the answer comes from the FloatRestore entry, so the
+    // WHILE floated the answer comes from the slot of the float, so the
     // cross-engine handoff still gets a clamp for a floated window.
     QCOMPARE(engine->windowMinimumSize(QStringLiteral("app|a")), QSize(500, 400));
     // A min-size report landing mid-float writes through to the restore

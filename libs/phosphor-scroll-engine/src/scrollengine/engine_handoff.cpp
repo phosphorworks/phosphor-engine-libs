@@ -61,7 +61,6 @@ void ScrollEngine::handoffRelease(const QString& rawWindowId)
     // poison-guard memory). A re-adoption reclaims it, so does the
     // post-capture forgetClosedFullscreenHold of the window's eventual close,
     // and pruneStaleWindows is the aliveness backstop.
-    m_floatRestore.remove(windowId);
     // The window leaves the engine on every desktop, so what its client's
     // commits taught goes too. releaseWindowOffScreen reaches here through the
     // base release, which is how a move to another monitor drops it.
@@ -183,7 +182,6 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
         m_lastAppliedWindowedFs.remove(windowId);
         m_lastAppliedMaximizedToEdges.remove(windowId);
         m_parkedScrollEdge.remove(windowId);
-        m_floatRestore.remove(windowId);
         m_scrollFloatedWindows.remove(windowId);
         // A migration out of the stale context, onto another output or
         // another desktop, so what the client's commits taught there goes too
@@ -248,11 +246,11 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
     if (ctx.wasFloating) {
         state->addFloating(windowId);
         // The window arrives floating and so is never a strip tile here: the
-        // FloatRestore entry is the only place its clamp can live, and the
-        // source engine just handed it over in ctx.minSize. Without the seed
+        // float is the only place its clamp can live, and the source engine
+        // just handed it over in ctx.minSize. Without it
         // this engine answers "unknown" for a window it manages, and a later
         // unfloat re-inserts it unclamped.
-        seedFloatRestoreForOpen(windowId, ctx.minSize.width(), ctx.minSize.height());
+        state->setFloatMinimumSize(windowId, ctx.minSize.width(), ctx.minSize.height());
         // The context says when the float is the verdict of an engine. When this
         // engine's own open verdict floats the window here too, the float is
         // the engine's as well. Its record then floats no other window of the

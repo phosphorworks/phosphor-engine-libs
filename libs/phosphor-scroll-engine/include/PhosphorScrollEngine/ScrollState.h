@@ -4,10 +4,12 @@
 #pragma once
 
 #include <PhosphorEngine/IPlacementState.h>
+#include <PhosphorScrollEngine/ScrollStashTypes.h>
 #include <PhosphorScrollEngine/ScrollStrip.h>
 #include <PhosphorScrollEngine/StripAxis.h>
 #include "phosphorscrollengine_export.h"
 
+#include <QHash>
 #include <QObject>
 #include <QRect>
 #include <QSet>
@@ -46,7 +48,6 @@ public:
         copy->m_strip = m_strip;
         copy->m_floating = m_floating;
         copy->m_engineFloats = m_engineFloats;
-        copy->m_floatsWithoutSlot = m_floatsWithoutSlot;
         copy->m_lastFloatingFocus = m_lastFloatingFocus;
         copy->m_floatingHasFocus = m_floatingHasFocus;
         copy->m_lastAppliedViewOffset = m_lastAppliedViewOffset;
@@ -76,7 +77,9 @@ public:
     /// record to no other window of the app. The window's own record still floats it.
     void addFloating(const QString& windowId, bool isEngineFloat = false)
     {
-        m_floating.insert(windowId);
+        if (!m_floating.contains(windowId)) {
+            m_floating.insert(windowId, FloatRestore{});
+        }
         if (isEngineFloat) {
             m_engineFloats.insert(windowId);
         } else {
@@ -99,17 +102,27 @@ public:
     {
         return m_engineFloats.contains(windowId);
     }
-    /// The window floats here without having left a column of this strip. Its FloatRestore is that of another desktop.
-    /// No effect on a window that does not float.
-    void markFloatWithoutSlot(const QString& windowId)
+    /// The column that the float of the window goes back to in this strip. A float that left no column here has the
+    /// minimum size only (FloatRestore::column and FloatRestore::tileIndex are -1), and so has a window that does not
+    /// float.
+    FloatRestore floatSlot(const QString& windowId) const
     {
-        if (m_floating.contains(windowId)) {
-            m_floatsWithoutSlot.insert(windowId);
+        return m_floating.value(windowId);
+    }
+    /// No effect on a window that does not float.
+    void setFloatSlot(const QString& windowId, const FloatRestore& slot)
+    {
+        if (const auto it = m_floating.find(windowId); it != m_floating.end()) {
+            *it = slot;
         }
     }
-    bool isFloatWithoutSlot(const QString& windowId) const
+    /// The minimum size of a floating window. It has no tile that holds it. No effect on a window that does not float.
+    void setFloatMinimumSize(const QString& windowId, int minWidth, int minHeight)
     {
-        return m_floatsWithoutSlot.contains(windowId);
+        if (const auto it = m_floating.find(windowId); it != m_floating.end()) {
+            it->minWidth = qMax(0, minWidth);
+            it->minHeight = qMax(0, minHeight);
+        }
     }
     /// Whether anything floats out of this strip, without building the sorted
     /// list floatingWindows() returns — the emptiness question has a caller on
@@ -130,7 +143,6 @@ public:
             m_floatingHasFocus = false;
         }
         m_engineFloats.remove(windowId);
-        m_floatsWithoutSlot.remove(windowId);
         return m_floating.remove(windowId);
     }
 
@@ -372,8 +384,8 @@ public:
         // engine explicitly tolerates a window transiently in both (see
         // windowClosed's both-sets handling). Count the union, not the sum.
         int overlap = 0;
-        for (const QString& id : m_floating) {
-            if (m_strip.containsWindow(id)) {
+        for (auto it = m_floating.cbegin(); it != m_floating.cend(); ++it) {
+            if (m_strip.containsWindow(it.key())) {
                 ++overlap;
             }
         }
@@ -397,7 +409,7 @@ public:
     }
     QStringList floatingWindows() const override
     {
-        QStringList out(m_floating.cbegin(), m_floating.cend());
+        QStringList out = m_floating.keys();
         out.sort();
         return out;
     }
@@ -420,11 +432,10 @@ public:
 private:
     QString m_screenId;
     ScrollStrip m_strip;
-    QSet<QString> m_floating;
+    /// Each floating window, with the column that it goes back to in this strip
+    QHash<QString, FloatRestore> m_floating;
     /// The windows of m_floating that the user did not float
     QSet<QString> m_engineFloats;
-    /// The windows of m_floating that left no column of this strip
-    QSet<QString> m_floatsWithoutSlot;
     QString m_lastFloatingFocus;
     bool m_floatingHasFocus = false;
     int m_lastAppliedViewOffset = 0;

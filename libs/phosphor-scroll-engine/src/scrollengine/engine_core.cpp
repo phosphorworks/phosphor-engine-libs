@@ -220,6 +220,7 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
     QSet<QString> releasedScreens;
     QHash<QString, PhosphorEngine::PlacementStateKey> releasedFrom;
     QHash<QString, std::optional<bool>> userFloats;
+    QHash<QString, FloatRestore> floatSlots;
     for (const QString& screenId : removed) {
         // Prune ONLY the leaving screen's CURRENT (desktop, activity)
         // context; its windows are released to whichever engine now owns
@@ -251,7 +252,7 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
             [&currentKey](const PhosphorEngine::PlacementStateKey& key, ScrollState*) {
                 return key == currentKey;
             },
-            [this, &releasedWindows, &releasedScreens, &releasedFrom, &userFloats, &screenId,
+            [this, &releasedWindows, &releasedScreens, &releasedFrom, &userFloats, &floatSlots, &screenId,
              fallbackAxis](const PhosphorEngine::PlacementStateKey& key, ScrollState* state) {
                 // Mode reassignment: remember the strip's structure so a
                 // cycle back to Scrolling rebuilds it (stacks, widths,
@@ -261,6 +262,7 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
                 for (const QString& windowId : state->managedWindows()) {
                     releasedFrom.insert(windowId, key);
                     userFloats.insert(windowId, userFloatIn(windowId, key));
+                    floatSlots.insert(windowId, state->floatSlot(windowId));
                 }
                 releaseScreenState(key, state, releasedWindows);
                 // Inside the callback so the payload names only screens that
@@ -306,7 +308,7 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
         for (const QString& windowId : std::as_const(releasedWindows)) {
             const PhosphorEngine::PlacementStateKey key = releasedFrom.value(windowId);
             dropFromReleasedContext(windowId, key);
-            m_states.keepUserFloat(windowId, key, userFloats.value(windowId));
+            m_states.keepUserFloat(windowId, key, userFloats.value(windowId), floatSlots.value(windowId));
             if (!m_states.hasWindow(windowId)) {
                 forgetReleasedWindowMemories(windowId);
             }

@@ -49,15 +49,12 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
         // torn down without restoration). Refusing here made the state
         // permanent: nothing else ever revisits it, so the window could
         // never float OR re-enter the strip again. Heal by adopting it as
-        // floating with a slotless restore entry (column -1 = unfloat opens
-        // a fresh column), the same shape seedFloatRestoreForOpen writes.
+        // floating with no column to go back to (column -1 = unfloat opens
+        // a fresh column).
         qCWarning(lcScrollEngine) << "floatWindowInternal:" << windowId
                                   << "tracked but absent from strip and floating set on" << key.screenId
                                   << "— healing by adopting as floating";
         state->addFloating(windowId, engineDecided);
-        if (!m_floatRestore.contains(windowId)) {
-            m_floatRestore.insert(windowId, FloatRestore{});
-        }
         m_scrollFloatedWindows.insert(windowId);
         // Drop the per-window memories, the rect included (the main path keeps
         // it as the float-back guard, but a residue has no column rect worth
@@ -150,11 +147,11 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
         }
     }
     state->addFloating(windowId, engineDecided);
+    state->setFloatSlot(windowId, restore);
     if (wasActiveTile) {
         state->setLastFloatingFocus(windowId);
         state->setFloatingHasFocus(true);
     }
-    m_floatRestore.insert(windowId, restore);
     m_scrollFloatedWindows.insert(windowId);
     // m_lastAppliedRect is KEPT: it is the column rect the float-back refusal
     // compares against (lastManagedRect), and the daemon samples the float-back
@@ -202,26 +199,11 @@ void ScrollEngine::liftFloatInHiddenContext(const QString& rawWindowId, const Ph
         || !state->isEngineFloat(windowId)) {
         return;
     }
-    // The window has one record of each kind for all its desktops. They stay
-    // as they are for a float on another desktop, and for the rect in view.
-    const bool floatsElsewhere = std::ranges::any_of(
-        m_states.membershipsForWindow(windowId), [&](const PhosphorEngine::PlacementStateKey& other) {
-            const ScrollState* const held = other == key ? nullptr : m_states.stateForKey(other);
-            return held && held->isFloating(windowId);
-        });
-    const bool hasMarker = m_scrollFloatedWindows.contains(windowId);
-    const bool hasSlot = m_floatRestore.contains(windowId);
-    const FloatRestore slot = m_floatRestore.value(windowId);
+    // The window has one applied rect for all its desktops. It stays as it is for the desktop in view.
     const bool hasRect = m_lastAppliedRect.contains(windowId);
     const QRect rect = m_lastAppliedRect.value(windowId);
     if (!unfloatWindowInternal(state, windowId, key.screenId, /*applyAfter=*/false, FloatAnnounce::None, key)) {
         return;
-    }
-    if (floatsElsewhere && hasMarker) {
-        m_scrollFloatedWindows.insert(windowId);
-    }
-    if (floatsElsewhere && hasSlot) {
-        m_floatRestore.insert(windowId, slot);
     }
     if (hasRect) {
         m_lastAppliedRect.insert(windowId, rect);
@@ -250,7 +232,7 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
     // held them — the capture is what lets the insert-refused restore arm
     // put the pair back.
     const bool wasFloatFocus = state->floatingHasFocus() && state->lastFloatingFocus() == windowId;
-    const bool wasWithoutSlot = state->isFloatWithoutSlot(windowId);
+    const FloatRestore restore = state->floatSlot(windowId);
     const bool wasEngineFloat = state->isEngineFloat(windowId);
 
     if (!state->removeFloating(windowId)) {
@@ -283,9 +265,8 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
         key.screenId.isEmpty() ? layoutParamsForScreen(contextScreen) : layoutParamsForKey(key);
     // Restore the remembered column slot (minimize/unminimize and float
     // round-trips keep their place); fall back to next-to-focus.
-    const auto [restore, hadSlot] = takeFloatRestore(windowId, key, wasWithoutSlot);
     bool inserted = false;
-    if (hadSlot && restore.tileIndex >= 0) {
+    if (restore.tileIndex >= 0) {
         // The window left a SHARED column: return to the surviving stack.
         // The stack is re-located through the surviving-sibling anchor —
         // the remembered index goes stale when columns close during the
@@ -298,10 +279,9 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
                                                                restore.minWidth, restore.minHeight);
         }
     }
-    if (!inserted && hadSlot && restore.column >= 0) {
-        // column >= 0 keeps a SEEDED slot (seedFloatRestoreForOpen writes
-        // column = -1 for a window floated at open, which never held a strip
-        // position) out of this arm — insertWindowAt would qBound -1 to the
+    if (!inserted && restore.column >= 0) {
+        // column >= 0 keeps a SEEDED slot (column = -1, a window floated at
+        // open, which never held a strip position) out of this arm — insertWindowAt would qBound -1 to the
         // leftmost column and stamp the record's default width/display over
         // the configured defaults. A slotless seed falls through to the plain
         // next-to-focus insert below.
@@ -366,12 +346,7 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
         qCWarning(lcScrollEngine) << "unfloatWindowInternal: every insert refused for" << windowId
                                   << "— restoring floating state";
         state->addFloating(windowId, wasEngineFloat);
-        if (wasWithoutSlot) {
-            state->markFloatWithoutSlot(windowId);
-        }
-        if (hadSlot) {
-            m_floatRestore.insert(windowId, restore);
-        }
+        state->setFloatSlot(windowId, restore);
         // removeFloating above cleared the focus-memory pair when this window
         // held it; the window is a float again, so put both halves back.
         if (wasFloatFocus) {
@@ -390,7 +365,7 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
             state->strip().setWindowMinimumSize(windowId, restore.minWidth, restore.minHeight);
         }
         // Same for the height intent, but only from an entry that captured a
-        // real tile: a SEEDED entry (seedFloatRestoreForOpen, column = -1)
+        // real tile: a SEEDED entry (column = -1)
         // carries a default-constructed Auto height that never belonged to a
         // tile, and stamping it here overwrote the context default height the
         // fresh insert just seeded — so a window floated at open and then
@@ -523,12 +498,6 @@ void ScrollEngine::setWindowFloatAnnounced(const QString& rawWindowId, bool shou
         m_parkedScrollEdge.remove(windowId);
         m_lastAppliedWindowedFs.remove(windowId);
         m_lastAppliedMaximizedToEdges.remove(windowId);
-        // Whatever clamp is on record for the window while it floats — the
-        // seed a float-at-open left, or a live windowMinSizeUpdated
-        // write-through. This route inserts without min sizes, so without the
-        // re-apply the adopted tile relayouts unclamped until the client
-        // happens to re-report, which for a fixed-size window is never.
-        const FloatRestore adopted = m_floatRestore.value(windowId);
         // A fresh column, so "the client decides" sizes it the way it sizes
         // an open, the width twin of the height commit below.
         const ColumnDisplay display = effectiveDefaultColumnDisplay(targetScreen);
@@ -537,10 +506,7 @@ void ScrollEngine::setWindowFloatAnnounced(const QString& rawWindowId, bool shou
                 clientSizeForDecidedWidth(windowId, targetScreen, overridesForScreen(targetScreen))) {
             width = clientDecidedColumnWidth(*clientSize, params, display);
         }
-        if (target->strip().insertWindow(windowId, width, display, params, adopted.minWidth, adopted.minHeight)) {
-            // The tile owns the clamp from here; a refused insert keeps the
-            // entry so a later attempt still has it.
-            m_floatRestore.remove(windowId);
+        if (target->strip().insertWindow(windowId, width, display, params)) {
             m_closedFullscreenHolds.remove(windowId); // any re-entry ends the closed-hold answer
             // Third unfloat route: clear the mode-transition float marker
             // like unfloatWindowInternal/handoffRelease do.
@@ -591,13 +557,12 @@ void ScrollEngine::addFloatInView(const QString& windowId, const PhosphorEngine:
     }
     const QSize minSize = windowMinimumSize(windowId);
     state->addFloating(windowId);
-    state->markFloatWithoutSlot(windowId);
+    state->setFloatMinimumSize(windowId, minSize.width(), minSize.height());
     // The window keeps the focus that it has, so no new report tells of it.
     if (m_lastReportedFocus == windowId) {
         state->setLastFloatingFocus(windowId);
         state->setFloatingHasFocus(true);
     }
-    seedFloatRestoreForOpen(windowId, minSize.width(), minSize.height());
     m_scrollFloatedWindows.insert(windowId);
     m_states.addMembership(windowId, key);
     parkOtherContextMemo(windowId, key);

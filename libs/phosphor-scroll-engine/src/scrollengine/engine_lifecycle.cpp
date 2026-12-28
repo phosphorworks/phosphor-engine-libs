@@ -82,11 +82,21 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     claimStashedTilesOnOtherDesktops(currentKey, windowId);
     // On a desktop that is new to the window, its other desktops tell.
     using Arrival = decltype(m_states)::Arrival;
+    const std::optional<FloatRestore> keptSlot = adoption ? std::nullopt : m_states.keptFloatSlot(windowId, currentKey);
     const std::optional<bool> userFloat = adoption
         ? std::nullopt
         : takeUserFloat(windowId, currentKey, migration ? Arrival::Migration : Arrival::NewPlace);
     const bool floatsAgain = userFloat.value_or(false);
+    // The float goes back to the column that it left before the desktop had
+    // another mode. finishFloatedOpen() keeps the slot of a window that floats.
+    const auto giveKeptSlot = [&] {
+        if (keptSlot && keptSlot->hasColumn()) {
+            state->addFloating(windowId);
+            state->setFloatSlot(windowId, *keptSlot);
+        }
+    };
     if (grant && *grant != Seat::Tile) {
+        giveKeptSlot();
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, /*migration=*/true, /*oversized=*/false,
                           placedBefore, nullptr, *grant == Seat::EngineFloat && !floatsAgain);
         return true;
@@ -101,6 +111,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // top); this engine floats before ever consulting the store, so the
     // consumption happens in finishFloatedOpen or never.
     if (!adoption && verdict.floats()) {
+        giveKeptSlot();
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, oversized, placedBefore, nullptr,
                           /*engineDecided=*/!floatsAgain);
         return true;
@@ -164,6 +175,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
                 // unconditionally; only the geometry MOVE onto the recorded
                 // free spot is gated, and a declined move still gets the
                 // free SIZE back from the record just re-bound.
+                giveKeptSlot();
                 finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, /*oversized=*/false,
                                   placedBefore, &*record, slot.engineDecided);
                 return true;
@@ -173,6 +185,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
 
     if (floatsAgain) {
         // No record can tell it, such as for a window without an app id.
+        giveKeptSlot();
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, /*oversized=*/false, placedBefore,
                           nullptr, /*engineDecided=*/false);
         return true;
@@ -830,10 +843,8 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
     std::optional<WindowHeight> migratedHeight;
     if (oldState) {
         // The window moved context (screen or desktop) — migrate. The old
-        // context's per-window bookkeeping goes with it: a stale
-        // FloatRestore could re-slot an unfloat on the NEW screen against
-        // the OLD strip's geometry, and lastAppliedRect would keep
-        // answering for a context that no longer holds the window.
+        // context's per-window bookkeeping goes with it: lastAppliedRect
+        // would keep answering for a context that no longer holds the window.
         const ScrollLayoutParams oldParams = layoutParamsForKey(oldKey);
         const bool wasFloating = oldState->isFloating(windowId);
         // Windowed fullscreen is per-tile state the fresh insert below would
@@ -876,7 +887,6 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
         }
         oldState->strip().takeWindow(windowId, oldParams);
         oldState->removeFloating(windowId);
-        m_floatRestore.remove(windowId); // a hold too: unreachable from the effect, the reconcile drops it first
         // The mode-float marker goes with the old context too: the window
         // re-enters (usually tiled) on the new screen, and a stale marker
         // would re-float it at the next mode transition. The
@@ -1273,7 +1283,6 @@ void ScrollEngine::windowClosed(const QString& rawWindowId)
     if (m_fullscreenHolds.remove(windowId)) {
         m_closedFullscreenHolds.insert(windowId);
     }
-    m_floatRestore.remove(windowId);
     m_scrollFloatedWindows.remove(windowId);
     // The parked-edge and windowed-fullscreen apply memories die with the
     // window: a closed window has no tile left to consume the edge or

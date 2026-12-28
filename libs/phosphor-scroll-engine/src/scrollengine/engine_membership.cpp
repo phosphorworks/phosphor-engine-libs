@@ -302,6 +302,7 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
     // desktops: a window that has a tile on one of them gets a tile here too.
     // A float that this engine made carries over when nothing tells of the
     // user.
+    const std::optional<FloatRestore> keptSlot = m_states.keptFloatSlot(windowId, key);
     const std::optional<bool> userFloat = takeUserFloat(windowId, key, decltype(m_states)::Arrival::NewPlace);
     const bool carriesFloat = userFloat.value_or(floatsElsewhere);
     const bool isEngineFloat = !userFloat.value_or(false);
@@ -312,10 +313,9 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
             continue;
         }
         if (source->isFloating(windowId)) {
-            if (const auto restore = m_floatRestore.constFind(windowId); restore != m_floatRestore.constEnd()) {
-                minWidth = restore->minWidth;
-                minHeight = restore->minHeight;
-            }
+            const FloatRestore slot = source->floatSlot(windowId);
+            minWidth = slot.minWidth;
+            minHeight = slot.minHeight;
             break;
         }
         bool found = false;
@@ -354,16 +354,25 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
     // synchronously must already see the window as this engine's.
     m_states.addMembership(windowId, key);
     if (sourceFloating) {
-        // Floating on the desktop it came from, so floating here. The
-        // FloatRestore entry and the mode-float marker are per window and
-        // already describe it; nothing announces, because the daemon's
-        // mirror already says floating. A minimized window that floats on no
-        // desktop has neither, and the entry keeps its minimum size.
+        // Floating on the desktop it came from, so floating here, with the slot
+        // that it had here, else with a copy of its slot there. The mode-float
+        // marker is per window and already describes it; nothing announces, because the daemon's mirror already
+        // says floating. A minimized window that floats on no desktop has
+        // neither, and the float keeps its minimum size.
         state->addFloating(windowId, isEngineFloat);
         isSuspended = !carriesFloat;
-        if (!floatsElsewhere) {
-            seedFloatRestoreForOpen(windowId, minWidth, minHeight);
+        if (keptSlot && keptSlot->hasColumn()) {
+            state->setFloatSlot(windowId, *keptSlot);
+        } else if (carriesFloat) {
+            for (const PlacementStateKey& other : heldElsewhere) {
+                const ScrollState* const source = m_states.stateForKey(other);
+                if (source && source->isFloating(windowId)) {
+                    state->setFloatSlot(windowId, source->floatSlot(windowId));
+                    break;
+                }
+            }
         }
+        state->setFloatMinimumSize(windowId, minWidth, minHeight);
         // A float takes no stashed tile, so the stash must not wait for it.
         consumeStripStashTileForFloat(state, key, windowId);
         qCInfo(lcScrollEngine) << "reconcileDesktopMemberships: adopted" << windowId << "into desktop" << key.desktop
@@ -478,7 +487,6 @@ bool ScrollEngine::takeFromContext(const QString& windowId, const PlacementState
     if (wasFloatingHere && !stillFloating) {
         // A reconcile-only release (an activity move) orphans ANY tracked
         // window here, floating or not.
-        m_floatRestore.remove(windowId);
         m_scrollFloatedWindows.remove(windowId);
         Q_EMIT windowFloatingStateSynced(windowId, false, key.screenId);
     }
@@ -636,11 +644,11 @@ ScrollEngine::userFloatsForRecord(const QString& windowId, const QString& screen
 }
 
 std::optional<bool> ScrollEngine::takeUserFloat(const QString& windowId, const PlacementStateKey& key,
-                                                PhosphorEngine::PerScreenStates<ScrollState>::Arrival arrival)
+                                                ScrollStates::Arrival arrival)
 {
     const bool isRemembered = m_states.remembersUserFloat(windowId, key);
-    const bool isNew = m_windowTracker && arrival != PhosphorEngine::PerScreenStates<ScrollState>::Arrival::Migration
-        && !m_states.tellsOfUserFloat(windowId, key);
+    const bool isNew =
+        m_windowTracker && arrival != ScrollStates::Arrival::Migration && !m_states.tellsOfUserFloat(windowId, key);
     std::optional<bool> floats = m_states.arrive(windowId, key, arrival, [&](const PlacementStateKey& held) {
         return userFloatIn(windowId, held);
     });

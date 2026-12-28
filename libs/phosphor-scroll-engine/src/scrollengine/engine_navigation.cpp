@@ -498,7 +498,7 @@ void ScrollEngine::adoptAsFloatAfterRefusal(ScrollState* owner, const QString& w
                                             const QString& announceScreen)
 {
     // The FULL repair floatWindowInternal's heal arm applies to the "tracked
-    // but absent" residue state: membership, a restore entry, the
+    // but absent" residue state: membership, the minimum size, the
     // mode-transition float marker, the rect/park/fullscreen drops (a
     // retained column rect would defeat applyLayout's emit-on-change gate on
     // the eventual re-adoption and answer lastManagedRect with a strip rect
@@ -506,20 +506,12 @@ void ScrollEngine::adoptAsFloatAfterRefusal(ScrollState* owner, const QString& w
     // and the sync emit. Unlike the heal arm the CLAMP was captured before
     // takeWindow, so windowMinimumSize answers the client's real minimum
     // while the window floats and the eventual unfloat re-applies it instead
-    // of a 0x0 default. Only the clamp: on a slotless entry (column and
-    // tileIndex stay -1 — the source slot is genuinely gone) the unfloat
-    // consumer never reads the width/display/height fields, so they are
-    // deliberately not carried. The contains-guard keeps a pre-existing real
-    // entry authoritative. Focus-memory seeding stays at the call sites:
+    // of a 0x0 default. Only the clamp: the source slot is genuinely gone, so
+    // the float has no column to go back to. Focus-memory seeding stays at the call sites:
     // only the mover leg holds compositor focus.
     // The strip refused the window, so the engine floats it.
     owner->addFloating(windowId, /*isEngineFloat=*/true);
-    if (!m_floatRestore.contains(windowId)) {
-        FloatRestore restore;
-        restore.minWidth = minSize.width();
-        restore.minHeight = minSize.height();
-        m_floatRestore.insert(windowId, restore);
-    }
+    owner->setFloatMinimumSize(windowId, minSize.width(), minSize.height());
     m_scrollFloatedWindows.insert(windowId);
     m_lastAppliedRect.remove(windowId);
     m_parkedScrollEdge.remove(windowId);
