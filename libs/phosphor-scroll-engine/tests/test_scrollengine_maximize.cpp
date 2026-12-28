@@ -269,6 +269,7 @@ private Q_SLOTS:
     void aReturningWindowThatClosesIsNotPlaced();
     void aReturningWindowElsewhereStaysThere();
     void theRevealLaysOutTheOriginBeforeTheSwitch();
+    void eachWindowOfAMaximizedColumnIsInIt();
 };
 
 // The maximize-to-edges flag lives on the COLUMN and must not travel with an
@@ -1692,6 +1693,40 @@ void TestScrollEngineMaximize::theRevealLaysOutTheOriginBeforeTheSwitch()
     for (const QString& id : kSixWindows) {
         QCOMPARE(switched.value(id), revealed.value(id));
     }
+}
+
+// Each window of a shared column has the maximize of the column, and none owns
+// it. A window that leaves the column, or that no strip holds, does not have it.
+void TestScrollEngineMaximize::eachWindowOfAMaximizedColumnIsInIt()
+{
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    const QString s1 = QStringLiteral("S1");
+    const QString a = QStringLiteral("app|a");
+    const QString b = QStringLiteral("app|b");
+    const QString x = QStringLiteral("app|x");
+    engine->windowOpened(x, s1, 0, 0);
+    buildATwoTabColumn(engine, a);
+    QVERIFY(!engine->isInColumnMaximizedToEdges(a));
+
+    QVERIFY(engine->toggleMaximizeToEdges(s1, QString()));
+    QCoreApplication::processEvents();
+    for (const QString& tab : {a, b}) {
+        QVERIFY(engine->isInColumnMaximizedToEdges(tab));
+        QVERIFY(!engine->isMaximizedToEdges(tab));
+    }
+    QVERIFY(!engine->isInColumnMaximizedToEdges(x));
+    QVERIFY(!engine->isInColumnMaximizedToEdges(QStringLiteral("app|none")));
+
+    QVERIFY(engine->toggleMaximizeToEdges(s1, QString()));
+    QCoreApplication::processEvents();
+    QVERIFY(!engine->isInColumnMaximizedToEdges(a));
+    QVERIFY(!engine->isInColumnMaximizedToEdges(b));
+
+    QVERIFY(engine->toggleMaximizeToEdges(s1, x));
+    QCoreApplication::processEvents();
+    QVERIFY(engine->isInColumnMaximizedToEdges(x));
+    QVERIFY(engine->isMaximizedToEdges(x));
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineMaximize)

@@ -740,6 +740,14 @@ bool ScrollEngine::isMaximizedToEdges(const QString& windowId) const
     return col.maximizedToEdges && col.tiles.size() == 1;
 }
 
+bool ScrollEngine::isInColumnMaximizedToEdges(const QString& windowId) const
+{
+    const QString id = canonicalizeForLookup(windowId);
+    const ScrollState* state = stateForWindow(id);
+    const int column = state ? state->strip().columnOfWindow(id) : -1;
+    return column >= 0 && state->strip().columns().at(column).maximizedToEdges;
+}
+
 void ScrollEngine::holdForOwnWorkspace(const QString& rawWindowId)
 {
     const QString id = canonicalizeForLookup(rawWindowId);

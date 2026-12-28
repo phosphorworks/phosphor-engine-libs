@@ -315,6 +315,11 @@ public:
     /// as the user's maximize of the window, for the own workspaces and for a trip to another
     /// engine.
     bool isMaximizedToEdges(const QString& windowId) const;
+    /// Whether the column of @p windowId is maximized to the edges, in whichever context the window is
+    /// tracked. Also true for each window of a shared column, for which isMaximizedToEdges() is false.
+    /// False for a window no strip holds. A compositor asks before it calls toggleMaximizeToEdges(),
+    /// because the tiles of a layout can miss a window that is fullscreen.
+    bool isInColumnMaximizedToEdges(const QString& windowId) const;
 
     /// Open @p windowId as a column of its own, maximized to the edges, when a
     /// strip of this engine next takes it in. For a window that another
