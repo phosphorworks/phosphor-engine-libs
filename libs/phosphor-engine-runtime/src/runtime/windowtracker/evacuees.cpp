@@ -93,7 +93,9 @@ PhosphorEngine::WaitingPlaces placesOnMonitor(const PhosphorEngine::WindowPlacem
     const DesktopContext last{record.virtualDesktop, record.activity};
     for (auto it = record.engines.cbegin(); it != record.engines.cend(); ++it) {
         const PhosphorEngine::EngineSlot& slot = it.value();
-        if (slot.isEmpty() || slot.state == WindowPlacement::stateReleased()) {
+        // A released slot can keep places that wait. Its state tells nothing of the last desktop.
+        const bool isReleased = slot.state == WindowPlacement::stateReleased();
+        if (slot.isEmpty() || (isReleased && !slot.isReleasedWithPlaces())) {
             continue;
         }
         const bool isSnapping = it.key() == WindowPlacement::snapEngineId();
@@ -105,7 +107,7 @@ PhosphorEngine::WaitingPlaces placesOnMonitor(const PhosphorEngine::WindowPlacem
             }
         }
         // The state tells of the last desktop, where a slot without places has no other word. A tile has no entry.
-        if (slot.placeByContext.isEmpty() || (!isSnapping && !places.contains(last))) {
+        if (!isReleased && (slot.placeByContext.isEmpty() || (!isSnapping && !places.contains(last)))) {
             places.insert(last,
                           {isFloat, slot.zoneIds, isSnapping ? !slot.isSnapFloatOfUser(last) : slot.engineDecided});
         }
@@ -380,6 +382,22 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         if (m_service) {
             const auto rec = m_service->placementStore().peekExact(windowId);
             if (rec && VirtualScreenId::samePhysical(rec->screenId, physicalScreenId)) {
+                // Another engine can hold the window while zones wait on its other desktops. A desktop on which
+                // snapping parked a place keeps that one alone.
+                if (m_snapEngine) {
+                    const QString snapping = PhosphorEngine::WindowPlacement::snapEngineId();
+                    QList<PhosphorEngine::WaitingPlace> places =
+                        placesOnMonitor(*rec, physicalScreenId, snapping).places.value(snapping);
+                    const auto desktopOf = [](const PhosphorEngine::WaitingPlace& place) {
+                        return place.context.desktop;
+                    };
+                    const QList<PhosphorEngine::WaitingPlace> held =
+                        m_snapEngine->parkedPlaces(windowId, physicalScreenId);
+                    places.removeIf([&held, &desktopOf](const PhosphorEngine::WaitingPlace& place) {
+                        return std::ranges::contains(held, place.context.desktop, desktopOf);
+                    });
+                    m_snapEngine->restoreParked(windowId, physicalScreenId, places);
+                }
                 m_service->releaseEngineSlot(windowId, PhosphorEngine::WindowPlacement::snapEngineId());
             }
         }

@@ -449,6 +449,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ScrollState::isFloatWithoutSlot()`. Programs that use the library need a rebuild.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: a program that ends the float of a window on the desktop that shows
   no longer ends a float of the user on another desktop. In scrolling, a float of the engine now ends on each desktop.
+- `phosphor-engine-runtime`: a zone that waits for its layout also waits for its monitor when that goes away, also after
+  the window left its other desktops, and while tiling or scrolling holds the window on another desktop. The layout must
+  be back before the monitor is.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: `placement` resolves each host's config schema version from
   `HostDescriptor::configVersion` and passes it to `createConfigBackend()`. A foreign host without a declared version
   defaults to `1`. A version-1 host config loads and saves cleanly when a higher-version `ConfigMigrationHost` is

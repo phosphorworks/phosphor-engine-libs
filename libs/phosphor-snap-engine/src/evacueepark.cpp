@@ -156,8 +156,8 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
             : (ctx->activity.isEmpty() ? QStringList{} : QStringList{ctx->activity});
         return activities.isEmpty() || shown.activity.isEmpty() || activities.contains(shown.activity);
     };
-    bool seated = false;
-    // The zone of a window whose one context was seated out of view,
+    int seated = 0;
+    // The zone of a window that was seated out of view in one context,
     // re-stated once the loop ends.
     struct HiddenRestatement
     {
@@ -236,7 +236,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
                         m_windowTracker->recordPlacement(std::move(*placement));
                     }
                 }
-                if (contexts.size() == 1 && !windowShownOn(key)) {
+                if (!windowShownOn(key)) {
                     hiddenRestatement = HiddenRestatement{ctx.zoneIds, screen};
                 }
             }
@@ -246,27 +246,27 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
         if (ctx.autoSnapped) {
             seat(key)->markAsAutoSnapped(windowId);
         }
-        seated = true;
+        ++seated;
     }
     // A window snapped only on a desktop out of view has its zone stated
     // too, as one in view has. While the output was away the compositor took
     // its snapped mark (title bar, border) and KWin moved and shrank it. The
     // assignment alone gives back neither. A zone apply marks the window
     // snapped again, and the compositor re-applies the zone when that desktop
-    // is shown. A window with more contexts, or one shown on the screen, is
+    // is shown. A window seated in more contexts, or one shown on the screen, is
     // left to the context in view and to the membership pass.
-    if (hiddenRestatement && m_windowTracker) {
+    if (hiddenRestatement && seated == 1 && m_windowTracker) {
         const QRect geo = m_windowTracker->resolveZoneGeometry(hiddenRestatement->zoneIds, hiddenRestatement->screen);
         if (geo.isValid()) {
             Q_EMIT restatementGeometryRequested(windowId, geo.x(), geo.y(), geo.width(), geo.height(),
                                                 hiddenRestatement->zoneIds.first(), hiddenRestatement->screen);
         }
     }
-    if (seated) {
+    if (seated > 0) {
         qCInfo(PhosphorSnapEngine::lcSnapEngine) << "SnapEngine::readoptParked:" << canonical << "re-seated from"
                                                  << parkedPhysicalId << "on" << returnedPhysicalId;
     }
-    return seated;
+    return seated > 0;
 }
 
 void SnapEngine::dropParked(const QString& windowId, const QString& physicalScreenId, int desktop,
