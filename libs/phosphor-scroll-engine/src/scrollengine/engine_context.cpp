@@ -148,7 +148,6 @@ int ScrollEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
         m_states.removeWindow(windowId);
         m_lastAppliedRect.remove(windowId);
         m_parkedScrollEdge.remove(windowId);
-        m_floatRestore.remove(windowId);
         m_scrollFloatedWindows.remove(windowId);
         // A dead window's queued self-activation echo can never be answered;
         // left behind it would eat the first genuine focus of a reused id
@@ -468,9 +467,9 @@ void ScrollEngine::dropWindowBookkeeping(const PhosphorEngine::PlacementStateKey
     // in-callback drops).
     //
     // Per membership: a window that still holds a column on another of
-    // this screen's desktops keeps its per-window memos (its unfloat slot,
-    // its mode-float marker), because those describe a window that is
-    // still live here, not the context that is dying.
+    // this screen's desktops keeps its per-window memos (such as its
+    // mode-float marker), because those describe a window that is still live
+    // here, not the context that is dying.
     m_contextRectMemory.remove(key);
     m_contextParkedEdge.remove(key);
     const QStringList windows = state->managedWindows();
@@ -496,7 +495,6 @@ void ScrollEngine::dropWindowBookkeeping(const PhosphorEngine::PlacementStateKey
         m_lastAppliedMaximizedToEdges.remove(windowId);
         m_parkedScrollEdge.remove(windowId);
         m_fullscreenHolds.remove(windowId);
-        m_floatRestore.remove(windowId);
         m_scrollFloatedWindows.remove(windowId);
         // The window has lost its last context here: a window still alive
         // re-enters wherever KWin puts it as a fresh arrival, which is a move
@@ -641,8 +639,10 @@ void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey&
     // view, so releaseScreenState is not for this.
     const QStringList windows = state->managedWindows();
     QHash<QString, std::optional<bool>> userFloats;
+    QHash<QString, FloatRestore> floatSlots;
     for (const QString& windowId : windows) {
         userFloats.insert(windowId, userFloatIn(windowId, key));
+        floatSlots.insert(windowId, state->floatSlot(windowId));
     }
     stashStripStructure(key, state, stripAxisForScreen(key.screenId).axis());
     if (m_windowTracker) {
@@ -672,7 +672,7 @@ void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey&
         return isReleased(other);
     });
     for (auto it = userFloats.constBegin(); it != userFloats.constEnd(); ++it) {
-        m_states.keepUserFloat(it.key(), key, it.value());
+        m_states.keepUserFloat(it.key(), key, it.value(), floatSlots.value(it.key()));
     }
     pruneContextKeyedScreenArms(isReleased);
     // No release tells of a window that another desktop holds, so its float marker ends here with its last float.
@@ -917,7 +917,6 @@ void ScrollEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
         m_lastAppliedWindowedFs.remove(windowId);
         m_lastAppliedMaximizedToEdges.remove(windowId);
         m_parkedScrollEdge.remove(windowId);
-        m_floatRestore.remove(windowId);
         m_scrollFloatedWindows.remove(windowId);
     }
 }
@@ -954,7 +953,7 @@ void ScrollEngine::releaseScreenState(const PhosphorEngine::PlacementStateKey& k
         }
     }
     // The per-window memories that release the window from the engine: the
-    // unfloat slot, the committed extents, the pending self-activations, the
+    // committed extents, the pending self-activations, the
     // declined-open marks, and the parked-edge and windowed-fullscreen apply
     // memories. The float markers and the last-applied rects are NOT among
     // them: they are inputs to the daemon's windowsReleased handler, which has
@@ -974,7 +973,7 @@ void ScrollEngine::releaseScreenState(const PhosphorEngine::PlacementStateKey& k
     // In a walk that releases several of its contexts the earlier ones are
     // already out of the forward map when the later ones are visited, so a
     // context still in it is one this walk has yet to release or one that
-    // survives. Dropping the unfloat slot from the first context visited made
+    // survives. Dropping the memories from the first context visited made
     // what the primary's capture above records depend on hash order alone.
     //
     // A window skipped here because a context that SURVIVES the walk still
@@ -1049,7 +1048,6 @@ void ScrollEngine::forgetReleasedWindowMemories(const QString& windowId)
 {
     // Idempotent: a second run for the same window finds nothing left.
     m_fullscreenHolds.remove(windowId);
-    m_floatRestore.remove(windowId);
     forgetCommittedExtents(windowId);
     m_pendingSelfActivations.removeAll(windowId);
     m_pendingSelfActivationQueuedAt.remove(windowId);

@@ -690,9 +690,8 @@ QVector<StashedTile> ScrollEngine::columnTilesWithHiddenMembers(const ScrollStat
     };
     QVector<Hidden> hidden;
     for (const QString& windowId : state->floatingWindows()) {
-        const auto restore = m_floatRestore.constFind(windowId);
-        if (restore == m_floatRestore.cend() || restore->stackAnchor.isEmpty()
-            || !members.contains(restore->stackAnchor)) {
+        const FloatRestore restore = state->floatSlot(windowId);
+        if (restore.stackAnchor.isEmpty() || !members.contains(restore.stackAnchor)) {
             continue;
         }
         const bool minimized = m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
@@ -701,8 +700,8 @@ QVector<StashedTile> ScrollEngine::columnTilesWithHiddenMembers(const ScrollStat
         }
         StashedTile entry;
         entry.windowId = windowId;
-        entry.height = restore->height;
-        hidden.append({qMax(0, restore->tileIndex), restore->leaveSequence, entry});
+        entry.height = restore.height;
+        hidden.append({qMax(0, restore.tileIndex), restore.leaveSequence, entry});
     }
     // The leaves replayed in reverse (C43). Each slot indexes the column as it
     // stood when that member left, so the member that left last goes back

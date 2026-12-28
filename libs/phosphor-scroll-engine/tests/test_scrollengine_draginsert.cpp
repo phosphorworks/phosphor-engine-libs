@@ -446,7 +446,7 @@ void TestScrollEngineDragInsert::floatingBeginDetachesAndCancelRefloats()
     engine->cancelDragInsertPreview();
     QVERIFY(!engine->isWindowTiled(QStringLiteral("b")));
     QCOMPARE(floatSpy.count(), 0);
-    // The FloatRestore entry went back intact: a later unfloat still
+    // The slot of the float went back intact: a later unfloat still
     // restores the remembered slot between a and c.
     engine->setWindowFloat(QStringLiteral("b"), false, QStringLiteral("S1"));
     QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")),

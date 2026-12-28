@@ -82,6 +82,26 @@ void openFloatedMover(ScrollEngine* engine, int desktop)
     QCoreApplication::processEvents();
 }
 
+void show(ScrollEngine* engine, int desktop)
+{
+    engine->setCurrentDesktopForScreen(kS1, desktop);
+    engine->setActiveScreens({kS1});
+    QCoreApplication::processEvents();
+}
+
+/// kSticky has the last of three columns on desktop 1. It shares desktop 2 with one window.
+void openOnTwoDesktops(ScrollEngine* engine)
+{
+    show(engine, 1);
+    engine->windowOpened(kD1, kS1, 0, 0);
+    engine->windowOpened(QStringLiteral("app|d1b"), kS1, 0, 0);
+    engine->windowOpened(kSticky, kS1, 300, 200);
+    show(engine, 2);
+    engine->windowOpened(QStringLiteral("app|d2"), kS1, 0, 0);
+    engine->reconcileDesktopMemberships(kS1, stickyOnly(kSticky));
+    QCoreApplication::processEvents();
+}
+
 bool batchNames(const QSignalSpy& spy, const QString& windowId)
 {
     for (const auto& emission : spy) {
@@ -451,6 +471,61 @@ private Q_SLOTS:
             QVERIFY2(!(emission.at(0).toString() == kMover && !emission.at(1).toBool()),
                      "the float mirror is not withdrawn");
         }
+    }
+
+    // The window has a column on each of two desktops, and the user floats it on both. Each float goes back to the
+    // column that it left, whatever the order.
+    void eachDesktopRemembersItsColumn_data()
+    {
+        QTest::addColumn<int>("endsFirst");
+        QTest::newRow("the float of desktop 1 ends first") << 1;
+        QTest::newRow("the float of desktop 2 ends first") << 2;
+    }
+    void eachDesktopRemembersItsColumn()
+    {
+        QFETCH(int, endsFirst);
+        QObject owner;
+        ScrollEngine* const engine = moverEngine(&owner);
+        openOnTwoDesktops(engine);
+        const auto columnOn = [engine](int desktop) {
+            const auto* const state = static_cast<const ScrollState*>(engine->stateForContext(kS1, desktop, QString()));
+            return state->strip().columnOfWindow(kSticky);
+        };
+        const int first = columnOn(1);
+        const int second = columnOn(2);
+        QCOMPARE(first, 2);
+        QVERIFY(second == 0 || second == 1);
+        for (const int desktop : {1, 2}) {
+            show(engine, desktop);
+            engine->setWindowFloat(kSticky, true, kS1);
+        }
+        for (const int desktop : {endsFirst, 3 - endsFirst}) {
+            show(engine, desktop);
+            // A float without a column of its own opens one beside the focus.
+            engine->windowFocused(desktop == 1 ? kD1 : QStringLiteral("app|d2"), kS1);
+            engine->setWindowFloat(kSticky, false, kS1);
+            QCOMPARE(columnOn(desktop), desktop == 1 ? first : second);
+        }
+    }
+
+    // The window floats on desktop 1 and has a column on desktop 2. It leaves desktop 2, and the float keeps the
+    // minimum size that the window reported.
+    void aFloatKeepsItsMinimumSizeWhenTheWindowLeavesItsColumn()
+    {
+        QObject owner;
+        ScrollEngine* const engine = moverEngine(&owner);
+        openOnTwoDesktops(engine);
+        for (const int desktop : {1, 2}) {
+            show(engine, desktop);
+            engine->setWindowFloat(kSticky, true, kS1);
+        }
+        engine->setWindowFloat(kSticky, false, kS1);
+        engine->reconcileDesktopMemberships(kS1, stickyOnly(QString()));
+        show(engine, 1);
+        QVERIFY(engine->stateForContext(kS1, 1, QString())->isFloating(kSticky));
+        QCOMPARE(engine->windowMinimumSize(kSticky), QSize(300, 200));
+        engine->setWindowFloat(kSticky, false, kS1);
+        QCOMPARE(engine->windowMinimumSize(kSticky), QSize(300, 200));
     }
 
     // An arrival the membership reconcile already adopted, because the

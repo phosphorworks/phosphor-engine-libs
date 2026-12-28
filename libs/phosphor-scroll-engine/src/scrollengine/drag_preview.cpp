@@ -350,27 +350,22 @@ bool ScrollEngine::beginDragInsertPreview(const QString& rawWindowId, const QStr
     // design.
     if (preview.hadPriorState && priorState) {
         if (preview.priorFloating) {
-            preview.wasFloatWithoutSlot = priorState->isFloatWithoutSlot(windowId);
-            EndedFloat ended = takeFloatRestore(windowId, preview.priorKey, preview.wasFloatWithoutSlot);
-            preview.hadFloatRestoreEntry = ended.isTaken;
-            preview.floatRestoreEntry = std::move(ended.slot);
+            preview.floatSlot = priorState->floatSlot(windowId);
             preview.wasScrollFloated = m_scrollFloatedWindows.remove(windowId);
             // Before removeFloating, which clears the pair when this window
             // holds it — same capture-then-clear as unfloatWindowInternal.
             preview.priorFloatHadFocus = priorState->floatingHasFocus() && priorState->lastFloatingFocus() == windowId;
             preview.wasEngineFloat = priorState->isEngineFloat(windowId);
             priorState->removeFloating(windowId);
-            preview.carried = preview.floatRestoreEntry;
-            // A floating window with no restore entry carries no intents of
-            // its own, and neither does one whose entry is a SEED
-            // (seedFloatRestoreForOpen: column and tile both -1, written for a
-            // window floated at open, which never held a tile). Seed the
+            preview.carried = preview.floatSlot;
+            // A floating window whose slot is a SEED (column and tile both -1,
+            // for a window floated at open, which never held a tile) carries
+            // no intents of its own. Seed the
             // screen's configured defaults, not FloatRestore's
             // default-constructed 50% proportion. The seed's minimum size is
             // real and stays. unfloatWindowInternal draws the same line.
-            const bool entryHeldTile =
-                preview.floatRestoreEntry.column >= 0 || preview.floatRestoreEntry.tileIndex >= 0;
-            if (!preview.hadFloatRestoreEntry || !entryHeldTile) {
+            const bool entryHeldTile = preview.floatSlot.column >= 0 || preview.floatSlot.tileIndex >= 0;
+            if (!entryHeldTile) {
                 preview.carried.width = params.defaultColumnWidth;
                 preview.carried.display = effectiveDefaultColumnDisplay(screenId);
             }
@@ -717,11 +712,11 @@ void ScrollEngine::commitDragInsertPreview()
             carried.leaveSequence = 0;
         }
         // The float capture's exclusivity invariant (ScrollStashTypes.h):
-        // every m_floatRestore entry carries this false, and a drag-captured
+        // every float slot carries this false, and a drag-captured
         // true must not leak in through the degrade arm — a future unfloat
         // that honored the field would resurrect fullscreen on a float.
         carried.windowedFullscreen = false;
-        m_floatRestore.insert(p.windowId, carried);
+        targetState->setFloatSlot(p.windowId, carried);
         // Mode marker: this is a scroll-decided float, same as every other
         // float-producing exit (begin removed the marker on the way in).
         m_scrollFloatedWindows.insert(p.windowId);
@@ -820,7 +815,6 @@ void ScrollEngine::commitDragInsertPreview()
     // What its client's commits taught went ahead of the insert above.
     if (crossOutput) {
         dropFromOtherContexts(p.windowId, p.targetKey);
-        m_floatRestore.remove(p.windowId); // the column that a float left on the prior output
     } else if (p.wasScrollFloated && floatsOnOtherContext(p.windowId, p.targetKey)) {
         m_scrollFloatedWindows.insert(p.windowId);
     }
@@ -926,21 +920,12 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
         ScrollState* targetState = stateForKey(p.targetKey, /*createIfMissing=*/true);
         const ScrollLayoutParams params = layoutParamsForScreen(p.targetScreenId);
         if (p.priorFloating) {
-            // The engine-global bookkeeping is restored UNCONDITIONALLY —
-            // gating it on the state's survival destroyed the FloatRestore
-            // entry when the context died between begin and cancel, leaving
-            // the window unrestorable forever.
-            if (p.hadFloatRestoreEntry) {
-                m_floatRestore.insert(p.windowId, p.floatRestoreEntry);
-            }
             if (p.wasScrollFloated) {
                 m_scrollFloatedWindows.insert(p.windowId);
             }
             if (targetState) {
                 targetState->addFloating(p.windowId, p.wasEngineFloat);
-                if (p.wasFloatWithoutSlot) {
-                    targetState->markFloatWithoutSlot(p.windowId);
-                }
+                targetState->setFloatSlot(p.windowId, p.floatSlot);
                 // begin's removeFloating cleared the focus-memory pair when
                 // this window held it; the window is a float again, so put
                 // both halves back (unfloatWindowInternal's restore idiom).
@@ -1031,7 +1016,6 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
             m_states.addMembership(p.windowId, p.targetKey);
             if (p.priorKey.screenId != p.targetScreenId) {
                 dropFromOtherContexts(p.windowId, p.targetKey); // re-homed onto another output
-                m_floatRestore.remove(p.windowId);
             }
             m_lastAppliedRect.remove(p.windowId);
             m_parkedScrollEdge.remove(p.windowId);
@@ -1057,12 +1041,7 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
 
     if (p.priorFloating) {
         priorState->addFloating(p.windowId, p.wasEngineFloat);
-        if (p.wasFloatWithoutSlot) {
-            priorState->markFloatWithoutSlot(p.windowId);
-        }
-        if (p.hadFloatRestoreEntry) {
-            m_floatRestore.insert(p.windowId, p.floatRestoreEntry);
-        }
+        priorState->setFloatSlot(p.windowId, p.floatSlot);
         if (p.wasScrollFloated) {
             m_scrollFloatedWindows.insert(p.windowId);
         }

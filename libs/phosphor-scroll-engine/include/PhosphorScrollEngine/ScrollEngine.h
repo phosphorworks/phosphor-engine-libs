@@ -178,7 +178,7 @@ public:
     void focusReported(const QString& windowId) override;
     void windowMinSizeUpdated(const QString& windowId, int minWidth, int minHeight) override;
     /// The window's declared minimum as a FRAME size (Tile::minWidth), from its strip tile, falling
-    /// back to the FloatRestore entry while it is floated (or minimized —
+    /// back to ScrollState::floatSlot while it is floated (or minimized —
     /// the effect reports minimize as a float). The fallback matters at the
     /// cross-engine handoff, which queries this whatever state the window
     /// is in: answering 0x0 hands the receiving engine an unclamped window.
@@ -1460,7 +1460,7 @@ private:
     // engine_context.cpp
     /// Tear down one context state: appends its windows to
     /// @p releasedWindows, drops the per-window memories that tie a window to
-    /// the engine (the unfloat slot, the committed extents, the pending
+    /// the engine (the committed extents, the pending
     /// self-activations and declined-open marks, the parked-edge and
     /// windowed-fullscreen apply memories) and the
     /// per-screen bookkeeping (pending seed, tab-strip latch), and
@@ -1483,11 +1483,11 @@ private:
     /// taken only for a window whose primary membership is @p key, so a walk releasing several of a
     /// window's contexts writes one record whatever order it visits them in. The per-window drops above
     /// run only from the window's last live context (dropWindowBookkeeping's rule), so the primary's
-    /// snapshot still reads the unfloat slot when a sibling context went first.
+    /// snapshot still reads them when a sibling context went first.
     void releaseScreenState(const PhosphorEngine::PlacementStateKey& key, ScrollState* state,
                             QStringList& releasedWindows);
-    /// The per-window drops releaseScreenState makes for a window leaving the engine (the unfloat
-    /// slot, the fullscreen hold, the committed extents, the pending self-activations and
+    /// The per-window drops releaseScreenState makes for a window leaving the engine (the
+    /// fullscreen hold, the committed extents, the pending self-activations and
     /// declined-open marks, the parked-edge and windowed-fullscreen apply memories).
     /// releaseScreenState runs it only from the window's last live context, so a caller that then
     /// takes the window out of its surviving contexts (setActiveScreens, finishDisplacedRelease)
@@ -1638,8 +1638,8 @@ private:
     /// The tiles of @p state's column @p columnIndex in tile order, with the column's hidden members (see
     /// focusedColumnWindows) inserted at the slot they return to, their leaves replayed newest first. A live
     /// tile carries its height, minimized and windowed-fullscreen state; a hidden member carries only the height
-    /// its FloatRestore entry kept (a float leaves windowed fullscreen behind, see FloatRestore::windowedFullscreen).
-    /// Empty for a bad index.
+    /// its ScrollState::floatSlot kept (a float leaves windowed fullscreen behind, see
+    /// FloatRestore::windowedFullscreen). Empty for a bad index.
     QVector<StashedTile> columnTilesWithHiddenMembers(const ScrollState* state, int columnIndex) const;
     /// The shared tail of stashColumnForDesktopMove and stashStripForOutputMove: append @p columns to the stash entry
     /// for @p destKey (created when absent, @p fresh says which), after taking their windows out of the entry's
@@ -1733,6 +1733,9 @@ private:
     /// adjust; stripAxisForScreen is the public door.
     StripAxis resolveStripAxis(const QRect& workArea) const;
 
+    /// The states of all contexts, with the column that a kept float goes back to.
+    using ScrollStates = PhosphorEngine::PerScreenStates<ScrollState, FloatRestore>;
+
     /// visibleTiles' real body, taking params the caller already resolved.
     /// The public overload is the thin wrapper; callers that hold params
     /// (the digit path, the normalized-rect walk) use this instead of paying
@@ -1816,15 +1819,6 @@ private:
     /// Whether the window is on the desktop of @p key without a place there, and stays on the desktop of its place. A
     /// drag or a float on @p key then takes nothing from the other desktop.
     bool hasPlaceOnlyOnAnotherDesktop(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) const;
-    /// What the float of the window in @p key, which ends, goes back to. A float that left no column there
-    /// (ScrollState::isFloatWithoutSlot) has the minimum size only. The slot of a float on another desktop then stays.
-    struct EndedFloat
-    {
-        FloatRestore slot;
-        bool isTaken = false; ///< The entry of m_floatRestore is gone. Put @c slot back when the float stays after all.
-    };
-    EndedFloat takeFloatRestore(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
-                                bool isWithoutSlot);
     /// Keep the applied rect of the window for its other context, when it has a place in @p key and one more.
     void parkOtherContextMemo(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
     /// Whether the registry says that the window is on the desktop and the activity of both keys.
@@ -1839,7 +1833,7 @@ private:
     /// Whether the window that arrives now is a float of the user there (PerScreenStates::arrive). The placement record
     /// then tells the float, so the open restores it.
     std::optional<bool> takeUserFloat(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
-                                      PhosphorEngine::PerScreenStates<ScrollState>::Arrival arrival);
+                                      ScrollStates::Arrival arrival);
     /// Forget the floats of takeUserFloat() on the desktops that the window left.
     void forgetUserFloatsOutside(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
     /// Whether the window has a place on several desktops, in this engine or by its report in the registry.
@@ -1869,8 +1863,6 @@ private:
     /// The open's float verdicts for @p windowId, for an open or a handoff arrival.
     OpenFloatVerdict openFloatVerdict(const ScrollState* state, const QString& windowId, const QString& screenId,
                                       int minWidth, int minHeight, const QVariantMap& screenOverrides) const;
-    /// The FloatRestore entry (clamp only, column -1) for a never-tiled float.
-    void seedFloatRestoreForOpen(const QString& windowId, int minWidth, int minHeight);
     /// The shared tail of the two float exits: no move or size on a @p migration, no size when @p oversized.
     /// @p engineDecided marks a float of the open's own verdicts (ScrollState::isEngineFloat).
     void finishFloatedOpen(ScrollState* state, const QString& windowId, const QString& screenId, int minWidth,
@@ -1984,7 +1976,7 @@ private:
     QPointer<PhosphorEngine::WindowRegistry> m_windowRegistry;
     PhosphorEngine::ICrossSurfaceResolver* m_crossSurfaceResolver = nullptr;
 
-    PhosphorEngine::PerScreenStates<ScrollState> m_states;
+    ScrollStates m_states;
     PhosphorEngine::ScreenContextTracker m_context;
     QSet<QString> m_scrollingScreens;
     QString m_activeScreen;
@@ -2249,11 +2241,6 @@ private:
     QHash<PhosphorEngine::PlacementStateKey, QHash<QString, QString>> m_contextParkedEdge;
     /// For each pinned screen, the desktop that the last switch left. Empty after the release of the pins.
     QHash<QString, int> m_desktopsLeftUnderPin;
-    /// What a floated/minimized window's column held, so unfloat restores
-    /// the slot AND the user's width/display intent (a Proportion/Preset
-    /// column must not come back as the default width). Value type in
-    /// ScrollStashTypes.h beside the stash types.
-    QHash<QString, FloatRestore> m_floatRestore;
     /// A window away on its own workspace (holdForOwnWorkspace).
     struct OwnWorkspaceHold
     {

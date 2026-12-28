@@ -324,7 +324,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
                     m_lastAppliedRect.remove(canonical);
                     m_parkedScrollEdge.remove(canonical);
                     state->addFloating(canonical, seat == Seat::EngineFloat);
-                    seedFloatRestoreForOpen(canonical, minSize.width(), minSize.height());
+                    state->setFloatMinimumSize(canonical, minSize.width(), minSize.height());
                     m_scrollFloatedWindows.insert(canonical);
                     m_states.setKeyForWindow(canonical, key);
                     consumePendingInitialOrder(screen, canonical);
@@ -396,7 +396,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
         m_states.addMembership(canonical, key);
         if (seat != Seat::Tile) {
             state->addFloating(canonical, seat == Seat::EngineFloat);
-            seedFloatRestoreForOpen(canonical, minSize.width(), minSize.height());
+            state->setFloatMinimumSize(canonical, minSize.width(), minSize.height());
             m_scrollFloatedWindows.insert(canonical);
             announceFloat(FloatAnnounce::Passive, canonical, true, key.screenId);
         } else {

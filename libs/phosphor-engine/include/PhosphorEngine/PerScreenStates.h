@@ -14,6 +14,7 @@
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 #include <QHash>
 #include <QList>
@@ -44,7 +45,9 @@ Q_DECLARE_EXPORTED_LOGGING_CATEGORY(lcPerScreenStates, PHOSPHORENGINE_EXPORT)
 /// bookkeeping, state teardown) is deliberately OUT of this container: the
 /// mutation and prune helpers take the engine's callbacks so the engine wraps
 /// its own hooks around the pure map moves.
-template<typename StateT>
+/// FloatSlotT is what the engine remembers of a float beside the word of the
+/// user (see keepUserFloat()), such as the column that it goes back to.
+template<typename StateT, typename FloatSlotT = std::monostate>
 class PerScreenStates
 {
     static_assert(std::is_base_of_v<IPlacementState, StateT>,
@@ -392,17 +395,32 @@ public:
     }
 
     /// Remember whether the user floats `windowId` in the context `key`, whose
-    /// state is gone. No effect on a window that no state holds.
-    void keepUserFloat(const QString& windowId, const PlacementStateKey& key, std::optional<bool> floats)
+    /// state is gone, with the slot of the float there. No effect on a window
+    /// that no state holds.
+    void keepUserFloat(const QString& windowId, const PlacementStateKey& key, std::optional<bool> floats,
+                       const FloatSlotT& slot = {})
     {
         if (!hasWindow(windowId)) {
             return;
         }
         if (floats) {
-            m_userFloats[windowId].insert(key, *floats);
+            m_userFloats[windowId].insert(key, {*floats, slot});
         } else {
             takeUserFloat(windowId, key);
         }
+    }
+
+    /// The slot of the entry of keepUserFloat(). Read it before the window
+    /// arrives, which ends the entry. As in userFloatOnArrival(), an entry
+    /// without an activity counts for each activity on its desktop.
+    std::optional<FloatSlotT> keptFloatSlot(const QString& windowId, const PlacementStateKey& key) const
+    {
+        const KeptFloats kept = m_userFloats.value(windowId);
+        auto entry = kept.constFind(key);
+        if (entry == kept.constEnd()) {
+            entry = kept.constFind({key.screenId, key.desktop, QString()});
+        }
+        return entry != kept.constEnd() ? std::optional<FloatSlotT>(entry->slot) : std::nullopt;
     }
 
     /// The entry of keepUserFloat() for the window and the context, which is
@@ -418,7 +436,7 @@ public:
         if (entry == it->constEnd()) {
             return std::nullopt;
         }
-        const bool floats = entry.value();
+        const bool floats = entry->floats;
         it->erase(entry);
         if (it->isEmpty()) {
             m_userFloats.erase(it);
@@ -435,14 +453,14 @@ public:
                                            const HeldUserFloat& held)
     {
         loadUserFloats(windowId);
-        const UserFloats kept = m_userFloats.value(windowId);
+        const KeptFloats kept = m_userFloats.value(windowId);
         if (const auto entry = kept.constFind(key); entry != kept.constEnd()) {
-            return entry.value();
+            return entry->floats;
         }
         // What the window had while no activity was known counts for each.
         const PlacementStateKey unnamed{key.screenId, key.desktop, QString()};
         if (const auto entry = kept.constFind(unnamed); entry != kept.constEnd()) {
-            return entry.value();
+            return entry->floats;
         }
         if (key != unnamed && hasMembership(windowId, unnamed)) {
             return held(unnamed);
@@ -461,7 +479,7 @@ public:
         }
         for (auto it = kept.constBegin(); it != kept.constEnd(); ++it) {
             if (it.key().screenId == key.screenId && !memberships.contains(it.key())) {
-                add(it.value());
+                add(it->floats);
             }
         }
         return result;
@@ -473,10 +491,10 @@ public:
                                                             const HeldUserFloat& held) const
     {
         QHash<DesktopContext, DesktopPlace> result;
-        const UserFloats kept = m_userFloats.value(windowId);
+        const KeptFloats kept = m_userFloats.value(windowId);
         for (auto it = kept.constBegin(); it != kept.constEnd(); ++it) {
             if (it.key().screenId == screenId) {
-                result.insert({it.key().desktop, it.key().activity}, it.value());
+                result.insert({it.key().desktop, it.key().activity}, it->floats);
             }
         }
         for (const PlacementStateKey& key : membershipsForWindow(windowId)) {
@@ -507,7 +525,7 @@ public:
     QSet<int> userFloatDesktops() const
     {
         QSet<int> desktops;
-        for (const UserFloats& floats : m_userFloats) {
+        for (const KeptFloats& floats : m_userFloats) {
             for (auto it = floats.constBegin(); it != floats.constEnd(); ++it) {
                 desktops.insert(it.key().desktop);
             }
@@ -525,7 +543,7 @@ public:
         for (auto w = m_userFloats.constBegin(); w != m_userFloats.constEnd(); ++w) {
             for (auto it = w->constBegin(); it != w->constEnd(); ++it) {
                 if (it.key().screenId == key.screenId && it.key().desktop != key.desktop
-                    && it.value() != held(w.key(), key).value_or(false)) {
+                    && it->floats != held(w.key(), key).value_or(false)) {
                     return true;
                 }
             }
@@ -569,8 +587,8 @@ public:
     /// entry without one goes.
     void rekeyUserFloats(const std::function<std::optional<PlacementStateKey>(const PlacementStateKey&)>& renamed)
     {
-        for (UserFloats& floats : m_userFloats) {
-            UserFloats moved;
+        for (KeptFloats& floats : m_userFloats) {
+            KeptFloats moved;
             for (auto it = floats.constBegin(); it != floats.constEnd(); ++it) {
                 if (const auto to = renamed(it.key())) {
                     moved.insert(*to, it.value());
@@ -581,14 +599,22 @@ public:
     }
 
 private:
+    struct KeptFloat
+    {
+        bool floats = false;
+        FloatSlotT slot;
+    };
+    using KeptFloats = QHash<PlacementStateKey, KeptFloat>;
+
     /// Read the entries of a window that no state holds yet.
     void loadUserFloats(const QString& windowId)
     {
         if (!m_userFloatLoader || hasWindow(windowId) || m_userFloats.contains(windowId)) {
             return;
         }
-        if (UserFloats floats = m_userFloatLoader(windowId); !floats.isEmpty()) {
-            m_userFloats.insert(windowId, std::move(floats));
+        const UserFloats floats = m_userFloatLoader(windowId);
+        for (auto it = floats.constBegin(); it != floats.constEnd(); ++it) {
+            m_userFloats[windowId].insert(it.key(), {it.value(), {}});
         }
     }
 
@@ -617,7 +643,7 @@ private:
 
     QHash<PlacementStateKey, StateT*> m_states; ///< key -> owning state (Qt-parent-owned by engine)
     QHash<QString, QList<PlacementStateKey>> m_windowMemberships; ///< windowId -> every state holding it
-    QHash<QString, UserFloats> m_userFloats; ///< windowId -> entries of keepUserFloat()
+    QHash<QString, KeptFloats> m_userFloats; ///< windowId -> entries of keepUserFloat()
     UserFloatLoader m_userFloatLoader;
     ContextKeyResolver m_contextKeyResolver;
 };

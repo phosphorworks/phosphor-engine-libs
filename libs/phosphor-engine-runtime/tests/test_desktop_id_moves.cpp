@@ -8,6 +8,7 @@
 // took the number. These cases run a headless runtime over a desktop backend
 // that can remove a desktop as the compositor does.
 
+#include <PhosphorScrollEngine/ScrollState.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRules/ActionParams.h>
@@ -2999,6 +3000,65 @@ private Q_SLOTS:
             QVERIFY2(state && state->containsWindow(kWindowId), qPrintable(QString::number(desktop)));
             QVERIFY2(!state->isFloating(kWindowId), qPrintable(QString::number(desktop)));
         }
+    }
+
+    // The user floats the last of three columns. The desktop snaps for a while and scrolls again. The float goes back
+    // to its own column when the user ends it, and not to a new one beside the focus.
+    void floatOfTheUser_keepsItsColumnWhileItsDesktopSnaps_data()
+    {
+        QTest::addColumn<bool>("isShown");
+        QTest::newRow("the desktop shows") << true;
+        QTest::newRow("another desktop shows") << false;
+    }
+    void floatOfTheUser_keepsItsColumnWhileItsDesktopSnaps()
+    {
+        QFETCH(bool, isShown);
+        const QString scrolling = QStringLiteral("scrolling:");
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        world.useAllModes(layout);
+        world.assignModes(scrolling);
+        const auto openOther = [&world](const QString& other) {
+            world.tracker()->setWindowMetadata(other, kAppId, kAppId, other, QString(), 101, 1, QString(),
+                                               static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+            world.runtime->tilingService()->windowOpened(kAppId + QLatin1Char('|') + other, kScreen, 0, 0);
+            settle();
+        };
+        // The middle column, because a new one goes to the end or beside the window in focus.
+        openOther(QStringLiteral("first"));
+        world.pushWindow(1, false, {1, 2});
+        world.openWindow();
+        openOther(QStringLiteral("second"));
+        const auto column = [&world] {
+            const auto* const state = static_cast<const PhosphorScrollEngine::ScrollState*>(
+                world.runtime->scrollEngine()->stateForContext(kScreen, 1, QString()));
+            return state ? state->strip().columnOfWindow(kWindowId) : -1;
+        };
+        QCOMPARE(column(), 1);
+        world.showDesktop(2);
+        world.showDesktop(1);
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        QCOMPARE(world.floatsOn(scrolling, 1), std::optional<bool>(true));
+        QCOMPARE(world.floatsOn(scrolling, 2), std::optional<bool>(false));
+        if (!isShown) {
+            world.showDesktop(2);
+        }
+        for (const QString& mode : {layout->id().toString(), scrolling}) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), mode);
+            settle();
+        }
+        world.showDesktop(1);
+        // The host tells of its windows again when the desktop scrolls.
+        openOther(QStringLiteral("first"));
+        openOther(QStringLiteral("second"));
+        world.openWindow();
+        QCOMPARE(world.floatsOn(scrolling, 1), std::optional<bool>(true));
+        world.runtime->scrollEngine()->windowFocused(kAppId + QStringLiteral("|second"), kScreen);
+        world.tracker()->setWindowFloating(kWindowId, false);
+        settle();
+        QCOMPARE(column(), 1);
     }
 
     // The user floated the window on desktop 2 of the same engine. The engine

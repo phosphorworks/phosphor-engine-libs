@@ -85,6 +85,7 @@ private Q_SLOTS:
     void removeWindowsIf_isPerMembership();
     void userFloat_livesWithTheMemberships();
     void userFloat_onADesktopThatIsNew();
+    void keptFloatSlot_goesWithTheFloat();
 
 private:
     std::vector<std::unique_ptr<FakeState>> m_owned;
@@ -365,6 +366,23 @@ void TestPerScreenStates::removeWindowsIf_isPerMembership()
     });
     QVERIFY2(states.hasWindow(QStringLiteral("w")), "only the matching membership goes");
     QCOMPARE(states.membershipsForWindow(QStringLiteral("w")), QList<PlacementStateKey>{key(QStringLiteral("S1"), 1)});
+}
+
+void TestPerScreenStates::keptFloatSlot_goesWithTheFloat()
+{
+    PerScreenStates<FakeState, int> states;
+    const QString w = QStringLiteral("w");
+    const auto d2 = key(QStringLiteral("S1"), 2);
+    states.addMembership(w, key(QStringLiteral("S1"), 1));
+    states.keepUserFloat(w, d2, true, 7);
+    QCOMPARE(states.keptFloatSlot(w, d2), std::optional<int>(7));
+    QCOMPARE(states.keptFloatSlot(w, key(QStringLiteral("S1"), 3)), std::nullopt);
+    // An entry from the time before the activity was known counts for each activity.
+    auto named = d2;
+    named.activity = QStringLiteral("work");
+    QCOMPARE(states.keptFloatSlot(w, named), std::optional<int>(7));
+    QCOMPARE(states.takeUserFloat(w, d2), std::optional<bool>(true));
+    QCOMPARE(states.keptFloatSlot(w, d2), std::nullopt);
 }
 
 void TestPerScreenStates::userFloat_livesWithTheMemberships()
