@@ -133,6 +133,7 @@ PlacementTarget::PlacementTarget(PhosphorEngineRuntime::EngineRuntime* runtime, 
     watchFor(tracker, &WindowTracker::windowZoneChanged, Windows | Tiles);
     watchFor(tracker, &WindowTracker::windowMetadataChanged, Windows);
     watchFor(tracker, &WindowTracker::windowUrgencyChanged, Windows);
+    watchFor(tracker, &WindowTracker::waitingWindowsChanged, Windows);
     watchFor(tracker, &WindowTracker::activeWindowChanged, Focus);
     // The tracker does not tell that the window with the focus closed.
     watchFor(engine()->windowRegistry(), &WindowRegistry::windowDisappeared, Focus);
@@ -665,10 +666,11 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
         field("appId", "string", "The ID of the app."),
         field("desktopFile", "string", "The name of the desktop file of the app."),
         field("title", "string", "Empty while the session is locked."),
-        field("screen", "string", "The ID of its screen."),
+        field("screen", "string", "The ID of its screen. With the state `waiting`, the ID of a monitor that is off."),
         field("desktop", "integer", "The number of its desktop, from 1. 0 is every desktop."),
         field("desktops", "array", "Only for a window on some of the desktops: all of their numbers."),
-        field("state", "string", "`snapped`, `tiled`, `floating`, or `free` for a window in no zone."),
+        field("state", "string",
+              "`snapped`, `tiled`, `floating`, `free` for a window in no zone, or `waiting` on a monitor that is off."),
         field("zones", "array", "The IDs of its zones."),
         field("geometry", "object", "x, y, width and height, as the compositor reported them last."),
         field("floating", "boolean", "Whether it floats."),
@@ -748,7 +750,8 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
         {.name = QStringLiteral("windows"),
          .lockClass = IpcLockClass::Reduced,
          .description =
-             QStringLiteral("The windows that the engine places, and the free ones on a desktop with zones."),
+             QStringLiteral("The windows that the engine places, the free ones on a desktop with zones, and the ones "
+                            "that wait for a monitor that is off."),
          .arguments = {{.name = QStringLiteral("filter"),
                         .description = QStringLiteral(
                             "`screen` is an ID, and empty for the screen with the focus. `desktop` is a number, and 0 "

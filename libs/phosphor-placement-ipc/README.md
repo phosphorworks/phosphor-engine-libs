@@ -202,6 +202,13 @@ a subscription can tell of a change that came before it.
 zone. `state` tells them apart: `snapped`, `tiled`, `floating` or `free`. A dialog that the engine does not place is not
 in the list.
 
+A monitor that is off is no screen of the engine, but its windows can stay on it. In each mode, such a window has the
+state `waiting`, no zones, and the ID of that monitor as `screen`. `screens.list()` does not have the monitor, and the
+filter `screen` does not take it. With `desktop` 0, the list has only the windows of the screens that are on. Do not
+show the window on another monitor. The state ends when the monitor is on again, or when the window goes to another one.
+A host tells of these windows with `WindowTracker::setWaitingScreenResolver()`. A host that does not know them never
+sends the state.
+
 The target `bridge` exists only in the mode `ExternalBridge`, with the capability `bridge`. For each caller that is not
 the compositor, it fails with `ACCESS_DENIED`. The bridge can call each function while the session is locked. When its
 connection closes, its drag ends, and `EngineRuntime::hasCompositor()` is false.

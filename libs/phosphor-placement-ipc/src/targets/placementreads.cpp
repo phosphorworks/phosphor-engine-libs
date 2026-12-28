@@ -68,6 +68,9 @@ QStringList textList(const QJsonValue& value)
 
 QString stateName(const WindowTracker::OpenWindow& window)
 {
+    if (window.isWaiting) {
+        return QString(WindowState::Waiting);
+    }
     if (window.free) {
         return QString(WindowState::Free);
     }

@@ -187,6 +187,7 @@ void WindowTracker::takeWaitingPlaces(const QString& rawWindowId)
         }
         entry.snapFloating = places.floatsInSnapping;
         entry.userFloating = places.isFloatOfUser;
+        entry.isFloating = places.isFloatOfUser || places.floatsInSnapping;
         entry.isRestored = true;
         entry.owesArrival = places.physicalId == lastMonitor
             && std::ranges::contains(record->waiting, places.physicalId, &PhosphorEngine::WaitingPlaces::physicalId);
@@ -330,6 +331,13 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
     if (m_cachedScrollEngine) {
         addUserFloats(m_cachedScrollEngine, m_cachedScrollEngine->allFloatingWindows());
     }
+    QSet<QString> floats;
+    const PhosphorProtocol::WindowStateList states = getAllWindowStates();
+    for (const PhosphorProtocol::WindowStateEntry& state : states) {
+        if (state.isFloating) {
+            floats.insert(state.windowId);
+        }
+    }
     QStringList parked;
     QSet<QString> tilingHeld;
     for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
@@ -362,6 +370,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         if (known != entries.end()) {
             known->snapFloating = snapFloating;
             known->userFloating = userFloating;
+            known->isFloating = floats.contains(windowId);
             known->isRestored = false;
             known->owesArrival = false;
             // The user can have changed the window since the last time, so the next report tells its state again.
@@ -372,6 +381,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
             entry.physicalId = physicalScreenId;
             entry.snapFloating = snapFloating;
             entry.userFloating = userFloating;
+            entry.isFloating = floats.contains(windowId);
             entry.leftNow = true;
             entries.append(entry);
         }

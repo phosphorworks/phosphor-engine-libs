@@ -44,6 +44,8 @@ struct EvacueeLedger
         /// The user floated the window there, in any mode. The float that it
         /// gets where it lands is then the word of the user too.
         bool userFloating = false;
+        /// The window floated there, by the user, a rule or the engine.
+        bool isFloating = false;
         /// The entry comes from the record. The first arrival of the window
         /// after the restart is no touch of the user.
         bool isRestored = false;

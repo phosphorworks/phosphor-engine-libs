@@ -596,6 +596,166 @@ private Q_SLOTS:
         QCOMPARE(windows().value(0).title, QStringLiteral("Secret two"));
     }
 
+    void windowOnAMonitorThatIsOff_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<QString>("state");
+        QTest::newRow("in no zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Free);
+        QTest::newRow("in a zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Snapped);
+        QTest::newRow("a float") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Floating);
+        QTest::newRow("tiling") << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Tiled);
+        QTest::newRow("scrolling") << int(PhosphorZones::AssignmentEntry::Scrolling) << QString(WindowState::Tiled);
+    }
+
+    // The host tells the monitor. The window has its state from before when the host stops to tell it.
+    void windowOnAMonitorThatIsOff()
+    {
+        QFETCH(const int, mode);
+        QFETCH(const QString, state);
+        const QString kOff = QStringLiteral("Test:monitor:off");
+        PhosphorEngineRuntime::WindowTracker* const tracker = m_runtime->windowTracker();
+        QStringList zones;
+        if (mode == PhosphorZones::AssignmentEntry::Snapping) {
+            zones = useZones(kScreenA);
+        } else {
+            useMode(kScreenA, PhosphorZones::AssignmentEntry::Mode(mode));
+        }
+        pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600));
+        if (mode != PhosphorZones::AssignmentEntry::Snapping) {
+            QTRY_VERIFY(currentStatus()->managedScreens.contains(kScreenA)
+                        || currentStatus()->scrollingScreens.contains(kScreenA));
+            m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
+        } else if (state != WindowState::Free) {
+            m_runtime->snapService()->windowSnapped(kWindow, zones.at(1), kScreenA);
+            tracker->setWindowFloatingForScreen(kWindow, kScreenA, state == WindowState::Floating);
+        }
+        QTRY_COMPARE(windows().value(0).state, state);
+        const WindowInfo before = windows().value(0);
+        const auto rows = [&] {
+            return tracker->getWindowStatesForDesktop(QString(), 1).size();
+        };
+        const auto rowsBefore = rows();
+        subscribe(Target::Placement, Event::WindowsChanged);
+        QTest::qWait(20);
+        m_events.clear();
+
+        QString off = kOff;
+        tracker->setWaitingScreenResolver([this, &off](const QString& windowId) {
+            return windowId == kWindow ? off : QString();
+        });
+        const auto cleanUp = qScopeGuard([tracker] {
+            tracker->setWaitingScreenResolver({});
+        });
+        Q_EMIT tracker->waitingWindowsChanged();
+        QTRY_COMPARE(m_events.size(), 1);
+        const WindowInfo waiting = changedWindows(0).value(0);
+        QCOMPARE(windows(), QList<WindowInfo>{waiting});
+        QCOMPARE(waiting.state, QString(WindowState::Waiting));
+        QCOMPARE(waiting.screen, kOff);
+        QCOMPARE(waiting.zones, QStringList());
+        QCOMPARE(waiting.floating, state == WindowState::Floating);
+        QCOMPARE(waiting.title, before.title);
+        QCOMPARE(rows(), rowsBefore - 1);
+
+        off.clear();
+        Q_EMIT tracker->waitingWindowsChanged();
+        QTRY_COMPARE(m_events.size(), 2);
+        QCOMPARE(changedWindows(1), QList<WindowInfo>{before});
+        QCOMPARE(windows(), QList<WindowInfo>{before});
+        QCOMPARE(rows(), rowsBefore);
+    }
+
+    void dialogOnAMonitorThatIsOff_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<QString>("state");
+        QTest::addColumn<QString>("what");
+        QTest::newRow("in no zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString() << QString();
+        QTest::newRow("in a zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Snapped)
+                                   << QString();
+        QTest::newRow("a float") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Floating)
+                                 << QString();
+        QTest::newRow("tiling") << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Tiled)
+                                << QString();
+        QTest::newRow("a float on a tiling desktop")
+            << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Floating) << QString();
+        QTest::newRow("scrolling") << int(PhosphorZones::AssignmentEntry::Scrolling) << QString(WindowState::Tiled)
+                                   << QString();
+        for (const char* const what : {"rule", "rule, no taskbar"}) {
+            QTest::addRow("a tiling float, %s", what) << int(PhosphorZones::AssignmentEntry::Autotile)
+                                                      << QString(WindowState::Floating) << QString::fromLatin1(what);
+            QTest::addRow("a scrolling float, %s", what) << int(PhosphorZones::AssignmentEntry::Scrolling)
+                                                         << QString(WindowState::Floating) << QString::fromLatin1(what);
+        }
+    }
+
+    // A dialog is in the list only while an engine holds it. The engine lets it go with the monitor, and the list keeps
+    // it.
+    void dialogOnAMonitorThatIsOff()
+    {
+        QFETCH(const int, mode);
+        QFETCH(const QString, state);
+        QFETCH(const QString, what);
+        const bool isByRule = what.startsWith(QLatin1StringView("rule"));
+        const bool isListed = !state.isEmpty() && !what.endsWith(QLatin1StringView("no taskbar"));
+        PhosphorEngineRuntime::WindowTracker* const tracker = m_runtime->windowTracker();
+        if (isByRule) {
+            const QJsonObject rule{{QStringLiteral("name"), QStringLiteral("Float")},
+                                   {QStringLiteral("match"),
+                                    QJsonObject{{QStringLiteral("field"), QStringLiteral("appId")},
+                                                {QStringLiteral("op"), QStringLiteral("equals")},
+                                                {QStringLiteral("value"), kApp}}},
+                                   {QStringLiteral("actions"),
+                                    QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("float")}}}}};
+            const PhosphorIpc::IpcReply saved = call(Target::Rules, QStringLiteral("save"), {rule});
+            QVERIFY2(!saved.isError(), qPrintable(saved.errorMessage));
+        }
+        const bool isSnapping = mode == PhosphorZones::AssignmentEntry::Snapping;
+        QStringList zones;
+        if (isSnapping) {
+            zones = useZones(kScreenB);
+        } else {
+            useMode(kScreenB, PhosphorZones::AssignmentEntry::Mode(mode));
+            QTRY_VERIFY(currentStatus()->managedScreens.contains(kScreenB)
+                        || currentStatus()->scrollingScreens.contains(kScreenB));
+        }
+        const QString skips(PhosphorProtocol::Service::WindowMetadataKey::SkipTaskbar);
+        pushWindow(QStringLiteral("Dialog"), QRect(2700, 100, 800, 600), 1,
+                   {{skips, what.endsWith(QLatin1StringView("no taskbar"))}}, {}, PhosphorProtocol::WindowType::Dialog);
+        if (!isSnapping) {
+            // The service takes no dialog.
+            PhosphorEngine::PlacementEngineBase* engine = m_runtime->autotileEngine();
+            if (mode == PhosphorZones::AssignmentEntry::Scrolling) {
+                engine = m_runtime->scrollEngine();
+            }
+            engine->windowOpened(kWindow, kScreenB, 0, 0);
+        } else if (!state.isEmpty()) {
+            m_runtime->snapService()->windowSnapped(kWindow, zones.at(1), kScreenB);
+        }
+        if (state == WindowState::Floating && !isByRule) {
+            tracker->setWindowFloatingForScreen(kWindow, kScreenB, true);
+        }
+        QTRY_COMPARE(tracker->isWindowFloating(kWindow), state == WindowState::Floating);
+        QTRY_COMPARE(windows().value(0).state, isListed ? state : QString());
+
+        tracker->setWaitingScreenResolver([](const QString&) {
+            return kScreenB;
+        });
+        const auto cleanUp = qScopeGuard([tracker] {
+            tracker->setWaitingScreenResolver({});
+        });
+        (void)tracker->parkOutput(kScreenB);
+        m_screens->removeScreen(QStringLiteral("DP-2"));
+        QCoreApplication::processEvents();
+        QCOMPARE(windows().size(), isListed ? 1 : 0);
+        if (!isListed) {
+            return;
+        }
+        QCOMPARE(windows().at(0).state, QString(WindowState::Waiting));
+        QCOMPARE(windows().at(0).screen, kScreenB);
+        QCOMPARE(windows().at(0).floating, state == WindowState::Floating);
+    }
+
     void tilesOfAScreen()
     {
         useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);

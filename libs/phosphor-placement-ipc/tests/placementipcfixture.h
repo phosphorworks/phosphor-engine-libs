@@ -697,16 +697,17 @@ protected:
         return listFromJson<WindowInfo>(m_events.at(event).second.value(QLatin1StringView("changed")).toArray());
     }
     void pushWindow(const QString& title, const QRect& frame, int desktop = 1, QVariantMap extended = {},
-                    const QString& desktopFile = {})
+                    const QString& desktopFile = {},
+                    PhosphorProtocol::WindowType type = PhosphorProtocol::WindowType::Normal)
     {
         namespace Key = PhosphorProtocol::Service::WindowMetadataKey;
         extended.insert(QString(Key::Width), frame.width());
         extended.insert(QString(Key::Height), frame.height());
         extended.insert(QString(Key::PositionX), frame.x());
         extended.insert(QString(Key::PositionY), frame.y());
-        m_runtime->windowTracker()->setWindowMetadata(
-            QStringLiteral("1"), kApp, desktopFile.isEmpty() ? kApp : desktopFile, title, QString(), 100, desktop,
-            QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal), extended);
+        m_runtime->windowTracker()->setWindowMetadata(QStringLiteral("1"), kApp,
+                                                      desktopFile.isEmpty() ? kApp : desktopFile, title, QString(), 100,
+                                                      desktop, QString(), static_cast<int>(type), extended);
         m_runtime->windowTracker()->setFrameGeometry(kWindow, frame.x(), frame.y(), frame.width(), frame.height());
     }
     void useMode(const QString& screen, PhosphorZones::AssignmentEntry::Mode mode, const QString& layout = {})
