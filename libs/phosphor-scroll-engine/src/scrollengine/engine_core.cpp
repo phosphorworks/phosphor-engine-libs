@@ -509,6 +509,163 @@ ScrollEngine::buildStashFromState(const ScrollState* state,
     return out;
 }
 
+void ScrollEngine::foldWaitingColumns(StashedStrip& stash, const QVector<StashedColumn>& older,
+                                      const QSet<QString>& consumed)
+{
+    // A pending tile whose stashed column already has a sibling in the capture
+    // joins that sibling's captured column, at its stashed place among the
+    // siblings, instead of making a column of its own. The restore
+    // finds a column through the siblings its entry lists, and the captured
+    // siblings are no longer listed beside the pending tile once the old entry
+    // is folded, so a split here would make the late arrival open a new column
+    // where, before the leave, it would have rejoined its siblings.
+    QHash<QString, int> capturedColumn;
+    for (int c = 0; c < stash.columns.size(); ++c) {
+        for (const StashedTile& tile : std::as_const(stash.columns.at(c).tiles)) {
+            capturedColumn.insert(tile.windowId, c);
+        }
+    }
+    // The joins first, against the capture's own columns, and the
+    // unjoined columns inserted after, so a join never lands in a column
+    // carried over from the old entry. An unjoined column has, by
+    // definition, no tile in the capture, so only its claimed tiles go.
+    QVector<StashedColumn> unjoined;
+    // The captured column that each of them goes before: its next neighbor
+    // of the old entry, and whether the two were linked. Without one it goes
+    // to the end of its linked group, or to the end of the strip.
+    QVector<int> nextOf;
+    QVector<bool> isInGroup;
+    qsizetype withNext = 0;
+    // The captured columns of each linked group of the old entry.
+    QHash<int, QVector<int>> hostsOfGroup;
+    for (const StashedColumn& col : older) {
+        int host = -1;
+        for (const StashedTile& tile : col.tiles) {
+            if (const auto hit = capturedColumn.constFind(tile.windowId); hit != capturedColumn.cend()) {
+                host = *hit;
+                break;
+            }
+        }
+        if (host < 0) {
+            StashedColumn pending = col;
+            pending.tiles.removeIf([&consumed](const StashedTile& tile) {
+                return consumed.contains(tile.windowId);
+            });
+            if (!pending.tiles.isEmpty()) {
+                unjoined.append(pending);
+                nextOf.append(-1);
+                isInGroup.append(false);
+            }
+            continue;
+        }
+        if (col.linkId > 0) {
+            hostsOfGroup[col.linkId].append(host);
+        }
+        // A column moved here from another desktop has no neighbors.
+        if (!col.arrivesAsMove) {
+            for (; withNext < unjoined.size(); ++withNext) {
+                if (!unjoined.at(withNext).arrivesAsMove) {
+                    nextOf[withNext] = host;
+                    isInGroup[withNext] = col.linkId > 0 && unjoined.at(withNext).linkId == col.linkId;
+                }
+            }
+        }
+        // Walk the old column in order. A sibling found in the host moves
+        // the insertion point to just after it, so each pending tile lands
+        // after the last sibling that preceded it in the stash (or before
+        // the first sibling, for a tile that led the column).
+        QVector<StashedTile>& hostTiles = stash.columns[host].tiles;
+        const auto indexInHost = [&hostTiles](const QString& windowId) {
+            for (int t = 0; t < hostTiles.size(); ++t) {
+                if (hostTiles.at(t).windowId == windowId) {
+                    return t;
+                }
+            }
+            return -1;
+        };
+        int insertAt = -1;
+        for (const StashedTile& tile : col.tiles) {
+            if (const int at = indexInHost(tile.windowId); at >= 0) {
+                insertAt = at;
+                break;
+            }
+        }
+        for (const StashedTile& tile : col.tiles) {
+            if (const int at = indexInHost(tile.windowId); at >= 0) {
+                insertAt = at + 1;
+                continue;
+            }
+            if (capturedColumn.contains(tile.windowId) || consumed.contains(tile.windowId)) {
+                continue;
+            }
+            hostTiles.insert(qBound(0, insertAt, int(hostTiles.size())), tile);
+            ++insertAt;
+        }
+    }
+    int maxLinkId = 0;
+    for (const StashedColumn& col : std::as_const(stash.columns)) {
+        maxLinkId = qMax(maxLinkId, col.linkId);
+    }
+    // A column goes back into its linked group. The group is there when its
+    // captured columns are still linked to each other and to no other one, or
+    // when one column of it came back, which cannot be linked alone.
+    QHash<int, int> remappedLinks;
+    // The captured column that follows each group that is there.
+    QHash<int, int> afterGroup;
+    for (auto group = hostsOfGroup.cbegin(); group != hostsOfGroup.cend(); ++group) {
+        const int first = group->constFirst();
+        const int linkId = stash.columns.at(first).linkId;
+        const bool isWhole = std::ranges::all_of(*group, [&](int host) {
+            return stash.columns.at(host).linkId == linkId && (linkId > 0 || host == first);
+        });
+        const bool hasOthers =
+            linkId > 0 && std::ranges::any_of(std::as_const(stash.columns), [&](const StashedColumn& col) {
+                return col.linkId == linkId && !group->contains(int(&col - stash.columns.constData()));
+            });
+        if (isWhole && !hasOthers) {
+            remappedLinks.insert(group.key(), linkId > 0 ? linkId : ++maxLinkId);
+            afterGroup.insert(group.key(), std::ranges::max(*group) + 1);
+        }
+    }
+    for (qsizetype i = 0; i < unjoined.size(); ++i) {
+        StashedColumn& col = unjoined[i];
+        int& next = nextOf[i];
+        if (const auto after = afterGroup.constFind(col.linkId); after != afterGroup.cend()) {
+            stash.columns[hostsOfGroup.value(col.linkId).constFirst()].linkId = remappedLinks.value(col.linkId);
+            // The last columns of a group have no neighbor in it. They go to its end.
+            if (!isInGroup.at(i)) {
+                next = *after < stash.columns.size() ? *after : -1;
+            }
+        } else {
+            // Another column does not go into the middle of a group.
+            while (next > 0 && stash.columns.at(next).linkId > 0
+                   && stash.columns.at(next - 1).linkId == stash.columns.at(next).linkId) {
+                --next;
+            }
+        }
+        if (col.linkId > 0) {
+            if (!remappedLinks.contains(col.linkId)) {
+                remappedLinks.insert(col.linkId, ++maxLinkId);
+            }
+            col.linkId = remappedLinks.value(col.linkId);
+        }
+    }
+    QVector<StashedColumn> merged;
+    const auto takeThoseBefore = [&](int next) {
+        for (qsizetype i = 0; i < unjoined.size(); ++i) {
+            if (nextOf.at(i) == next) {
+                merged.append(unjoined.at(i));
+            }
+        }
+    };
+    for (int c = 0; c < stash.columns.size(); ++c) {
+        takeThoseBefore(c);
+        merged.append(stash.columns.at(c));
+    }
+    takeThoseBefore(-1);
+    stash.columns = merged;
+}
+
 void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& key, const ScrollState* state,
                                        std::optional<PhosphorProtocol::ScrollAxis> preResolvedFallbackAxis)
 {
@@ -531,124 +688,8 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
     // so those that are neither in the capture nor already claimed are folded
     // into the fresh capture instead, with the larger of the two cursors. A
     // column of them goes before its next neighbor of the old entry.
-    //
-    // A pending tile whose stashed column already has a sibling in the capture
-    // joins that sibling's captured column, at its stashed place among the
-    // siblings, instead of making a column of its own. The restore
-    // finds a column through the siblings its entry lists, and the captured
-    // siblings are no longer listed beside the pending tile once the old entry
-    // is folded, so a split here would make the late arrival open a new column
-    // where, before the leave, it would have rejoined its siblings.
     if (const auto existing = m_stripStash.constFind(key); existing != m_stripStash.cend()) {
-        QHash<QString, int> capturedColumn;
-        for (int c = 0; c < stash.columns.size(); ++c) {
-            for (const StashedTile& tile : std::as_const(stash.columns.at(c).tiles)) {
-                capturedColumn.insert(tile.windowId, c);
-            }
-        }
-        const QSet<QString> consumed = m_stripStashConsumed.value(key);
-        // The joins first, against the capture's own columns, and the
-        // unjoined columns inserted after, so a join never lands in a column
-        // carried over from the old entry. An unjoined column has, by
-        // definition, no tile in the capture, so only its claimed tiles go.
-        QVector<StashedColumn> unjoined;
-        // The captured column that each of them goes before: its next neighbor
-        // of the old entry, or the first column of the linked group of that
-        // one. Without one it goes to the end.
-        QVector<int> nextOf;
-        qsizetype withNext = 0;
-        for (const StashedColumn& col : existing->columns) {
-            int host = -1;
-            for (const StashedTile& tile : col.tiles) {
-                if (const auto hit = capturedColumn.constFind(tile.windowId); hit != capturedColumn.cend()) {
-                    host = *hit;
-                    break;
-                }
-            }
-            if (host < 0) {
-                StashedColumn pending = col;
-                pending.tiles.removeIf([&consumed](const StashedTile& tile) {
-                    return consumed.contains(tile.windowId);
-                });
-                if (!pending.tiles.isEmpty()) {
-                    unjoined.append(pending);
-                    nextOf.append(-1);
-                }
-                continue;
-            }
-            // A column moved here from another desktop has no neighbors.
-            if (!col.arrivesAsMove) {
-                int next = host;
-                while (next > 0 && stash.columns.at(next).linkId > 0
-                       && stash.columns.at(next - 1).linkId == stash.columns.at(next).linkId) {
-                    --next;
-                }
-                for (; withNext < unjoined.size(); ++withNext) {
-                    if (!unjoined.at(withNext).arrivesAsMove) {
-                        nextOf[withNext] = next;
-                    }
-                }
-            }
-            // Walk the old column in order. A sibling found in the host moves
-            // the insertion point to just after it, so each pending tile lands
-            // after the last sibling that preceded it in the stash (or before
-            // the first sibling, for a tile that led the column).
-            QVector<StashedTile>& hostTiles = stash.columns[host].tiles;
-            const auto indexInHost = [&hostTiles](const QString& windowId) {
-                for (int t = 0; t < hostTiles.size(); ++t) {
-                    if (hostTiles.at(t).windowId == windowId) {
-                        return t;
-                    }
-                }
-                return -1;
-            };
-            int insertAt = -1;
-            for (const StashedTile& tile : col.tiles) {
-                if (const int at = indexInHost(tile.windowId); at >= 0) {
-                    insertAt = at;
-                    break;
-                }
-            }
-            for (const StashedTile& tile : col.tiles) {
-                if (const int at = indexInHost(tile.windowId); at >= 0) {
-                    insertAt = at + 1;
-                    continue;
-                }
-                if (capturedColumn.contains(tile.windowId) || consumed.contains(tile.windowId)) {
-                    continue;
-                }
-                hostTiles.insert(qBound(0, insertAt, int(hostTiles.size())), tile);
-                ++insertAt;
-            }
-        }
-        int maxLinkId = 0;
-        for (const StashedColumn& col : std::as_const(stash.columns)) {
-            maxLinkId = qMax(maxLinkId, col.linkId);
-        }
-        QHash<int, int> remappedLinks;
-        for (StashedColumn& col : unjoined) {
-            if (col.linkId > 0) {
-                auto mapIt = remappedLinks.constFind(col.linkId);
-                if (mapIt == remappedLinks.cend()) {
-                    mapIt = remappedLinks.insert(col.linkId, ++maxLinkId);
-                }
-                col.linkId = *mapIt;
-            }
-        }
-        QVector<StashedColumn> merged;
-        const auto takeThoseBefore = [&](int next) {
-            for (qsizetype i = 0; i < unjoined.size(); ++i) {
-                if (nextOf.at(i) == next) {
-                    merged.append(unjoined.at(i));
-                }
-            }
-        };
-        for (int c = 0; c < stash.columns.size(); ++c) {
-            takeThoseBefore(c);
-            merged.append(stash.columns.at(c));
-        }
-        takeThoseBefore(-1);
-        stash.columns = merged;
+        foldWaitingColumns(stash, existing->columns, m_stripStashConsumed.value(key));
         // Absorbed only when both cursors count against the same blueprint,
         // migrateStateKey's rule for the same pairing: a cursor is meaningful
         // only beside the identity it was counted against.

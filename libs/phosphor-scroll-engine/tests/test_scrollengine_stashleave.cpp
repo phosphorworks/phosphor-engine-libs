@@ -1297,6 +1297,198 @@ private Q_SLOTS:
         QCOMPARE(engine->managedWindowOrder(kS1), expected);
     }
 
+    // Three linked columns wait. Some of them are back when the strip leaves again or is saved, and then all come back.
+    // They are in their old order and linked.
+    void waitingColumnGoesBackIntoItsLinkedGroup_data()
+    {
+        QTest::addColumn<QStringList>("isBack");
+        QTest::addColumn<bool>("restarts");
+        for (const bool restarts : {false, true}) {
+            const char* const then = restarts ? "a restart" : "a second leave";
+            QTest::addRow("the middle one waits, %s", then) << QStringList{kA, kC} << restarts;
+            QTest::addRow("only the middle one is back, %s", then) << QStringList{kB} << restarts;
+            QTest::addRow("the last one waits, %s", then) << QStringList{kA, kB} << restarts;
+        }
+    }
+    void waitingColumnGoesBackIntoItsLinkedGroup()
+    {
+        QFETCH(const QStringList, isBack);
+        QFETCH(const bool, restarts);
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        const QStringList all{kA, kB, kC, kD};
+        for (const QString& windowId : all) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        QVERIFY(engine->linkColumnForWindow(kA, 1, kS1));
+        QVERIFY(engine->linkColumnForWindow(kB, 1, kS1));
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        for (const QString& windowId : isBack + QStringList{kD}) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        if (restarts) {
+            const QJsonObject blob = engine->serializeStripState();
+            engine = makeProviderEngine(&owner, {kS1});
+            engine->setCurrentDesktopForScreen(kS1, 1);
+            engine->restoreStripState(blob);
+        } else {
+            engine->setActiveScreens({});
+            engine->setActiveScreens({kS1});
+        }
+        for (const QString& windowId : all) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        QCOMPARE(engine->managedWindowOrder(kS1), all);
+        const auto* const state = static_cast<const ScrollState*>(engine->stateForScreen(kS1));
+        const auto& columns = state->strip().columns();
+        QCOMPARE(columns.size(), 4);
+        QVERIFY(columns.at(0).linkId > 0);
+        QCOMPARE(columns.at(1).linkId, columns.at(0).linkId);
+        QCOMPARE(columns.at(2).linkId, columns.at(0).linkId);
+        QCOMPARE(columns.at(3).linkId, 0);
+    }
+
+    // Two columns of a linked group wait while the user changes the group. The next leave of the strip keeps the links
+    // of the user.
+    void waitingColumnsLeaveTheLinksOfTheUser_data()
+    {
+        QTest::addColumn<bool>("splits");
+        QTest::newRow("the user takes a column out of the group") << true;
+        QTest::newRow("the user adds a column to the group") << false;
+    }
+    void waitingColumnsLeaveTheLinksOfTheUser()
+    {
+        QFETCH(const bool, splits);
+        const QString kE = QStringLiteral("app|e");
+        const QString kF = QStringLiteral("app|f");
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        const QStringList all{kA, kB, kC, kD, kE, kF};
+        for (const QString& windowId : all) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        for (const QString& windowId : {kA, kB, kC, kD}) {
+            QVERIFY(engine->linkColumnForWindow(windowId, 1, kS1));
+        }
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        const auto linkOf = [&engine](const QString& windowId) {
+            const auto* const state = static_cast<const ScrollState*>(engine->stateForScreen(kS1));
+            for (const auto& column : state->strip().columns()) {
+                if (column.indexOfWindow(windowId) >= 0) {
+                    return column.linkId;
+                }
+            }
+            return -1;
+        };
+        for (const QString& windowId : {kA, kB, splits ? kC : kF}) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        QVERIFY(linkOf(kA) > 0);
+        QCOMPARE(linkOf(kB), linkOf(kA));
+        if (splits) {
+            QVERIFY(engine->unlinkColumnForWindow(kC, kS1));
+            QCOMPARE(linkOf(kC), 0);
+        } else {
+            QVERIFY(engine->linkColumnForWindow(kB, 1, kS1));
+            QCOMPARE(linkOf(kF), linkOf(kA));
+        }
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        for (const QString& windowId : all) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        QVERIFY(linkOf(kA) > 0);
+        QCOMPARE(linkOf(kB), linkOf(kA));
+        if (!splits) {
+            QCOMPARE(linkOf(kF), linkOf(kA));
+        }
+    }
+
+    // The last column of a linked group waits, and the user opens a window behind the group. The column goes back to
+    // the end of its group.
+    void waitingLastColumnGoesBackToTheEndOfItsGroup()
+    {
+        // Of another app: a window of the same app takes the place that waits.
+        const QString newWindow = QStringLiteral("other|d");
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        const auto open = [&engine](const QStringList& windows) {
+            for (const QString& windowId : windows) {
+                engine->windowOpened(windowId, kS1, 0, 0);
+            }
+        };
+        open({kA, kB, kC});
+        QVERIFY(engine->linkColumnForWindow(kA, 1, kS1));
+        QVERIFY(engine->linkColumnForWindow(kB, 1, kS1));
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        open({kA, kB});
+        engine->windowFocused(kB, kS1);
+        open({newWindow});
+        QCOMPARE(engine->managedWindowOrder(kS1), (QStringList{kA, kB, newWindow}));
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        open({newWindow, kC, kB, kA});
+        QCOMPARE(engine->managedWindowOrder(kS1), (QStringList{kA, kB, kC, newWindow}));
+        const auto* const state = static_cast<const ScrollState*>(engine->stateForScreen(kS1));
+        QVERIFY(state->strip().columns().at(2).linkId > 0);
+        QCOMPARE(state->strip().columns().at(2).linkId, state->strip().columns().at(1).linkId);
+    }
+
+    // b did not come back yet when the state is saved. After a restart it has its old place.
+    void saveKeepsThePositionOfAPendingColumn_data()
+    {
+        QTest::addColumn<bool>("isStacked");
+        QTest::newRow("a column of its own") << false;
+        QTest::newRow("in a column with a") << true;
+    }
+    void saveKeepsThePositionOfAPendingColumn()
+    {
+        QFETCH(const bool, isStacked);
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        for (const QString& windowId : {kA, kB, kC}) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        if (isStacked) {
+            engine->windowFocused(kA, kS1);
+            engine->consumeWindowIntoColumn(kS1);
+        }
+        const auto columns = [](const ScrollEngine* from) {
+            QList<QStringList> all;
+            const auto* const state = static_cast<const ScrollState*>(from->stateForScreen(kS1));
+            for (const auto& column : state->strip().columns()) {
+                QStringList ids;
+                for (const auto& tile : column.tiles) {
+                    ids.append(tile.windowId);
+                }
+                all.append(ids);
+            }
+            return all;
+        };
+        const QList<QStringList> before = columns(engine);
+        QCOMPARE(before.size(), isStacked ? 2 : 3);
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        engine->windowOpened(kA, kS1, 0, 0);
+        engine->windowOpened(kC, kS1, 0, 0);
+        const QJsonObject blob = engine->serializeStripState();
+
+        engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->restoreStripState(blob);
+        for (const QString& windowId : {kC, kB, kA}) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        QCOMPARE(columns(engine), before);
+    }
+
 private:
     /// What a strip moved to another monitor holds once its windows re-arrived.
     struct MovedView
