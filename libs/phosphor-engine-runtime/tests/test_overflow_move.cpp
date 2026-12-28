@@ -4363,6 +4363,59 @@ private Q_SLOTS:
         QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
     }
 
+    // The window waits for its monitor, and only its desktops change. That is no move by the user on this monitor, so
+    // the place on the desktops that it keeps waits on.
+    void newDesktopsOfAWindow_keepTheWaitingPlace_data()
+    {
+        QTest::addColumn<QVariantList>("before");
+        QTest::addColumn<QVariantList>("after");
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("isFloat");
+        for (const auto& [name, mode] :
+             {std::pair("snapping", Session::Snapping), std::pair("autotile", Session::Autotile),
+              std::pair("scrolling", Session::Scrolling)}) {
+            for (const bool isFloat : {false, true}) {
+                const char* const what = isFloat ? "float" : "place";
+                QTest::addRow("%s, %s, one more desktop", name, what)
+                    << QVariantList{1} << QVariantList{1, 2} << int(mode) << isFloat;
+                QTest::addRow("%s, %s, not on the desktop in view", name, what)
+                    << QVariantList{1, 2} << QVariantList{2} << int(mode) << isFloat;
+                QTest::addRow("%s, %s, only on the desktop in view", name, what)
+                    << QVariantList{1, 2} << QVariantList{1} << int(mode) << isFloat;
+            }
+        }
+    }
+    void newDesktopsOfAWindow_keepTheWaitingPlace()
+    {
+        QFETCH(const QVariantList, before);
+        QFETCH(const QVariantList, after);
+        QFETCH(const int, mode);
+        QFETCH(const bool, isFloat);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, before);
+        for (const QVariant& desktop : before | std::views::reverse) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop.toInt());
+            QCoreApplication::processEvents();
+            if (mode == Session::Snapping) {
+                session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop.toInt() - 1),
+                                                                     kScreenA);
+                QCoreApplication::processEvents();
+            }
+            if (isFloat) {
+                session.tracker()->setWindowFloating(window, true);
+                QCoreApplication::processEvents();
+            }
+        }
+        session.removeScreenA({window});
+        QCOMPARE(session.waiting(window).size(), 1);
+        session.describe(instance, kScreenB, after);
+        QCoreApplication::processEvents();
+        QCOMPARE(session.waiting(window).size(), 1);
+    }
+
     // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.
     void minimizedTile_getsItsPlaceBackOnTheReturnedOutput_data()
     {
