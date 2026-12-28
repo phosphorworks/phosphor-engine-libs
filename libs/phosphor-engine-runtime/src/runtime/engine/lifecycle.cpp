@@ -173,7 +173,7 @@ void EngineRuntime::start()
     // finalizeStartup() returns would let those handlers fire and double-queue (or leak past)
     // the startup OSD that finalizeStartup() is responsible for.
     m_running = true;
-    // NOTE: daemonReady() is emitted by finalizeStartup() — do NOT emit again here.
+    // finalizeStartup() emits daemonReady(), or the first list of the desktops does it later.
 
     // The host connected to settingsFileMistake() by now.
     forEachFileNotice([](SettingsFileNotice& notice) {

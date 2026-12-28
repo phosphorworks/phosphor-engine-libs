@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-workspaces`: `VirtualDesktopManager::isAwaitingFirstList()` tells that the first list of the desktops is not
+  there yet after `init()` and `start()`. `firstListSettled()` tells that it came, or that the manager gave it up.
+  Programs that use the library need a rebuild.
 - `phosphor-scroll-engine`: `ScrollEngine::isInColumnMaximizedToEdges()` tells if the column of a window is maximized,
   also when the column holds several windows. `isMaximizedToEdges()` is false for those.
 - `phosphor-zones`, `phosphor-engine-runtime`: `EngineRuntime::setSaveRetryInterval()` tries a save of the rules, the
@@ -428,6 +431,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: a program that starts while older settings wait for their conversion does not write
   `session.json` until the conversion ended. When the conversion brings another `session.json`, that file stays for the
   next start. Before, the next save replaced it, and the places of the windows from the last session were lost.
+- `phosphor-engine-runtime`: `LayoutService::daemonReady()` waits for the first list of the virtual desktops, or for the
+  end of the last try to read it. Before, a host could tell its windows ahead of that list. When a desktop went while the
+  program did not run, a window then lost its zone. A host lets its compositor connect only after this signal.
 - `phosphor-engine-runtime`: the end of `OverlayService` does not crash when a layout file or a shader file changes at
   that moment, or when one of its timers is due. Its windows went in an event loop that ran after most of its data was
   gone, and a program could crash there when it closed.

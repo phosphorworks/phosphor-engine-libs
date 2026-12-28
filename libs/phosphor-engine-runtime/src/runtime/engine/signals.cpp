@@ -565,17 +565,11 @@ void EngineRuntime::connectOverlaySignals()
     }
 }
 
-void EngineRuntime::finalizeStartup()
+void EngineRuntime::announceReady()
 {
-    // No second load here. The adaptor's constructor loaded the session, and
-    // the engines keep no state of their own to load: the autotile engine's
-    // loadState only re-ran that whole load, which replaced the placement
-    // store and set the active layout back to the previous session's after
-    // start() had synced it to the focused screen (F479). The last-used zone
-    // and user-snapped classes it used to recover are held until the snap
-    // store is wired (F236).
-
-    // Signal that daemon is fully initialized and ready for queries
+    if (m_shuttingDown) {
+        return;
+    }
     if (m_layoutService) {
         Q_EMIT m_layoutService->daemonReady();
     }
@@ -586,6 +580,27 @@ void EngineRuntime::finalizeStartup()
     // return stale/empty values; this second broadcast guarantees a clean load.
     if (m_settingsService)
         Q_EMIT m_settingsService->settingsChanged();
+}
+
+void EngineRuntime::finalizeStartup()
+{
+    // No second load here. The adaptor's constructor loaded the session, and
+    // the engines keep no state of their own to load: the autotile engine's
+    // loadState only re-ran that whole load, which replaced the placement
+    // store and set the active layout back to the previous session's after
+    // start() had synced it to the focused screen (F479). The last-used zone
+    // and user-snapped classes it used to recover are held until the snap
+    // store is wired (F236).
+
+    // A host tells its windows after this signal. The numbers of their desktops mean nothing before the first list of
+    // the desktops, and the records of the last session can count in another way.
+    if (m_virtualDesktopManager && m_virtualDesktopManager->isAwaitingFirstList()) {
+        qCInfo(lcDaemon) << "Wait for the first list of the virtual desktops";
+        connect(m_virtualDesktopManager.get(), &PhosphorWorkspaces::VirtualDesktopManager::firstListSettled, this,
+                &EngineRuntime::announceReady, Qt::UniqueConnection);
+    } else {
+        announceReady();
+    }
 
     // Show the layout OSD on ALL screens so the user sees what's assigned everywhere.
     // The layoutApplied signal only fires for the focused screen; this covers the rest.

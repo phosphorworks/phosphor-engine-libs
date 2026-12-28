@@ -117,6 +117,18 @@ struct Rig
     }
 };
 
+/// The first list writes itself to @p order and causes another commit from inside its own.
+void readAgainAtTheFirstList(Rig& rig, QStringList& order)
+{
+    QObject::connect(rig.manager.get(), &VirtualDesktopManager::desktopsChanged, rig.manager.get(), [&rig, &order] {
+        if (order.isEmpty()) {
+            order.append(QStringLiteral("list"));
+            rig.manager->refresh();
+            rig.backend->answerRead(snapshot("abc", QStringLiteral("a")));
+        }
+    });
+}
+
 } // namespace
 
 class TestVirtualDesktopManagerBackend : public QObject
@@ -221,6 +233,125 @@ private Q_SLOTS:
         }
         QCOMPARE(settled.count(), 1);
         QCOMPARE(rig.manager->desktopIds().size(), 3);
+    }
+
+    void lateFirstList_settlesOnce_data()
+    {
+        QTest::addColumn<bool>("comes");
+        QTest::newRow("the list comes") << true;
+        QTest::newRow("no list comes") << false;
+    }
+    void lateFirstList_settlesOnce()
+    {
+        QFETCH(bool, comes);
+        Rig rig;
+        QVERIFY(rig.manager->init());
+        QVERIFY(!rig.manager->isAwaitingFirstList());
+        QSignalSpy settled(rig.manager.get(), &VirtualDesktopManager::firstListSettled);
+        rig.manager->start();
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            QTRY_COMPARE(rig.backend->pendingReads.size(), 1);
+            QVERIFY(rig.manager->isAwaitingFirstList());
+            QCOMPARE(settled.count(), 0);
+            const bool isLast = attempt == 3;
+            rig.backend->answerRead(comes && isLast ? std::optional(snapshot("ab", QStringLiteral("a")))
+                                                    : std::nullopt);
+        }
+        QVERIFY(!rig.manager->isAwaitingFirstList());
+        QCOMPARE(settled.count(), 1);
+        QCOMPARE(rig.manager->desktopIds().size(), comes ? 2 : 0);
+        rig.manager->refresh();
+        rig.backend->answerRead(snapshot("abc", QStringLiteral("a")));
+        QCOMPARE(settled.count(), 1);
+    }
+
+    void startBeforeInit_awaitsTheFirstList()
+    {
+        Rig rig;
+        rig.manager->start();
+        QVERIFY(!rig.manager->isAwaitingFirstList());
+        QVERIFY(rig.manager->init());
+        QVERIFY(rig.manager->isAwaitingFirstList());
+        QSignalSpy settled(rig.manager.get(), &VirtualDesktopManager::firstListSettled);
+        rig.backend->answerRead(snapshot("ab", QStringLiteral("a")));
+        QVERIFY(!rig.manager->isAwaitingFirstList());
+        QCOMPARE(settled.count(), 1);
+    }
+
+    // A signal of a desktop starts a read at once, in place of the retry that waits. No read is left after the end.
+    void signalBetweenTheRetries_leavesNoReadAfterTheEnd()
+    {
+        Rig rig;
+        QVERIFY(rig.manager->init());
+        rig.manager->start();
+        QSignalSpy settled(rig.manager.get(), &VirtualDesktopManager::firstListSettled);
+        rig.backend->answerRead(std::nullopt);
+        // Between two retries, so that the times of two of them would differ.
+        QTest::qWait(200);
+        rig.manager->refresh();
+        QCOMPARE(rig.backend->pendingReads.size(), 1);
+        rig.backend->answerRead(std::nullopt);
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            QCOMPARE(settled.count(), 0);
+            QTRY_COMPARE(rig.backend->pendingReads.size(), 1);
+            rig.backend->answerRead(std::nullopt);
+        }
+        QCOMPARE(settled.count(), 1);
+        QTest::qWait(700);
+        QCOMPARE(rig.backend->pendingReads.size(), 0);
+    }
+
+    void failedReadAfterStop_isNotRetried()
+    {
+        Rig rig;
+        QVERIFY(rig.manager->init());
+        rig.manager->start();
+        rig.manager->stop();
+        const int reads = rig.backend->blockingReads;
+        rig.backend->answerRead(std::nullopt);
+        QTest::qWait(700);
+        QCOMPARE(rig.backend->blockingReads, reads);
+        QCOMPARE(rig.backend->pendingReads.size(), 0);
+    }
+
+    void commitInsideTheFirstCommit_settlesAtTheEnd()
+    {
+        Rig rig;
+        QVERIFY(rig.manager->init());
+        rig.manager->setBaselineDesktopIds({QStringLiteral("x"), QStringLiteral("a"), QStringLiteral("b")});
+        rig.manager->start();
+        QStringList order;
+        readAgainAtTheFirstList(rig, order);
+        connect(rig.manager.get(), &VirtualDesktopManager::desktopsRenumbered, rig.manager.get(), [&] {
+            order.append(QStringLiteral("renumbered"));
+        });
+        connect(rig.manager.get(), &VirtualDesktopManager::firstListSettled, rig.manager.get(), [&] {
+            order.append(QStringLiteral("settled"));
+        });
+        rig.backend->answerRead(snapshot("ab", QStringLiteral("a")));
+        QCOMPARE(order, (QStringList{QStringLiteral("list"), QStringLiteral("renumbered"), QStringLiteral("settled")}));
+    }
+
+    void firstListOfInit_isNotAwaited()
+    {
+        Rig rig;
+        rig.backend->blockingAnswer = snapshot("ab", QStringLiteral("a"));
+        QVERIFY(rig.manager->init());
+        rig.manager->start();
+        QVERIFY(!rig.manager->isAwaitingFirstList());
+    }
+
+    void sourceThatGoesBeforeTheFirstList_isNotAwaited()
+    {
+        Rig rig;
+        QVERIFY(rig.manager->init());
+        QSignalSpy settled(rig.manager.get(), &VirtualDesktopManager::firstListSettled);
+        rig.manager->start();
+        QVERIFY(rig.manager->isAwaitingFirstList());
+        rig.backend->reachable = false;
+        rig.backend->answerRead(std::nullopt);
+        QTRY_COMPARE(settled.count(), 1);
+        QVERIFY(!rig.manager->isAwaitingFirstList());
     }
 
     void unreachableSource_commitsTheCountAsReported()
