@@ -238,15 +238,11 @@ std::optional<QVariant> SettingsService::getSetting(const QString& key, QString*
     // false, so a forgotten registration silently forced the setting off, INVERTING
     // any default-true one, with nothing but a daemon-side warning to show for it.
     //
-    // A real error reply makes QDBusPendingReply::isValid() false in
-    // ClientHelpers::loadSettingAsync, so the value callback never runs and the
-    // caller simply keeps its own default. Guarded once here rather than pushed out
-    // to every ClientHelpers::loadSettingAsync caller as a defensive type-check.
-    // DEBUG, matching the batch path. An unknown key is answered with a D-Bus error, which
-    // is the real signal; logging it at warning level let any process on the session bus
-    // fill the daemon's log with content of its own choosing, one key at a time.
+    // With an error, the caller keeps its own default. Guarded once here rather than
+    // pushed out to every caller as a defensive type-check.
+    // DEBUG, matching the batch path. The error is the real signal. At warning level, a
+    // caller could fill the daemon's log with content of its own choosing, one key at a time.
     qCDebug(lcDbusSettings) << "getSetting: unknown key" << key;
-    // SettingsService answers the bus caller with that error.
     if (error) {
         *error = QStringLiteral("Unknown setting key: %1").arg(key);
     }
@@ -256,7 +252,7 @@ std::optional<QVariant> SettingsService::getSetting(const QString& key, QString*
 bool SettingsService::setSetting(const QString& key, const QVariant& value)
 {
     // DEBUG, not warning, and the same reasoning as getSetting's unknown-key path: the key
-    // comes from whoever is on the session bus, the caller is already told `false`, and a
+    // comes from the caller, which already gets `false`, and a
     // warning here let any process fill the daemon's log with content of its own choosing.
     if (key.isEmpty()) {
         qCDebug(lcDbusSettings) << "setSetting: empty key";
@@ -478,12 +474,12 @@ namespace {
 /// is not currently connected (the config outlives the cable), so refusing an id that no live
 /// QScreen matches would break saved configuration rather than protect anything. What this
 /// does refuse is what a screen id can never be: empty, absurdly long, or carrying control
-/// characters. That bounds each entry a hostile session-bus peer can write and keeps newlines
-/// out of anything that later prints one. It does not bound how many entries a peer can
+/// characters. That bounds each entry a hostile caller can write and keeps newlines
+/// out of anything that later prints one. It does not bound how many entries a caller can
 /// write: distinct plausible ids each persist an entry of their own.
 ///
 /// CLAUDE.md: "Input validation at system boundaries." This is that boundary: every one of
-/// the three per-screen writers is a D-Bus slot reachable by any process on the session bus.
+/// the three per-screen writers takes its values unchecked from the caller.
 ///
 /// The length bound is PhosphorEngineRules::MaxScreenIdLength, the one screen-id bound the rules
 /// loader and the named-workspace output pin use as well, so an id this setter accepts is one

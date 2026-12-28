@@ -117,9 +117,8 @@ void LayoutService::assignLayoutToScreen(const QString& screenId, const QString&
 
     // Warn if screen name is not in the daemon's screen list (e.g. script using wrong name)
     if (!PhosphorScreens::ScreenIdentity::findByIdOrName(screenId)) {
-        qCWarning(lcDbusLayout)
-            << "assignLayoutToScreen: screen name" << screenId
-            << "not found in daemon's screen list. Use org.phosphor_works.Placement.Screen.getScreens for valid names.";
+        qCWarning(lcDbusLayout) << "assignLayoutToScreen: screen name" << screenId
+                                << "not found in daemon's screen list. screens.list has the valid IDs.";
     }
 
     QString resolvedId = Utils::resolvePhysicalScreenId(m_screenManager, screenId);

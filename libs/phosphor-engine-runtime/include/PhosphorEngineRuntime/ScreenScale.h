@@ -10,7 +10,7 @@
 
 namespace PhosphorEngineRuntime {
 
-/// Bounds on a logical scale read off the bus. The daemon answers with the
+/// Bounds on a logical scale from another program. The daemon answers with the
 /// compositor's fractional scale, and anything outside this range is not a
 /// real output and would overflow the device-pixel arithmetic downstream.
 inline constexpr qreal MinPlausibleScreenScale = 0.25;

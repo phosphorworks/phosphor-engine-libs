@@ -234,41 +234,6 @@ inline constexpr QLatin1String DefaultInactiveColor{"#40808080"};
 inline constexpr QLatin1String DefaultBorderColor{"#C8FFFFFF"};
 }
 
-/**
- * @brief JSON keys for serialization
- */
-namespace JsonKeys {
-// PhosphorZones::Zone & layout wire-format keys live in `PhosphorZones::ZoneJsonKeys`
-// (libs/phosphor-zones).  All in-tree callers reference them qualified
-// directly — no using-aliases here.
-//
-// What remains below is the part of the screen-info D-Bus reply that this
-// namespace owns: fields `fetchScreens()` (src/settings/utils/screenprovider.cpp)
-// parses out of getScreenInfo, and the screen's scale and size in device
-// pixels, which the shared parseDaemonScreenScale
-// of the app reads for both the layout
-// editor and the settings app.  It does not cover the whole reply — the
-// connector name and the geometry sub-keys come from ZoneJsonKeys.
-//
-// This namespace keeps only fields with a caller. Dropping unread fields is
-// safe because the screen-info producer keeps its own copy of the key strings.
-inline constexpr QLatin1String ScreenId{"screenId"};
-inline constexpr QLatin1String Geometry{"geometry"};
-inline constexpr QLatin1String Manufacturer{"manufacturer"};
-inline constexpr QLatin1String Model{"model"};
-inline constexpr QLatin1String IsVirtualScreen{"isVirtualScreen"};
-inline constexpr QLatin1String VirtualDisplayName{"virtualDisplayName"};
-inline constexpr QLatin1String DevicePixelRatio{"devicePixelRatio"};
-inline constexpr QLatin1String PixelSize{"pixelSize"};
-// Where pixelSize came from: "reported" (the compositor's report, once the
-// daemon accepted it), "seeded" (the size last accepted for that monitor, in
-// this session or an earlier one) or "estimated" (logical size times scale). The daemon's rules see a
-// size only for the first two.
-inline constexpr QLatin1String PixelSizeSource{"pixelSizeSource"};
-inline constexpr QLatin1String PixelSizeSourceReported{"reported"};
-inline constexpr QLatin1String PixelSizeSourceSeeded{"seeded"};
-}
-
 namespace PerScreenKeys = PhosphorEngine::PerScreenKeys;
 
 /**

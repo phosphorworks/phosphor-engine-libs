@@ -970,7 +970,7 @@ void TestRuleControllerOverview::monitorOverviewVirtualScreenJudgesMonitorRulesB
 void TestRuleControllerOverview::monitorOverviewEstimatedSizeIsUnknown()
 {
     // Before the compositor's first report, with no size from an earlier
-    // session, the daemon's getScreenInfo carries an estimate that its own
+    // session, the daemon's screens.list carries an estimate that its own
     // rules do not see. The tile treats it the same way: a size condition
     // does not hold on it, and the orientation comes from the logical
     // geometry (landscape here) rather than from the estimate (portrait).
