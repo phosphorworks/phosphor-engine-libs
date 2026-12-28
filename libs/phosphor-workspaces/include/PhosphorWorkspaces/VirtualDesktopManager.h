@@ -14,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 #include <QStringView>
+#include <QTimer>
 
 #include <memory>
 #include <vector>
@@ -148,6 +149,9 @@ public:
     /// Whether the compositor can count the desktops in another way than desktopIds() does. That is so from the first
     /// signal of a change until a list commits, also when the change was given up (desktopListChangeSettled).
     bool isDesktopListChanging() const;
+    /// Whether the running manager waits for its first desktop list. That is so after init() and start() when init()
+    /// did not get the list. It ends with firstListSettled(), or without a signal at stop().
+    bool isAwaitingFirstList() const;
     /// Number of rows in KWin's virtual-desktop grid (>= 1). With the count,
     /// this gives the grid shape that cross-desktop directional navigation
     /// walks. Defaults to 1 until the first KWin refresh.
@@ -256,6 +260,9 @@ Q_SIGNALS:
     /// that marked its entries on desktopListChanging drops the marks here
     /// whether or not anything was renumbered.
     void desktopListChangeSettled();
+    /// The end of isAwaitingFirstList(): the first list came, or the manager gave it up. Sent after all other signals
+    /// of the commit.
+    void firstListSettled();
     /// A desktop present before and after a commit carries a different raw
     /// KWin name (rawDesktopNames). Sent for every such rename, those this
     /// process asked for with setDesktopName included, after desktopsChanged.
@@ -337,6 +344,7 @@ private:
     bool liveListMatches(int count) const;
     /// Commit the list built from KWin's signals since the last commit.
     void commitLiveList();
+    void settleFirstList();
     qsizetype findScreenDesktopIndex(QStringView screenId) const noexcept;
     qsizetype findEffectiveScreenDesktopIndex(QStringView screenId) const noexcept;
 
@@ -344,6 +352,7 @@ private:
     /// The backend's change-signal connections while subscribed.
     QList<QMetaObject::Connection> m_sourceConnections;
     bool m_running = false;
+    bool m_awaitsFirstList = false;
     /// True while subscribed to the backend; guards subscribeToSource
     /// against doubling it.
     bool m_subscribed = false;
@@ -426,6 +435,7 @@ private:
     bool m_refreshInFlight = false;
     /// Failed list reads in a row (retryOrAbandonRefresh).
     int m_refreshRetries = 0;
+    QTimer m_refreshRetryTimer;
 };
 
 } // namespace PhosphorWorkspaces

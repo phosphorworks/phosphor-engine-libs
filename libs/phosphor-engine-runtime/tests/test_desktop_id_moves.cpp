@@ -253,7 +253,8 @@ public:
     {
         ++reads;
         if (holdReads) {
-            return; // a read that the compositor has not answered yet
+            m_heldReads.append(std::move(done)); // a read that the compositor has not answered yet
+            return;
         }
         if (done) {
             done(failReads ? std::nullopt : std::optional<Snapshot>(m_snapshot));
@@ -262,6 +263,16 @@ public:
 
     /// Runs inside a removal, while the change of the list is not complete. The reads fail until then.
     std::function<void()> duringRemoval;
+
+    /// Answers the reads that holdReads left.
+    void answerHeldReads()
+    {
+        holdReads = false;
+        for (const SnapshotCallback& done : std::exchange(m_heldReads, {})) {
+            readSnapshotAsync(done);
+        }
+    }
+
     /// Leaves every read unanswered, so a change that a signal began stays
     /// pending.
     bool holdReads = false;
@@ -293,6 +304,7 @@ public:
 
 private:
     Snapshot m_snapshot;
+    QList<SnapshotCallback> m_heldReads;
 };
 
 /// A host that runs dynamic workspaces, with per-output desktops already on.
@@ -9167,6 +9179,94 @@ private Q_SLOTS:
         QVERIFY(world.removeDesktop(3));
         settle();
         QCOMPARE(world.floatsOn(mode, 2), std::optional(false));
+    }
+
+    // The window has a zone on desktop 3. Desktop 1 goes while the program does not run, and the next start gets the
+    // list of the desktops late. The host tells the window, now on desktop 2, when the program is ready.
+    void firstListComesLate_keepsTheZone_data()
+    {
+        QTest::addColumn<bool>("isLate");
+        QTest::newRow("the list is there at the start") << false;
+        QTest::newRow("the list comes late") << true;
+    }
+    void firstListComesLate_keepsTheZone()
+    {
+        QFETCH(bool, isLate);
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            World world(kScreen, isFirst ? 3 : 2);
+            if (!isFirst) {
+                world.desktops->startWith({2, 3});
+                world.desktops->failReads = isLate;
+                world.desktops->holdReads = isLate;
+            }
+            bool isReady = false;
+            QVERIFY(world.runtime->init());
+            connect(world.runtime->layoutService(), &PhosphorEngineRuntime::LayoutService::daemonReady,
+                    world.runtime.get(), [&isReady] {
+                        QVERIFY(!isReady);
+                        isReady = true;
+                    });
+            world.runtime->start();
+            world.started = true;
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            const QString zone = layout->zones().at(1)->id().toString();
+            world.useAllModes(layout);
+            world.assignModes(snapping);
+            if (isFirst) {
+                QVERIFY(isReady);
+                world.pushWindow(3);
+                world.showDesktop(3);
+                world.runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+                settle();
+                continue;
+            }
+            if (isLate) {
+                QVERIFY(world.runtime->virtualDesktopManager()->desktopIds().isEmpty());
+                settle();
+                QVERIFY(!isReady);
+                world.desktops->failReads = false;
+                world.desktops->answerHeldReads();
+            }
+            QTRY_VERIFY(isReady);
+            QCOMPARE(world.runtime->virtualDesktopManager()->desktopIds().size(), 2);
+            world.pushWindow(2);
+            world.restoreWindow(PhosphorEngine::RestoreReason::DaemonRestartSweep);
+            world.showDesktop(2);
+            QCOMPARE(world.snappingPlaces(), (QHash<PhosphorEngine::DesktopContext, bool>{{{2, QString()}, false}}));
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+        }
+    }
+
+    void firstListDoesNotCome_theProgramIsReadyInTheEnd()
+    {
+        World world(kScreen, 2);
+        world.desktops->failReads = true;
+        QVERIFY(world.runtime->init());
+        QSignalSpy ready(world.runtime->layoutService(), &PhosphorEngineRuntime::LayoutService::daemonReady);
+        world.runtime->start();
+        world.started = true;
+        QCOMPARE(ready.count(), 0);
+        QTRY_COMPARE(ready.count(), 1);
+        QVERIFY(world.runtime->virtualDesktopManager()->desktopIds().isEmpty());
+    }
+
+    void stopBeforeTheFirstList_isNotReady()
+    {
+        World world(kScreen, 2);
+        world.desktops->failReads = true;
+        QVERIFY(world.runtime->init());
+        QSignalSpy ready(world.runtime->layoutService(), &PhosphorEngineRuntime::LayoutService::daemonReady);
+        QSignalSpy settled(world.runtime->virtualDesktopManager(),
+                           &PhosphorWorkspaces::VirtualDesktopManager::firstListSettled);
+        world.runtime->start();
+        world.runtime->stop();
+        QTRY_COMPARE(settled.count(), 1);
+        QCOMPARE(ready.count(), 0);
     }
 
     // Without the restore to zones, a window opens on a desktop that tiles. Its zone on the other desktop does not come

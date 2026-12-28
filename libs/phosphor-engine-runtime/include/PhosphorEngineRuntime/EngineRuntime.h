@@ -889,6 +889,7 @@ private:
     void connectLayoutSignals();
     void connectOverlaySignals();
     void finalizeStartup();
+    void announceReady();
     /** @brief Migrate window screen assignments from physical to virtual IDs after startup */
     void migrateStartupScreenAssignments();
 

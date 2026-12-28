@@ -52,6 +52,9 @@ VirtualDesktopManager::VirtualDesktopManager(std::unique_ptr<IVirtualDesktopBack
         // Owned through m_backend, so no Qt parent to delete it a second time.
         m_backend->setParent(nullptr);
     }
+    m_refreshRetryTimer.setSingleShot(true);
+    m_refreshRetryTimer.setInterval(RefreshRetryDelayMs);
+    connect(&m_refreshRetryTimer, &QTimer::timeout, this, &VirtualDesktopManager::refreshFromSource);
 }
 
 VirtualDesktopManager::~VirtualDesktopManager()
@@ -71,6 +74,7 @@ bool VirtualDesktopManager::init()
         return true;
     }
     m_available = true;
+    m_awaitsFirstList = m_running && m_desktopIds.isEmpty();
     refreshFromSource();
     subscribeToSource();
     return true;
@@ -194,6 +198,8 @@ bool VirtualDesktopManager::commitDesktopList(QList<DesktopEntry> desktops, cons
     // (F787). The first snapshot has no previous list and compares against the
     // previous session's, when the daemon handed one over.
     const bool liveChange = !m_desktopIds.isEmpty();
+    // A slot of the signals below can cause another commit, which ends before this one does.
+    const bool wasAwaited = std::exchange(m_awaitsFirstList, false);
     const PhosphorEngine::DesktopRemap remap =
         PhosphorEngine::DesktopRemap::fromIds(liveChange ? m_desktopIds : m_baselineDesktopIds, newIds);
     m_baselineDesktopIds.clear();
@@ -321,12 +327,16 @@ bool VirtualDesktopManager::commitDesktopList(QList<DesktopEntry> desktops, cons
         Q_EMIT desktopListChangeSettled();
     }
     releaseHeldScreenReports();
+    if (wasAwaited) {
+        Q_EMIT firstListSettled();
+    }
     return true;
 }
 
 void VirtualDesktopManager::refreshFromSource()
 {
     if (!m_available || !m_backend->isReachable()) {
+        settleFirstList();
         return;
     }
 
@@ -356,6 +366,8 @@ void VirtualDesktopManager::refreshFromSource()
     if (m_refreshInFlight) {
         return;
     }
+    // This read takes the place of a retry that waits.
+    m_refreshRetryTimer.stop();
     m_refreshInFlight = true;
     ++m_refreshGeneration;
     const uint thisGeneration = m_refreshGeneration;
@@ -380,13 +392,13 @@ void VirtualDesktopManager::refresh()
 
 void VirtualDesktopManager::retryOrAbandonRefresh()
 {
+    // The answer to a read from before stop(). The next start() reads again.
+    if (!m_running) {
+        return;
+    }
     if (m_refreshRetries < MaxRefreshRetries) {
         ++m_refreshRetries;
-        QTimer::singleShot(RefreshRetryDelayMs, this, [this]() {
-            if (m_running) {
-                refreshFromSource();
-            }
-        });
+        m_refreshRetryTimer.start();
         return;
     }
     m_refreshRetries = 0;
@@ -418,6 +430,19 @@ void VirtualDesktopManager::retryOrAbandonRefresh()
         m_desktopListChangePending = false;
         Q_EMIT desktopListChangeSettled();
     }
+    settleFirstList();
+}
+
+void VirtualDesktopManager::settleFirstList()
+{
+    if (std::exchange(m_awaitsFirstList, false)) {
+        Q_EMIT firstListSettled();
+    }
+}
+
+bool VirtualDesktopManager::isAwaitingFirstList() const
+{
+    return m_awaitsFirstList;
 }
 
 bool VirtualDesktopManager::isDesktopListChanging() const
@@ -589,6 +614,7 @@ void VirtualDesktopManager::start()
         // on first start (where init() already subscribed) this is a no-op
         // rather than a doubling.
         subscribeToSource();
+        m_awaitsFirstList = m_desktopIds.isEmpty();
         refreshFromSource();
     }
 }
@@ -596,6 +622,9 @@ void VirtualDesktopManager::start()
 void VirtualDesktopManager::stop()
 {
     m_running = false;
+    m_awaitsFirstList = false;
+    m_refreshRetryTimer.stop();
+    m_refreshRetries = 0;
     // Unsubscribe too. Clearing the flag alone left a "stopped" manager still
     // servicing every change signal, and each of those re-enters
     // refreshFromSource and issues a blocking read — so stop() did not stop

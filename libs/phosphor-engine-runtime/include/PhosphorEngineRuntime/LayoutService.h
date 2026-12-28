@@ -445,7 +445,9 @@ public Q_SLOTS:
 Q_SIGNALS:
     /**
      * @brief Emitted when the daemon has fully initialized and is ready
-     * @note KCM should wait for this signal before querying layouts
+     * @note A host waits for this signal before it lets a compositor connect. It comes during EngineRuntime::start(),
+     *       or later when the first list of the virtual desktops comes late. When that list does not come at all, the
+     *       signal comes after the last try.
      */
     void daemonReady();
 
