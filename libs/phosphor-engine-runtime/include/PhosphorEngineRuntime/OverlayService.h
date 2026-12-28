@@ -382,6 +382,7 @@ public:
     // (empty on non-strip screens); trigger-edge bar-width parity
     QList<qreal> selectorStripFractions(const QString& screenId) const override;
     bool selectorStripVerticalAxis(const QString& screenId) const override;
+    int selectorLabelHeight(const QString& screenId) const override;
 
     // Selected zone from zone selector (IOverlayService interface)
     bool hasSelectedZone() const override;
@@ -763,6 +764,11 @@ private Q_SLOTS:
     /// (backdrop click; the Escape ad-hoc grab routes to hideCheatsheet
     /// directly). Routes to hideCheatsheet.
     void onCheatsheetDismissRequested();
+
+    /// Receiver for the shell's `zoneSelectorSizeOld` QML signal: the text
+    /// size of the user changed. Computes the size of each selector that
+    /// shows again. A hidden one gets its size when it shows.
+    void onZoneSelectorSizeOld();
 
 private:
     // Sync audio spectrum capture (start/stop/reconfigure) with current settings AND

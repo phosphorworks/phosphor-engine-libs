@@ -249,8 +249,8 @@ void OverlayService::updateZoneSelectorWindow(const QString& screenId)
     // down the popup on a vertical strip, so sizing the container as one
     // horizontal card row would clip the tail cards away, and the hit-test
     // reads rendered rects back and would find them empty.
-    const ZoneSelectorLayout layout =
-        computeZoneSelectorLayout(config, screenGeom, layoutCount, stripFractions, stripVerticalAxis);
+    const ZoneSelectorLayout layout = computeZoneSelectorLayout(config, screenGeom, layoutCount, stripFractions,
+                                                                stripVerticalAxis, selectorLabelHeight(screenId));
 
     // Set positionIsVertical before layout properties; QML anchors depend on it for
     // containerWidth/Height, so it has to be correct before we apply the layout.

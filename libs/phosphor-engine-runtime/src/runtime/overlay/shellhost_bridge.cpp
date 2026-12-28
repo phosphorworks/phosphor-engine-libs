@@ -219,6 +219,7 @@ void OverlayService::wirePassiveShellSlots(const QString& screenId, PhosphorOver
     QObject::connect(rootObj, SIGNAL(layoutPickerSelected(QString)), this, SLOT(onLayoutPickerSelected(QString)));
     QObject::connect(rootObj, SIGNAL(layoutPickerDismissRequested()), this, SLOT(onLayoutPickerDismissRequested()));
     QObject::connect(rootObj, SIGNAL(cheatsheetDismissRequested()), this, SLOT(onCheatsheetDismissRequested()));
+    QObject::connect(rootObj, SIGNAL(zoneSelectorSizeOld()), this, SLOT(onZoneSelectorSizeOld()));
     // No zoneSelectorZoneSelected wiring: the zone-selector slot is input-
     // transparent by design and hit-testing runs in C++ via
     // updateSelectorPosition. ZoneSelectorContent's zone previews declare no

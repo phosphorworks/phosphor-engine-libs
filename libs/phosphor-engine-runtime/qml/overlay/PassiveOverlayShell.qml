@@ -118,6 +118,9 @@ Item {
     /// Forwarded from the cheatsheet's `dismissRequested` (backdrop click;
     /// primary Escape goes via the dedicated ad-hoc grab).
     signal cheatsheetDismissRequested
+    /// The names in the zone selector have a new line height, so its size is
+    /// old.
+    signal zoneSelectorSizeOld
 
     // Window flags (Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus),
     // transparent clear color, initial visibility, and
@@ -469,6 +472,10 @@ Item {
         property string activeLayoutId: ""
         property string selectedLayoutId: ""
         property int selectedZoneIndex: -1
+        // The line height of the name in a card, as LayoutCard draws it. C++
+        // reads it to compute the size of the selector.
+        readonly property int labelHeight: Metrics.lineRow
+        onLabelHeightChanged: root.zoneSelectorSizeOld()
         // Strip-mode selector state (scrolling screens). Same
         // declare-and-forward contract as decorationChain below: C++ writes
         // these with setProperty (selector_update.cpp pushes stripMode /

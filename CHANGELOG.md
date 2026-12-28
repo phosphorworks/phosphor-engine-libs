@@ -422,6 +422,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: the rows of the zone selector have room for the names of the layouts at a larger text size.
+  Before, the name in the last row of a long list could be cut. `IOverlayService::selectorLabelHeight()` gives the
+  height to the code that opens and closes the selector. This new virtual function breaks the ABI.
 - `phosphor-engine-runtime`: the end of `OverlayService` does not crash when a layout file or a shader file changes at
   that moment, or when one of its timers is due. Its windows went in an event loop that ran after most of its data was
   gone, and a program could crash there when it closed.

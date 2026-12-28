@@ -189,6 +189,14 @@ public:
         return false;
     }
 
+    // The line height of the name of a layout in the selector of @p screenId, at the text size of the user. It is the
+    // fourth part of the trigger-edge sizing contract above.
+    virtual int selectorLabelHeight(const QString& screenId) const
+    {
+        Q_UNUSED(screenId)
+        return 20;
+    }
+
     // PhosphorZones::Zone selector selection tracking
     virtual bool hasSelectedZone() const = 0;
     virtual QString selectedLayoutId() const = 0;
