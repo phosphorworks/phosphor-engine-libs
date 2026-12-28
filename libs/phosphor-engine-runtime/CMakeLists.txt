@@ -178,7 +178,6 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/ControlService.h
     include/PhosphorEngineRuntime/CrossSurfaceResolver.h
     include/PhosphorEngineRuntime/DaemonGeometryResolver.h
-    include/PhosphorEngineRuntime/DaemonScreenScale.h
     include/PhosphorEngineRuntime/DecorationSurfaces.h
     include/PhosphorEngineRuntime/DesktopLayoutRemap.h
     include/PhosphorEngineRuntime/DesktopRuleRemap.h

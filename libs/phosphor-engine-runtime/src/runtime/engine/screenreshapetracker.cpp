@@ -273,7 +273,7 @@ ScreenReshapeTracker::ReportVerdict admitPixelSizeReport(ScreenReshapeTracker& t
         return verdict;
     }
     // The report (or the clear) becomes what ScreenManager::pixelSize answers
-    // for this screen, the registry's shape provider and getScreenInfo
+    // for this screen, the registry's shape provider and screens.list
     // included, before the caller notes the reshape it causes.
     screens.acceptCompositorPixelSize(connectorName);
     if (verdict.persist) {

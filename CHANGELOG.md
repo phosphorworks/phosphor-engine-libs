@@ -1106,6 +1106,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking.** `phosphor-engine-runtime`: remove `DaemonScreenScale.h` (`parseDaemonScreenScale()` and
+  `queryDaemonScreenScale()`) and the namespace `JsonKeys` of `Constants.h`. They read an answer of the removed D-Bus
+  interface, and nothing uses them now. `screens.list` of the IPC socket gives the geometry and the pixel size. The
+  scale is the pixel size divided by the size of the geometry.
 - **Breaking.** `phosphor-snap-engine`: remove `SnapEngine::seedPersistedDesktopZones()`. A restore gives a window the
   places of its other desktops itself. A host that needs them earlier calls `takeRecordedPlaces()`.
 - **Breaking.** `phosphor-placement-dbus`: remove the library (`PlacementDBusHost`, the `org.phosphor_works.Placement`

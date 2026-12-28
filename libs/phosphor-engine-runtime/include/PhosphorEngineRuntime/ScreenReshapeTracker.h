@@ -44,7 +44,7 @@ namespace PhosphorEngineRuntime {
  * report is APPLIED (accepted, so it becomes what ScreenManager::pixelSize
  * answers, then re-seeded and persisted, and the screens it reshaped
  * reconciled) only when it agrees with the screen the daemon tracks on that
- * connector (pixelSizeMatchesLogicalSize, in common/daemonscreenscale.h). The
+ * connector (pixelSizeMatchesLogicalSize, in ScreenScale.h). The
  * report travels over D-Bus and the QScreen change over Wayland, in no fixed
  * order, so a report can describe a mode the daemon's logical geometry does
  * not show yet, or a monitor that replaced the one the daemon still tracks on

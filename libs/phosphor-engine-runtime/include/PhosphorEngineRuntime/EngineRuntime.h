@@ -1237,7 +1237,7 @@ private:
      *        with no accepted report), and re-evaluate a parked report.
      *
      * ScreenManager holds every report pending, and ScreenManager::pixelSize
-     * (so every rule, the registry's shape provider and getScreenInfo)
+     * (so every rule, the registry's shape provider and screens.list)
      * answers only a report this daemon has accepted, then the seed. The
      * report arrives over D-Bus and the QScreen change it goes with over
      * Wayland, in no fixed order. A report that disagrees with the screen the

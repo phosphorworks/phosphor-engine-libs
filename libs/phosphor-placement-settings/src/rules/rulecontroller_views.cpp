@@ -83,7 +83,7 @@ QString translatedProseList(const QStringList& items)
 /// The device-pixel size of @p screen (a `ScreenHelper::screens` map)
 /// when the daemon's rules see one: the compositor's report, or the seeded
 /// size, the one last accepted for that monitor in this session or an
-/// earlier one (`pixelSizeKnown`). The estimate the daemon's getScreenInfo
+/// earlier one (`pixelSizeKnown`). The estimate the daemon's screens.list
 /// carries before either exists is not one, so it answers nullopt here.
 std::optional<QSize> knownPixelSizeOf(const QVariantMap& screen)
 {

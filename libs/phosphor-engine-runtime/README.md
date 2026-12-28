@@ -62,7 +62,6 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 | `createConfigBackend`, `createDefaultConfigBackend` | `ConfigBackends.h` | The backend of a config file of the app's shape, at a given path or at the default path. A two-argument overload takes an optional schema version for another host |
 | `configMistakes`, `withoutConfigMistakes` | `ConfigMistakes.h` | The wrong entries of the declared keys in a settings file, and the file without them. `Settings::withoutFileMistakes()` also corrects the settings of one screen and the splits |
 | `PlacementSettingsHost` | `PlacementSettingsHost.h` | What a host gives the placement settings module: the preview lattice, dynamic workspaces, layout import sources |
-| `parseDaemonScreenScale`, `queryDaemonScreenScale` | `DaemonScreenScale.h` | The scale and pixel size of a screen, from the daemon |
 | `PerScreenResolver` | `PerScreenResolver.h` | Per-screen overrides resolved over the global values |
 | `IOverlayService` | `IOverlayService.h` | The overlays, zone selector, snap assist, OSDs and pickers the runtime shows |
 | `ScreenModeRouter` | `ScreenModeRouter.h` | Which placement mode each screen runs, per desktop and activity |

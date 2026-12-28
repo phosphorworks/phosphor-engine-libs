@@ -215,8 +215,8 @@ public Q_SLOTS:
      *
      * An unknown key makes the call return false — writing a key nobody knows is a caller
      * bug, not an optional probe — but it does not abort the batch: every key that IS known
-     * still gets applied. It is logged at DEBUG, not warning: the key comes from whoever is
-     * on the session bus, and a warning let any process fill the daemon's log with content
+     * still gets applied. It is logged at DEBUG, not warning: the key comes from the
+     * caller, and a warning let any process fill the daemon's log with content
      * of its own choosing. The `false` is the real signal.
      *
      * @param settings Map of setting key -> value
