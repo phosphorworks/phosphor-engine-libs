@@ -40,6 +40,17 @@ QString translateOntoOutput(const QString& screenId, const QString& returnedPhys
     return screen == returnedPhysical || !mgr || mgr->screenGeometry(screen).isValid() ? screen : returnedPhysical;
 }
 
+/// What @p ctx, parked for @p physicalScreenId, holds in the form of a record. A minimize is no place, but the zone
+/// from before it is one.
+PhosphorEngine::DesktopPlace placeOf(const ParkedSnapContext& ctx, const QString& physicalScreenId)
+{
+    QStringList zones = ctx.zoneIds;
+    if (ctx.floating) {
+        zones = VirtualScreenId::samePhysical(ctx.preFloatScreen, physicalScreenId) ? ctx.preFloatZones : QStringList{};
+    }
+    return {ctx.floating && !ctx.isMinimizeFloat, zones, !ctx.isUserFloat};
+}
+
 } // namespace
 
 QStringList SnapEngine::parkOutput(const QString& physicalScreenId)
@@ -165,6 +176,13 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
         QString screen;
     };
     std::optional<HiddenRestatement> hiddenRestatement;
+    QList<PhosphorEngine::WaitingPlace> unseated;
+    // The user sees what the window gets on the desktop in view, so an older place does not move it from there later.
+    const auto keepForLater = [&](const PhosphorEngine::PlacementStateKey& key, const ParkedSnapContext& ctx) {
+        if (key != currentKeyForScreen(key.screenId)) {
+            unseated.append({key.screenId, {key.desktop, key.activity}, placeOf(ctx, parkedPhysicalId)});
+        }
+    };
     for (const ParkedSnapContext& ctx : contexts) {
         const QString screen = translateOntoOutput(ctx.key.screenId, returnedPhysicalId, mgr);
         const int desktop = ctx.key.desktop;
@@ -175,6 +193,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
         // while the output was away gets nothing back. Nor does one where
         // snapping is switched off or disabled, or a window snapping now
         // leaves alone, as the desktop carry refuses them (F445, F1017).
+        // The place of a context out of view waits in the record instead.
         // "Snapping" is the mode the context runs, as the daemon resolves it
         // (a tiling assignment with tiling off or disabled there snaps, an
         // opt-out tiling context does not), not its raw assignment (F1137).
@@ -184,6 +203,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
                                : PhosphorZones::AssignmentEntry::Mode::Snapping);
         if (runningMode != PhosphorZones::AssignmentEntry::Mode::Snapping || !snapsInContext(key)
             || isWindowExcluded(windowId, screen)) {
+            keepForLater(key, ctx);
             continue;
         }
         const bool inView = key == currentKeyForScreen(screen);
@@ -241,6 +261,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
                 }
             }
         } else {
+            keepForLater(key, ctx);
             continue;
         }
         if (ctx.autoSnapped) {
@@ -262,11 +283,52 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
                                                 hiddenRestatement->zoneIds.first(), hiddenRestatement->screen);
         }
     }
+    keepUnseatedPlaces(canonical, unseated);
     if (seated > 0) {
         qCInfo(PhosphorSnapEngine::lcSnapEngine) << "SnapEngine::readoptParked:" << canonical << "re-seated from"
                                                  << parkedPhysicalId << "on" << returnedPhysicalId;
     }
     return seated > 0;
+}
+
+void SnapEngine::keepUnseatedPlaces(const QString& windowId, const QList<PhosphorEngine::WaitingPlace>& places)
+{
+    using PhosphorEngine::WindowPlacement;
+    const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
+    const auto isPlace = [](const PhosphorEngine::WaitingPlace& waiting) {
+        return waiting.context.desktop >= 1 && (waiting.place.isFloat || !waiting.place.zoneIds.isEmpty());
+    };
+    const auto first = std::ranges::find_if(places, isPlace);
+    if (!own || first == places.cend()) {
+        return;
+    }
+    // A record has the places of one screen, and the window is on this one again. What the engines said of the other
+    // screen is not the state here.
+    const QList<PhosphorEngine::PlacementStateKey> held = m_states.membershipsForWindow(windowId);
+    const auto isBack = std::ranges::find_if(held, [&](const PhosphorEngine::PlacementStateKey& key) {
+        return std::ranges::contains(places, key.screenId, &PhosphorEngine::WaitingPlace::screenId);
+    });
+    const QString screenId = isBack == held.cend() ? first->screenId : isBack->screenId;
+    if (own->screenId != screenId) {
+        WindowPlacement returned;
+        returned.windowId = own->windowId;
+        returned.appId = own->appId;
+        returned.screenId = screenId;
+        returned.virtualDesktop = first->context.desktop;
+        returned.activity = first->context.activity;
+        PhosphorEngine::EngineSlot released;
+        released.state = WindowPlacement::stateReleased();
+        for (const QString& engine : own->engines.keys()) {
+            returned.engines.insert(engine, released);
+        }
+        returned.engines.insert(engineId(), released);
+        m_windowTracker->recordPlacement(std::move(returned));
+    }
+    for (const PhosphorEngine::WaitingPlace& waiting : places) {
+        if (isPlace(waiting) && waiting.screenId == screenId) {
+            m_windowTracker->recordPlace(windowId, engineId(), screenId, waiting.context, waiting.place);
+        }
+    }
 }
 
 void SnapEngine::dropParked(const QString& windowId, const QString& physicalScreenId, int desktop,
@@ -324,16 +386,10 @@ QList<PhosphorEngine::WaitingPlace> SnapEngine::parkedPlaces(const QString& wind
     }
     const auto contexts = m_evacueePark->byOutput.value(physicalScreenId).value(canonicalWindowId(windowId));
     for (const ParkedSnapContext& ctx : contexts) {
-        const bool isFloat = ctx.floating && !ctx.isMinimizeFloat;
-        QStringList zones = ctx.zoneIds;
-        if (ctx.floating) {
-            zones =
-                VirtualScreenId::samePhysical(ctx.preFloatScreen, physicalScreenId) ? ctx.preFloatZones : QStringList{};
-        }
-        if (ctx.key.desktop >= 1 && (isFloat || !zones.isEmpty())) {
-            places.append({.screenId = ctx.key.screenId,
-                           .context = {ctx.key.desktop, ctx.key.activity},
-                           .place = {isFloat, zones, !ctx.isUserFloat}});
+        const PhosphorEngine::DesktopPlace place = placeOf(ctx, physicalScreenId);
+        if (ctx.key.desktop >= 1 && (place.isFloat || !place.zoneIds.isEmpty())) {
+            places.append(
+                {.screenId = ctx.key.screenId, .context = {ctx.key.desktop, ctx.key.activity}, .place = place});
         }
     }
     return places;
