@@ -15,6 +15,7 @@
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 #include <PhosphorEngineRuntime/SettingsService.h>
 
+#include <PhosphorConfig/IBackend.h>
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
@@ -1864,6 +1865,25 @@ private Q_SLOTS:
             saved.value(QStringLiteral("Shaders")).toObject().value(QStringLiteral("Audio")).toObject();
         QVERIFY(!savedAudio.contains(QStringLiteral("InputMethod")));
         QCOMPARE(savedAudio.value(QStringLiteral("Bars")).toInt(), 96);
+    }
+
+    /// A Settings constructed with an injected JsonBackend and no RuleStore
+    /// creates its owned rule store beside that backend's config file rather
+    /// than in ConfigDefaults::rulesFilePath().
+    void injectedJsonBackend_derivesOwnedRuleStoreBesideConfigFile()
+    {
+        QTemporaryDir customDir;
+        QVERIFY(customDir.isValid());
+        const QString customConfig = customDir.filePath(QStringLiteral("other-host/config.json"));
+        QVERIFY(QDir().mkpath(QFileInfo(customConfig).absolutePath()));
+
+        std::unique_ptr<PhosphorConfig::IBackend> backend = createConfigBackend(customConfig);
+        QVERIFY(backend != nullptr);
+
+        Settings settings(backend.get(), nullptr, nullptr, nullptr);
+        QCOMPARE(settings.configFilePath(), customConfig);
+        QCOMPARE(settings.rulesFilePath(), ConfigDefaults::rulesFilePathBeside(customConfig));
+        QVERIFY(settings.rulesFilePath() != ConfigDefaults::rulesFilePath());
     }
 };
 

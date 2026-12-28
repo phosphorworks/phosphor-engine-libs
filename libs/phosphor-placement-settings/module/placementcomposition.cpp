@@ -157,9 +157,11 @@ QString configFileOf(PhosphorConfig::IBackend* backend)
 
 } // namespace
 
-PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& context, QObject* parent)
+PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& context, ResolvedPlacementHost host,
+                                           QObject* parent)
     : QObject(parent)
     , m_app(context.application())
+    , m_host(std::move(host))
     , m_partsOwner(std::make_unique<QObject>())
     , m_pagesOwner(std::make_unique<QObject>())
     , m_context(std::make_unique<QObject>())
@@ -167,10 +169,9 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
     // The settings file, shared with every module of the host that opens it.
     // The host runs its config migration before it loads a module
     // (ensureHostConfig), as the README says.
-    PhosphorConfig::IBackend* backend =
-        context.configBackend(ConfigDefaults::configFilePath(), [](const QString& path) {
-            return createConfigBackend(path);
-        });
+    PhosphorConfig::IBackend* backend = context.configBackend(m_host.configPath, [](const QString& path) {
+        return createConfigBackend(path);
+    });
     if (backend == nullptr) {
         qCWarning(lcPlacementModule) << "The host gave no config backend, so the module registers nothing";
         return;
@@ -204,7 +205,7 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
 
     m_pages = std::make_unique<PageRegistry>();
     m_staging = std::make_unique<StagingService>();
-    m_ipc = std::make_unique<PlacementIpcClient>();
+    m_ipc = std::make_unique<PlacementIpcClient>(m_host.socketPath);
     m_service = std::make_unique<PlacementServiceWatcher>(m_ipc.get());
     m_screenHelper = std::make_unique<ScreenHelper>(m_settings.get(), nullptr, m_ipc.get());
     m_settingsValues = std::make_unique<SettingsValueSource>(*m_settings);

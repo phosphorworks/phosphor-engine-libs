@@ -421,6 +421,10 @@ public:
     // and high-frequency session state saves.
     PHOSPHORENGINERUNTIME_EXPORT static QString sessionFilePath();
 
+    // The session file beside the config file at configPath, under the file
+    // name of sessionFilePath(). An empty configPath gives an empty path.
+    PHOSPHORENGINERUNTIME_EXPORT static QString sessionFilePathBeside(const QString& configPath);
+
     // Returns the absolute path to rules.json (the unified Rule
     // store — schema v4). Separate from config.json so frequent daemon-driven
     // rule writes do not churn the cold user-settings blob. The daemon is the
@@ -440,6 +444,11 @@ public:
     // display order. Sits under the config dir (not the data dir) so it never
     // collides with the data-dir animation profiles subdir.
     PHOSPHORENGINERUNTIME_EXPORT static QString profilesDir();
+
+    // The settings-profiles directory beside the config file at configPath,
+    // under the folder name of profilesDir(). An empty configPath gives an
+    // empty path.
+    PHOSPHORENGINERUNTIME_EXPORT static QString profilesDirBeside(const QString& configPath);
 
     /// Default user-defined sort orders for the layout picker, the tiling
     /// algorithm menu and the scrolling template picker: empty (no custom

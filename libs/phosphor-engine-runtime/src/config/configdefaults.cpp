@@ -20,6 +20,12 @@
 
 namespace PhosphorEngineRuntime {
 
+namespace {
+inline constexpr QLatin1StringView SessionFileName("session.json");
+inline constexpr QLatin1StringView RulesFileName("rules.json");
+inline constexpr QLatin1StringView ProfilesDirName("profiles");
+} // namespace
+
 QString ConfigDefaults::configFilePath()
 {
     return PhosphorPaths::appConfigDir() + QStringLiteral("/config.json");
@@ -27,12 +33,20 @@ QString ConfigDefaults::configFilePath()
 
 QString ConfigDefaults::sessionFilePath()
 {
-    return PhosphorPaths::appConfigDir() + QStringLiteral("/session.json");
+    return PhosphorPaths::appConfigDir() + QLatin1Char('/') + QString(SessionFileName);
+}
+
+QString ConfigDefaults::sessionFilePathBeside(const QString& configPath)
+{
+    if (configPath.isEmpty()) {
+        return {};
+    }
+    return QFileInfo(configPath).absoluteDir().filePath(QString(SessionFileName));
 }
 
 QString ConfigDefaults::rulesFilePath()
 {
-    return PhosphorPaths::appConfigDir() + QStringLiteral("/rules.json");
+    return PhosphorPaths::appConfigDir() + QLatin1Char('/') + QString(RulesFileName);
 }
 
 QString ConfigDefaults::rulesFilePathBeside(const QString& configPath)
@@ -40,12 +54,20 @@ QString ConfigDefaults::rulesFilePathBeside(const QString& configPath)
     if (configPath.isEmpty()) {
         return {};
     }
-    return QFileInfo(configPath).absoluteDir().filePath(QFileInfo(rulesFilePath()).fileName());
+    return QFileInfo(configPath).absoluteDir().filePath(QString(RulesFileName));
 }
 
 QString ConfigDefaults::profilesDir()
 {
-    return PhosphorPaths::appConfigDir() + QStringLiteral("/profiles");
+    return PhosphorPaths::appConfigDir() + QLatin1Char('/') + QString(ProfilesDirName);
+}
+
+QString ConfigDefaults::profilesDirBeside(const QString& configPath)
+{
+    if (configPath.isEmpty()) {
+        return {};
+    }
+    return QFileInfo(configPath).absoluteDir().filePath(QString(ProfilesDirName));
 }
 
 QString ConfigDefaults::quickLayoutsFilePath()

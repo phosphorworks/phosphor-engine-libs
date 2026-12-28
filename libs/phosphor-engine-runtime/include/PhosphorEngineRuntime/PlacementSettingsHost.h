@@ -130,6 +130,8 @@ struct PlacementSettingsHost
 /// before the module reads it: the module keeps its page tree from the first
 /// read, so an install after that read logs a warning.
 PHOSPHORENGINERUNTIME_EXPORT void setPlacementSettingsHost(const PlacementSettingsHost& host);
+/// Whether setPlacementSettingsHost() has been called in this process.
+PHOSPHORENGINERUNTIME_EXPORT bool hasPlacementSettingsHost();
 /// The installed host. Empty when the host installed none.
 PHOSPHORENGINERUNTIME_EXPORT const PlacementSettingsHost& placementSettingsHost();
 

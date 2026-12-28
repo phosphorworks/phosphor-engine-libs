@@ -5,9 +5,11 @@
 
 #include "placementcomposition.h"
 #include "placementmodulelogging.h"
+#include "services/placementhostresolver.h"
 
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ModuleContext.h>
+#include <PhosphorControl/ModuleMetadata.h>
 
 #include <QTimer>
 
@@ -17,6 +19,21 @@
 namespace PhosphorPlacementSettings {
 
 Q_LOGGING_CATEGORY(lcPlacementModule, "phosphor.placementsettings.module")
+
+namespace {
+
+/// Omit every root of the module's local page forest when no placement host is
+/// available. Each root omits its local descendants cleanly with no warnings.
+void omitAllPages(PhosphorControl::ModuleContext& context)
+{
+    for (const PhosphorControl::ModulePageMetadata& page : context.metadata().pages) {
+        if (page.parent.isEmpty() || !context.metadata().page(page.parent)) {
+            context.omitPage(page.id);
+        }
+    }
+}
+
+} // namespace
 
 PlacementSettingsModule::PlacementSettingsModule(QObject* parent)
     : QObject(parent)
@@ -28,8 +45,19 @@ PlacementSettingsModule::~PlacementSettingsModule() = default;
 void PlacementSettingsModule::registerInto(PhosphorControl::ModuleContext& context)
 {
     dropRefused();
+    ResolvedPlacementHost host = resolvePlacementHost();
+    if (!host.isValid()) {
+        qCDebug(lcPlacementModule) << "No placement host resolved for this session. Omitting all pages.";
+        omitAllPages(context);
+        return;
+    }
+    if (host.descriptor.has_value()) {
+        qCDebug(lcPlacementModule) << "Resolved placement host" << host.descriptor->id << "at" << host.configPath;
+    } else {
+        qCDebug(lcPlacementModule) << "Using legacy placement host config at" << host.configPath;
+    }
     Entry entry;
-    entry.composition = std::make_unique<PlacementComposition>(context, nullptr);
+    entry.composition = std::make_unique<PlacementComposition>(context, std::move(host), nullptr);
     // The backends that Settings reads belong to the application, so the
     // composition goes with it, at once: a deferred delete would wait for an
     // event loop that may never run again. The application emits destroyed()

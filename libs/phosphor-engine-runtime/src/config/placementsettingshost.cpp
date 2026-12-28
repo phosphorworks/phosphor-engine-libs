@@ -17,6 +17,7 @@ PlacementSettingsHost& installedPlacementSettingsHost()
 }
 
 bool s_hostRead = false;
+bool s_hostInstalled = false;
 } // namespace
 
 IMoveLattice::~IMoveLattice() = default;
@@ -27,7 +28,13 @@ void setPlacementSettingsHost(const PlacementSettingsHost& host)
         qCWarning(lcPlacementSettingsHost) << "The placement settings host was installed after the module read it. The "
                                               "page tree keeps the first host.";
     }
+    s_hostInstalled = true;
     installedPlacementSettingsHost() = host;
+}
+
+bool hasPlacementSettingsHost()
+{
+    return s_hostInstalled;
 }
 
 const PlacementSettingsHost& placementSettingsHost()

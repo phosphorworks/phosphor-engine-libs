@@ -77,6 +77,8 @@ set(phosphorplacementsettings_SRCS
     src/pageadapter.cpp
     src/services/pageregistry.h
     src/services/pageregistry.cpp
+    src/services/placementhostresolver.h
+    src/services/placementhostresolver.cpp
     src/services/settingssession.h
     src/services/settingssession.cpp
     src/services/settingssession_pagereset.cpp
