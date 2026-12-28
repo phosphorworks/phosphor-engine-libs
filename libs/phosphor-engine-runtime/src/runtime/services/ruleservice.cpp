@@ -112,6 +112,11 @@ bool RuleService::commitRules(const QList<PhosphorRules::Rule>& rules)
     return m_store && m_store->commitAllRules(rules);
 }
 
+QString RuleService::fileInUse() const
+{
+    return m_store && m_store->lockTimedOut() ? m_store->filePath() : QString();
+}
+
 bool RuleService::setAllRules(const QString& rulesJson)
 {
     if (!m_store) {

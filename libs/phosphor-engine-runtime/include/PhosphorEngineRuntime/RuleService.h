@@ -69,6 +69,11 @@ public Q_SLOTS:
     /// nothing, also in memory, and returns false.
     [[nodiscard]] bool commitRules(const QList<PhosphorRules::Rule>& rules);
 
+    /// rules.json when its last write failed because another program held the
+    /// lock of the file, else empty. This counts each write of the engine, also
+    /// one of an assignment.
+    QString fileInUse() const;
+
     /// Replace the entire rule set. @p rulesJson is a JSON object string in
     /// the @c { _version, rules } shape (or a bare object whose @c rules array
     /// carries the list). Individually invalid rules are dropped, with the

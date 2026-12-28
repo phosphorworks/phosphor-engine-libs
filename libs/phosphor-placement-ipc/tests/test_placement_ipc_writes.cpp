@@ -7,6 +7,7 @@
 
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
+#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 
@@ -14,6 +15,8 @@
 #include <QFile>
 #include <QFuture>
 #include <QPromise>
+
+#include <chrono>
 
 using namespace PlacementIpcTest;
 
@@ -556,6 +559,14 @@ private Q_SLOTS:
             const IpcReply reply = placement("toggleTiling", {kScreenA});
             QCOMPARE(reply.errorCode, QStringLiteral("WRITE_FAILED"));
             QCOMPARE(reply.errorDetail.value(Error::Reason).toString(), QStringLiteral("not_saved"));
+        }
+        {
+            const QString rules = PhosphorEngineRuntime::ConfigDefaults::rulesFilePath();
+            const PhosphorFsLoader::FileLock::ScopedTimeout noWait(std::chrono::milliseconds::zero());
+            const auto other = PhosphorFsLoader::FileLock::acquire(rules);
+            QVERIFY(other.isLocked());
+            const IpcReply reply = placement("toggleTiling", {kScreenA});
+            QCOMPARE(reply.errorMessage, QStringLiteral("Another program uses %1 now. Try again").arg(rules));
         }
         QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Snapping), off);
         // A screen that is off for one of the two modes stays as it is, with its desktops.

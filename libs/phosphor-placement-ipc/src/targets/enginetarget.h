@@ -37,6 +37,10 @@ struct Refusal
 template<typename T>
 using Outcome = std::expected<T, Refusal>;
 
+/// The message for a file that was not written. @p fileInUse is the file when another program held its lock, else
+/// empty. Another reason has the text @p other.
+QString notWritten(const QString& fileInUse, const QString& other);
+
 /// A target whose state comes from the engine. It lives a little longer than its
 /// use of the engine, because a call of it can run when the engine stops.
 class EngineTarget : public QObject, protected PhosphorIpc::IpcCallContext
