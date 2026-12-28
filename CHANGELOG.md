@@ -450,8 +450,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: a program that ends the float of a window on the desktop that shows
   no longer ends a float of the user on another desktop. In scrolling, a float of the engine now ends on each desktop.
 - `phosphor-engine-runtime`: a zone that waits for its layout also waits for its monitor when that goes away, also after
-  the window left its other desktops, and while tiling or scrolling holds the window on another desktop. The layout must
-  be back before the monitor is.
+  the window left its other desktops, and while tiling or scrolling holds the window on another desktop.
 - `phosphor-zones`, `phosphor-engine-runtime`: a wrong value in `layout-settings.json` or `quicklayouts.json` keeps the
   one from before, or has the default at the start. Before, it reset the setting, so a hidden layout came back, or it
   emptied the slot. The entry stays in the file until the user or a change of the same setting corrects it.
@@ -462,6 +461,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-snap-engine`: a window that is only on desktops out of view keeps its zone there after a restart, also when
   such a desktop has another layout at that time. Before, the window got a float on the desktop that showed, and this
   float replaced the zone. A file of a version that did not record each desktop has no such place.
+- `phosphor-snap-engine`: a zone on a desktop that does not show also waits for its layout or its mode when the monitor
+  comes back first. Before, the window lost that zone.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: `placement` resolves each host's config schema version from
   `HostDescriptor::configVersion` and passes it to `createConfigBackend()`. A foreign host without a declared version
   defaults to `1`. A version-1 host config loads and saves cleanly when a higher-version `ConfigMigrationHost` is

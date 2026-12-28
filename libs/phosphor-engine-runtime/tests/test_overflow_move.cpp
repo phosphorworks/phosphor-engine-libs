@@ -4240,6 +4240,129 @@ private Q_SLOTS:
         QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
     }
 
+    // Desktop 2 gets another layout or tiles while the monitor is away. The monitor comes back before the first layout
+    // of desktop 2 does. The zone of desktop 2 waits for that layout.
+    void zoneWaitsForItsLayout_whenTheMonitorIsBackFirst_data()
+    {
+        QTest::addColumn<QVariantList>("desktops");
+        QTest::addColumn<bool>("stopsBeforeTheLayout");
+        QTest::addColumn<bool>("tiles");
+        QTest::newRow("a zone on each desktop") << QVariantList{1, 2} << false << false;
+        QTest::newRow("a zone on the hidden desktop only") << QVariantList{2} << false << false;
+        QTest::newRow("a zone on each desktop, restart") << QVariantList{1, 2} << true << false;
+        QTest::newRow("a zone on the hidden desktop only, restart") << QVariantList{2} << true << false;
+        QTest::newRow("a zone on each desktop, tiling") << QVariantList{1, 2} << false << true;
+        QTest::newRow("a zone on the hidden desktop only, tiling") << QVariantList{2} << false << true;
+    }
+    void zoneWaitsForItsLayout_whenTheMonitorIsBackFirst()
+    {
+        QFETCH(QVariantList, desktops);
+        QFETCH(bool, stopsBeforeTheLayout);
+        QFETCH(bool, tiles);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, desktops);
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const QVariant& desktop : desktops | std::views::reverse) {
+            show(desktop.toInt());
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop.toInt() - 1),
+                                                                 kScreenA);
+            QCoreApplication::processEvents();
+        }
+        show(1);
+        const QString other = tiles ? QStringLiteral("autotile:bsp") : session.layouts.at(1);
+        const bool isShown = desktops.contains(1);
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, false, isShown);
+        giveSecondDesktop(other);
+        session.returnScreenA();
+        session.settle(window, true, isShown);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window),
+                 isShown ? QStringList{session.zone(0, 0)} : QStringList{});
+        if (stopsBeforeTheLayout) {
+            QVERIFY(session.start(false));
+            giveSecondDesktop(other);
+            session.announce(instance, kScreenA, desktops);
+        }
+        giveSecondDesktop(session.layouts.at(0));
+        show(2);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // The window floats on desktop 1 and has a zone on desktop 2. The monitor goes away, and the user looks at desktop
+    // 2 on the other monitor. When the monitor is back, desktop 1 tiles and desktop 2 has another layout. The zone
+    // waits for its layout.
+    void zoneWaitsForItsLayout_afterALookAtTheOtherMonitor()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+        const auto show = [&session](const QString& screenId, int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(screenId, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto give = [&session](int desktop, const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, desktop, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(kScreenA, desktop);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        session.tracker()->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, false);
+        show(kScreenB, 2);
+        show(kScreenB, 1);
+        give(1, QStringLiteral("autotile:bsp"));
+        give(2, session.layouts.at(1));
+        session.returnScreenA();
+        session.settle(window, true);
+        give(2, session.layouts.at(0));
+        show(kScreenA, 2);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // The desktop that shows gets another layout while the monitor is away. When the first layout is back, the window
+    // stays where it is.
+    void layoutThatIsBackInView_movesNoWindow()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1});
+        const auto give = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 1, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 0), kScreenA);
+        QCoreApplication::processEvents();
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, false);
+        give(session.layouts.at(1));
+        session.returnScreenA();
+        session.settle(window, true);
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+        give(session.layouts.at(0));
+        session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+    }
+
     // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.
     void minimizedTile_getsItsPlaceBackOnTheReturnedOutput_data()
     {

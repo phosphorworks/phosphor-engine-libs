@@ -718,6 +718,9 @@ public:
     /// Takes each of @p places that snapping does not hold and can hold now, and each that the window left, for the
     /// normal move. The others stay in the record.
     void takePlaces(const QString& windowId, const RecordedPlaces& places, const PhosphorEngine::DesktopSpan& span);
+    /// Puts @p places of a screen that is back into the record of the window. They wait there for their layout or their
+    /// mode, as after a restart.
+    void keepUnseatedPlaces(const QString& windowId, const QList<PhosphorEngine::WaitingPlace>& places);
     /// Whether the record has a place in the context @p key that cannot show there now. One without an activity ends
     /// with the place that a window leaves on that desktop, so it does not count when one of @p stale is there.
     bool keepsPlaceInRecord(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
