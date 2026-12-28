@@ -863,6 +863,10 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             // float-restore it instead of resnapping to its zone.
             QStringList windowOrder;
             for (const QString& windowId : fullOrder) {
+                // The release gave a minimized window its zone already.
+                if (resnappedWindows.contains(windowId)) {
+                    continue;
+                }
                 // Minimize exception, mirroring the seed filter: a minimized
                 // window reads as floating (suspension float), but it must
                 // still receive its resnap entry or it unminimizes at the
