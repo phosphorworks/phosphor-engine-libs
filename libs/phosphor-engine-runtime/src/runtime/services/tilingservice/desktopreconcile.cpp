@@ -320,8 +320,17 @@ void TilingService::reconcileWindowMembership(const QString& windowId, const Pho
     // resolved across EVERY store rather than the one in view, so a stale entry
     // remains a live navigation target and activating it drags the user back to
     // the desktop the window is really on.
+    // New desktops are no new place, so they end no place that waits for a monitor.
     for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_membershipEngines)) {
-        applyMembershipResult(engine, /*lifecycleEngine=*/false, engine->reconcileWindowMemberships(windowId, spanOf));
+        const auto reconcile = [&] {
+            applyMembershipResult(engine, /*lifecycleEngine=*/false,
+                                  engine->reconcileWindowMemberships(windowId, spanOf));
+        };
+        if (m_windowTracker) {
+            m_windowTracker->placeWithoutUser(reconcile);
+        } else {
+            reconcile();
+        }
     }
     // A window parked for an output that went away keeps no context on a
     // desktop or activity it left while away: the compositor still returns it,
