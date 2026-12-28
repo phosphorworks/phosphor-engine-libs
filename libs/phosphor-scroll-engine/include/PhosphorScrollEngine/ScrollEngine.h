@@ -1587,7 +1587,8 @@ private:
     /// teardown of a key that still holds an entry replaces its structure
     /// with the fresh capture but keeps the entry's tiles that are neither in
     /// that capture nor claimed yet (windows that have not come back since
-    /// the last stash), on serializeStripState's merge terms.
+    /// the last stash). A column of them goes before its next neighbor of the
+    /// old entry.
     ///
     /// @p preResolvedFallbackAxis is a PRECONDITION, not an optimization, for
     /// one class of caller: anything running inside a walk over m_states MUST

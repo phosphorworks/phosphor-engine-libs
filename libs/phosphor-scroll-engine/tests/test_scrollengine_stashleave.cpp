@@ -20,6 +20,8 @@
 
 #include <memory>
 
+#include <algorithm>
+
 using namespace PhosphorScrollEngine;
 
 using ScrollTestUtils::makeProviderEngine;
@@ -1238,6 +1240,61 @@ private Q_SLOTS:
 
         QCOMPARE(engine->columnIndexForWindow(kS1, kB), engine->columnIndexForWindow(kS1, kA));
         QVERIFY(engine->columnIndexForWindow(kS1, kC) != engine->columnIndexForWindow(kS1, kA));
+    }
+
+    // The strip [a, b, c, d] leaves scrolling, and all but b come back. The
+    // user changes the strip, and it leaves a second time. When all are back,
+    // b stands before c, its next neighbor of the first time.
+    void secondLeaveKeepsThePositionOfAPendingColumn_data()
+    {
+        QTest::addColumn<QString>("change");
+        QTest::addColumn<QStringList>("expected");
+        const QString kM = QStringLiteral("app|m");
+        QTest::newRow("no change") << QString() << QStringList{kA, kB, kC, kD};
+        QTest::newRow("d goes to the start") << QStringLiteral("reorder") << QStringList{kD, kA, kB, kC};
+        QTest::newRow("a and c are linked") << QStringLiteral("link") << QStringList{kB, kA, kC, kD};
+        QTest::newRow("a column comes from another desktop")
+            << QStringLiteral("move") << QStringList{kA, kM, kB, kC, kD};
+    }
+    void secondLeaveKeepsThePositionOfAPendingColumn()
+    {
+        QFETCH(const QString, change);
+        QFETCH(const QStringList, expected);
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        const auto open = [engine](const QStringList& windows) {
+            for (const QString& windowId : windows) {
+                engine->windowOpened(windowId, kS1, 0, 0);
+            }
+        };
+        open({kA, kB, kC, kD});
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        open({kA, kC, kD});
+        QCOMPARE(engine->managedWindowOrder(kS1), (QStringList{kA, kC, kD}));
+        if (change == QStringLiteral("reorder")) {
+            engine->windowFocused(kD, kS1);
+            engine->moveColumnToFirst(kS1);
+        } else if (change == QStringLiteral("link")) {
+            QVERIFY(engine->linkColumnForWindow(kA, 1, kS1));
+        } else if (change == QStringLiteral("move")) {
+            const QString kM = QStringLiteral("app|m");
+            engine->windowFocused(kA, kS1);
+            engine->setCurrentDesktopForScreen(kS1, 2);
+            open({kM});
+            QVERIFY(engine->stashColumnForDesktopMove(kS1, {kM}, 1));
+            engine->handoffRelease(kM);
+            engine->setCurrentDesktopForScreen(kS1, 1);
+            open({kM});
+            QCOMPARE(engine->managedWindowOrder(kS1), (QStringList{kA, kM, kC, kD}));
+        }
+        engine->setActiveScreens({});
+        engine->setActiveScreens({kS1});
+        QStringList back = expected;
+        std::ranges::reverse(back);
+        open(back);
+        QCOMPARE(engine->managedWindowOrder(kS1), expected);
     }
 
 private:

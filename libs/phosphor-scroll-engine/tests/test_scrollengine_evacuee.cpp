@@ -334,7 +334,17 @@ private Q_SLOTS:
         QVERIFY(engine->isWindowFloatingInScroll(floater));
         // The newest park of the output holds the window.
         QCOMPARE(engine->hasParked(floater, kS1), isParkedAgain);
-        QVERIFY(!engine->hasParked(tile, kS1));
+        // The tile did not come back yet. It keeps its place until it does, unless it was dropped.
+        QCOMPARE(engine->hasParked(tile, kS1), isParkedAgain);
+        if (isParkedAgain) {
+            engine->pruneStatesForRemovedScreen(kS1);
+            returnOutput(engine);
+            QVERIFY(engine->readoptParked(tile, kS1, kS1));
+            QCoreApplication::processEvents();
+            QVERIFY(!engine->hasParked(tile, kS1));
+            engine->setCurrentDesktopForScreen(kS1, desktop);
+            QCOMPARE(columnsOf(engine, kS1), QList<QStringList>{QStringList{tile}});
+        }
     }
 
     // The same for a context out of view when KWin returns the windows: they

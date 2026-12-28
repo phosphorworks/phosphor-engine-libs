@@ -2039,7 +2039,7 @@ private Q_SLOTS:
         QVERIFY(fx.engine.readoptParked(wid, kScreen, kScreen));
         QVERIFY(calls > 0);
         QVERIFY(fx.state()->containsWindow(wid));
-        // The output parked again holds the window for its one new context.
+        // The output parked again holds the window, and the old places on desktops 2 and 3 wait on.
         QCOMPARE(fx.engine.hasParked(wid, kScreen), isParkedAgain);
         for (const int desktop : {2, 3}) {
             const auto* const state = fx.engine.stateForContext(kScreen, desktop, QString());

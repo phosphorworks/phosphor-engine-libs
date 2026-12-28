@@ -462,6 +462,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   snapping do not wait for that monitor any more. The window keeps the new zone and gets the zones and floats of its
   other desktops back at once. Before, the older zone replaced the new one after a restart or after the monitor went
   away again. On a split monitor, the new zone also stays when a tile of another desktop comes back.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a tile or a column that waits for its monitor goes on waiting when
+  the monitor goes away a second time. Before, it was lost when another window had gone back to the monitor.
 - `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
   the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
   its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on

@@ -196,10 +196,19 @@ QStringList ScrollEngine::parkOutput(const QString& physicalScreenId)
             }
         }
     }
-    // A second park of the same output replaces the first, but only with
-    // something to park: once the prune has run there is nothing left, and the
-    // daemon's retire can run twice for one removal.
+    // The daemon's retire can run twice for one removal. Once the prune has run there is nothing left to park, and the
+    // first park stays as it is.
     if (!parked.isEmpty()) {
+        // An older place still waits, when the window has no newer one in the same context.
+        const auto before = m_evacueePark->byOutput.value(physicalScreenId);
+        for (auto context = before.cbegin(); context != before.cend(); ++context) {
+            ScrollEvacueePark::Context& now = parked[context.key()];
+            for (auto it = context->cbegin(); it != context->cend(); ++it) {
+                if (!now.contains(it.key())) {
+                    now.insert(it.key(), it.value());
+                }
+            }
+        }
         m_evacueePark->byOutput.insert(physicalScreenId, std::move(parked));
         m_evacueePark->parkNumbers.insert(physicalScreenId, ++m_evacueePark->lastParkNumber);
         qCInfo(lcScrollEngine) << "ScrollEngine::parkOutput:" << physicalScreenId << "parked" << windows.size()
