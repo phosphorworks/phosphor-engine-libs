@@ -702,8 +702,10 @@ public:
     /// Takes each of @p places that snapping does not hold and can hold now, and each that the window left, for the
     /// normal move. The others stay in the record.
     void takePlaces(const QString& windowId, const RecordedPlaces& places, const PhosphorEngine::DesktopSpan& span);
-    /// Whether the record has a place in the context @p key that cannot show there now.
-    bool keepsPlaceInRecord(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) const;
+    /// Whether the record has a place in the context @p key that cannot show there now. One without an activity ends
+    /// with the place that a window leaves on that desktop, so it does not count when one of @p stale is there.
+    bool keepsPlaceInRecord(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
+                            const QList<PhosphorEngine::PlacementStateKey>& stale) const;
     /// The recorded places for a restore on @p screenId. A genuine open without the restore to zones forgets the zones.
     RequestedPlaces placesForRequest(const QString& windowId, const QString& screenId,
                                      PhosphorEngine::RestoreReason reason);

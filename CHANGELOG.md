@@ -483,6 +483,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   from an older version, the float also did not count as one of the user.
 - `phosphor-engine`: a zone that waits for its layout ends when the window goes to another monitor while the program does
   not run. Before, its old desktop took the window back to the old monitor when it showed.
+- `phosphor-snap-engine`: a zone that waits for its layout in an activity out of view stays when the window leaves another
+  desktop or activity. Before, the place that the window left replaced it.
+- `phosphor-snap-engine`: a window that goes to the activity in view takes its zone along when its record also has an old
+  zone from a time without an activity. Before, it could have none there.
 - `phosphor-scroll-engine`: a window that floats on another monitor gives up its waiting column on the monitor that it
   left. Before, only a window with a column there did.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that opens where tiling runs can take the

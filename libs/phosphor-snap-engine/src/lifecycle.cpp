@@ -314,14 +314,28 @@ void SnapEngine::takePlaces(const QString& windowId, const RecordedPlaces& place
     }
 }
 
-bool SnapEngine::keepsPlaceInRecord(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) const
+bool SnapEngine::keepsPlaceInRecord(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
+                                    const QList<PhosphorEngine::PlacementStateKey>& stale) const
 {
     const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
     if (!own || own->screenId != key.screenId) {
         return false;
     }
-    const auto place = own->slotFor(engineId()).placeIn({key.desktop, recordedActivity(*own)});
-    return place && isPlace(*place) && !canHoldPlace(windowId, key, *place);
+    const PhosphorEngine::EngineSlot slot = own->slotFor(engineId());
+    const PhosphorEngine::DesktopContext context{key.desktop, key.activity.isEmpty() ? own->activity : key.activity};
+    const bool endsWithStale =
+        !slot.placeByContext.contains(context) && std::ranges::any_of(stale, [&key](const auto& left) {
+            return left.desktop == key.desktop;
+        });
+    const auto place = endsWithStale ? std::nullopt : slot.placeIn(context);
+    if (!place || !isPlace(*place) || canHoldPlace(windowId, key, *place)) {
+        return false;
+    }
+    // A zone whose layout is gone waits for nothing.
+    return place->isFloat || !m_layoutManager
+        || std::ranges::any_of(m_layoutManager->layouts(), [&place](const PhosphorZones::Layout* layout) {
+               return PhosphorZones::LayoutUtils::layoutHoldsZones(layout, place->zoneIds);
+           });
 }
 
 SnapEngine::RequestedPlaces SnapEngine::placesForRequest(const QString& rawWindowId, const QString& screenId,

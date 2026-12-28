@@ -409,6 +409,10 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 : isFloating                     ? QStringList{}
                                                  : state->zonesForWindow(entry.windowId);
             for (const PhosphorEngine::DesktopContext& target : std::as_const(targets)) {
+                // Its own place there waits for the layout that has the zone.
+                if (keepsPlaceInRecord(entry.windowId, {screenId, target.desktop, target.activity}, entry.stale)) {
+                    continue;
+                }
                 const QStringList slot = slotFor(from, target.desktop, target.activity).first;
                 if (isFloating || !slot.isEmpty()) {
                     plan.hiddenPlaces.append({{screenId, target.desktop, target.activity},
@@ -542,7 +546,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 continue; // tiling or scrolling owns the arrival on that desktop
             }
             // Its own place there waits for the layout that has the zone.
-            if (keepsPlaceInRecord(entry.windowId, key)) {
+            if (keepsPlaceInRecord(entry.windowId, key, entry.stale)) {
                 continue;
             }
             // A desktop the user disabled snapping on, or one running no
