@@ -68,6 +68,31 @@ class TestWindowPlacementStore : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    // A released slot is a verdict. When it still keeps a zone or a float, the window left that only on another
+    // monitor.
+    void releasedSlotWithPlaces_countsOnAnotherMonitor()
+    {
+        const QStringList zone{QStringLiteral("{zone}")};
+        const QList<QPair<DesktopPlace, bool>> places{{DesktopPlace{false, zone}, true},
+                                                      {DesktopPlace{true, {}}, true},
+                                                      {DesktopPlace{false, {}}, false}};
+        WindowPlacement own;
+        own.screenId = QStringLiteral("A/vs:0");
+        for (const auto& [place, isPlace] : places) {
+            EngineSlot slot;
+            slot.state = QString(WindowPlacement::stateReleased());
+            slot.placeByContext.insert({2, QString()}, place);
+            own.engines.insert(WindowPlacement::snapEngineId(), slot);
+            QCOMPARE(PhosphorEngine::ownRecordLeftScreen(own, QStringLiteral("B")), isPlace);
+            QVERIFY(!PhosphorEngine::ownRecordLeftScreen(own, QStringLiteral("A/vs:1")));
+            QVERIFY(!PhosphorEngine::ownRecordLeftScreen(own, own.screenId));
+        }
+        EngineSlot live;
+        live.state = QString(WindowPlacement::stateSnapped());
+        own.engines.insert(WindowPlacement::snapEngineId(), live);
+        QVERIFY(PhosphorEngine::ownRecordLeftScreen(own, QStringLiteral("A/vs:1")));
+    }
+
     void recordMergeRenameAndEviction()
     {
         WindowPlacementStore store;

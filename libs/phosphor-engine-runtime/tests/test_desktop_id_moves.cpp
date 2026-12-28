@@ -7923,6 +7923,107 @@ private Q_SLOTS:
                  QStringList{layout->zones().at(0)->id().toString()});
     }
 
+    // The window had a zone on each of two desktops. The one of desktop 2 waits for its layout when the window leaves
+    // desktop 1, so its record is released and keeps that zone. Then the window goes to the other monitor, and the
+    // layout comes back. The old desktop does not pull the window back.
+    void waitingPlace_endsWhenTheWindowGoesToAnotherScreen_data()
+    {
+        QTest::addColumn<bool>("isWithHost");
+        QTest::addColumn<bool>("isOlder");
+        QTest::newRow("while the host runs") << true << false;
+        QTest::newRow("while the host does not run") << false << false;
+        QTest::newRow("while the host does not run, an older file") << false << true;
+    }
+    void waitingPlace_endsWhenTheWindowGoesToAnotherScreen()
+    {
+        QFETCH(bool, isWithHost);
+        QFETCH(bool, isOlder);
+        const QString second = kScreen + QStringLiteral("/DP-2");
+        QString snapping;
+        const auto snapSlot = [](const World& world) {
+            const auto own = world.tracker()->service()->placementStore().peekExact(kWindowId);
+            return own ? own->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()) : PhosphorEngine::EngineSlot{};
+        };
+        for (const int session : {1, 2, 3}) {
+            QVERIFY(!isOlder || session != 3 || makeSessionFileOlder());
+            World world;
+            QVERIFY(world.start());
+            const QString first = world.screens->connectSameModel();
+            settle();
+            if (session == 1) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout);
+            const auto show = [&world, &first](int desktop) {
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, desktop);
+                settle();
+            };
+            const auto standOnSecond = [&world] {
+                world.pushWindow(2);
+                world.tracker()->setFrameGeometry(kWindowId, 2660, 100, 800, 600);
+                settle();
+            };
+            for (const QString& screen : {first, second}) {
+                world.tracker()->seedScreenDesktop(screen, 1);
+                for (const int desktop : {1, 2}) {
+                    world.runtime->layoutManager()->assignLayoutById(screen, desktop, QString(), snapping);
+                }
+            }
+            settle();
+            if (session == 1) {
+                world.pushWindow(1, false, {1, 2});
+                for (const int desktop : {2, 1}) {
+                    show(desktop);
+                    world.runtime->snapService()->windowSnapped(
+                        kWindowId, layout->zones().at(desktop - 1)->id().toString(), first);
+                    settle();
+                }
+                continue;
+            }
+            if (session == 2) {
+                const QString other = world.addColumns(3)->id().toString();
+                world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), other);
+                settle();
+                world.pushWindow(1, false, {1, 2});
+                int x = 0;
+                int y = 0;
+                int width = 0;
+                int height = 0;
+                bool isSnapped = false;
+                world.runtime->snapService()->resolveWindowRestore(
+                    kWindowId, first, false, static_cast<int>(PhosphorEngine::RestoreReason::DaemonRestartSweep), x, y,
+                    width, height, isSnapped);
+                settle();
+                world.pushWindow(2);
+                settle();
+                const PhosphorEngine::EngineSlot slot = snapSlot(world);
+                QCOMPARE(slot.state, QString(PhosphorEngine::WindowPlacement::stateReleased()));
+                QCOMPARE(slot.zonesIn({2, QString()}), QStringList{layout->zones().at(1)->id().toString()});
+                if (!isWithHost) {
+                    continue;
+                }
+                standOnSecond();
+                world.tracker()->windowCrossedScreens(kWindowId, first, second);
+                settle();
+                world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), snapping);
+                settle();
+            } else {
+                standOnSecond();
+            }
+            show(2);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            // The host reports its windows one time after the start. The place ends then.
+            world.tracker()->pruneStaleWindows({kWindowId});
+            show(1);
+            show(2);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            QCOMPARE(snapSlot(world).zonesIn({2, QString()}), QStringList{});
+            break;
+        }
+    }
+
     // The window has a zone on desktop 1, and its column on desktop 2 is past the edge, on the next monitor. It leaves
     // desktop 1 for 3 before its restore. Its strip tells that it is still on its own monitor, so the zone goes along.
     void columnPastTheEdge_takesItsZoneAlong()
