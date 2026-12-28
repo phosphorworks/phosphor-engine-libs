@@ -134,12 +134,16 @@ QList<WindowTracker::OpenWindow> WindowTracker::openWindows(const QString& scree
     const PhosphorProtocol::WindowStateList all = getAllWindowStates();
     QSet<QString> held;
     held.reserve(all.size());
-    for (const auto& entry : all) {
+    for (PhosphorProtocol::WindowStateEntry entry : all) {
         if (!waitingScreen(entry.windowId).isEmpty()) {
             // The loop below adds it.
             continue;
         }
         held.insert(entry.windowId);
+        // Snapping keeps no screen for some floats, as after their output went away. They are where their frame is.
+        if (entry.isFloating && entry.screenId.isEmpty()) {
+            entry.screenId = liveScreenForWindow(entry.windowId);
+        }
         if (!screenId.isEmpty() && entry.screenId != screenId) {
             continue;
         }
