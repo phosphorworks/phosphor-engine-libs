@@ -4416,6 +4416,77 @@ private Q_SLOTS:
         QCOMPARE(session.waiting(window).size(), 1);
     }
 
+    // The window is a tile on desktop 1 and has a zone on desktop 2. It is minimized or not when snapping takes over on
+    // desktop 1. The client gets at most one place for it.
+    void tileBesideAZone_getsOnePlaceFromTheModeChange_data()
+    {
+        QTest::addColumn<bool>("isByKey");
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<bool>("hasZoneHere");
+        for (const bool isByKey : {false, true}) {
+            for (const bool isMinimized : {false, true}) {
+                for (const bool hasZoneHere : {false, true}) {
+                    QTest::addRow("%s, %s, %s", isByKey ? "the key" : "a choice", isMinimized ? "minimized" : "shown",
+                                  hasZoneHere ? "a zone on both desktops" : "a zone on the other desktop")
+                        << isByKey << isMinimized << hasZoneHere;
+                }
+            }
+        }
+    }
+    void tileBesideAZone_getsOnePlaceFromTheModeChange()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isByKey);
+        QFETCH(const bool, isMinimized);
+        QFETCH(const bool, hasZoneHere);
+        World world(1, 2);
+        QVERIFY(world.start());
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        const QStringList zones{layout->zones().at(0)->id().toString(), layout->zones().at(1)->id().toString()};
+        auto* const tracker = world.runtime->windowTracker();
+        const QString id = QStringLiteral("now");
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(id, app, kOlderFree);
+        world.showOnDesktops(id, app, {1, 2});
+        tracker->service()->recordFreeGeometry(window, kScreenA, kOlderFree, true);
+        world.openSnapWindow(window, kScreenA);
+        for (const int desktop : {2, 1}) {
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            if (desktop == 2 || hasZoneHere) {
+                world.runtime->snapService()->windowSnapped(window, zones.at(desktop - 1), kScreenA);
+                QCoreApplication::processEvents();
+            }
+        }
+        const auto choose = [&](Mode mode, const QString& chosenId) {
+            const auto chosen =
+                world.runtime->layoutService()->chooseMode(kScreenA, 1, QString(), static_cast<int>(mode), chosenId);
+            QCoreApplication::processEvents();
+            return chosen.has_value();
+        };
+        QVERIFY(choose(Mode::Autotile, QStringLiteral("bsp")));
+        world.openAutotileWindow(window, kScreenA);
+        QVERIFY(isIn(world.autotile(), kScreenA, window, /*isFloating=*/false));
+        if (isMinimized) {
+            world.showOnDesktops(id, app, {1, 2}, /*isMinimized=*/true);
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+            QCoreApplication::processEvents();
+        }
+        QSignalSpy moves(world.snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        if (isByKey) {
+            QVERIFY(world.runtime->controlService()->toggleAutotileForScreen(kScreenA).has_value());
+            QCoreApplication::processEvents();
+        } else {
+            QVERIFY(choose(Mode::Snapping, layout->id().toString()));
+        }
+        const QList<QRect> targets = targetsOf(moves, window);
+        QVERIFY2(targets.size() <= 1, qPrintable(QString::number(targets.size())));
+        // The zone of the other desktop is no place on this one.
+        if (!hasZoneHere) {
+            QVERIFY(!targets.contains(tracker->service()->zoneGeometry(zones.at(1), kScreenA)));
+        }
+    }
+
     // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.
     void minimizedTile_getsItsPlaceBackOnTheReturnedOutput_data()
     {

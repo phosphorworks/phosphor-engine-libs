@@ -451,6 +451,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   was empty, the filter for one screen did not find the window, and a move to another monitor sent no `windowsChanged`.
 - `phosphor-engine-runtime`: a place that waits for its monitor stays when the window gets other desktops. Before, a zone
   or a float of snapping on that monitor was lost when the window also left the desktop that showed.
+- `phosphor-engine-runtime`: a minimized tile gets one place when the mode key ends tiling. Before, a window with a zone
+  on another desktop got a second one, so the client had two orders for it.
 - `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
   the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
   its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on
