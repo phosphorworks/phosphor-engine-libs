@@ -347,6 +347,38 @@ private Q_SLOTS:
         }
     }
 
+    // Three columns are granted. Two windows take theirs, and then the desktop leaves scrolling. The third window
+    // closes. The other two keep their columns.
+    void closeOfAGrantedWindowKeepsTheOtherColumns()
+    {
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        const QString a = QStringLiteral("app|a");
+        const QString b = QStringLiteral("app|b");
+        const QString c = QStringLiteral("app|c");
+        for (const QString& windowId : {a, b, c}) {
+            engine->windowOpened(windowId, kS1, 0, 0);
+        }
+        engine->parkOutput(kS1);
+        engine->pruneStatesForRemovedScreen(kS1);
+        engine->setActiveScreens({});
+        for (const QString& windowId : {a, b, c}) {
+            QVERIFY(engine->readoptParked(windowId, kS1, kS1));
+        }
+        returnOutput(engine);
+        engine->windowOpened(a, kS1, 0, 0);
+        engine->windowOpened(c, kS1, 0, 0);
+        QCOMPARE(columnsOf(engine, kS1), (QList<QStringList>{QStringList{a}, QStringList{c}}));
+        engine->setActiveScreens({});
+
+        engine->dropParked(b, QString(), 0, QString());
+        returnOutput(engine);
+        engine->windowOpened(c, kS1, 0, 0);
+        engine->windowOpened(a, kS1, 0, 0);
+        QCOMPARE(columnsOf(engine, kS1), (QList<QStringList>{QStringList{a}, QStringList{c}}));
+    }
+
     // The same for a context out of view when KWin returns the windows: they
     // are seated into that desktop's strip at once, the float floating, since
     // nothing announces them again when the desktop is shown (F1095, live).

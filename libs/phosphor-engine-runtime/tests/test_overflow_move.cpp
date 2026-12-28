@@ -4929,6 +4929,125 @@ private Q_SLOTS:
         QCOMPARE(order(), before);
     }
 
+    // Desktop 1 snaps and shows. Desktop 2 has three tiles or columns, and the second window can float. The monitor
+    // goes away and comes back, one time or more, and nobody looks at desktop 2 in between. The windows have their old
+    // places there, without the third one when it closed before or during the last absence.
+    void absences_keepThePlacesOnAHiddenDesktop_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<int>("absences");
+        QTest::addColumn<int>("otherMode");
+        QTest::addColumn<bool>("isFloat");
+        QTest::addColumn<QString>("closes");
+        for (const bool scrolls : {false, true}) {
+            const char* const name = scrolls ? "scrolls" : "tiles";
+            for (const int absences : {1, 2, 3}) {
+                const auto row = [&](const char* what, Session::Mode other, bool isFloat,
+                                     const QString& closes = QString()) {
+                    QTest::addRow("%s, %d absences, %s", name, absences, what)
+                        << scrolls << absences << int(other) << isFloat << closes;
+                };
+                row("the other monitor snaps", Session::Snapping, false);
+                row("the other monitor tiles", Session::Autotile, false);
+                row("the other monitor scrolls", Session::Scrolling, false);
+                row("a float", Session::Snapping, true);
+                row("one closes on the other monitor", Session::Snapping, false, QStringLiteral("away"));
+                row("one closes before the last absence", Session::Snapping, false, QStringLiteral("back"));
+            }
+        }
+    }
+    void absences_keepThePlacesOnAHiddenDesktop()
+    {
+        QFETCH(const bool, scrolls);
+        QFETCH(const int, absences);
+        QFETCH(const int, otherMode);
+        QFETCH(const bool, isFloat);
+        QFETCH(const QString, closes);
+        Session session;
+        QVERIFY(session.start(false));
+        if (otherMode != Session::Snapping) {
+            session.world->assignTiling(kScreenB, otherMode == Session::Scrolling);
+        }
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = scrolls ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+        QCoreApplication::processEvents();
+        const PhosphorEngine::PlacementEngineBase* const engine = scrolls
+            ? static_cast<const PhosphorEngine::PlacementEngineBase*>(session.world->runtime->scrollEngine())
+            : session.world->runtime->autotileEngine();
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto open = [&session](const QString& window) {
+            session.world->runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
+            QCoreApplication::processEvents();
+        };
+        // The tiles in their order, and then the floats.
+        const auto places = [&] {
+            QStringList tiles;
+            QStringList floats;
+            const auto* const state = engine->stateForContext(kScreenA, 2, QString());
+            const QStringList windows = state ? state->managedWindows() : QStringList();
+            for (const QString& window : windows) {
+                (state->isFloating(window) ? floats : tiles).append(window);
+            }
+            return std::pair(tiles, floats);
+        };
+        show(2);
+        QStringList windows;
+        for (const QString& instance : {QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three")}) {
+            windows.append(session.describe(instance, kScreenA, {2}));
+            open(windows.constLast());
+        }
+        if (isFloat) {
+            session.tracker()->setWindowFloating(windows.at(1), true);
+            QCoreApplication::processEvents();
+        }
+        auto before = places();
+        QCOMPARE(before.first.size(), isFloat ? 2 : 3);
+        QCOMPARE(before.second.size(), isFloat ? 1 : 0);
+        const QString third = windows.at(2);
+        const auto closeThird = [&](const QString& screenId) {
+            windows.removeAll(third);
+            before.first.removeAll(third);
+            session.world->runtime->tilingService()->windowClosed(third);
+            session.tracker()->windowClosed(third, screenId);
+            QCoreApplication::processEvents();
+        };
+        show(1);
+        for (int i = 1; i <= absences; ++i) {
+            if (closes == QStringLiteral("back") && i == absences) {
+                closeThird(kScreenA);
+            }
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            for (const QString& window : std::as_const(windows)) {
+                session.settle(window, false, false);
+            }
+            if (closes == QStringLiteral("away") && i == absences) {
+                closeThird(kScreenB);
+            }
+            session.returnScreenA();
+            for (const QString& window : std::as_const(windows)) {
+                // The compositor tells a move that no verdict answers.
+                using Verdict = PhosphorProtocol::OutputSettleVerdict;
+                const quint32 verdict = session.settle(window, true, false);
+                if (verdict != Verdict::Readopt && verdict != Verdict::EvacueeFloat && verdict != Verdict::Reassert) {
+                    session.tracker()->windowScreenChanged(window, kScreenA);
+                    QCoreApplication::processEvents();
+                }
+            }
+        }
+        show(2);
+        for (const QString& window : windows | std::views::reverse) {
+            open(window);
+        }
+        QCOMPARE(places(), before);
+        QVERIFY(closes.isEmpty() || !engine->hasParked(third, QString()));
+    }
+
     // The window has a zone on the left part of a split monitor, on desktop 1, and one on desktop 2 on one of the
     // parts. The monitor comes back, and the user gives the window a zone on the left part. The window stays in it.
     void newZoneOnAPartOfTheReturnedMonitor_keepsTheWindow_data()
