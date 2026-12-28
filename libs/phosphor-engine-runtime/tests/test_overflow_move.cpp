@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include "parted_test_main.h"
+
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/GeometryUtils.h>
 #include <PhosphorEngine/OverflowTarget.h>
@@ -8267,5 +8269,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestOverflowMove)
+PARTED_TEST_MAIN(TestOverflowMove)
 #include "test_overflow_move.moc"
