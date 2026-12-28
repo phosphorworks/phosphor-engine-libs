@@ -39,15 +39,16 @@ SnapService::SnapService(PhosphorSnapEngine::SnapEngine* engine, WindowTracker* 
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Signal relay: SnapEngine → WindowTracker D-Bus signals
+    // Signal relay: SnapEngine → WindowTracker signals
     //
     // Each connection handle is stored in m_connections so clearEngine()
     // can disconnect exactly what this class wired — not a broad
     // disconnect(sender, receiver) that could nuke connections set up
     // elsewhere (e.g. a future direct WTA→SnapEngine observer).
     //
-    // All snap navigation signals relay through org.phosphor_works.Placement.WindowTracking
-    // because the KWin effect listens for them on that D-Bus interface.
+    // All snap navigation signals relay through WindowTracker. The compositor
+    // listens for the geometry, float and fullscreen signals on its interface,
+    // and EngineRuntime shows the OSD from navigationFeedback.
     // ═══════════════════════════════════════════════════════════════════════════
 
     m_connections.reserve(11);

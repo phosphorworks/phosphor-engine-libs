@@ -1038,8 +1038,7 @@ void LayoutService::checkScreenStates()
 
 void LayoutService::setLayoutSource(PhosphorLayout::ILayoutSource* source)
 {
-    // The adaptor is a QDBusAbstractAdaptor child of the service-owning
-    // QObject — signal plumbing and the coalesce QTimer live on this
+    // The signal plumbing and the coalesce QTimer live on this
     // thread only. Catch cross-thread setters at dev time before they
     // cause subtle double-emit races.
     Q_ASSERT(QThread::currentThread() == thread());

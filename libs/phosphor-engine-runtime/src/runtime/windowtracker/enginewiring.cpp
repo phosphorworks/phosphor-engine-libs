@@ -367,14 +367,15 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     // ═══════════════════════════════════════════════════════════════════════════
     // AutotileEngine navigation feedback — shared OSD path
     //
-    // Both engines' navigation feedback routes through this adaptor's
-    // navigationFeedback signal because the KWin effect listens for OSD
-    // data on org.phosphor_works.Placement.WindowTracking regardless of engine mode.
+    // Both engines' navigation feedback routes through
+    // WindowTracker::navigationFeedback, because EngineRuntime shows the OSD
+    // from that one signal (signals.cpp) regardless of engine mode.
     //
     // SnapEngine's navigation feedback is connected by SnapService (mirrors
-    // TilingService's constructor pattern). This single connection is the
-    // only autotile signal that routes through WTA — all other autotile
-    // signals go through TilingService on org.phosphor_works.Placement.Tiling.
+    // TilingService's constructor pattern). The tile requests, the float
+    // changes and the screen set of autotile go through TilingService. The
+    // desktop, output, cross-mode and restore requests connect to
+    // WindowTracker below.
     //
     // NOTE: AutotileEngine::windowFloatingChanged is NOT relayed here.
     // The daemon intercepts it with a lambda (signals.cpp) for cross-mode
@@ -589,8 +590,8 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     // Scrolling engine — the same generic base-class wiring the two engines
     // above receive: OSD feedback, cross-desktop moves, cross-mode handoff,
     // float-restore geometry, and the rule-driven open-floating gate.
-    // Tile-request / floating / screens relays live on TilingService
-    // (the scroll engine shares the org.phosphor_works.Placement.Tiling surface).
+    // Tile-request / floating / screens relays live on TilingService,
+    // which the scroll engine shares.
     // ═══════════════════════════════════════════════════════════════════════════
     if (m_scrollEngine) {
         connect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::navigationFeedback, this,

@@ -26,9 +26,8 @@ class ISettings;
 /**
  * @brief Zone detection and navigation queries
  *
- * The snap engine's adjacency resolver, and the service behind the public
- * org.phosphor_works.Placement.ZoneDetection interface, which
- * ZoneDetectionAdaptor binds to D-Bus. Plain C++ and Qt signals.
+ * The snap engine's adjacency resolver. No transport carries it. Plain C++ and
+ * Qt signals.
  *
  * Uses interface types for loose coupling
  */
@@ -43,10 +42,9 @@ public:
     ~ZoneQueryService() override = default;
 
     /// The zone next to the union of a span in @p direction, never a member.
-    /// Not a slot: the D-Bus contract stays as it is.
     QString getAdjacentZoneOutside(const QStringList& zoneIds, const QString& direction,
                                    const QString& screenId) const override;
-    /// The edge zone of @p desktop's layout. Not a slot either.
+    /// The edge zone of @p desktop's layout.
     QString getFirstZoneInDirectionOnDesktop(const QString& direction, const QString& screenId,
                                              int desktop) const override;
 

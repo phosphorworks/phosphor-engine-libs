@@ -21,17 +21,17 @@ class AutotileEngine;
 namespace PhosphorEngineRuntime {
 
 /**
- * @brief The autotile placement engine's service, behind
- *        org.phosphor_works.Placement.Autotile
+ * @brief The autotile placement engine's service: the interface Autotile
+ *        of the placement transport
  *
  * Transport-agnostic service exposed through phosphor-placement-ipc or
  * in-process host calls.
  *
- * The autotile-SPECIFIC wire surface, sibling to org.phosphor_works.Placement.Scrolling:
+ * The autotile-SPECIFIC wire surface, sibling to ScrollingService:
  * algorithm selection, master-area ratio/count, master promote/demote,
  * focus cycling, and the autotile config properties. Window lifecycle and
  * tile-request traffic for autotile screens deliberately stays on
- * org.phosphor_works.Placement.Tiling — the effect keeps ONE engine-managed screen set
+ * TilingService — the effect keeps ONE engine-managed screen set
  * and one geometry pipeline for the whole tiling family, and TilingService
  * routes per screen through IPlacementEngine.
  */
@@ -42,10 +42,10 @@ class PHOSPHORENGINERUNTIME_EXPORT AutotileService : public QObject
     Q_PROPERTY(QString algorithm READ algorithm WRITE setAlgorithm NOTIFY algorithmChanged)
     Q_PROPERTY(double masterRatio READ masterRatio WRITE setMasterRatio NOTIFY configChanged)
     Q_PROPERTY(int masterCount READ masterCount WRITE setMasterCount NOTIFY configChanged)
-    // Gaps are rule-backed (the managed baseline gap rule, edited over
-    // org.phosphor_works.Placement.Rules) and synced into the engine on every settings
+    // Gaps are config-backed (the Gaps group of the settings, written through
+    // SettingsService) and synced into the engine on every settings
     // change, so they are READ-ONLY here: a direct write would be reverted on
-    // the next sync. Mirrors the read-only gap getters on the Settings adaptor.
+    // the next sync.
     Q_PROPERTY(int innerGap READ innerGap NOTIFY configChanged)
     Q_PROPERTY(int outerGap READ outerGap NOTIFY configChanged)
     Q_PROPERTY(bool smartGaps READ smartGaps WRITE setSmartGaps NOTIFY configChanged)
@@ -75,7 +75,7 @@ public:
     int masterCount() const;
     void setMasterCount(int count);
 
-    // Read-only: gaps are rule-backed (see the Q_PROPERTY note above).
+    // Read-only: gaps are config-backed (see the Q_PROPERTY note above).
     int innerGap() const;
     int outerGap() const;
 

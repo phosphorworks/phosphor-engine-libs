@@ -34,13 +34,13 @@ class WindowTracker;
 class ISettings;
 
 /**
- * @brief Snap-mode window placement: the service behind
- *        org.phosphor_works.Placement.Snap
+ * @brief Snap-mode window placement: the interface Snap of the
+ *        placement transport
  *
  * Transport-agnostic service exposed through phosphor-placement-ipc or
  * in-process host calls. The transport layer admits compositor-only members.
  *
- * Owns the snap-specific D-Bus surface: commit/uncommit, snap-restore
+ * Owns the snap-specific wire surface: commit/uncommit, snap-restore
  * (placement rule / emptyZone / lastZone / resolveWindowRestore),
  * resnap, calculateSnapAllWindows, windowsSnappedBatch, snap-mode navigation
  * (move/focus/swap/push/snap-by-number/rotate/cycle/restore),
@@ -414,8 +414,8 @@ public Q_SLOTS:
 
 public:
     // ═══════════════════════════════════════════════════════════════════════════
-    // Internal — plain `public:` (NOT Q_SLOTS, no Q_INVOKABLE). SnapAdaptor
-    // forwards only what the interface XML names, so these are not on the bus.
+    // Internal — plain `public:` (NOT Q_SLOTS, no Q_INVOKABLE). The
+    // placement transport has no entry for them.
     // Every caller is in-process and reaches these via direct C++ invocation
     // through the daemon (same pattern as
     // DragResolver::handleWindowClosed).

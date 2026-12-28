@@ -1047,12 +1047,12 @@ void EngineRuntime::initEnginesAndWiring()
     // (No cross-screen tiling reclaim hangs off the snap channel any more: under
     // the reopen contract a window arriving on a snap screen is restored only
     // from a record on that output, so no engine pulls it to another one.)
-    // org.phosphor_works.Placement.Tiling is the engine-NEUTRAL transport shared by the
+    // TilingService is the engine-NEUTRAL surface shared by the
     // whole tiling family (the effect keeps one engine-managed screen set
-    // and one tile pipeline; the adaptor routes per screen through
+    // and one tile pipeline; the service routes per screen through
     // IPlacementEngine and never sees a concrete engine type). Each
-    // engine's SPECIFIC surface lives on its own sibling adaptor
-    // (org.phosphor_works.Placement.Autotile / org.phosphor_works.Placement.Scrolling), and its
+    // engine's SPECIFIC surface lives on its own sibling service
+    // (AutotileService / ScrollingService), and its
     // engine-typed connections are made HERE, at the composition root.
     m_tilingService = new TilingService(m_screenManager.get(), this);
     // Every zone batch the snap adaptor emits, not only the snap engine's own

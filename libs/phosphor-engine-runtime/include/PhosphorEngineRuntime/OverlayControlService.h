@@ -23,7 +23,7 @@ class IOverlayService;
 class ISettings;
 
 /**
- * @brief Overlay control: the service behind org.phosphor_works.Placement.Overlay
+ * @brief Overlay control: the interface Overlay of the placement transport
  *
  * PhosphorZones::Zone overlay visibility, highlighting and Snap Assist.
  * Transport-agnostic service exposed through phosphor-placement-ipc or

@@ -136,7 +136,7 @@ void EngineRuntime::initCoreAdaptors()
     // the unique_ptr member that owns m_shaderRegistry runs its destructor.
     m_shaderService = new ShaderService(m_shaderRegistry.get(), this);
 
-    // Rule service - the unified org.phosphor_works.Placement.Rules surface.
+    // Rule service - the rules for the transports.
     // Held as a member so stop() can detach() it before
     // the unique_ptr that owns m_ruleStore runs its destructor.
     m_ruleService = new RuleService(m_ruleStore.get(), this);

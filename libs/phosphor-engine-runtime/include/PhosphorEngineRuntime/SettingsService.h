@@ -78,8 +78,8 @@ struct SettingsFile
 };
 
 /**
- * @brief Settings read/write operations: the service behind
- *        org.phosphor_works.Placement.Settings
+ * @brief Settings read/write operations, partly the interface Settings of
+ *        the placement transport
  *
  * Transport-agnostic service exposed through phosphor-placement-ipc or
  * in-process host calls. The transport layer handles wire conversion and
@@ -244,9 +244,8 @@ public Q_SLOTS:
      *
      * NOTE: nothing in this tree calls it. It was added for a KCM per-monitor flush that
      * never materialized — the KCM writes config.json in-process and calls
-     * reloadSettings(). It stays as part of the PUBLISHED D-Bus write surface (declared in
-     * org.phosphor_works.Placement.Settings.xml), for external clients. Do
-     * not re-justify it by naming an in-tree caller; there is none.
+     * reloadSettings(). No transport carries it either, so only a host in the
+     * process of the engine can call it.
      *
      * Unknown keys inside @p values are passed through to the underlying
      * Settings method, which no-ops and logs at DEBUG (the key is caller-supplied; see
@@ -286,8 +285,8 @@ public Q_SLOTS:
 
     /**
      * @brief Receive window list from KWin effect (callback)
-     * @param json JSON array of window rows, shaped as the provideRunningWindows
-     *        docstring in org.phosphor_works.Placement.Settings.xml gives it. A payload over
+     * @param json JSON array of window rows, shaped as runningWindowsAvailable()
+     *        gives them. A payload over
      *        PhosphorProtocol::Service::MaxRunningWindowsPayloadBytes is refused.
      */
     void provideRunningWindows(const QString& json);
@@ -368,8 +367,7 @@ Q_SIGNALS:
      * and present it to the UI without a blocking round-trip.
      *
      * @param json JSON array: [{windowClass, rawWindowClass, appName, caption,
-     *        desktopFile}, ...], as the runningWindowsAvailable docstring in
-     *        org.phosphor_works.Placement.Settings.xml describes it.
+     *        desktopFile}, ...]
      */
     void runningWindowsAvailable(const QString& json);
 
