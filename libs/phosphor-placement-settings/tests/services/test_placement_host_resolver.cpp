@@ -325,7 +325,6 @@ private Q_SLOTS:
         HostDescriptor busOnly = makeDescriptor(QStringLiteral("bus-only"), QStringLiteral("Bus Only Host"),
                                                 QStringLiteral("$XDG_CONFIG_HOME/phosphor-works/bus-only/config.json"),
                                                 {QStringLiteral("DesktopBus")}, QString());
-        busOnly.busName = QStringLiteral("org.example.Placement");
 
         bool socketLookedUp = false;
         const auto socketForRole = [&socketLookedUp](const QString& role) {
