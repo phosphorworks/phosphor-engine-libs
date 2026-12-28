@@ -722,6 +722,8 @@ public:
     /// with the place that a window leaves on that desktop, so it does not count when one of @p stale is there.
     bool keepsPlaceInRecord(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                             const QList<PhosphorEngine::PlacementStateKey>& stale) const;
+    /// Whether no desktop of the window shows on @p screenId, and its place on one of them waits in the record.
+    bool waitsOutOfView(const QString& windowId, const QString& screenId) const;
     /// The recorded places for a restore on @p screenId. A genuine open without the restore to zones forgets the zones.
     RequestedPlaces placesForRequest(const QString& windowId, const QString& screenId,
                                      PhosphorEngine::RestoreReason reason);

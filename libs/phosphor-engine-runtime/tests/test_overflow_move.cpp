@@ -4205,6 +4205,41 @@ private Q_SLOTS:
         QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
     }
 
+    // The window has a zone on desktop 2, which does not show. The program starts again while desktop 2 has another
+    // layout or tiles. The zone waits until the layout is back.
+    void zoneOfAHiddenDesktop_waitsForItsLayoutAfterARestart_data()
+    {
+        QTest::addColumn<bool>("tiles");
+        QTest::newRow("another layout") << false;
+        QTest::newRow("tiling") << true;
+    }
+    void zoneOfAHiddenDesktop_waitsForItsLayoutAfterARestart()
+    {
+        QFETCH(bool, tiles);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        show(2);
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 1), kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(session.start(false));
+        show(1);
+        giveSecondDesktop(tiles ? QStringLiteral("autotile:bsp") : session.layouts.at(1));
+        session.announce(instance, kScreenA, {2});
+        giveSecondDesktop(session.layouts.at(0));
+        show(2);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
     // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.
     void minimizedTile_getsItsPlaceBackOnTheReturnedOutput_data()
     {

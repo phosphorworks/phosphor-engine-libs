@@ -459,6 +459,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   use. `WrongSetting` has the checks, and `LayoutRegistry::layoutSettingsFileRead()` and `quickLayoutsFileRead()` give
   the wrong values of each read. Programs that use the libraries need a rebuild.
   ([workspace#251](https://github.com/phosphorworks/workspace/issues/251))
+- `phosphor-snap-engine`: a window that is only on desktops out of view keeps its zone there after a restart, also when
+  such a desktop has another layout at that time. Before, the window got a float on the desktop that showed, and this
+  float replaced the zone. A file of a version that did not record each desktop has no such place.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: `placement` resolves each host's config schema version from
   `HostDescriptor::configVersion` and passes it to `createConfigBackend()`. A foreign host without a declared version
   defaults to `1`. A version-1 host config loads and saves cleanly when a higher-version `ConfigMigrationHost` is
