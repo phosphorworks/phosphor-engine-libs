@@ -100,6 +100,19 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 ? tiles(under)
                 : std::ranges::any_of(screensNow, tiles);
         };
+        // The screen that snaps now where the window is, when a split or its end replaced @p releasedOn.
+        const auto screenNowFor = [&](const QString& windowId, const QString& releasedOn) {
+            if (!m_screenManager || releasedOn.isEmpty() || screensNow.contains(releasedOn)) {
+                return releasedOn;
+            }
+            const auto isOnMonitor = [&releasedOn](const QString& screenId) {
+                return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, releasedOn);
+            };
+            const QRect frame = m_windowTracker->frameGeometry(windowId);
+            const QString under = frame.isValid() ? m_screenManager->effectiveScreenAt(frame.center()) : QString();
+            const auto first = std::ranges::find_if(screensNow, isOnMonitor);
+            return isOnMonitor(under) ? under : first != screensNow.cend() ? *first : releasedOn;
+        };
         QHash<PhosphorEngine::PlacementStateKey, QSet<QUuid>> taken;
         for (const QString& windowId : windowIds) {
             // A window parked off an output that went away is not handed back
@@ -268,8 +281,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                         != PhosphorEngine::WindowPlacement::stateFloating());
             bool isPlacedAsNew = false;
             if (!optOut && snap && m_updateEngineScreensInProgress && (!known || known->isNewToSnapping(restored))) {
+                const PhosphorEngine::PlacementStateKey newKey{screenNowFor(windowId, releasedOn), restored.desktop,
+                                                               restored.activity};
                 const std::optional<PhosphorEngine::SnapResult> found = snap->calculateSnapForNewcomer(
-                    windowId, restoredKey, taken.value(restoredKey), m_zonesBeforeTileOrder.has_value());
+                    windowId, newKey, taken.value(newKey), m_zonesBeforeTileOrder.has_value());
                 isPlacedAsNew = found && leavesTile;
                 if (const auto place = found.value_or(PhosphorEngine::SnapResult::noSnap()); place.shouldSnap) {
                     qCInfo(lcDaemon) << "windowsReleased:" << windowId << "is new to snapping, zones=" << place.zoneIds;
@@ -278,14 +293,14 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     entry.targetZoneId = place.zoneId;
                     entry.targetZoneIds = place.zoneIds;
                     entry.targetGeometry = place.geometry;
-                    entry.targetScreenId = releasedOn;
+                    entry.targetScreenId = newKey.screenId;
                     entry.virtualDesktop = restoreOn;
                     // The user did not snap it, so its zone is not the last used one. No other entry of the batch is a
                     // restatement at this time. A recompute sends it with the floats.
                     entry.restatement = true;
                     m_pendingSnapFloatRestores.append(entry);
                     for (const QString& zone : place.zoneIds) {
-                        taken[restoredKey].insert(QUuid::fromString(zone));
+                        taken[newKey].insert(QUuid::fromString(zone));
                     }
                     if (m_zonesBeforeTileOrder) {
                         m_zonesBeforeTileOrder->append(place.zoneIds);
