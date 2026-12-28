@@ -4487,6 +4487,412 @@ private Q_SLOTS:
         }
     }
 
+    // The monitor came back and the user gave the window a new zone there. The older place of the time before does not
+    // replace it after a restart or a second absence.
+    void newZoneOnTheReturnedMonitor_replacesTheWaitingOne_data()
+    {
+        QTest::addColumn<bool>("isOnHiddenDesktop");
+        QTest::addColumn<bool>("goesAwayAgain");
+        QTest::addColumn<int>("restarts");
+        for (const bool isHidden : {false, true}) {
+            for (const bool goes : {false, true}) {
+                for (const int restarts : {0, 1}) {
+                    QTest::addRow("the new zone is %s, %s, %d restarts", isHidden ? "out of view" : "in view",
+                                  goes ? "a second absence" : "no second absence", restarts)
+                        << isHidden << goes << restarts;
+                }
+            }
+        }
+    }
+    void newZoneOnTheReturnedMonitor_replacesTheWaitingOne()
+    {
+        QFETCH(const bool, isOnHiddenDesktop);
+        QFETCH(const bool, goesAwayAgain);
+        QFETCH(const int, restarts);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const int desktop = isOnHiddenDesktop ? 2 : 1;
+        const auto show = [&session](int number) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, number);
+            QCoreApplication::processEvents();
+        };
+        const auto snapOn = [&](int number, int zone) {
+            show(number);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, zone), kScreenA);
+            QCoreApplication::processEvents();
+        };
+        snapOn(desktop, 0);
+        show(1);
+        session.removeScreenA({window});
+        session.returnScreenA();
+        // The compositor left the window on the other monitor, and the user moves it back.
+        session.describe(instance, kScreenA, {1, 2});
+        snapOn(desktop, 1);
+        show(1);
+        if (goesAwayAgain) {
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            session.settle(window, false, true, 1, 1);
+        }
+        for (int i = 0; i < restarts; ++i) {
+            QVERIFY(session.start(goesAwayAgain));
+            session.announce(instance, goesAwayAgain ? kScreenB : kScreenA, {1, 2});
+        }
+        if (goesAwayAgain) {
+            session.returnScreenA();
+            session.settle(window, true, true, 1, 1);
+        }
+        show(desktop);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // The window has a place on each desktop of the monitor that came back. A new zone by the user ends the wait: the
+    // window gets its place on the other desktop back. A move to the monitor or an automatic zone does not end it.
+    void newZoneOnTheReturnedMonitor_keepsTheOtherDesktop_data()
+    {
+        QTest::addColumn<bool>("floatsInView");
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<QString>("action");
+        for (const bool isFloat : {false, true}) {
+            for (const int shown : {1, 2}) {
+                for (const char* const action :
+                     {"a new zone", "only a move", "an automatic zone", "a move into a zone", "a zone out of view"}) {
+                    QTest::addRow("%s on desktop 1, desktop %d shows, %s", isFloat ? "a float" : "a zone", shown,
+                                  action)
+                        << isFloat << shown << QString::fromLatin1(action);
+                }
+            }
+        }
+    }
+    void newZoneOnTheReturnedMonitor_keepsTheOtherDesktop()
+    {
+        QFETCH(const bool, floatsInView);
+        QFETCH(const int, shown);
+        QFETCH(const QString, action);
+        const bool isSnapped = action == QStringLiteral("a new zone");
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto snapTo = [&](int zone) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, zone), kScreenA);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(desktop);
+            snapTo(0);
+        }
+        if (floatsInView) {
+            session.tracker()->setWindowFloating(window, true);
+            QCoreApplication::processEvents();
+        }
+        const auto waitsFor = [&](int desktop) {
+            const QList<PhosphorEngine::WaitingPlaces> waiting = session.waiting(window);
+            return std::ranges::any_of(waiting, [&](const PhosphorEngine::WaitingPlaces& each) {
+                const auto places = each.places.value(PhosphorEngine::WindowPlacement::snapEngineId());
+                return each.physicalId == kScreenA
+                    && std::ranges::any_of(places, [&](const PhosphorEngine::WaitingPlace& place) {
+                           return place.context.desktop == desktop;
+                       });
+            });
+        };
+        session.removeScreenA({window});
+        session.returnScreenA();
+        QVERIFY(waitsFor(1) && waitsFor(2));
+        show(shown);
+        // The compositor left the window on the other monitor, and the user moves it back.
+        session.describe(instance, kScreenA, {1, 2});
+        session.tracker()->windowScreenChanged(window, kScreenA);
+        QCoreApplication::processEvents();
+        if (isSnapped) {
+            snapTo(1);
+        } else if (action == QStringLiteral("an automatic zone")) {
+            for (PhosphorZones::Layout* const layout : session.world->runtime->layoutManager()->layouts()) {
+                layout->setAutoAssign(true);
+            }
+            int x = 0;
+            int y = 0;
+            int width = 0;
+            int height = 0;
+            bool isPlaced = false;
+            session.world->runtime->snapService()->snapToEmptyZone(window, kScreenA, false, x, y, width, height,
+                                                                   isPlaced);
+            QVERIFY(isPlaced || floatsInView);
+            QCoreApplication::processEvents();
+        } else if (action == QStringLiteral("a move into a zone")) {
+            // The program itself moves a window like this, for example back to its workspace.
+            PhosphorEngine::IPlacementEngine::HandoffContext move;
+            move.windowId = window;
+            move.toScreenId = kScreenA;
+            move.sourceZoneIds = {session.zone(0, 1)};
+            session.world->snap()->handoffReceive(move);
+            QCoreApplication::processEvents();
+        } else if (action == QStringLiteral("a zone out of view")) {
+            // As the move over the edge to the next desktop does it.
+            session.world->snap()->commitSnap(window, session.zone(0, 1), kScreenA,
+                                              PhosphorEngine::SnapIntent::UserInitiated, 3 - shown);
+            QCoreApplication::processEvents();
+        }
+        QCOMPARE(waitsFor(1), !isSnapped);
+        QCOMPARE(waitsFor(2), !isSnapped);
+        if (isSnapped) {
+            const auto zones = [&] {
+                return session.tracker()->service()->zonesForWindow(window);
+            };
+            QCOMPARE(zones(), QStringList{session.zone(0, 1)});
+            show(3 - shown);
+            const bool isFloatThere = floatsInView && shown == 2;
+            QCOMPARE(session.tracker()->isWindowFloating(window), isFloatThere);
+            QCOMPARE(zones(), isFloatThere ? QStringList() : QStringList{session.zone(0, 0)});
+            show(shown);
+            QCOMPARE(zones(), QStringList{session.zone(0, 1)});
+        }
+    }
+
+    // The window has a zone on each desktop of the monitor that came back. The user gives it a new one on desktop 1,
+    // and the monitor goes away again before desktop 2 showed. Each desktop has its last zone when the monitor is back.
+    void secondAbsence_keepsTheZoneOfEachDesktop_data()
+    {
+        QTest::addColumn<bool>("isStopped");
+        QTest::addColumn<bool>("isSnapped");
+        QTest::addColumn<bool>("isAway");
+        for (const bool isStopped : {false, true}) {
+            for (const bool isSnapped : {false, true}) {
+                QTest::addRow("%s, %s", isStopped ? "the program does not run" : "the program runs",
+                              isSnapped ? "a new zone" : "no new zone")
+                    << isStopped << isSnapped << true;
+            }
+        }
+        QTest::addRow("only a restart, a new zone") << true << true << false;
+    }
+    void secondAbsence_keepsTheZoneOfEachDesktop()
+    {
+        QFETCH(const bool, isStopped);
+        QFETCH(const bool, isSnapped);
+        QFETCH(const bool, isAway);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto snapTo = [&](int zone) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, zone), kScreenA);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(desktop);
+            snapTo(0);
+        }
+        session.removeScreenA({window});
+        session.returnScreenA();
+        if (isSnapped) {
+            session.describe(instance, kScreenA, {1, 2});
+            snapTo(1);
+        }
+        const int moves = isSnapped ? 1 : 0;
+        if (isStopped) {
+            QVERIFY(session.start(isAway));
+            session.announce(instance, isAway ? kScreenB : kScreenA, {1, 2});
+        } else {
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            session.settle(window, false, true, moves, moves);
+        }
+        if (isAway) {
+            session.returnScreenA();
+            session.settle(window, true, true, moves, moves);
+        }
+        show(1);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, isSnapped ? 1 : 0)});
+        show(2);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 0)});
+    }
+
+    // The window has a zone on desktop 1 and a tile on desktop 2 of the monitor that came back. The user gives it a new
+    // zone on desktop 1. The tile is there when desktop 2 shows.
+    void newZoneOnTheReturnedMonitor_givesTheTileOfTheOtherDesktopBack_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<bool>("isFloat");
+        QTest::addColumn<QString>("then");
+        for (const bool scrolls : {false, true}) {
+            for (const bool isFloat : {false, true}) {
+                for (const char* const then : {"desktop 2 shows", "a second absence", "a restart"}) {
+                    QTest::addRow("%s, %s, %s", scrolls ? "scrolls" : "tiles", isFloat ? "a float" : "a tile", then)
+                        << scrolls << isFloat << QString::fromLatin1(then);
+                }
+            }
+        }
+    }
+    void newZoneOnTheReturnedMonitor_givesTheTileOfTheOtherDesktopBack()
+    {
+        QFETCH(const bool, scrolls);
+        QFETCH(const bool, isFloat);
+        QFETCH(const QString, then);
+        Session session;
+        QVERIFY(session.start(false));
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = scrolls ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        const auto useMode = [&] {
+            session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+            QCoreApplication::processEvents();
+        };
+        useMode();
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto snapTo = [&](int zone) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, zone), kScreenA);
+            QCoreApplication::processEvents();
+        };
+        const auto isOnDesktop2 = [&] {
+            const PhosphorEngine::PlacementEngineBase* const engine = scrolls
+                ? static_cast<const PhosphorEngine::PlacementEngineBase*>(session.world->runtime->scrollEngine())
+                : session.world->runtime->autotileEngine();
+            const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreenA, 2, QString());
+            return state && state->containsWindow(window) && state->isFloating(window) == isFloat;
+        };
+        show(2);
+        session.world->runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        session.tracker()->setWindowFloating(window, isFloat);
+        QCoreApplication::processEvents();
+        QVERIFY(isOnDesktop2());
+        show(1);
+        snapTo(0);
+        session.removeScreenA({window});
+        QVERIFY(!isOnDesktop2());
+        session.returnScreenA();
+        session.describe(instance, kScreenA, {1, 2});
+        snapTo(1);
+        if (then == QStringLiteral("a second absence")) {
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            session.settle(window, false, true, 1, 1);
+            session.returnScreenA();
+            session.settle(window, true, true, 1, 1);
+        } else if (then == QStringLiteral("a restart")) {
+            QVERIFY(session.start(false));
+            useMode();
+            session.announce(instance, kScreenA, {1, 2});
+        }
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        show(2);
+        // The compositor announces the window to the mode that shows now.
+        session.world->runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(isOnDesktop2());
+        show(1);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // The window has a zone on the left part of a split monitor, on desktop 1, and one on desktop 2 on one of the
+    // parts. The monitor comes back, and the user gives the window a zone on the left part. The window stays in it.
+    void newZoneOnAPartOfTheReturnedMonitor_keepsTheWindow_data()
+    {
+        QTest::addColumn<int>("partOfDesktop2");
+        QTest::addColumn<bool>("tiles");
+        QTest::newRow("the same part") << 0 << false;
+        QTest::newRow("the other part") << 1 << false;
+        QTest::newRow("the same part, desktop 2 tiles") << 0 << true;
+    }
+    void newZoneOnAPartOfTheReturnedMonitor_keepsTheWindow()
+    {
+        QFETCH(const int, partOfDesktop2);
+        QFETCH(const bool, tiles);
+        Session session;
+        QVERIFY(session.start(false));
+        PhosphorScreens::VirtualScreenConfig split;
+        split.physicalScreenId = kScreenA;
+        QStringList parts;
+        for (int i = 0; i < 2; ++i) {
+            parts.append(PhosphorIdentity::VirtualScreenId::make(kScreenA, i));
+            split.screens.append(PhosphorScreens::VirtualScreenDef{.id = parts.constLast(),
+                                                                   .physicalScreenId = kScreenA,
+                                                                   .displayName = QStringLiteral("Part %1").arg(i),
+                                                                   .region = QRectF(i * 0.5, 0.0, 0.5, 1.0),
+                                                                   .index = i});
+        }
+        QVERIFY(session.world->runtime->settings()->setVirtualScreenConfig(kScreenA, split));
+        QTRY_VERIFY(session.world->runtime->screenManager()->hasVirtualScreens(kScreenA));
+        for (const QString& part : std::as_const(parts)) {
+            session.world->runtime->layoutManager()->assignLayoutById(part, 0, QString(), session.layouts.at(0));
+        }
+        if (tiles) {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            session.world->runtime->layoutManager()->setAssignmentEntryDirect(parts.at(0), 2, QString(), entry);
+        }
+        QCoreApplication::processEvents();
+        const auto openTile = [&](const QString& window) {
+            session.world->runtime->tilingService()->windowOpened(window, parts.at(0), 0, 0);
+            QCoreApplication::processEvents();
+        };
+        const auto isTileOnDesktop2 = [&](const QString& window) {
+            const auto* const state =
+                session.world->runtime->autotileEngine()->stateForContext(parts.at(0), 2, QString());
+            return state && state->containsWindow(window) && !state->isFloating(window);
+        };
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, parts.at(0), {1, 2});
+        const auto show = [&](int desktop) {
+            for (const QString& screenId : QStringList{kScreenA} + parts) {
+                session.world->runtime->virtualDesktopManager()->updateScreenDesktop(screenId, desktop);
+            }
+            QCoreApplication::processEvents();
+        };
+        const auto snapTo = [&](int zone, int part) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, zone), parts.at(part));
+            QCoreApplication::processEvents();
+        };
+        const auto zones = [&] {
+            return session.tracker()->service()->zonesForWindow(window);
+        };
+        show(2);
+        if (tiles) {
+            openTile(window);
+            QVERIFY(isTileOnDesktop2(window));
+        } else {
+            snapTo(0, partOfDesktop2);
+            QCOMPARE(zones(), QStringList{session.zone(0, 0)});
+        }
+        show(1);
+        snapTo(0, 0);
+        QCOMPARE(zones(), QStringList{session.zone(0, 0)});
+        session.removeScreenA({window});
+        session.returnScreenA();
+        QTRY_VERIFY(session.world->runtime->screenManager()->hasVirtualScreens(kScreenA));
+        show(1);
+        session.describe(instance, kScreenA, {1, 2});
+        snapTo(1, 0);
+        QCOMPARE(zones(), QStringList{session.zone(0, 1)});
+        QCOMPARE(session.world->snap()->screenForTrackedWindow(window), parts.at(0));
+        show(2);
+        if (tiles) {
+            openTile(window);
+            QVERIFY(isTileOnDesktop2(window));
+        } else if (partOfDesktop2 == 0) {
+            QCOMPARE(zones(), QStringList{session.zone(0, 0)});
+        }
+        show(1);
+        QCOMPARE(zones(), QStringList{session.zone(0, 1)});
+        QCOMPARE(session.world->snap()->screenForTrackedWindow(window), parts.at(0));
+    }
+
     // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.
     void minimizedTile_getsItsPlaceBackOnTheReturnedOutput_data()
     {

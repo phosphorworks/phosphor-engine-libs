@@ -363,6 +363,19 @@ void SnapEngine::dropParked(const QString& windowId, const QString& physicalScre
     }
 }
 
+void SnapEngine::dropParkedBeside(const QString& windowId, const PhosphorEngine::PlacementStateKey& key)
+{
+    const QString physicalId = VirtualScreenId::extractPhysicalId(key.screenId);
+    if (!hasParked(windowId, physicalId)) {
+        return;
+    }
+    PhosphorScreens::ScreenManager* const mgr = m_windowTracker ? m_windowTracker->screenManager() : nullptr;
+    dropParkedContextsOf(*m_evacueePark, physicalId, canonicalWindowId(windowId), [&](const ParkedSnapContext& ctx) {
+        return translateOntoOutput(ctx.key.screenId, physicalId, mgr) != key.screenId
+            || (ctx.key.desktop == key.desktop && ctx.key.activity == key.activity);
+    });
+}
+
 bool SnapEngine::hasParked(const QString& windowId, const QString& physicalScreenId) const
 {
     if (!m_evacueePark || windowId.isEmpty()) {

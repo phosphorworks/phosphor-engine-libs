@@ -417,6 +417,9 @@ public:
     void dropParked(const QString& windowId, const QString& physicalScreenId, int desktop,
                     const QString& activity) override;
     bool hasParked(const QString& windowId, const QString& physicalScreenId) const override;
+    /// Drops what is parked for @p windowId on the monitor of @p key and does not fit beside a place in @p key: that of
+    /// the same desktop and activity, and those on another part of a split monitor.
+    void dropParkedBeside(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
     QList<PhosphorEngine::WaitingPlace> parkedPlaces(const QString& windowId,
                                                      const QString& physicalScreenId) const override;
     void restoreParked(const QString& windowId, const QString& physicalScreenId,
@@ -1183,6 +1186,10 @@ Q_SIGNALS:
     /// Snap state changed (commit / uncommit). WTA relays to D-Bus windowStateChanged.
     void windowSnapStateChanged(const QString& windowId, const PhosphorProtocol::WindowStateEntry& entry);
 
+    /// The user gave the window a zone in the context @p key, which is in view. A restore, an automatic zone, a zone
+    /// that comes with a move and a zone that the window had there already do not count.
+    void snappedByUser(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
+
     /// Floating state cleared as part of a commit. WTA relays as windowFloatingChanged(id, false, screen).
     void windowFloatingClearedForSnap(const QString& windowId, const QString& screenId);
 
@@ -1488,6 +1495,7 @@ private:
     LeftScreenPredicate m_leftScreenPredicate{};
     DesktopNumbersPredicate m_desktopNumbersPredicate{};
     bool m_movesFromRecord = false; ///< While moveFromRecordedPlaces() runs the move.
+    bool m_isReceivingHandoff = false; ///< While handoffReceive() gives a window its zone.
     LiveModeResolver m_liveModeResolver{};
     FloatPredicate m_floatPredicate{};
     UnfloatFallbackPredicate m_unfloatFallbackPredicate{};

@@ -456,6 +456,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: with automatic zones, a tile gets a zone of the new screen when a split of its monitor
   starts or ends and the new screens snap. Before, the zone named the screen that was gone, and the window could stay
   without one.
+- `phosphor-engine-runtime`: when the user gives a window a zone on a monitor that came back, its older places in
+  snapping do not wait for that monitor any more. The window keeps the new zone and gets the zones and floats of its
+  other desktops back at once. Before, the older zone replaced the new one after a restart or after the monitor went
+  away again. On a split monitor, the new zone also stays when a tile of another desktop comes back.
 - `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
   the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
   its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on

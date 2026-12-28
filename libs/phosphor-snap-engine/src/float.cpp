@@ -14,6 +14,8 @@
 #include "pendingcarries_p.h"
 #include "snapenginelogging.h"
 
+#include <QScopedValueRollback>
+
 namespace PhosphorSnapEngine {
 
 using PhosphorEngine::SnapIntent;
@@ -724,6 +726,8 @@ void SnapEngine::handoffReceive(const HandoffContext& ctx)
             // handoff sibling); a commit clears any float bit it carries.
             const int curDesktop = currentVirtualDesktopForScreen(ctx.toScreenId);
             const int pinned = (ctx.toDesktop > 0 && ctx.toDesktop != curDesktop) ? ctx.toDesktop : 0;
+            // The program can make this move by itself, so it is no snap by the user.
+            const QScopedValueRollback<bool> receiving(m_isReceivingHandoff, true);
             if (landing.size() > 1) {
                 commitMultiZoneSnap(ctx.windowId, landing, ctx.toScreenId, SnapIntent::UserInitiated, pinned);
             } else {
