@@ -414,6 +414,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: the end of `OverlayService` does not crash when a layout file or a shader file changes at
+  that moment, or when one of its timers is due. Its windows went in an event loop that ran after most of its data was
+  gone, and a program could crash there when it closed.
 - `phosphor-zones`: a change of one layout file does not replace the layouts that did not change, and
   `activeLayoutChanged` comes only when the active layout changes. Before, each layout got a new object, and the zone
   selection of a drag ended.

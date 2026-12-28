@@ -245,9 +245,8 @@ OverlayService::OverlayService(PhosphorScreens::ScreenManager* screenManager, Sh
                 auto* thumbForThisEngine = m_thumbnailProvider.load(std::memory_order_acquire);
                 // Retire the PREVIOUS engine's connection before overwriting
                 // the handle: the compare-exchange makes a live fire
-                // harmless, but a first-engine connection surviving into
-                // ~m_surfaceManager would CAS against already-destructed
-                // atomic storage.
+                // harmless, but ~OverlayService can only cut the connection
+                // that this handle names.
                 QObject::disconnect(m_engineProviderDestroyConnection);
                 m_engineProviderDestroyConnection =
                     QObject::connect(&engine, &QObject::destroyed, this, [this, thumbForThisEngine]() {
@@ -334,23 +333,39 @@ bool OverlayService::isZoneSelectorVisible() const
 
 OverlayService::~OverlayService()
 {
-    // Disconnect from QGuiApplication first so we don't get screen-related callbacks
-    // while we're destroying windows.
+    // The teardown below runs an event loop, here and again in ~SurfaceManager. It
+    // delivers whatever is due then: a read of the layout files, a change of the
+    // settings or of the shader files, a timer. Cut every source off first, so
+    // that none of them starts work on windows that are going away.
     if (qGuiApp) {
         disconnect(qGuiApp, nullptr, this, nullptr);
+        qGuiApp->removeEventFilter(this);
+    }
+    setLayoutManager(nullptr);
+    setSettings(nullptr);
+    // setSettings() does nothing when the settings went first.
+    QObject::disconnect(m_shadersChangedConnection);
+    setPresetRegistry(nullptr);
+    setSurfaceShaderRegistry(nullptr);
+    if (m_screenManager) {
+        disconnect(m_screenManager, nullptr, this, nullptr);
+    }
+    // disconnect() (not just stop()): each timer connects only when its pointer is
+    // still null, so a teardown path that restarts one never connects it again.
+    for (QTimer* const timer : {m_idleQuiesceTimer, m_shaderUpdateTimer, m_snapAssistCacheTrimTimer}) {
+        if (timer) {
+            timer->stop();
+            timer->disconnect();
+        }
     }
 
-    // Disarm the idle quiesce before any teardown below: drainDeferredDeletes
-    // runs a nested event loop that dispatches timers, so an armed quiesce
-    // whose deadline elapses mid-destruction would fire its lambda re-entrantly
-    // against half-destroyed members. disconnect() (not just stop()) so that a
-    // future teardown path reaching scheduleIdleQuiesce can restart the timer
-    // but never re-establish the timeout connection - it only connects when the
-    // pointer is still null.
-    if (m_idleQuiesceTimer) {
-        m_idleQuiesceTimer->stop();
-        m_idleQuiesceTimer->disconnect();
-    }
+    // A deferred hide or refresh can still be due. With nothing visible, it does not
+    // use the shell host, which goes before the event loop runs.
+    m_visible = false;
+    m_zoneSelectorVisible = false;
+    m_snapAssistVisible = false;
+    m_layoutPickerVisible = false;
+    m_cheatsheetVisible = false;
 
     // Disconnect and halt audio capture before tearing down slots and draining
     // deferred deletes so no spectrum frame arrives during destruction.
@@ -393,23 +408,18 @@ OverlayService::~OverlayService()
     // this service never hosted.
 
     // Drain deferred-delete events NOW, while all OverlayService members are
-    // still alive. Surface destructors may touch m_screenStates, m_shaderRegistry,
-    // etc. - if we let ~m_surfaceManager's drain run instead, those members could
-    // already be destroyed (C++ member destruction order is reverse declaration).
+    // still alive: surface destructors may touch m_screenStates, m_shaderRegistry,
+    // etc.
     m_surfaceManager->drainDeferredDeletes();
 
     // Retire the engine-destroyed provider null-out lambda and null the
-    // atomic here, in the destructor BODY: the engine dies inside
-    // ~m_surfaceManager during member destruction, which runs AFTER the
-    // provider atomic's destructor (it is declared later in the class) —
-    // letting the lambda fire then would write through destructed storage.
+    // atomic: the engine dies with m_surfaceManager below.
     QObject::disconnect(m_engineProviderDestroyConnection);
     m_thumbnailProvider.store(nullptr, std::memory_order_release);
 
     // Explicitly disconnect + clear the prime-tracking maps so the
     // invariant ("every Connection retired before its sender's window
-    // is gone") doesn't depend on Qt's receiver-context auto-disconnect
-    // ordering during member destruction. After drainDeferredDeletes
+    // is gone") holds before m_surfaceManager goes. After drainDeferredDeletes
     // every prime-tracked surface is destroyed, so most Connections are
     // already retired by sender-destruction; this loop is defensive
     // against any future path that adds prime-tracked surfaces outside
@@ -423,6 +433,11 @@ OverlayService::~OverlayService()
     }
     m_primingDestroyedConnections.clear();
     m_primingSurfaces.clear();
+
+    // In the body, not as a member: ~SurfaceManager runs the event loop once more,
+    // and a single shot of this service can still be due in it. As a member it goes
+    // after most of the others, and such a call would then use destroyed ones.
+    m_surfaceManager.reset();
 }
 
 PhosphorLayer::Surface* OverlayService::createLayerSurface(LayerSurfaceParams params)
