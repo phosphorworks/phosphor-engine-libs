@@ -340,14 +340,23 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
     }
     QStringList parked;
     QSet<QString> tilingHeld;
+    const auto isFloatOfUser = [](const PhosphorEngine::WaitingPlace& place) {
+        return place.place.isFloat && !place.place.isUnchosen;
+    };
     for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
              m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
         if (!engine) {
             continue;
         }
-        for (const QString& windowId : engine->parkOutput(physicalScreenId)) {
+        const QStringList windows = engine->parkOutput(physicalScreenId);
+        for (const QString& windowId : windows) {
             if (engine != m_snapEngine.data()) {
                 tilingHeld.insert(shadowWindowId(windowId));
+                // Nothing holds a window that did not take its place since the last return. Its place tells the float.
+                if (!engine->isWindowTracked(windowId)
+                    && std::ranges::any_of(engine->parkedPlaces(windowId, physicalScreenId), isFloatOfUser)) {
+                    userFloats.insert(shadowWindowId(windowId));
+                }
             }
             if (!parked.contains(windowId)) {
                 parked.append(windowId);

@@ -49,7 +49,8 @@ struct ScrollEvacueePark
     /// in that context takes its grant (insertOpenedWindow). A float has no
     /// tile in the parked stash, so its grant carries the verdict and the
     /// arrival seats it floating where it stands. A tile's grant keeps the
-    /// stash under that key parked until the tile arrives to claim it.
+    /// stash under that key parked until the tile arrives to claim it. When the
+    /// output goes away before that, the place is parked again.
     QHash<PhosphorEngine::PlacementStateKey, Context> grants;
 
     /// Whether any parked context still owes @p windowId (canonical).
@@ -58,14 +59,11 @@ struct ScrollEvacueePark
     bool owesUnder(const PhosphorEngine::PlacementStateKey& key, const QString& windowId) const;
     /// Whether a tile granted under @p key has not arrived yet.
     bool hasTileGrant(const PhosphorEngine::PlacementStateKey& key) const;
-    /// Drop @p windowId's minimum size once no parked context owes it, and its
-    /// committed extents once no grant waits for it either.
+    /// Drop @p windowId's minimum size and its committed extents once no
+    /// parked context owes it and no grant waits for it.
     void forgetUnowed(const QString& windowId);
     /// Whether a grant under any key waits for @p windowId.
     bool hasGrantFor(const QString& windowId) const;
-    /// Drop @p windowId's committed extents once no parked context owes it and
-    /// no grant waits for it.
-    void forgetCommittedIfUnheld(const QString& windowId);
     /// Drop every parked context @p gone accepts, and the side entries of each
     /// window none still owes, and the grants under a dropped key. The stash
     /// under a dropped key is the caller's.

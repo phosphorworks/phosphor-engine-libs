@@ -585,6 +585,10 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     forgetReleasedEngineFloat(windowId);
     // A closed window has nothing left to return to an output.
     dropEvacueeParks(windowId);
+    // Scrolling can have granted it a place that it did not take. Such a window has no entry any more.
+    if (m_scrollEngine) {
+        m_scrollEngine->dropParked(shadowWindowId(windowId), QString(), 0, QString());
+    }
 
     // Capture the window's final live placement before teardown drops the
     // frame-geometry shadow + per-engine state below: a floated WindowPlacement at

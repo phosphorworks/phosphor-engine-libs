@@ -469,6 +469,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-scroll-engine`: a column that did not come back yet keeps its place in the strip when the state is saved,
   and a stacked window its column. Before, it went to the end of the strip after a restart, in a column of its own. A
   linked column that waits stays in its linked group, unless the user changed the group.
+- `phosphor-scroll-engine`: the columns of a hidden desktop keep their places when the monitor goes away more than one
+  time before somebody shows that desktop. Before, the second absence lost their order, widths and stacks.
 - `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
   the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
   its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on

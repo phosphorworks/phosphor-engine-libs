@@ -49,10 +49,10 @@ bool ScrollEvacueePark::owes(const QString& windowId) const
 
 void ScrollEvacueePark::forgetUnowed(const QString& windowId)
 {
-    if (!owes(windowId)) {
+    if (!owes(windowId) && !hasGrantFor(windowId)) {
         minSizes.remove(windowId);
+        committed.remove(windowId);
     }
-    forgetCommittedIfUnheld(windowId);
 }
 
 bool ScrollEvacueePark::hasGrantFor(const QString& windowId) const
@@ -60,13 +60,6 @@ bool ScrollEvacueePark::hasGrantFor(const QString& windowId) const
     return std::any_of(grants.cbegin(), grants.cend(), [&windowId](const Context& windows) {
         return windows.contains(windowId);
     });
-}
-
-void ScrollEvacueePark::forgetCommittedIfUnheld(const QString& windowId)
-{
-    if (!owes(windowId) && !hasGrantFor(windowId)) {
-        committed.remove(windowId);
-    }
 }
 
 void ScrollEvacueePark::dropContextsWhere(const std::function<bool(const PhosphorEngine::PlacementStateKey&)>& gone)
@@ -125,7 +118,7 @@ std::optional<ScrollEvacueePark::Seat> ScrollEvacueePark::takeGrant(const Phosph
     if (it->isEmpty()) {
         grants.erase(it);
     }
-    forgetCommittedIfUnheld(windowId);
+    forgetUnowed(windowId);
     return seat;
 }
 
@@ -143,12 +136,12 @@ void ScrollEvacueePark::dropGrantsWhere(const QString& windowId,
         it = it->isEmpty() ? grants.erase(it) : std::next(it);
     }
     if (!windowId.isEmpty()) {
-        forgetCommittedIfUnheld(windowId);
+        forgetUnowed(windowId);
         return;
     }
-    const QStringList held = committed.keys();
+    const QStringList held = committed.keys() + minSizes.keys();
     for (const QString& id : held) {
-        forgetCommittedIfUnheld(id);
+        forgetUnowed(id);
     }
 }
 
@@ -195,6 +188,24 @@ QStringList ScrollEngine::parkOutput(const QString& physicalScreenId)
                 windows.append(windowId);
             }
         }
+    }
+    // A place that was granted and not taken waits for the output again. The caller hears of its window like of the
+    // others, so that the window has an entry for the next return.
+    for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+        if (!VirtualScreenId::samePhysical(it.key().screenId, physicalScreenId)) {
+            ++it;
+            continue;
+        }
+        ScrollEvacueePark::Context& context = parked[it.key()];
+        for (auto granted = it->cbegin(); granted != it->cend(); ++granted) {
+            if (!context.contains(granted.key())) {
+                context.insert(granted.key(), granted.value());
+            }
+            if (!windows.contains(granted.key())) {
+                windows.append(granted.key());
+            }
+        }
+        it = m_evacueePark->grants.erase(it);
     }
     // The daemon's retire can run twice for one removal. Once the prune has run there is nothing left to park, and the
     // first park stays as it is.
@@ -458,8 +469,8 @@ void ScrollEngine::dropParked(const QString& windowId, const QString& physicalSc
         }
     };
     // A grant already handed out on the same terms goes first, a granted tile
-    // marked like a parked one, so the stash test below sees what is left.
-    QList<PhosphorEngine::PlacementStateKey> ungranted;
+    // marked like a parked one.
+    QSet<PhosphorEngine::PlacementStateKey> released;
     for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
         const PhosphorEngine::PlacementStateKey key = it.key();
         const bool matches =
@@ -467,7 +478,7 @@ void ScrollEngine::dropParked(const QString& windowId, const QString& physicalSc
             && (desktop == 0 || key.desktop == desktop) && (activity.isEmpty() || key.activity == activity);
         if (matches && it->contains(canonical) && it->take(canonical) == ScrollEvacueePark::Seat::Tile) {
             markConsumed(key);
-            ungranted.append(key);
+            released.insert(key);
         }
         it = it->isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
     }
@@ -484,12 +495,7 @@ void ScrollEngine::dropParked(const QString& windowId, const QString& physicalSc
                 markConsumed(key);
             }
             if (ctxIt->isEmpty()) {
-                // Nothing owed under this key any more: its stash goes too,
-                // unless a granted tile has yet to claim it.
-                if (!m_evacueePark->hasTileGrant(key)) {
-                    m_stripStash.remove(key);
-                    m_stripStashConsumed.remove(key);
-                }
+                released.insert(key);
                 ctxIt = outIt->erase(ctxIt);
             } else {
                 ++ctxIt;
@@ -497,9 +503,12 @@ void ScrollEngine::dropParked(const QString& windowId, const QString& physicalSc
         }
         outIt = outIt->isEmpty() ? m_evacueePark->byOutput.erase(outIt) : std::next(outIt);
     }
-    // A stash kept only for the tile grant just dropped is owed to no one now.
-    for (const PhosphorEngine::PlacementStateKey& key : std::as_const(ungranted)) {
-        if (!isEvacueeParkedKey(key)) {
+    // A stash that nothing holds any more goes too, unless a tile of another
+    // window waits in it: the strip can have left its mode after the return.
+    for (const PhosphorEngine::PlacementStateKey& key : std::as_const(released)) {
+        const auto stashIt = m_stripStash.constFind(key);
+        if (stashIt != m_stripStash.cend() && !isEvacueeParkedKey(key)
+            && m_stripStashConsumed.value(key).size() >= stashIt->tileCount()) {
             m_stripStash.remove(key);
             m_stripStashConsumed.remove(key);
         }
