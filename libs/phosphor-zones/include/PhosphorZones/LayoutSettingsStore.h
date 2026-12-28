@@ -5,12 +5,16 @@
 
 #include "phosphorzones_export.h"
 
+#include <PhosphorZones/WrongSetting.h>
+
 #include <QHash>
 #include <QJsonObject>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
+#include <utility>
 
 namespace PhosphorZones {
 
@@ -77,7 +81,8 @@ public:
     /// true. An unreadable or blank file, or a missing file over a previously
     /// populated store, preserves the prior in-memory map and returns false.
     /// Unreadable and blank files also set @ref loadFailed() so saves cannot
-    /// overwrite them. When @p changed is
+    /// overwrite them. A wrong value keeps the one from before (wrongSettings()).
+    /// When @p changed is
     /// non-null, writes whether the in-memory map actually changed.
     bool loadFromFile(const QString& path, bool* changed = nullptr);
 
@@ -108,8 +113,21 @@ public:
     /// Store (or, when @p settings is empty, clear) the settings for a layout.
     void setSettingsFor(const QString& layoutId, const QJsonObject& settings);
 
+    /// The next save removes the entries with wrong values of the zones that are not in @p settings, which are all
+    /// settings of the layout. Returns whether there are any. No other save removes a wrong value.
+    bool removeMissingZones(const QString& layoutId, const QJsonObject& settings);
+
     /// Drop a layout's settings entry (e.g. when the layout is deleted).
     void removeLayout(const QString& layoutId);
+
+    /// Undo removeLayout() after its save. The next save writes the entry as it was in the file, with @p settings in
+    /// use, which settingsFor() gave before the removal.
+    void restoreLayout(const QString& layoutId, const QJsonObject& settings);
+    /// Whether restoreLayout() still waits for that save
+    bool hasEntriesToRestore() const
+    {
+        return !m_restoredEntries.isEmpty();
+    }
 
     bool isEmpty() const
     {
@@ -126,6 +144,19 @@ public:
         return m_blankFile;
     }
 
+    /// The wrong values in the file, as of the last good read or save
+    const QList<WrongSetting>& wrongSettings() const
+    {
+        return m_wrongSettings;
+    }
+    bool hasWrongSettings(const QString& layoutId) const;
+
+    /// What this store wrote since the last call, or an empty object. A watcher of the file knows its own save by it.
+    QJsonObject takeWrittenDocument()
+    {
+        return std::exchange(m_writtenDocument, {});
+    }
+
     bool operator==(const LayoutSettingsStore& other) const
     {
         return m_byLayout == other.m_byLayout;
@@ -140,6 +171,16 @@ private:
     QHash<QString, QJsonObject> m_baseSettings;
     QSet<QString> m_explicitlyRemovedLayouts;
     std::optional<QHash<QString, QJsonObject>> m_pendingMerged;
+    /// The document that belongs to m_pendingMerged
+    QJsonObject m_pendingDocument;
+    QJsonObject m_writtenDocument;
+    QList<WrongSetting> m_wrongSettings;
+    /// The paths of the entries that the next save removes
+    QList<QStringList> m_missingZones;
+    /// What the last save that removed layouts took from the file
+    QJsonObject m_removedEntries;
+    /// What the next save puts back in the file
+    QJsonObject m_restoredEntries;
     bool m_loadFailed = false;
     bool m_blankFile = false;
 };

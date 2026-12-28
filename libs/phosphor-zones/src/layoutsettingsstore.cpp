@@ -6,6 +6,7 @@
 #include <PhosphorZones/LayoutSettingsStore.h>
 #include <PhosphorZones/ZoneJsonKeys.h>
 
+#include "layoutsettingskeys.h"
 #include "zoneslogging.h"
 
 #include <PhosphorFsLoader/FileLock.h>
@@ -18,6 +19,7 @@
 #include <QSaveFile>
 #include <QSet>
 
+#include <algorithm>
 #include <array>
 
 namespace PhosphorZones {
@@ -27,10 +29,7 @@ namespace {
 // Root key holding the schema-version stamp in layout-settings.json.
 constexpr QLatin1String kVersionKey{"_version"};
 
-// Key under a layout's settings object that holds the per-zone appearance map
-// (zone UUID → appearance object). Distinct from the structural "zones" array
-// so the two never collide in the merged document.
-constexpr QLatin1String kZoneAppearanceMapKey{"zoneAppearance"};
+constexpr QLatin1String kZoneAppearanceMapKey = LayoutSettingsKeys::ZoneAppearanceMap;
 
 // Upper bound matching RuleStore::kMaxFileBytes so corrupt or hostile files
 // are refused before reading into memory.
@@ -43,7 +42,31 @@ enum class DiskRead {
     Unreadable,
 };
 
-DiskRead readSettingsDocument(const QString& path, QJsonObject& outRoot, QHash<QString, QJsonObject>& outByLayout)
+QHash<QString, QJsonObject> layoutsIn(const QJsonObject& root)
+{
+    QHash<QString, QJsonObject> layouts;
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+        // Skip the version stamp, non-object values, and an empty key (which a
+        // hand-edited/corrupt file could carry) — settingsFor("") must never
+        // resolve to a stored object.
+        if (it.key().isEmpty() || it.key() == kVersionKey || !it.value().isObject()) {
+            continue;
+        }
+        layouts.insert(it.key(), it.value().toObject());
+    }
+    return layouts;
+}
+
+QJsonObject documentOf(const QHash<QString, QJsonObject>& layouts)
+{
+    QJsonObject root;
+    for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
+        root.insert(it.key(), it.value());
+    }
+    return root;
+}
+
+DiskRead readSettingsDocument(const QString& path, QJsonObject& outRoot)
 {
     QFile file(path);
     if (!file.exists()) {
@@ -72,20 +95,7 @@ DiskRead readSettingsDocument(const QString& path, QJsonObject& outRoot, QHash<Q
         return DiskRead::Unreadable;
     }
 
-    const QJsonObject root = doc.object();
-    QHash<QString, QJsonObject> parsed;
-    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
-        // Skip the version stamp, non-object values, and an empty key (which a
-        // hand-edited/corrupt file could carry) — settingsFor("") must never
-        // resolve to a stored object.
-        if (it.key().isEmpty() || it.key() == kVersionKey || !it.value().isObject()) {
-            continue;
-        }
-        parsed.insert(it.key(), it.value().toObject());
-    }
-
-    outRoot = root;
-    outByLayout = std::move(parsed);
+    outRoot = doc.object();
     return DiskRead::Ok;
 }
 
@@ -339,8 +349,7 @@ bool LayoutSettingsStore::loadFromFile(const QString& path, bool* changed)
     }
 
     QJsonObject diskRoot;
-    QHash<QString, QJsonObject> parsed;
-    const DiskRead read = readSettingsDocument(path, diskRoot, parsed);
+    const DiskRead read = readSettingsDocument(path, diskRoot);
     m_blankFile = (read == DiskRead::Blank);
 
     const bool hasPrior = !m_byLayout.isEmpty() || !m_baseSettings.isEmpty();
@@ -353,11 +362,13 @@ bool LayoutSettingsStore::loadFromFile(const QString& path, bool* changed)
             // un-wedges subsequent saves.
             m_loadFailed = false;
             m_blankFile = false;
+            m_wrongSettings.clear();
             qCWarning(lcZonesLib) << "LayoutSettingsStore:" << path
                                   << "is missing, keeping prior settings (count:" << m_byLayout.size() << ")";
             return false;
         }
         m_loadFailed = false;
+        m_wrongSettings.clear();
         m_baseSettings.clear();
         m_explicitlyRemovedLayouts.clear();
         m_pendingMerged.reset();
@@ -381,6 +392,18 @@ bool LayoutSettingsStore::loadFromFile(const QString& path, bool* changed)
         break;
     }
 
+    // An entry that restoreLayout() could not write yet counts as one of the file.
+    for (const QString& layoutId : m_restoredEntries.keys()) {
+        if (diskRoot.contains(layoutId)) {
+            m_restoredEntries.remove(layoutId);
+        } else {
+            diskRoot.insert(layoutId, m_restoredEntries.value(layoutId));
+        }
+    }
+    m_wrongSettings = WrongSetting::inLayoutSettings(diskRoot);
+    // The base has the values from before too. So a save sees no change of a wrong value, and leaves it in the file.
+    QHash<QString, QJsonObject> parsed =
+        layoutsIn(WrongSetting::corrected(diskRoot, m_wrongSettings, documentOf(m_byLayout)));
     const bool diff = (parsed != m_byLayout);
     m_baseSettings = parsed;
     m_byLayout = std::move(parsed);
@@ -413,8 +436,7 @@ std::optional<QJsonObject> LayoutSettingsStore::prepareMergedJson(const QString&
     }
 
     QJsonObject diskRoot;
-    QHash<QString, QJsonObject> diskByLayout;
-    const DiskRead read = readSettingsDocument(path, diskRoot, diskByLayout);
+    const DiskRead read = readSettingsDocument(path, diskRoot);
     if (read == DiskRead::Unreadable) {
         m_loadFailed = true;
         m_blankFile = false;
@@ -428,8 +450,25 @@ std::optional<QJsonObject> LayoutSettingsStore::prepareMergedJson(const QString&
         return std::nullopt;
     }
 
-    QHash<QString, QJsonObject> merged = (read == DiskRead::Ok)
-        ? mergeLayoutSettings3Way(m_baseSettings, m_byLayout, diskByLayout, m_explicitlyRemovedLayouts)
+    for (auto it = m_restoredEntries.constBegin(); it != m_restoredEntries.constEnd(); ++it) {
+        if (!diskRoot.contains(it.key())) {
+            diskRoot.insert(it.key(), it.value());
+        }
+    }
+    for (const QStringList& zone : std::as_const(m_missingZones)) {
+        diskRoot = WrongSetting::corrected(std::move(diskRoot), {{.path = zone}}, {});
+    }
+    if (!m_explicitlyRemovedLayouts.isEmpty()) {
+        m_removedEntries = {};
+        for (const QString& layoutId : std::as_const(m_explicitlyRemovedLayouts)) {
+            if (diskRoot.contains(layoutId)) {
+                m_removedEntries.insert(layoutId, diskRoot.value(layoutId));
+            }
+        }
+    }
+
+    const QHash<QString, QJsonObject> merged = (read == DiskRead::Ok)
+        ? mergeLayoutSettings3Way(m_baseSettings, m_byLayout, layoutsIn(diskRoot), m_explicitlyRemovedLayouts)
         : m_byLayout;
 
     // Preserve unknown non-object top-level keys from disk (for example future
@@ -438,7 +477,9 @@ std::optional<QJsonObject> LayoutSettingsStore::prepareMergedJson(const QString&
     QJsonObject root;
     if (read == DiskRead::Ok) {
         for (auto it = diskRoot.constBegin(); it != diskRoot.constEnd(); ++it) {
-            if (it.key() != kVersionKey && !it.value().isObject()) {
+            const bool isCleared = m_explicitlyRemovedLayouts.contains(it.key())
+                || (m_baseSettings.contains(it.key()) && !m_byLayout.contains(it.key()));
+            if (it.key() != kVersionKey && !it.value().isObject() && !isCleared) {
                 root.insert(it.key(), it.value());
             }
         }
@@ -449,7 +490,9 @@ std::optional<QJsonObject> LayoutSettingsStore::prepareMergedJson(const QString&
             root.insert(it.key(), it.value());
         }
     }
-    m_pendingMerged = std::move(merged);
+    m_pendingMerged =
+        layoutsIn(WrongSetting::corrected(root, WrongSetting::inLayoutSettings(root), documentOf(m_byLayout)));
+    m_pendingDocument = root;
     return root;
 }
 
@@ -458,9 +501,13 @@ void LayoutSettingsStore::commitBaseline()
     if (m_pendingMerged) {
         m_byLayout = std::move(*m_pendingMerged);
         m_pendingMerged.reset();
+        m_writtenDocument = std::exchange(m_pendingDocument, {});
+        m_wrongSettings = WrongSetting::inLayoutSettings(m_writtenDocument);
     }
     m_baseSettings = m_byLayout;
     m_explicitlyRemovedLayouts.clear();
+    m_missingZones.clear();
+    m_restoredEntries = {};
     m_blankFile = false;
 }
 
@@ -514,6 +561,13 @@ bool LayoutSettingsStore::saveToFile(const QString& path)
     return true;
 }
 
+bool LayoutSettingsStore::hasWrongSettings(const QString& layoutId) const
+{
+    return std::ranges::any_of(m_wrongSettings, [&layoutId](const WrongSetting& setting) {
+        return setting.path.constFirst() == layoutId;
+    });
+}
+
 QJsonObject LayoutSettingsStore::settingsFor(const QString& layoutId) const
 {
     return m_byLayout.value(layoutId);
@@ -527,6 +581,34 @@ void LayoutSettingsStore::setSettingsFor(const QString& layoutId, const QJsonObj
         m_byLayout.remove(layoutId);
     } else {
         m_byLayout.insert(layoutId, settings);
+    }
+}
+
+bool LayoutSettingsStore::removeMissingZones(const QString& layoutId, const QJsonObject& settings)
+{
+    const QJsonObject zones = settings.value(kZoneAppearanceMapKey).toObject();
+    for (const WrongSetting& setting : std::as_const(m_wrongSettings)) {
+        if (setting.path.size() > 2 && setting.path.at(0) == layoutId && setting.path.at(1) == kZoneAppearanceMapKey
+            && !zones.contains(setting.path.at(2))) {
+            m_missingZones.append(setting.path.first(3));
+        }
+    }
+    return !m_missingZones.isEmpty();
+}
+
+void LayoutSettingsStore::restoreLayout(const QString& layoutId, const QJsonObject& settings)
+{
+    setSettingsFor(layoutId, settings);
+    if (m_removedEntries.contains(layoutId)) {
+        const QJsonValue entry = m_removedEntries.value(layoutId);
+        m_restoredEntries.insert(layoutId, entry);
+        // For the time until that save
+        m_wrongSettings += WrongSetting::inLayoutSettings({{layoutId, entry}});
+        // So the save sees no change, and takes the entry as it is.
+        m_baseSettings.insert(layoutId, settings);
+        if (settings.isEmpty()) {
+            m_baseSettings.remove(layoutId);
+        }
     }
 }
 

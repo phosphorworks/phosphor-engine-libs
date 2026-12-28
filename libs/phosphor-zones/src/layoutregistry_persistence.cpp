@@ -103,7 +103,25 @@ bool hasAnySlots(const QHash<int, QString> (&slots)[3])
     return !slots[0].isEmpty() || !slots[1].isEmpty() || !slots[2].isEmpty();
 }
 
-QuickLayoutsRead readQuickLayoutsDocument(const QString& path, QJsonObject& outRoot, QuickSlotsArray& outSlots)
+QJsonObject quickSlotsToJson(const QHash<int, QString>& quickSlots)
+{
+    QJsonObject json;
+    for (auto it = quickSlots.constBegin(); it != quickSlots.constEnd(); ++it) {
+        json.insert(QString::number(it.key()), it.value());
+    }
+    return json;
+}
+
+QJsonObject quickLayoutsDocument(const QuickSlotsArray& quickSlots)
+{
+    return {{LayoutRegistry::QuickSlotsSnappingKey, quickSlotsToJson(quickSlots[0])},
+            {LayoutRegistry::QuickSlotsAutotileKey, quickSlotsToJson(quickSlots[1])},
+            {LayoutRegistry::QuickSlotsScrollingKey, quickSlotsToJson(quickSlots[2])}};
+}
+
+/// @p outRoot is the file as it is. In @p outSlots, a slot with a wrong value has the layout that it has in @p current.
+QuickLayoutsRead readQuickLayoutsDocument(const QString& path, const QuickSlotsArray& current, QJsonObject& outRoot,
+                                          QuickSlotsArray& outSlots, QList<WrongSetting>& outWrong)
 {
     QFile file(path);
     if (!file.exists()) {
@@ -132,7 +150,9 @@ QuickLayoutsRead readQuickLayoutsDocument(const QString& path, QJsonObject& outR
         return QuickLayoutsRead::Unreadable;
     }
 
-    const QJsonObject root = doc.object();
+    outRoot = doc.object();
+    outWrong = WrongSetting::inQuickLayouts(outRoot);
+    const QJsonObject root = WrongSetting::corrected(outRoot, outWrong, quickLayoutsDocument(current));
     QuickSlotsArray parsed;
 
     const auto readModeSlots = [](const QJsonObject& obj, QHash<int, QString>& out) {
@@ -145,12 +165,6 @@ QuickLayoutsRead readQuickLayoutsDocument(const QString& path, QJsonObject& outR
             if (stored.isEmpty()) {
                 continue;
             }
-            if (PhosphorLayout::LayoutId::isAutotile(stored)
-                && PhosphorLayout::LayoutId::extractAlgorithmId(stored) == NoTilingAlgorithm) {
-                qCWarning(lcZonesLib) << "Dropping the reserved opt-out id from stored quick slot" << i << ":"
-                                      << stored;
-                continue;
-            }
             const QUuid parsedUuid = QUuid::fromString(stored);
             out[i] = parsedUuid.isNull() ? stored : parsedUuid.toString();
         }
@@ -160,7 +174,6 @@ QuickLayoutsRead readQuickLayoutsDocument(const QString& path, QJsonObject& outR
     readModeSlots(root.value(LayoutRegistry::QuickSlotsAutotileKey).toObject(), parsed[1]);
     readModeSlots(root.value(LayoutRegistry::QuickSlotsScrollingKey).toObject(), parsed[2]);
 
-    outRoot = root;
     outSlots = std::move(parsed);
     return QuickLayoutsRead::Ok;
 }
@@ -1153,7 +1166,7 @@ void LayoutRegistry::rereadLayoutSettingsAfterFailure()
     bool isChanged = false;
     repaired.loadFromFile(layoutSettingsFilePath(), &isChanged);
     if (!repaired.loadFailed()) {
-        Q_EMIT layoutSettingsFileRead();
+        Q_EMIT layoutSettingsFileRead(repaired.wrongSettings());
     }
     if (!isChanged || m_layouts.isEmpty()) {
         m_layoutSettings = std::move(repaired);
@@ -1364,9 +1377,20 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     LayoutSettingsStore candidateSettings = m_layoutSettings;
     const QString idStr = layout->id().toString();
     const QJsonObject storedSettings = m_layoutSettings.settingsFor(idStr);
-    const QJsonObject newSettings = LayoutSettingsStore::updatedSettings(storedSettings, full);
+    QJsonObject newSettings = LayoutSettingsStore::updatedSettings(storedSettings, full);
+    if (m_layoutSettings.hasWrongSettings(idStr)) {
+        const std::unique_ptr<Layout> unchanged(Layout::fromJson(
+            LayoutSettingsStore::mergeSettings(LayoutSettingsStore::stripSettings(full), storedSettings)));
+        if (unchanged) {
+            newSettings = WrongSetting::withoutUnchanged(
+                newSettings, m_layoutSettings.wrongSettings(), idStr,
+                LayoutSettingsStore::updatedSettings(storedSettings, unchanged->toJson()), storedSettings);
+        }
+    }
     candidateSettings.setSettingsFor(idStr, newSettings);
     const LayoutSettingsStore intendedSettings = candidateSettings;
+    const bool hasMissingZones =
+        candidateSettings.removeMissingZones(idStr, LayoutSettingsStore::extractSettings(full));
 
     // The sidecar and the layout file are ONE unit, so both are STAGED through
     // QSaveFile (temp-write, no rename) before either is committed. Everything
@@ -1389,7 +1413,8 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     // sit on disk unreachable.
     const QString filePath = userFilePath(*layout);
     const QString settingsPath = layoutSettingsFilePath();
-    const bool writeSidecar = newSettings != storedSettings || !QFile::exists(settingsPath);
+    const bool writeSidecar = newSettings != storedSettings || hasMissingZones || m_layoutSettings.hasEntriesToRestore()
+        || !QFile::exists(settingsPath);
 
     const auto isLocked = [this, layout](const PhosphorFsLoader::FileLock& lock) {
         m_lockTimedOut = m_lockTimedOut || lock.timedOut();
@@ -1518,7 +1543,7 @@ void LayoutRegistry::readLayoutSettingsFile(bool* changed)
 {
     m_layoutSettings.loadFromFile(layoutSettingsFilePath(), changed);
     if (!m_layoutSettings.loadFailed()) {
-        Q_EMIT layoutSettingsFileRead();
+        Q_EMIT layoutSettingsFileRead(m_layoutSettings.wrongSettings());
     }
 }
 
@@ -1535,7 +1560,11 @@ bool LayoutRegistry::readQuickLayouts()
     const QString path = quickLayoutsFilePath();
     QJsonObject diskRoot;
     QuickSlotsArray parsed;
-    const QuickLayoutsRead read = readQuickLayoutsDocument(path, diskRoot, parsed);
+    QList<WrongSetting> wrong;
+    const QuickSlotsArray current{m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)],
+                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)],
+                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)]};
+    const QuickLayoutsRead read = readQuickLayoutsDocument(path, current, diskRoot, parsed, wrong);
     m_quickLayoutsBlankFile = (read == QuickLayoutsRead::Blank);
 
     const bool hasPrior = hasAnySlots(m_quickLayoutSlots) || hasAnySlots(m_baseQuickLayouts);
@@ -1549,12 +1578,14 @@ bool LayoutRegistry::readQuickLayouts()
             m_quickLayoutsLoadFailed = false;
             m_quickLayoutsBlankFile = false;
             qCWarning(lcZonesLib) << "LayoutRegistry:" << path << "is missing, keeping prior quick layout slots";
+            Q_EMIT quickLayoutsFileRead({});
             return false;
         }
         m_quickLayoutsLoadFailed = false;
         for (auto& base : m_baseQuickLayouts) {
             base.clear();
         }
+        Q_EMIT quickLayoutsFileRead({});
         return false;
     case QuickLayoutsRead::Unreadable:
         m_quickLayoutsLoadFailed = true;
@@ -1575,6 +1606,7 @@ bool LayoutRegistry::readQuickLayouts()
         return false;
     case QuickLayoutsRead::Ok:
         m_quickLayoutsLoadFailed = false;
+        Q_EMIT quickLayoutsFileRead(wrong);
         break;
     }
 
@@ -1623,7 +1655,11 @@ bool LayoutRegistry::writeQuickLayouts()
 
     QJsonObject diskRoot;
     QuickSlotsArray diskSlots;
-    const QuickLayoutsRead read = readQuickLayoutsDocument(path, diskRoot, diskSlots);
+    QList<WrongSetting> wrong;
+    const QuickSlotsArray current{m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)],
+                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)],
+                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)]};
+    const QuickLayoutsRead read = readQuickLayoutsDocument(path, current, diskRoot, diskSlots, wrong);
     if (read == QuickLayoutsRead::Unreadable) {
         m_quickLayoutsLoadFailed = true;
         m_quickLayoutsBlankFile = false;
@@ -1656,18 +1692,22 @@ bool LayoutRegistry::writeQuickLayouts()
     }
 
     QDir().mkpath(QFileInfo(path).absolutePath());
-    const auto modeSlotsToJson = [](const QHash<int, QString>& slots) {
-        QJsonObject obj;
-        for (auto it = slots.constBegin(); it != slots.constEnd(); ++it) {
-            obj.insert(QString::number(it.key()), it.value());
-        }
-        return obj;
-    };
-
     QJsonObject obj = (read == QuickLayoutsRead::Ok) ? diskRoot : QJsonObject{};
-    obj.insert(QuickSlotsSnappingKey, modeSlotsToJson(merged[0]));
-    obj.insert(QuickSlotsAutotileKey, modeSlotsToJson(merged[1]));
-    obj.insert(QuickSlotsScrollingKey, modeSlotsToJson(merged[2]));
+    const QJsonObject mergedDocument = quickLayoutsDocument(merged);
+    for (auto it = mergedDocument.constBegin(); it != mergedDocument.constEnd(); ++it) {
+        obj.insert(it.key(), it.value());
+    }
+    // A wrong value stays in the file for the user, unless this save changes the same slot.
+    const QuickSlotsArray base{m_baseQuickLayouts[snapIdx], m_baseQuickLayouts[tileIdx], m_baseQuickLayouts[scrollIdx]};
+    const QJsonObject before = quickLayoutsDocument(base);
+    const QJsonObject now = quickLayoutsDocument(current);
+    erase_if(wrong, [&before, &now](const WrongSetting& setting) {
+        const QJsonObject modeBefore = before.value(setting.path.constFirst()).toObject();
+        const QJsonObject modeNow = now.value(setting.path.constFirst()).toObject();
+        return setting.path.size() == 1 ? modeBefore != modeNow
+                                        : modeBefore.value(setting.path.at(1)) != modeNow.value(setting.path.at(1));
+    });
+    obj = WrongSetting::corrected(std::move(obj), wrong, diskRoot);
 
     // QSaveFile gives atomic temp-write + rename — a crash mid-write never
     // leaves a truncated quicklayouts.json behind.
@@ -1693,6 +1733,7 @@ bool LayoutRegistry::writeQuickLayouts()
     m_baseQuickLayouts[tileIdx] = m_quickLayoutSlots[tileIdx];
     m_baseQuickLayouts[scrollIdx] = m_quickLayoutSlots[scrollIdx];
     m_quickLayoutsBlankFile = false;
+    m_writtenQuickLayouts = obj;
 
     qCInfo(lcZonesLib) << "Saved quickShortcuts: snapping=" << merged[0].size() << "autotile=" << merged[1].size()
                        << "scrolling=" << merged[2].size();

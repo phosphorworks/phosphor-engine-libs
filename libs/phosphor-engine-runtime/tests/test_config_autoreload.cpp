@@ -1398,6 +1398,116 @@ private Q_SLOTS:
                  qPrintable(lastText()));
     }
 
+    /// A wrong value keeps the one from before, in the runtime and in the next save, and it stays in the file.
+    void aWrongValueInALayoutFileKeepsTheOneFromBefore()
+    {
+        IsolatedXdgGuard xdg;
+        const QString settingsPath = ConfigDefaults::layoutSettingsFilePath();
+        const QString quickPath = QFileInfo(settingsPath).absolutePath() + QStringLiteral("/quicklayouts.json");
+        QVERIFY(writeAtomicBytes(settingsPath, R"({"_version": 1, "autotile:deck": {"hiddenFromSelector": true}})"));
+        QVERIFY(writeAtomicBytes(quickPath, R"({"autotile": {"1": "autotile:deck", "2": "autotile:bsp"}})"));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        PhosphorZones::LayoutRegistry* const layouts = runtime.layoutManager();
+        const auto quickSlots = [layouts] {
+            return layouts->quickLayoutSlots(PhosphorZones::AssignmentEntry::Autotile);
+        };
+        const auto isHidden = [layouts] {
+            return layouts->loadAutotileOverrides(QStringLiteral("deck"))
+                .value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector)
+                .toBool();
+        };
+        const QHash<int, QString> before = quickSlots();
+        QCOMPARE(before.value(1), QStringLiteral("autotile:deck"));
+        QVERIFY(isHidden());
+
+        QVERIFY(writeAtomicBytes(quickPath, R"({"autotile": {"1": 5, "2": "autotile:bsp"}})"));
+        QTRY_COMPARE(told.count(), 1);
+        QCOMPARE(told.last().constFirst().toString(),
+                 QStringLiteral("quicklayouts.json: autotile.1 must be text. Keeping the current value."));
+        QVERIFY(writeAtomicBytes(settingsPath, R"({"_version": 1, "autotile:deck": {"hiddenFromSelector": "yes"}})"));
+        QTRY_COMPARE(told.count(), 2);
+        QCOMPARE(told.last().constFirst().toString(),
+                 QStringLiteral("layout-settings.json: autotile:deck.hiddenFromSelector must be true or false. "
+                                "Keeping the current value."));
+        // Longer than the wait of the registry before it reads
+        QTest::qWait(500);
+        QCOMPARE(quickSlots(), before);
+        QVERIFY(isHidden());
+
+        // A save of another slot leaves the mistake in the file, and gives no second message.
+        QVERIFY(layouts->applyQuickLayoutSlotEdits({{.mode = PhosphorZones::AssignmentEntry::Autotile,
+                                                     .slot = 3,
+                                                     .layoutId = QStringLiteral("autotile:grid")}}));
+        QTest::qWait(500);
+        QCOMPARE(told.count(), 2);
+        QCOMPARE(quickSlots().value(1), QStringLiteral("autotile:deck"));
+        QCOMPARE(quickSlots().value(3), QStringLiteral("autotile:grid"));
+        QFile file(quickPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject saved =
+            QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("autotile")).toObject();
+        QCOMPARE(saved.value(QStringLiteral("1")), QJsonValue(5));
+        QCOMPARE(saved.value(QStringLiteral("3")), QJsonValue(QStringLiteral("autotile:grid")));
+
+        // The same for the settings of another layout
+        QVERIFY(layouts->saveAutotileOverrides(QStringLiteral("bsp"),
+                                               {{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}}));
+        QTest::qWait(500);
+        QCOMPARE(told.count(), 2);
+        QVERIFY(isHidden());
+
+        // A change of the slot itself corrects it. No tiling is no layout, and neither is one value for all slots.
+        QVERIFY(layouts->applyQuickLayoutSlotEdits({{.mode = PhosphorZones::AssignmentEntry::Autotile,
+                                                     .slot = 1,
+                                                     .layoutId = QStringLiteral("autotile:bsp")}}));
+        const QHash<int, QString> changed = quickSlots();
+        QCOMPARE(changed.value(1), QStringLiteral("autotile:bsp"));
+        QTest::qWait(500);
+        QCOMPARE(told.count(), 2);
+        QVERIFY(writeAtomicBytes(quickPath,
+                                 R"({"autotile": {"1": "autotile:none", "2": "autotile:bsp", "3": "autotile:grid"}})"));
+        QTRY_COMPARE(told.count(), 3);
+        QCOMPARE(
+            told.last().constFirst().toString(),
+            QStringLiteral("quicklayouts.json: autotile.1 has a value that is not valid. Keeping the current value."));
+        QVERIFY(writeAtomicBytes(quickPath, R"({"autotile": 5})"));
+        QTRY_COMPARE(told.count(), 4);
+        QTest::qWait(500);
+        QCOMPARE(quickSlots(), changed);
+    }
+
+    /// At the start there is no value from before.
+    void aWrongValueInALayoutFileHasTheDefaultAtTheStart()
+    {
+        IsolatedXdgGuard xdg;
+        const QString settingsPath = ConfigDefaults::layoutSettingsFilePath();
+        QVERIFY(writeAtomicBytes(QFileInfo(settingsPath).absolutePath() + QStringLiteral("/quicklayouts.json"),
+                                 "{\n\"autotile\" 1}"));
+        QVERIFY(writeAtomicBytes(settingsPath, R"({"_version": 1, "autotile:deck": {"zonePadding": "wide"}})"));
+        EngineRuntime runtime(makePlatform({}));
+        QSignalSpy told(&runtime, &EngineRuntime::settingsFileMistake);
+        QVERIFY(runtime.init());
+        runtime.start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        QTRY_COMPARE(told.count(), 2);
+        QStringList messages{told.first().constFirst().toString(), told.last().constFirst().toString()};
+        messages.sort();
+        QCOMPARE(messages.first(),
+                 QStringLiteral(
+                     "layout-settings.json: autotile:deck.zonePadding must be a whole number. Using the default."));
+        QVERIFY2(messages.last().startsWith(QStringLiteral("quicklayouts.json, line 2: "))
+                     && messages.last().endsWith(QStringLiteral(" Using the defaults.")),
+                 qPrintable(messages.last()));
+    }
+
     /// The runtime read both files before the hold could let anybody see it.
     void aHoldFromTheStartNamesTheValuesInUse()
     {

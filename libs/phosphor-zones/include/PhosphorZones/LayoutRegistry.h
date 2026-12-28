@@ -1396,6 +1396,16 @@ public:
     {
         return m_quickLayoutsBlankFile;
     }
+    /// What the registry wrote to quicklayouts.json since the last call, or an empty object.
+    QJsonObject takeWrittenQuickLayouts()
+    {
+        return std::exchange(m_writtenQuickLayouts, {});
+    }
+    /// What the registry wrote to layout-settings.json since the last call, or an empty object.
+    QJsonObject takeWrittenLayoutSettings()
+    {
+        return m_layoutSettings.takeWrittenDocument();
+    }
     bool layoutSettingsLoadFailed() const
     {
         return m_layoutSettings.loadFailed();
@@ -1565,9 +1575,11 @@ Q_SIGNALS:
     /// quicklayouts.json reload. Never emitted on a no-op reload.
     void quickLayoutSlotsChanged();
     /// The registry read a good layout-settings.json, also one with no change, or
-    /// found none.
+    /// found none. @p wrong has the values that it did not take.
     /// It comes during the read, so a slot must not call the registry.
-    void layoutSettingsFileRead();
+    void layoutSettingsFileRead(const QList<PhosphorZones::WrongSetting>& wrong);
+    /// The same for quicklayouts.json
+    void quickLayoutsFileRead(const QList<PhosphorZones::WrongSetting>& wrong);
     /// Emitted when layout-settings.json changes from a local edit or an
     /// external reload. Never emitted on a no-op reload.
     void layoutSettingsChanged();
@@ -2203,6 +2215,7 @@ private:
     /// Whether the last writeQuickLayouts() did not get the lock in time.
     bool m_quickLayoutsLockTimedOut = false;
     bool m_quickLayoutsBlankFile = false;
+    QJsonObject m_writtenQuickLayouts;
     /// Per-layout settings sidecar (layout-settings.json), keyed by layout UUID.
     /// Settings are split out of the structural layout file on save and merged
     /// back in on load — see layoutregistry_persistence.cpp.

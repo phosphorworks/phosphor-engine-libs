@@ -147,9 +147,29 @@ QString mustBeBool(const QString& name)
     return RuntimeI18n::tr("%1 must be true or false").arg(name);
 }
 
+QString mustBeText(const QString& name)
+{
+    return RuntimeI18n::tr("%1 must be text").arg(name);
+}
+
+QString mustBeList(const QString& name)
+{
+    return RuntimeI18n::tr("%1 must be a list").arg(name);
+}
+
+QString mustBeWholeNumber(const QString& name)
+{
+    return RuntimeI18n::tr("%1 must be a whole number").arg(name);
+}
+
 QString mustBeWholeNumber(const QString& name, const QVariant& minimum, const QVariant& maximum)
 {
     return RuntimeI18n::tr("%1 must be a whole number from %2 to %3").arg(name, minimum.toString(), maximum.toString());
+}
+
+QString mustBeNumber(const QString& name)
+{
+    return RuntimeI18n::tr("%1 must be a number").arg(name);
 }
 
 QString mustBeNumber(const QString& name, const QVariant& minimum, const QVariant& maximum)
@@ -201,13 +221,13 @@ QString reasonFor(const PhosphorConfig::KeyDef& def, const QString& name, bool i
     case QMetaType::Bool:
         return mustBeBool(name);
     case QMetaType::Int:
-        return RuntimeI18n::tr("%1 must be a whole number").arg(name);
+        return mustBeWholeNumber(name);
     case QMetaType::Double:
-        return RuntimeI18n::tr("%1 must be a number").arg(name);
+        return mustBeNumber(name);
     case QMetaType::QString:
-        return RuntimeI18n::tr("%1 must be text").arg(name);
+        return mustBeText(name);
     case QMetaType::QVariantList:
-        return RuntimeI18n::tr("%1 must be a list").arg(name);
+        return mustBeList(name);
     default:
         return mustBeObject(name);
     }

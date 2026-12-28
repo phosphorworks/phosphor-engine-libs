@@ -20,7 +20,11 @@ std::optional<QVariant> typedValue(QMetaType::Type type, const QJsonValue& raw);
 /// The reasons that more than one judge gives.
 QString mustBeObject(const QString& name);
 QString mustBeBool(const QString& name);
+QString mustBeText(const QString& name);
+QString mustBeList(const QString& name);
+QString mustBeWholeNumber(const QString& name);
 QString mustBeWholeNumber(const QString& name, const QVariant& minimum, const QVariant& maximum);
+QString mustBeNumber(const QString& name);
 QString mustBeNumber(const QString& name, const QVariant& minimum, const QVariant& maximum);
 QString notValid(const QString& name);
 QString wrongScreenSplit(const QString& name);

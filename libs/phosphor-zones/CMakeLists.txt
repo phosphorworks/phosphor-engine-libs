@@ -113,6 +113,7 @@ set(phosphorzones_public_HDRS
     include/PhosphorZones/ZoneJsonKeys.h
     include/PhosphorZones/Layout.h
     include/PhosphorZones/LayoutSettingsStore.h
+    include/PhosphorZones/WrongSetting.h
     include/PhosphorZones/ZoneDetector.h
     include/PhosphorZones/ZoneHighlighter.h
     include/PhosphorZones/LayoutUtils.h
@@ -136,7 +137,9 @@ set(phosphorzones_SRCS
     src/zone.cpp
     src/zonegeometrytable.cpp
     src/layout.cpp
+    src/layoutsettingskeys.h
     src/layoutsettingsstore.cpp
+    src/wrongsetting.cpp
     src/layout/factories.cpp
     src/layout/serialization.cpp
     src/zonedetector.cpp

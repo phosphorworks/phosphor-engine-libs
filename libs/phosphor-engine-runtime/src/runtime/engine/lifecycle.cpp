@@ -282,6 +282,7 @@ void EngineRuntime::stop()
     m_configNotice.reset();
     m_rulesNotice.reset();
     m_layoutSettingsNotice.reset();
+    m_quickLayoutsNotice.reset();
     m_pendingConfigReload = false;
     if (m_layoutManager) {
         m_layoutManager->stopWatching();
