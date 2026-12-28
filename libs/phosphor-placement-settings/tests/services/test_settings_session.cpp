@@ -19,6 +19,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -44,7 +46,9 @@
 #include "utils/screenhelper.h"
 
 #include <PhosphorAnimation/ShaderProfileTree.h>
+#include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRules/ActionTypes.h>
@@ -1760,6 +1764,92 @@ private Q_SLOTS:
         server.settings.emitApplied(cfgName, QStringLiteral("hash-repaired-refused"), preExistingErrors);
         QTRY_COMPARE(applyFailed.count(), 5);
         QTRY_VERIFY(!f.session->configUnreadable());
+    }
+
+    /// An unreadable foreign host config does not invoke quarantineCopies
+    /// during SettingsSession construction, unreadable flips, or recovery.
+    void foreignHostUnreadableConfig_skipsMigrationHostQuarantineCopies()
+    {
+        static int s_quarantineCalls = 0;
+        static QString s_alphaPath;
+
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        s_alphaPath = root.filePath(QStringLiteral("alpha/config.json"));
+        const QString foreignPath = root.filePath(QStringLiteral("beta/config.json"));
+        QVERIFY(QDir().mkpath(QFileInfo(s_alphaPath).absolutePath()));
+        QVERIFY(QDir().mkpath(QFileInfo(foreignPath).absolutePath()));
+
+        const auto savedHost = PhosphorEngineRuntime::configMigrationHost();
+        const auto restoreHost = qScopeGuard([savedHost] {
+            if (PhosphorEngineRuntime::configMigrationHost().schemaVersion != savedHost.schemaVersion) {
+                QTest::ignoreMessage(QtWarningMsg,
+                                     QRegularExpression(QStringLiteral("installed after the schema version")));
+            }
+            PhosphorEngineRuntime::setConfigMigrationHost(savedHost);
+        });
+
+        s_quarantineCalls = 0;
+        (void)PhosphorEngineRuntime::configSchemaVersion();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("installed after the schema version")));
+        PhosphorEngineRuntime::ConfigMigrationHost host = savedHost;
+        host.schemaVersion = 12;
+        host.configFilePath = []() {
+            return s_alphaPath;
+        };
+        host.quarantineCopies = [](const QString& path) {
+            ++s_quarantineCalls;
+            return QStringList{path + QStringLiteral(".bak")};
+        };
+        PhosphorEngineRuntime::setConfigMigrationHost(host);
+
+        // Start with an unreadable foreign config file so SettingsSession's constructor sees configUnreadable == true.
+        {
+            QFile bad(foreignPath);
+            QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(bad.write("{ corrupt") > 0);
+        }
+
+        const auto backend = PhosphorEngineRuntime::createConfigBackend(foreignPath, 1);
+        PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePathBeside(foreignPath));
+        Settings settings(backend.get(), nullptr, &rules, nullptr);
+        QVERIFY(settings.configUnreadable());
+        QVERIFY(!settings.usesConfigMigrationHost());
+
+        PageRegistry pages;
+        StagingService staging;
+        ScreenHelper screens(&settings, nullptr);
+        SettingsSession::Services services;
+        services.settings = &settings;
+        services.pages = &pages;
+        services.staging = &staging;
+        services.screens = &screens;
+        services.localRuleStore = &rules;
+        SettingsSession session(services);
+        QVERIFY(session.configUnreadable());
+        QCOMPARE(s_quarantineCalls, 0);
+
+        // Repair the foreign config and trigger recovery via reload.
+        {
+            QFile good(foreignPath);
+            QVERIFY(good.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(good.write(R"({"_version": 1})") > 0);
+        }
+        QSignalSpy quarantined(&session, &SettingsSession::configQuarantined);
+        QVERIFY(QMetaObject::invokeMethod(&session, "onDaemonReady", Qt::DirectConnection));
+        QVERIFY(!session.configUnreadable());
+        QCOMPARE(quarantined.count(), 0);
+        QCOMPARE(s_quarantineCalls, 0);
+
+        // Break the file again to exercise refreshConfigUnreadable().
+        {
+            QFile bad(foreignPath);
+            QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(bad.write("{ corrupt again") > 0);
+        }
+        settings.load();
+        QVERIFY(session.configUnreadable());
+        QCOMPARE(s_quarantineCalls, 0);
     }
 };
 

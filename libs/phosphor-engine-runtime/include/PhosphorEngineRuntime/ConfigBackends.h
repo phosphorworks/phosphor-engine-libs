@@ -15,6 +15,7 @@
 #include <PhosphorConfig/JsonBackend.h>
 
 #include <memory>
+#include <optional>
 
 namespace PhosphorEngineRuntime {
 
@@ -27,6 +28,16 @@ namespace PhosphorEngineRuntime {
 /// that cannot be read, and nothing writes it, until a migration works. This
 /// does not apply while isConfigReadOnly(), which each read asks again.
 PHOSPHORENGINERUNTIME_EXPORT std::unique_ptr<PhosphorConfig::IBackend> createConfigBackend(const QString& path);
+
+/// A config file of the app's shape at @p path with an explicit schema version.
+/// When @p schemaVersion is set and positive, the backend stamps and checks
+/// that version rather than the process-wide configSchemaVersion(). When
+/// @p schemaVersion is nullopt, it uses configSchemaVersion(). The installed
+/// ConfigMigrationHost::conversionIsDue callback applies only when @p path
+/// matches isMigrationHostConfigPath() and the effective version matches the
+/// migration host's schema version.
+PHOSPHORENGINERUNTIME_EXPORT std::unique_ptr<PhosphorConfig::IBackend>
+createConfigBackend(const QString& path, std::optional<int> schemaVersion);
 
 /// Whether the config file at @p path exists and this program cannot save it,
 /// for example a link into a store that is read-only. No migration can convert

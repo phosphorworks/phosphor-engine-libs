@@ -5,6 +5,7 @@
 #include "placementsettingsnamespace.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include "placementi18n.h"
 #include "stores/profilestore.h"
@@ -63,6 +64,11 @@ ProfilePageController::ProfilePageController(Settings& settings, RuleController&
         // match summary in the profile diff too.
         return m_rules.model()->titleFor(rule);
     };
+    const bool usesHostMigration = m_settings.usesConfigMigrationHost();
+    config.formatVersion = m_settings.configSchemaVersion();
+    config.oldestReadableVersion =
+        usesHostMigration ? PhosphorEngineRuntime::configMigrationHost().oldestProfileVersion : config.formatVersion;
+    config.allowHostProfileMigration = usesHostMigration;
 
     m_store = new ProfileStore(std::move(config), this);
 

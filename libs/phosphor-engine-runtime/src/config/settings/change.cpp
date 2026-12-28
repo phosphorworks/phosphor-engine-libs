@@ -4,7 +4,6 @@
 // Several settings as one change: all of them or none, in the files
 // (changeTogether) or only until the end of a preview.
 
-#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/ConfigMistakes.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>

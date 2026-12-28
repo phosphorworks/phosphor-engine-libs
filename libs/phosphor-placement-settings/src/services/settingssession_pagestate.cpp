@@ -241,6 +241,9 @@ void SettingsSession::recoverReadableConfig()
     // daemon's migration moved it aside. Only the second leaves a quarantine
     // copy that was not there when the file was found unreadable, and then
     // nothing else says where the old file went.
+    if (!m_s.settings->usesConfigMigrationHost()) {
+        return;
+    }
     const QHash<QString, QDateTime> copies = quarantineCopyStamps(m_s.settings->configFilePath());
     const QStringList names = hostQuarantineCopies(m_s.settings->configFilePath());
     for (auto it = names.crbegin(); it != names.crend(); ++it) {
@@ -320,7 +323,9 @@ void SettingsSession::refreshConfigUnreadable()
         m_configUnreadable = unreadable;
         m_configWaitsForConversion = waits;
         if (unreadable && isNew) {
-            m_quarantineCopiesWhenUnreadable = quarantineCopyStamps(m_s.settings->configFilePath());
+            m_quarantineCopiesWhenUnreadable = m_s.settings->usesConfigMigrationHost()
+                ? quarantineCopyStamps(m_s.settings->configFilePath())
+                : QHash<QString, QDateTime>{};
         }
         Q_EMIT configUnreadableChanged();
     }

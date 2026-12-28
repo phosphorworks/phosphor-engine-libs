@@ -18,10 +18,12 @@
 #include <PhosphorControl/ConfigPageController.h>
 #include <PhosphorControl/ModuleHost.h>
 #include <PhosphorControl/ModuleMetadata.h>
+#include <PhosphorControl/Notice.h>
 #include <PhosphorControl/PageController.h>
 #include <PhosphorControl/PageRegistry.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorIpc/IpcRouter.h>
@@ -47,6 +49,7 @@
 #include <QTest>
 
 #include <memory>
+#include <optional>
 
 #include <unistd.h>
 
@@ -186,7 +189,8 @@ struct IsolatedSessionEnv
     }
 
     bool writeDescriptor(const QString& id, const QString& name, const QStringList& desktops,
-                         const QString& socketRole = QStringLiteral("phosphor-placement")) const
+                         const QString& socketRole = QStringLiteral("phosphor-placement"),
+                         std::optional<int> configVersion = std::nullopt) const
     {
         const QString dirPath = root.filePath(QStringLiteral("sysdata/phosphor-works/placement-hosts"));
         if (!QDir().mkpath(dirPath)) {
@@ -199,6 +203,9 @@ struct IsolatedSessionEnv
         obj.insert(QStringLiteral("Backend"), QStringLiteral("json"));
         obj.insert(QStringLiteral("ConfigPath"),
                    QStringLiteral("$XDG_CONFIG_HOME/phosphor-works/%1/config.json").arg(id));
+        if (configVersion.has_value()) {
+            obj.insert(QStringLiteral("ConfigVersion"), *configVersion);
+        }
         QJsonArray desktopArr;
         for (const QString& entry : desktops) {
             desktopArr.append(entry);
@@ -480,6 +487,263 @@ private Q_SLOTS:
         QVERIFY(!loaded.isEmpty());
         const QString mismatch = PhosphorRegistry::abiMismatch(*stamp, loaded);
         QVERIFY2(mismatch.isEmpty(), qPrintable(mismatch));
+    }
+
+    /// A version-1 foreign host loads and saves cleanly in both write orders.
+    /// A version-12 migration host stays installed in the same neutral process.
+    void hostScopedConfigVersion_foreignVersionOneHostWorksInBothWriteOrders()
+    {
+        QVERIFY(!PhosphorEngineRuntime::hasPlacementSettingsHost());
+        static QString s_alphaPath;
+        const auto savedHost = PhosphorEngineRuntime::configMigrationHost();
+        const auto restoreHost = qScopeGuard([savedHost] {
+            if (PhosphorEngineRuntime::configMigrationHost().schemaVersion != savedHost.schemaVersion) {
+                QTest::ignoreMessage(QtWarningMsg,
+                                     QRegularExpression(QStringLiteral("installed after the schema version")));
+            }
+            PhosphorEngineRuntime::setConfigMigrationHost(savedHost);
+        });
+
+        const auto readJsonFile = [](const QString& path) -> QJsonObject {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) {
+                return {};
+            }
+            return QJsonDocument::fromJson(file.readAll()).object();
+        };
+
+        const auto hasConversionNotice = [](const NeutralHostLoad& load) -> bool {
+            const QList<PhosphorControl::Notice*> notices = load.host->notices(QStringLiteral("placement"));
+            for (const PhosphorControl::Notice* notice : notices) {
+                if (notice != nullptr && notice->text().contains(QLatin1String("could not be converted"))) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        const auto installMigrationHost = [](const QString& alphaConfigPath) {
+            s_alphaPath = alphaConfigPath;
+            PhosphorEngineRuntime::ConfigMigrationHost host;
+            host.schemaVersion = 12;
+            host.configFilePath = []() {
+                return s_alphaPath;
+            };
+            host.conversionIsDue = [](const QJsonObject&) {
+                return true;
+            };
+            PhosphorEngineRuntime::setConfigMigrationHost(host);
+        };
+
+        // Order A: host ("beta", ConfigVersion 1) writes config.json first with a
+        // non-default setting while a version-12 migration host is installed.
+        {
+            IsolatedSessionEnv env;
+            QVERIFY(env.root.isValid());
+            QVERIFY(env.writeDescriptor(QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+                                        {QStringLiteral("DesktopAlpha")}, QStringLiteral("phosphor-placement"), 12));
+            QVERIFY(env.writeDescriptor(QStringLiteral("beta"), QStringLiteral("Beta Host"),
+                                        {QStringLiteral("DesktopBeta")}, QStringLiteral("phosphor-placement"), 1));
+            env.desktop.set("DesktopBeta");
+
+            (void)PhosphorEngineRuntime::configSchemaVersion();
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression(QStringLiteral("installed after the schema version")));
+            installMigrationHost(env.configPathFor(QStringLiteral("alpha")));
+
+            const QString betaConfig = env.configPathFor(QStringLiteral("beta"));
+            QVERIFY(QDir().mkpath(QFileInfo(betaConfig).absolutePath()));
+            const QJsonObject initialDoc{
+                {PhosphorEngineRuntime::ConfigDefaults::versionKey(), 1},
+                {QStringLiteral("Snapping"),
+                 QJsonObject{{QStringLiteral("Effects"), QJsonObject{{QStringLiteral("ShowOsd"), false}}}}},
+            };
+            QFile file(betaConfig);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(file.write(QJsonDocument(initialDoc).toJson()) > 0);
+            file.close();
+
+            QTest::failOnWarning();
+            NeutralHostLoad load;
+            QVERIFY2(load.loaded, qPrintable(load.error));
+            QCOMPARE(configFilePathOf(load), betaConfig);
+            QVERIFY(!hasConversionNotice(load));
+
+            auto* general =
+                qobject_cast<PhosphorControl::ConfigPageController*>(load.controller(QStringLiteral("general")));
+            QVERIFY(general != nullptr);
+            QVERIFY(general->values() != nullptr);
+            QCOMPARE(general->values()->value(QStringLiteral("showOsd")).toBool(), false);
+
+            // Edit another setting and save: _version stays 1 and ShowOsd stays false.
+            general->values()->setProperty("osdOnLayoutSwitch", false);
+            load.app.applyAll();
+            QTRY_VERIFY(!load.app.isDirty());
+
+            const QJsonObject saved = readJsonFile(betaConfig);
+            QCOMPARE(saved.value(PhosphorEngineRuntime::ConfigDefaults::versionKey()).toInt(), 1);
+            QCOMPARE(saved.value(QStringLiteral("Snapping"))
+                         .toObject()
+                         .value(QStringLiteral("Effects"))
+                         .toObject()
+                         .value(QStringLiteral("ShowOsd"))
+                         .toBool(true),
+                     false);
+            QCOMPARE(saved.value(QStringLiteral("Snapping"))
+                         .toObject()
+                         .value(QStringLiteral("Effects"))
+                         .toObject()
+                         .value(QStringLiteral("OsdOnLayoutSwitch"))
+                         .toBool(true),
+                     false);
+        }
+
+        // Order B: placement.so writes beta/config.json first (no file on disk yet),
+        // then a second load reads back the persisted non-default value cleanly.
+        {
+            IsolatedSessionEnv env;
+            QVERIFY(env.root.isValid());
+            QVERIFY(env.writeDescriptor(QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+                                        {QStringLiteral("DesktopAlpha")}, QStringLiteral("phosphor-placement"), 12));
+            QVERIFY(env.writeDescriptor(QStringLiteral("beta"), QStringLiteral("Beta Host"),
+                                        {QStringLiteral("DesktopBeta")}, QStringLiteral("phosphor-placement"), 1));
+            env.desktop.set("DesktopBeta");
+
+            installMigrationHost(env.configPathFor(QStringLiteral("alpha")));
+
+            const QString betaConfig = env.configPathFor(QStringLiteral("beta"));
+            QVERIFY(!QFile::exists(betaConfig));
+
+            {
+                NeutralHostLoad load;
+                QVERIFY2(load.loaded, qPrintable(load.error));
+                QCOMPARE(configFilePathOf(load), betaConfig);
+                QVERIFY(!hasConversionNotice(load));
+
+                auto* general =
+                    qobject_cast<PhosphorControl::ConfigPageController*>(load.controller(QStringLiteral("general")));
+                QVERIFY(general != nullptr);
+                QVERIFY(general->values() != nullptr);
+                QCOMPARE(general->values()->value(QStringLiteral("showOsd")).toBool(), true);
+                general->values()->setProperty("showOsd", false);
+                load.app.applyAll();
+                QTRY_VERIFY(!load.app.isDirty());
+            }
+
+            QVERIFY(QFile::exists(betaConfig));
+            const QJsonObject saved = readJsonFile(betaConfig);
+            QCOMPARE(saved.value(PhosphorEngineRuntime::ConfigDefaults::versionKey()).toInt(), 1);
+            QCOMPARE(saved.value(QStringLiteral("Snapping"))
+                         .toObject()
+                         .value(QStringLiteral("Effects"))
+                         .toObject()
+                         .value(QStringLiteral("ShowOsd"))
+                         .toBool(true),
+                     false);
+
+            NeutralHostLoad reload;
+            QVERIFY2(reload.loaded, qPrintable(reload.error));
+            QCOMPARE(configFilePathOf(reload), betaConfig);
+            QVERIFY(!hasConversionNotice(reload));
+            auto* general =
+                qobject_cast<PhosphorControl::ConfigPageController*>(reload.controller(QStringLiteral("general")));
+            QVERIFY(general != nullptr);
+            QVERIFY(general->values() != nullptr);
+            QCOMPARE(general->values()->value(QStringLiteral("showOsd")).toBool(), false);
+        }
+    }
+
+    /// A version-12 migration host enforces old-version protection on its own
+    /// config file. Its conversionIsDue callback also fires in a neutral host
+    /// through ConfigMigrationHost::configFilePath.
+    void hostScopedConfigVersion_migrationHostEnforcesOldVersionAndConversionIsDue()
+    {
+        QVERIFY(!PhosphorEngineRuntime::hasPlacementSettingsHost());
+        static QString s_alphaPath;
+        static bool s_conversionDue = false;
+        const auto savedHost = PhosphorEngineRuntime::configMigrationHost();
+        const auto restoreHost = qScopeGuard([savedHost] {
+            if (PhosphorEngineRuntime::configMigrationHost().schemaVersion != savedHost.schemaVersion) {
+                QTest::ignoreMessage(QtWarningMsg,
+                                     QRegularExpression(QStringLiteral("installed after the schema version")));
+            }
+            PhosphorEngineRuntime::setConfigMigrationHost(savedHost);
+        });
+
+        const auto hasConversionNotice = [](const NeutralHostLoad& load) -> bool {
+            const QList<PhosphorControl::Notice*> notices = load.host->notices(QStringLiteral("placement"));
+            for (const PhosphorControl::Notice* notice : notices) {
+                if (notice != nullptr && notice->text().contains(QLatin1String("could not be converted"))) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        const auto installMigrationHost = [](const QString& alphaConfigPath, bool conversionDue) {
+            s_alphaPath = alphaConfigPath;
+            s_conversionDue = conversionDue;
+            PhosphorEngineRuntime::ConfigMigrationHost host;
+            host.schemaVersion = 12;
+            host.configFilePath = []() {
+                return s_alphaPath;
+            };
+            host.conversionIsDue = [](const QJsonObject&) {
+                return s_conversionDue;
+            };
+            PhosphorEngineRuntime::setConfigMigrationHost(host);
+        };
+
+        // Case 1: Old version (11) on a version-12 host ("alpha") reports conversion
+        // waiting and refuses to overwrite the file on disk.
+        {
+            IsolatedSessionEnv env;
+            QVERIFY(env.root.isValid());
+            QVERIFY(env.writeDescriptor(QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+                                        {QStringLiteral("DesktopAlpha")}, QStringLiteral("phosphor-placement"), 12));
+            env.desktop.set("DesktopAlpha");
+
+            const QString alphaConfig = env.configPathFor(QStringLiteral("alpha"));
+            (void)PhosphorEngineRuntime::configSchemaVersion();
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression(QStringLiteral("installed after the schema version")));
+            installMigrationHost(alphaConfig, false);
+
+            QVERIFY(QDir().mkpath(QFileInfo(alphaConfig).absolutePath()));
+            const QByteArray oldBytes = R"({"_version": 11, "Old": {"Key": 1}})";
+            QFile file(alphaConfig);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(file.write(oldBytes) == oldBytes.size());
+            file.close();
+
+            NeutralHostLoad load;
+            QVERIFY2(load.loaded, qPrintable(load.error));
+            QCOMPARE(configFilePathOf(load), alphaConfig);
+            QVERIFY(hasConversionNotice(load));
+
+            QVERIFY(flipBoolSettingAndSave(load, QStringLiteral("general")));
+            QFile after(alphaConfig);
+            QVERIFY(after.open(QIODevice::ReadOnly));
+            QCOMPARE(after.readAll(), oldBytes);
+        }
+
+        // Case 2: Neutral host conversionIsDue fires for alpha's configFilePath even
+        // when PhosphorPaths::appDirectoryName() is "neutral-settings-host".
+        {
+            IsolatedSessionEnv env;
+            QVERIFY(env.root.isValid());
+            QVERIFY(env.writeDescriptor(QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+                                        {QStringLiteral("DesktopAlpha")}, QStringLiteral("phosphor-placement"), 12));
+            env.desktop.set("DesktopAlpha");
+
+            const QString alphaConfig = env.configPathFor(QStringLiteral("alpha"));
+            installMigrationHost(alphaConfig, true);
+
+            NeutralHostLoad load;
+            QVERIFY2(load.loaded, qPrintable(load.error));
+            QCOMPARE(configFilePathOf(load), alphaConfig);
+            QVERIFY(hasConversionNotice(load));
+        }
     }
 
     /// An explicit PlacementSettingsHost keeps the legacy ConfigDefaults

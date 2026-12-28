@@ -94,6 +94,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -169,8 +170,9 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
     // The settings file, shared with every module of the host that opens it.
     // The host runs its config migration before it loads a module
     // (ensureHostConfig), as the README says.
-    PhosphorConfig::IBackend* backend = context.configBackend(m_host.configPath, [](const QString& path) {
-        return createConfigBackend(path);
+    const std::optional<int> configVersion = m_host.configVersion;
+    PhosphorConfig::IBackend* backend = context.configBackend(m_host.configPath, [configVersion](const QString& path) {
+        return createConfigBackend(path, configVersion);
     });
     if (backend == nullptr) {
         qCWarning(lcPlacementModule) << "The host gave no config backend, so the module registers nothing";

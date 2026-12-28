@@ -57,8 +57,8 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 | `ISettings` | `ISettings.h` | The interface the runtime and its services read settings through |
 | `ConfigDefaults` | `ConfigDefaults.h` | Default values and the config group and key accessors |
 | `HostSettingsExtension` | `SettingsSchema.h` | A host's own keys, machine-scoped keys and labels |
-| `ConfigMigrationHost` | `ConfigMigrationHost.h` | A host's schema version, the migration that brings an older config up to it, and the migration of an imported config file |
-| `createConfigBackend`, `createDefaultConfigBackend` | `ConfigBackends.h` | The backend of a config file of the app's shape, at a given path or at the default path |
+| `ConfigMigrationHost` | `ConfigMigrationHost.h` | A host's schema version, its `configFilePath`, and its config migration hooks. `isMigrationHostConfigPath()` matches a path against that file after resolving symbolic links |
+| `createConfigBackend`, `createDefaultConfigBackend` | `ConfigBackends.h` | The backend of a config file of the app's shape, at a given path or at the default path. A two-argument overload takes an optional schema version for another host |
 | `configMistakes`, `withoutConfigMistakes` | `ConfigMistakes.h` | The wrong entries of the declared keys in a settings file, and the file without them. `Settings::withoutFileMistakes()` also corrects the settings of one screen and the splits |
 | `PlacementSettingsHost` | `PlacementSettingsHost.h` | What a host gives the placement settings module: the preview lattice, dynamic workspaces, layout import sources |
 | `parseDaemonScreenScale`, `queryDaemonScreenScale` | `DaemonScreenScale.h` | The scale and pixel size of a screen, from the daemon |

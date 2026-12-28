@@ -2514,6 +2514,13 @@ public:
     /// The file this instance's config backend reads and writes, for messages
     /// that have to name it.
     QString configFilePath() const;
+    /// The schema version of this instance's config backend. Taken from the
+    /// backend's version stamp when set, else configSchemaVersion().
+    [[nodiscard]] int configSchemaVersion() const;
+    /// Whether this instance edits the installed ConfigMigrationHost's config:
+    /// true when configSchemaVersion() matches the migration host and either
+    /// ConfigMigrationHost::configFilePath is unset or configFilePath() matches it.
+    [[nodiscard]] bool usesConfigMigrationHost() const;
     /// The path of rules.json, for messages that name it.
     QString rulesFilePath() const;
     /// Restore factory defaults: the configuration, the disable lists in

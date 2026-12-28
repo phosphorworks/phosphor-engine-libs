@@ -487,6 +487,18 @@ QString rulesFilePathForBackend(const PhosphorConfig::IBackend* backend)
     }
     return ConfigDefaults::rulesFilePath();
 }
+
+PhosphorConfig::Schema buildSettingsSchemaForBackend(const PhosphorConfig::IBackend* backend)
+{
+    PhosphorConfig::Schema schema = buildSettingsSchema();
+    if (backend != nullptr) {
+        const auto [stampKey, stampVersion] = backend->versionStamp();
+        if (!stampKey.isEmpty() && stampKey == schema.versionKey && stampVersion >= 1) {
+            schema.version = stampVersion;
+        }
+    }
+    return schema;
+}
 } // namespace
 
 Settings::Settings(PhosphorConfig::IBackend* backend, PhosphorAnimation::CurveRegistry* curveRegistry,
@@ -494,7 +506,7 @@ Settings::Settings(PhosphorConfig::IBackend* backend, PhosphorAnimation::CurveRe
     : ISettings(parent)
     , m_configBackend(backend)
     , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
-    , m_store(std::make_unique<SettingsStore>(backend, buildSettingsSchema(), *m_preview, this))
+    , m_store(std::make_unique<SettingsStore>(backend, buildSettingsSchemaForBackend(backend), *m_preview, this))
     , m_ownedRuleStore(ruleStore ? nullptr
                                  : std::make_unique<PhosphorRules::RuleStore>(rulesFilePathForBackend(backend), this))
     , m_ruleStore(ruleStore ? ruleStore : m_ownedRuleStore.get())
@@ -528,7 +540,8 @@ Settings::Settings(QObject* parent)
     , m_ownedBackend(migrateAndCreateOwnedBackend())
     , m_configBackend(m_ownedBackend.get())
     , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
-    , m_store(std::make_unique<SettingsStore>(m_configBackend, buildSettingsSchema(), *m_preview, this))
+    , m_store(std::make_unique<SettingsStore>(m_configBackend, buildSettingsSchemaForBackend(m_configBackend),
+                                              *m_preview, this))
     , m_ownedRuleStore(std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
     , m_ruleStore(m_ownedRuleStore.get())
 {
@@ -557,7 +570,8 @@ Settings::Settings(PhosphorRules::RuleStore* ruleStore, QObject* parent)
     , m_ownedBackend(migrateAndCreateOwnedBackend())
     , m_configBackend(m_ownedBackend.get())
     , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
-    , m_store(std::make_unique<SettingsStore>(m_configBackend, buildSettingsSchema(), *m_preview, this))
+    , m_store(std::make_unique<SettingsStore>(m_configBackend, buildSettingsSchemaForBackend(m_configBackend),
+                                              *m_preview, this))
     // Borrow the caller's store when provided; degrade to owning one when null
     // (mirrors the backend-injecting ctor's defensive borrow-or-own so a stray
     // null still yields a usable store rather than a null deref).
@@ -1318,13 +1332,27 @@ QString Settings::configFilePath() const
     return ConfigDefaults::configFilePath();
 }
 
+int Settings::configSchemaVersion() const
+{
+    return m_store->schema().version;
+}
+
+bool Settings::usesConfigMigrationHost() const
+{
+    const ConfigMigrationHost& host = configMigrationHost();
+    if (configSchemaVersion() != host.schemaVersion) {
+        return false;
+    }
+    return host.configFilePath == nullptr || isMigrationHostConfigPath(configFilePath());
+}
+
 bool Settings::mayWriteRules()
 {
     if (!m_holdsRules && !configWaitsForConversion()) {
         return true;
     }
     if (!m_isConversionReadQueued) {
-        const auto file = createConfigBackend(configFilePath());
+        const auto file = createConfigBackend(configFilePath(), configSchemaVersion());
         const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(file.get());
         // Not here, because a store asks this in the middle of a save or a load.
         m_isConversionReadQueued = json && !json->loadFailed()
@@ -1347,8 +1375,8 @@ void Settings::followConversion()
         // Sources beside a faulty config file can wait too.
         const auto isDue = configMigrationHost().conversionIsDue;
         m_holdsRules = m_holdsRules
-            || (isDue && QDir::cleanPath(configFilePath()) == QDir::cleanPath(ConfigDefaults::configFilePath())
-                && !isConfigReadOnly(configFilePath()) && isDue({}));
+            || (isDue && configSchemaVersion() == configMigrationHost().schemaVersion
+                && isMigrationHostConfigPath(configFilePath()) && !isConfigReadOnly(configFilePath()) && isDue({}));
     } else if (m_holdsRules) {
         m_holdsRules = false;
         m_ruleStore->load();

@@ -684,6 +684,73 @@ private Q_SLOTS:
         QCOMPARE(readBytes(configPath), liveConfigBefore);
         QCOMPARE(readBytes(quickPath), initialQuick);
     }
+
+    /// A foreign version-1 host imports version-1 files directly. It skips the
+    /// migration host's import hooks, legacy converter, and rule-store gate.
+    void import_foreignVersionOneHostSkipsInstalledMigrationHostHooks()
+    {
+        IsolatedConfigGuard guard;
+        installHost(true, kSchemaVersion, true);
+        const auto restoreHost = qScopeGuard([] {
+            installHost(true);
+        });
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        const QString configPath = home.filePath(QStringLiteral("config.json"));
+        const QString rulesPath = ConfigDefaults::rulesFilePathBeside(configPath);
+        QVERIFY(writeFile(configPath, configDocument(1)));
+        QVERIFY(writeRuleStore(1, rulesPath));
+
+        const auto backend = createConfigBackend(configPath, 1);
+        Settings settings(backend.get(), nullptr, nullptr, nullptr);
+        QCOMPARE(settings.configSchemaVersion(), 1);
+        QVERIFY(!settings.usesConfigMigrationHost());
+        QCOMPARE(settings.showOsd(), true);
+
+        SettingsTransfer transfer(settings);
+        QSignalSpy failed(&transfer, &SettingsTransfer::failed);
+        QSignalSpy imported(&transfer, &SettingsTransfer::imported);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // A version-2 file is rejected as newer than this host's schema version 1.
+        const QString newerFile = dir.filePath(QStringLiteral("v2.json"));
+        QVERIFY(writeFile(newerFile, configDocument(2)));
+        QVERIFY(!transfer.importAll(newerFile));
+        QCOMPARE(lastReason(failed), QStringLiteral("That settings file is from a newer version of this app."));
+        QVERIFY(s_hostCalls.isEmpty());
+
+        // A legacy non-JSON file is refused without calling the other host's converter.
+        const QString legacyFile = dir.filePath(QStringLiteral("legacy.ini"));
+        QVERIFY(writeFile(legacyFile, QByteArrayLiteral("[General]\nFoo=1\n")));
+        QVERIFY(!transfer.importAll(legacyFile));
+        QVERIFY(s_hostCalls.isEmpty());
+
+        // A version-1 JSON file with a non-default setting imports cleanly,
+        // skips migrateImportedConfig and oldestImportOverRules, and reloads.
+        const QString v1File = dir.filePath(QStringLiteral("v1.json"));
+        const QJsonObject v1Doc{
+            {ConfigDefaults::versionKey(), 1},
+            {QStringLiteral("Snapping"),
+             QJsonObject{{QStringLiteral("Effects"), QJsonObject{{QStringLiteral("ShowOsd"), false}}}}},
+        };
+        QVERIFY(writeFile(v1File, QJsonDocument(v1Doc).toJson(QJsonDocument::Indented)));
+        QVERIFY(transfer.importAll(v1File));
+        QCOMPARE(imported.count(), 1);
+        QVERIFY(s_hostCalls.isEmpty());
+        const QJsonObject written = readJson(configPath);
+        QCOMPARE(written.value(ConfigDefaults::versionKey()).toInt(), 1);
+        QCOMPARE(written.value(QStringLiteral("Snapping"))
+                     .toObject()
+                     .value(QStringLiteral("Effects"))
+                     .toObject()
+                     .value(QStringLiteral("ShowOsd"))
+                     .toBool(true),
+                 false);
+        settings.load();
+        QCOMPARE(settings.showOsd(), false);
+    }
 };
 
 QTEST_MAIN(TestSettingsTransfer)

@@ -4,10 +4,10 @@
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PerScreenResolver.h>
 
-#include <QDir>
 #include <QFileInfo>
 #include <QJsonObject>
 
@@ -24,8 +24,19 @@ std::shared_ptr<PerScreenPathResolver> sharedResolver()
     return r;
 }
 
+int effectiveSchemaVersion(std::optional<int> schemaVersion)
+{
+    if (schemaVersion.has_value()) {
+        if (*schemaVersion >= 1) {
+            return *schemaVersion;
+        }
+        qCWarning(lcConfig) << "createConfigBackend: ignoring non-positive schema version" << *schemaVersion;
+    }
+    return configSchemaVersion();
+}
+
 /// Build a JsonBackend at @p path with the runtime's resolver + version stamp applied.
-std::unique_ptr<PhosphorConfig::JsonBackend> makeBackend(const QString& path)
+std::unique_ptr<PhosphorConfig::JsonBackend> makeBackend(const QString& path, int version)
 {
     auto backend = std::make_unique<PhosphorConfig::JsonBackend>(path);
     // Anchor the root-group name to the runtime's canonical "General" accessor so a
@@ -34,24 +45,34 @@ std::unique_ptr<PhosphorConfig::JsonBackend> makeBackend(const QString& path)
     // "General" already, so this is currently a no-op but pins the invariant.
     backend->setRootGroupName(ConfigDefaults::generalGroup());
     backend->setPathResolver(sharedResolver());
-    backend->setVersionStamp(ConfigDefaults::versionKey(), configSchemaVersion());
+    backend->setVersionStamp(ConfigDefaults::versionKey(), version);
     return backend;
 }
 } // namespace
 
 std::unique_ptr<PhosphorConfig::IBackend> createConfigBackend(const QString& path)
 {
-    auto backend = makeBackend(path);
+    return createConfigBackend(path, std::nullopt);
+}
+
+std::unique_ptr<PhosphorConfig::IBackend> createConfigBackend(const QString& path, std::optional<int> schemaVersion)
+{
+    const std::optional<int> validExplicitVersion =
+        (schemaVersion.has_value() && *schemaVersion >= 1) ? schemaVersion : std::nullopt;
+    const int initialVersion = effectiveSchemaVersion(schemaVersion);
+    auto backend = makeBackend(path, initialVersion);
     // ensureHostConfig() ran before. A file of an old version means that the migration of the host failed. A file
     // without a version can also be one that the user made by hand while the program runs, and that one applies. Only
     // the host knows whether its migration failed on such a file. It is a rule of this function, not
     // setRequiresCurrentVersion(), so that each read can leave out a file that is read-only.
     auto isDue = configMigrationHost().conversionIsDue;
-    if (isDue && QDir::cleanPath(path) != QDir::cleanPath(ConfigDefaults::configFilePath())) {
+    if (isDue
+        && ((validExplicitVersion.has_value() && *validExplicitVersion != configMigrationHost().schemaVersion)
+            || !isMigrationHostConfigPath(path))) {
         isDue = nullptr;
     }
-    backend->setConversionCheck([path, isDue](const QJsonObject& document) {
-        const int current = configSchemaVersion();
+    backend->setConversionCheck([path, isDue, validExplicitVersion](const QJsonObject& document) {
+        const int current = validExplicitVersion ? *validExplicitVersion : configSchemaVersion();
         const bool isOld = document.value(ConfigDefaults::versionKey()).toInt(current) < current;
         return (isOld || (isDue && isDue(document))) && !isConfigReadOnly(path);
     });
@@ -76,7 +97,7 @@ std::unique_ptr<PhosphorConfig::IBackend> createDefaultConfigBackend()
 
 std::unique_ptr<PhosphorConfig::IBackend> createSessionBackend()
 {
-    auto backend = makeBackend(ConfigDefaults::sessionFilePath());
+    auto backend = makeBackend(ConfigDefaults::sessionFilePath(), configSchemaVersion());
     // Session state is machine-written (the daemon's persistence worker,
     // which already rewrites the file wholesale through writeJsonAtomically,
     // and the config migration), and a factory reset deletes it outright. An
