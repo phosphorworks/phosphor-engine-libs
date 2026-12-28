@@ -61,6 +61,46 @@ int parkedPosition(const ParkedTileContext& ctx, const QString& windowId)
     return saved != ctx.savedPositions.cend() ? *saved : static_cast<int>(ctx.order.indexOf(windowId));
 }
 
+/// Puts the places of @p before that still wait into @p contexts, the park of the same output now. A window that @p
+/// contexts has in the same context keeps the newer place.
+void keepWaitingPlaces(QVector<ParkedTileContext>& contexts, const QVector<ParkedTileContext>& before,
+                       quint64 parkNumber)
+{
+    const qsizetype count = contexts.size();
+    for (const ParkedTileContext& old : before) {
+        const auto end = contexts.begin() + count;
+        const auto now = std::find_if(contexts.begin(), end, [&old](const ParkedTileContext& ctx) {
+            return ctx.key == old.key;
+        });
+        if (now == end) {
+            contexts.append(old);
+            contexts.last().parkNumber = parkNumber;
+            continue;
+        }
+        // From the last one, so that each window goes before its next neighbor.
+        for (qsizetype i = old.order.size() - 1; i >= 0; --i) {
+            const QString& windowId = old.order.at(i);
+            if (now->order.contains(windowId) || !(old.pending.contains(windowId) || old.granted.contains(windowId))) {
+                continue;
+            }
+            const auto next = std::find_if(old.order.cbegin() + i + 1, old.order.cend(), [&now](const QString& later) {
+                return now->order.contains(later);
+            });
+            now->order.insert(next == old.order.cend() ? now->order.size() : now->order.indexOf(*next), windowId);
+            now->pending.insert(windowId);
+            if (old.floating.contains(windowId)) {
+                now->floating.insert(windowId);
+            }
+            if (old.engineFloats.contains(windowId)) {
+                now->engineFloats.insert(windowId);
+            }
+            if (const auto min = old.minSizes.constFind(windowId); min != old.minSizes.cend()) {
+                now->minSizes.insert(windowId, *min);
+            }
+        }
+    }
+}
+
 void dropEmptyContexts(QHash<QString, QVector<ParkedTileContext>>& byOutput)
 {
     for (auto outIt = byOutput.begin(); outIt != byOutput.end();) {
@@ -147,10 +187,10 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         }
         contexts.append(std::move(ctx));
     }
-    // A second park of the same output replaces the first, but only with
-    // something to park: once the prune has run there is nothing left, and the
-    // daemon's retire can run twice for one removal.
+    // The daemon's retire can run twice for one removal. Once the prune has run there is nothing left to park, and the
+    // first park stays as it is.
     if (!contexts.isEmpty()) {
+        keepWaitingPlaces(contexts, m_evacueePark->byOutput.value(physicalScreenId), parkNumber);
         m_evacueePark->byOutput.insert(physicalScreenId, std::move(contexts));
         qCInfo(PhosphorTileEngine::lcTileEngine)
             << "AutotileEngine::parkOutput:" << physicalScreenId << "parked" << windows.size() << "window(s)";

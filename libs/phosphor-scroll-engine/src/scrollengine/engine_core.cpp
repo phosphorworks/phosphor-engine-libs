@@ -528,14 +528,13 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
     // came back: the strip was stashed, some of its windows re-announced and
     // rebuilt a live strip here, and that strip is now leaving again before
     // the rest returned. Replacing the entry destroyed those pending tiles,
-    // so they are folded in behind the fresh capture instead, on
-    // serializeStripState's terms for a stash beside a live strip: the live
-    // columns first, then the stashed tiles that are neither in the capture
-    // nor already claimed, with the larger of the two cursors.
+    // so those that are neither in the capture nor already claimed are folded
+    // into the fresh capture instead, with the larger of the two cursors. A
+    // column of them goes before its next neighbor of the old entry.
     //
     // A pending tile whose stashed column already has a sibling in the capture
     // joins that sibling's captured column, at its stashed place among the
-    // siblings, instead of being appended as a column of its own. The restore
+    // siblings, instead of making a column of its own. The restore
     // finds a column through the siblings its entry lists, and the captured
     // siblings are no longer listed beside the pending tile once the old entry
     // is folded, so a split here would make the late arrival open a new column
@@ -549,10 +548,15 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
         }
         const QSet<QString> consumed = m_stripStashConsumed.value(key);
         // The joins first, against the capture's own columns, and the
-        // unjoined columns appended after, so a join never lands in a column
+        // unjoined columns inserted after, so a join never lands in a column
         // carried over from the old entry. An unjoined column has, by
         // definition, no tile in the capture, so only its claimed tiles go.
         QVector<StashedColumn> unjoined;
+        // The captured column that each of them goes before: its next neighbor
+        // of the old entry, or the first column of the linked group of that
+        // one. Without one it goes to the end.
+        QVector<int> nextOf;
+        qsizetype withNext = 0;
         for (const StashedColumn& col : existing->columns) {
             int host = -1;
             for (const StashedTile& tile : col.tiles) {
@@ -568,8 +572,22 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
                 });
                 if (!pending.tiles.isEmpty()) {
                     unjoined.append(pending);
+                    nextOf.append(-1);
                 }
                 continue;
+            }
+            // A column moved here from another desktop has no neighbors.
+            if (!col.arrivesAsMove) {
+                int next = host;
+                while (next > 0 && stash.columns.at(next).linkId > 0
+                       && stash.columns.at(next - 1).linkId == stash.columns.at(next).linkId) {
+                    --next;
+                }
+                for (; withNext < unjoined.size(); ++withNext) {
+                    if (!unjoined.at(withNext).arrivesAsMove) {
+                        nextOf[withNext] = next;
+                    }
+                }
             }
             // Walk the old column in order. A sibling found in the host moves
             // the insertion point to just after it, so each pending tile lands
@@ -617,7 +635,20 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
                 col.linkId = *mapIt;
             }
         }
-        stash.columns.append(unjoined);
+        QVector<StashedColumn> merged;
+        const auto takeThoseBefore = [&](int next) {
+            for (qsizetype i = 0; i < unjoined.size(); ++i) {
+                if (nextOf.at(i) == next) {
+                    merged.append(unjoined.at(i));
+                }
+            }
+        };
+        for (int c = 0; c < stash.columns.size(); ++c) {
+            takeThoseBefore(c);
+            merged.append(stash.columns.at(c));
+        }
+        takeThoseBefore(-1);
+        stash.columns = merged;
         // Absorbed only when both cursors count against the same blueprint,
         // migrateStateKey's rule for the same pairing: a cursor is meaningful
         // only beside the identity it was counted against.

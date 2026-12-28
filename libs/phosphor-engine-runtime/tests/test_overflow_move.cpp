@@ -4726,7 +4726,8 @@ private Q_SLOTS:
         QTest::addColumn<QString>("then");
         for (const bool scrolls : {false, true}) {
             for (const bool isFloat : {false, true}) {
-                for (const char* const then : {"desktop 2 shows", "a second absence", "a restart"}) {
+                for (const char* const then : {"desktop 2 shows", "a second absence", "a restart",
+                                               "a second absence after an untouched return"}) {
                     QTest::addRow("%s, %s, %s", scrolls ? "scrolls" : "tiles", isFloat ? "a float" : "a tile", then)
                         << scrolls << isFloat << QString::fromLatin1(then);
                 }
@@ -4776,8 +4777,16 @@ private Q_SLOTS:
         session.removeScreenA({window});
         QVERIFY(!isOnDesktop2());
         session.returnScreenA();
-        session.describe(instance, kScreenA, {1, 2});
-        snapTo(1);
+        const bool isUntouched = then == QStringLiteral("a second absence after an untouched return");
+        if (isUntouched) {
+            session.settle(window, true);
+            session.removeScreenA({window});
+            session.returnScreenA();
+            session.settle(window, true);
+        } else {
+            session.describe(instance, kScreenA, {1, 2});
+            snapTo(1);
+        }
         if (then == QStringLiteral("a second absence")) {
             session.world->screenSource->removeScreen(kScreenA);
             QCoreApplication::processEvents();
@@ -4789,14 +4798,133 @@ private Q_SLOTS:
             useMode();
             session.announce(instance, kScreenA, {1, 2});
         }
-        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window),
+                 QStringList{session.zone(0, isUntouched ? 0 : 1)});
         show(2);
         // The compositor announces the window to the mode that shows now.
         session.world->runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
         QCoreApplication::processEvents();
         QVERIFY(isOnDesktop2());
         show(1);
-        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window),
+                 QStringList{session.zone(0, isUntouched ? 0 : 1)});
+    }
+
+    // Two windows are on the monitor that goes away. When it is back, only the second one goes back to it. The monitor
+    // goes away again, and the place of the first window waits on.
+    void secondAbsence_keepsThePlaceOfAWindowThatStayedAway_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("isFloat");
+        QTest::addColumn<bool>("isOtherBack");
+        for (const auto& [name, mode] :
+             {std::pair("snapping", Session::Snapping), std::pair("autotile", Session::Autotile),
+              std::pair("scrolling", Session::Scrolling)}) {
+            for (const bool isFloat : {false, true}) {
+                for (const bool isOtherBack : {false, true}) {
+                    QTest::addRow("%s, %s, the other window %s", name, isFloat ? "a float" : "a place",
+                                  isOtherBack ? "went back" : "stayed away too")
+                        << int(mode) << isFloat << isOtherBack;
+                }
+            }
+        }
+    }
+    void secondAbsence_keepsThePlaceOfAWindowThatStayedAway()
+    {
+        QFETCH(const int, mode);
+        QFETCH(const bool, isFloat);
+        QFETCH(const bool, isOtherBack);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        QStringList windows;
+        for (const QString& instance : {QStringLiteral("one"), QStringLiteral("two")}) {
+            const QString window = session.announce(instance, kScreenA);
+            windows.append(window);
+            if (mode == Session::Snapping) {
+                session.world->runtime->snapService()->windowSnapped(window, session.zone(0, windows.size() - 1),
+                                                                     kScreenA);
+                QCoreApplication::processEvents();
+            }
+        }
+        if (isFloat) {
+            session.tracker()->setWindowFloating(windows.at(0), true);
+            QCoreApplication::processEvents();
+        }
+        const auto waits = [&](const QString& window) {
+            return std::ranges::contains(session.waiting(window), QString(kScreenA),
+                                         &PhosphorEngine::WaitingPlaces::physicalId);
+        };
+        session.removeScreenA(windows);
+        QVERIFY(waits(windows.at(0)) && waits(windows.at(1)));
+        session.returnScreenA();
+        if (isOtherBack) {
+            session.settle(windows.at(1), true);
+            QVERIFY(!waits(windows.at(1)));
+        }
+        QVERIFY(waits(windows.at(0)));
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        if (isOtherBack) {
+            session.settle(windows.at(1), false);
+        }
+        QVERIFY(waits(windows.at(0)));
+        QVERIFY(waits(windows.at(1)));
+        session.returnScreenA();
+        for (const QString& window : std::as_const(windows)) {
+            session.settle(window, true);
+        }
+        for (const QString& window : std::as_const(windows)) {
+            const bool floats = isFloat && window == windows.at(0);
+            if (mode != Session::Snapping) {
+                QVERIFY(isIn(session.tilingEngine(), kScreenA, window, floats));
+            } else if (floats) {
+                QVERIFY(session.tracker()->isWindowFloating(window));
+            } else {
+                QCOMPARE(session.tracker()->service()->zonesForWindow(window),
+                         QStringList{session.zone(0, windows.indexOf(window))});
+            }
+        }
+    }
+
+    // The middle one of three windows stays on the other monitor. The monitor goes away a second time and comes back
+    // with all three. Each window has its old position.
+    void secondAbsence_keepsTheOrderOfTheWindows_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::newRow("autotile") << int(Session::Autotile);
+        QTest::newRow("scrolling") << int(Session::Scrolling);
+    }
+    void secondAbsence_keepsTheOrderOfTheWindows()
+    {
+        QFETCH(const int, mode);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(false));
+        QStringList windows;
+        for (const QString& instance : {QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three")}) {
+            windows.append(session.announce(instance, kScreenA));
+        }
+        const auto order = [&] {
+            const auto* const state = session.tilingEngine()->stateForContext(kScreenA, 1, QString());
+            return state ? state->managedWindows() : QStringList();
+        };
+        const QStringList before = order();
+        QCOMPARE(before.size(), 3);
+        const QString middle = before.at(1);
+        const QStringList others{before.at(0), before.at(2)};
+        session.removeScreenA(before);
+        session.returnScreenA();
+        for (const QString& window : others) {
+            session.settle(window, true);
+        }
+        QCOMPARE(order(), others);
+        session.removeScreenA(others);
+        session.returnScreenA();
+        for (const QString& window : {others.at(1), others.at(0), middle}) {
+            session.settle(window, true);
+        }
+        QCOMPARE(order(), before);
     }
 
     // The window has a zone on the left part of a split monitor, on desktop 1, and one on desktop 2 on one of the
