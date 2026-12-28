@@ -309,8 +309,8 @@ void LayoutService::setSaveBatchMode(bool enabled)
 
 void LayoutService::clearSaveBatchMode()
 {
-    // Self-healing counterpart to setSaveBatchMode(true). The XML calls the pair
-    // "always paired", but nothing enforced it: a settings app that crashes
+    // Self-healing counterpart to setSaveBatchMode(true). The two calls are
+    // a pair, but nothing enforced it: a settings app that crashes
     // between the two calls, or any session peer calling the setter directly,
     // muted screenLayoutChanged for the daemon's whole remaining lifetime. Since
     // applyAssignmentChanges is the close of every legitimate batch, releasing

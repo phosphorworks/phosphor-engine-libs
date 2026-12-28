@@ -28,14 +28,14 @@ class IPlacementEngine;
 namespace PhosphorEngineRuntime {
 
 /**
- * @brief The high-level convenience API: the service behind
- *        org.phosphor_works.Placement.Control
+ * @brief The high-level convenience API. The placement transport carries
+ *        only triggerGestureAction() of it, on the interface Control
  *
  * Transport-agnostic service exposed through phosphor-placement-ipc or
  * in-process host calls. Process lifecycle operations such as quit and
  * support reports live in the host transport layer.
  *
- * Thin facade over existing adaptors for third-party integrations and scripts.
+ * Thin facade over the other services for third-party integrations and scripts.
  * Provides one-call operations, API version negotiation, and a complete
  * state snapshot for monitoring tools.
  */

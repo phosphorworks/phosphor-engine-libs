@@ -20,16 +20,16 @@ class RuleStore;
 namespace PhosphorEngineRuntime {
 
 /**
- * @brief The unified Rule store's service, behind org.phosphor_works.Placement.Rules
+ * @brief The unified Rule store's service, partly the interface Rules of the placement transport
  *
  * Transport-agnostic service exposed through phosphor-placement-ipc or
  * in-process host calls.
  *
- * Hand-written (no @c .xml codegen) like every other adaptor in this
- * codebase. The settings app / KCM talks to this adaptor for the daemon's
- * live view of the rules. That store is NOT the only writer of
- * @c rules.json — the settings app writes the file in its own process on a
- * reset, on a per-mode engine disable, and on a config import. Every such
+ * The compositor reads the rules here. The settings app asks
+ * phosphor-placement-ipc only for the status of the rules. This store is NOT
+ * the only writer of @c rules.json — the settings app writes the file in its
+ * own process on a save, on a reset, on a per-mode engine disable, and on a
+ * config import. Every such
  * out-of-process write reaches the daemon through its watch of
  * @c rules.json, after a short debounce; @ref reloadRules remains for a caller
  * that needs the reload to have happened synchronously before its next call.
@@ -38,7 +38,7 @@ namespace PhosphorEngineRuntime {
  * the same @c { id, name, enabled, priority, match, actions } object the
  * store persists, and the whole set is a JSON object @c { _version, rules }.
  * JSON keeps the nested match-expression / action shapes intact without a
- * bespoke D-Bus type registration.
+ * wire type of its own.
  */
 class PHOSPHORENGINERUNTIME_EXPORT RuleService : public QObject
 {

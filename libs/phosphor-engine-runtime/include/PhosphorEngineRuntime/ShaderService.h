@@ -13,10 +13,9 @@ namespace PhosphorEngineRuntime {
 class ShaderRegistry;
 
 /**
- * @brief Shader management: the service behind org.phosphor_works.Placement.Shader
+ * @brief Shader management, for the host in the process of the engine
  *
- * Transport-agnostic service exposed through phosphor-placement-ipc or
- * in-process host calls.
+ * No transport carries it.
  *
  * Exposes shader metadata, compilation lifecycle, and user shader directory
  * monitoring. All methods delegate to ShaderRegistry.

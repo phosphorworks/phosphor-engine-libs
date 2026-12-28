@@ -21,8 +21,8 @@ class ScrollEngine;
 namespace PhosphorEngineRuntime {
 
 /**
- * @brief The scrolling placement engine's service, behind
- *        org.phosphor_works.Placement.Scrolling
+ * @brief The scrolling placement engine's service: the interface Scrolling
+ *        of the placement transport
  *
  * Transport-agnostic service exposed through phosphor-placement-ipc or
  * in-process host calls. The transport layer admits compositor-only reports.
@@ -51,7 +51,7 @@ namespace PhosphorEngineRuntime {
  * leaves its own fullscreen.
  *
  * Window lifecycle and tile-request traffic for scrolling screens
- * deliberately stays on org.phosphor_works.Placement.Tiling — the effect keeps ONE
+ * deliberately stays on TilingService — the effect keeps ONE
  * engine-managed screen set and one geometry pipeline for both tiling-family
  * engines, and TilingService routes per screen.
  */
@@ -76,7 +76,7 @@ public:
     ///
     /// This is the RAW set. The KWin effect does not answer its Mode
     /// discriminator from it directly: it intersects this with the
-    /// engine-managed union published on org.phosphor_works.Placement.Tiling at read
+    /// engine-managed union that TilingService publishes at read
     /// time, because the two arrive as independent signals with no
     /// ordering guarantee and this set can transiently name a screen the
     /// union has already dropped.
@@ -90,8 +90,8 @@ public:
     /// Empty when the engine is gone.
     QVariantMap stripEpochs() const;
 
-    /// The three scrolling facts the COMPOSITOR owns, as already-resolved
-    /// screen-id lists: `{"focusFollowsMouse": [...], "cropStraddlers": [...],
+    /// The three scrolling facts the COMPOSITOR owns, as already-resolved,
+    /// sorted screen-id lists without duplicates: `{"focusFollowsMouse": [...], "cropStraddlers": [...],
     /// "verticalAxis": [...]}`.
     ///
     /// The focus-follows-mouse scroll cap's blocked-window list is NOT on
@@ -167,8 +167,7 @@ public:
     /// PhosphorProtocol::Service::ScrollBehaviourKey, shared with the KWin
     /// effect's reader (kwin-effect/tilinghandler/state.cpp) so a rename is a
     /// compile error on both sides; these accessors keep the daemon-side
-    /// callers (this adaptor and its tests) on QString. The XML DocString
-    /// spells them as prose only.
+    /// callers (this service and its tests) on QString.
     static QString focusFollowsMouseKey()
     {
         return PhosphorProtocol::Service::ScrollBehaviourKey::FocusFollowsMouse;
@@ -567,7 +566,7 @@ public Q_SLOTS:
      * the strip back, a parked tile's matched answer ends the peek memory a
      * wider answer left, and nothing is learned unless minimum sizes are
      * respected. ScrollEngine::reportCommittedSize carries
-     * the whole contract, the XML DocString its wire summary. Same
+     * the whole contract. Same
      * wire-boundary policy as clearWindowedFullscreen: neither ownership- nor
      * context-gated, since it reports what the client has already done.
      *
@@ -688,7 +687,7 @@ public Q_SLOTS:
      * columns[{index, stripPosPx, extentPx, display, activeTile, maximized,
      * tiles[{windowId, crossPx, minimized}]}]}, keyed by
      * PhosphorProtocol::Service::StripModelKey. Pixels along the strip's own
-     * axis throughout, columns on and off screen alike; the XML DocString
+     * axis throughout, columns on and off screen alike; StripModelKey
      * carries each field's meaning. One params resolve and one relayout per
      * call, the cost discipline visibleStripJson documents.
      *
@@ -718,11 +717,8 @@ public Q_SLOTS:
      * context-gated): an empty object when
      * the screen is not scrolling.
      *
-     * NOTE: nothing in this tree calls it. It stays as part of the PUBLISHED
-     * D-Bus read surface (declared in org.phosphor_works.Placement.Scrolling.xml),
-     * for external clients that want to know which
-     * fractions the cycle shortcuts will walk. Do not re-justify it by naming
-     * an in-tree caller; there is none.
+     * strip.get() of phosphor-placement-ipc gives it as `presets`, for clients
+     * that want to know which fractions the cycle shortcuts will walk.
      *
      * @param screenId Screen whose vocabulary to describe
      * @return JSON object string
@@ -775,8 +771,7 @@ Q_SIGNALS:
     /// Relayed straight through with no second change gate: the engine's own
     /// announcement is already emit-on-change, and damping it here would risk
     /// swallowing a real switch. @p epoch is opaque and only ever compared;
-    /// @p debugLabel is for logs. Both contracts are on the engine signal and
-    /// in the interface XML.
+    /// @p debugLabel is for logs. Both contracts are on the engine signal.
     void stripContextChanged(const QString& screenId, const QString& epoch, const QString& debugLabel);
 
     /// The resolved per-screen effect-owned behavior changed. Payload is the

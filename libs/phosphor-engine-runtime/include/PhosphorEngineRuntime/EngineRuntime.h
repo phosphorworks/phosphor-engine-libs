@@ -1802,14 +1802,14 @@ private:
     ShaderService* m_shaderService = nullptr;
     ControlService* m_controlService = nullptr;
     // Unified Rule store + its service. The store owns rules.json
-    // (m_ruleStoreWatcher folds in outside writes) and the service serves it,
-    // bound to org.phosphor_works.Placement.Rules by the host. It is
+    // (m_ruleStoreWatcher folds in outside writes) and the service serves it
+    // to the transports. It is
     // Qt-parented (raw pointer) and borrows the store, so stop() calls
     // detach() before the store unique_ptr is destroyed.
     RuleService* m_ruleService = nullptr;
-    /// Scrolling-engine wire surface (org.phosphor_works.Placement.Scrolling) — the
+    /// Scrolling-engine wire surface — the
     /// scroll-specific screen set; lifecycle traffic rides the shared
-    /// tiling adaptor. Qt-parented; stop() clears its engine pointer
+    /// TilingService. Qt-parented; stop() clears its engine pointer
     /// before the engine unique_ptr resets.
     ScrollingService* m_scrollingService = nullptr;
 
@@ -1913,9 +1913,9 @@ private:
     std::unique_ptr<PhosphorScreens::VirtualScreenSwapper> m_virtualScreenSwapper;
     SnapService* m_snapService = nullptr;
     TilingService* m_tilingService = nullptr;
-    /// Autotile-engine wire surface (org.phosphor_works.Placement.Autotile) — algorithm
+    /// Autotile-engine wire surface — algorithm
     /// selection, master ops, and autotile config; lifecycle traffic rides
-    /// the shared tiling adaptor. Qt-parented; stop() clears its engine
+    /// the shared TilingService. Qt-parented; stop() clears its engine
     /// pointer before the engine unique_ptr resets.
     AutotileService* m_autotileService = nullptr;
 

@@ -72,10 +72,10 @@ class WindowTracker;
  * shell that crashes rather than unregistering would keep hijacking snap
  * drops over its old rect for the daemon's whole lifetime.
  *
- * Plain C++ and Qt signals. Served on the bus as
- * org.phosphor_works.Placement.WindowDrag by DragResolver, which admits
- * the compositor-only reports (#1155) and forwards. A direct call here is
- * trusted.
+ * Plain C++ and Qt signals. The compositor calls it over the interface
+ * WindowDrag of the placement transport. The bridge target of
+ * phosphor-placement-ipc admits only the compositor (#1155). A direct call here
+ * is trusted.
  */
 class PHOSPHORENGINERUNTIME_EXPORT DragResolver : public QObject
 {
@@ -333,17 +333,13 @@ public Q_SLOTS:
      * Also hides any leftover overlay so stale visuals don't linger.
      *
      * Genuinely invoked cross-process. The effect fires it on shutdown via
-     * its `clearDaemonCompositorState()`
-     * (`ClientHelpers::sendOneWay(...WindowDrag, "clearForCompositorReconnect")`,
-     * lifecycle.cpp) so the daemon drops stale drag/overlay state the
+     * its `clearDaemonCompositorState()`, over the interface WindowDrag of the
+     * placement transport, so the daemon drops stale drag/overlay state the
      * moment the effect tears down, not just on the next re-registration.
-     * It is NOT listed in `org.phosphor_works.Placement.WindowDrag.xml`, so
-     * DragResolver must keep forwarding it as a slot: dropping it there
-     * would silently remove it from the wire and the effect's fire-and-forget
-     * `sendOneWay` call would no-op without any error. The daemon also calls
-     * it in-process from `EngineRuntime::compositorConnected`, but that only
-     * covers re-registration, not the effect's explicit
-     * shutdown-time clear.
+     * EnginePlacementTransport must keep its entry: the effect waits for no
+     * answer, so a missing one would show no error there. The daemon also
+     * calls it in-process from `EngineRuntime::compositorConnected` and
+     * `EngineRuntime::compositorDisconnected`.
      */
     void clearForCompositorReconnect();
 
@@ -441,10 +437,8 @@ Q_SIGNALS:
     /**
      * Emitted when the zone geometry under the cursor changes during drag.
      * No in-tree subscriber exists today. Compositor hosts subscribe only
-     * to restoreSizeDuringDragChanged. The signal stays on the published
-     * D-Bus surface (org.phosphor_works.Placement.WindowDrag.xml) for a
-     * snap-on-hover consumer. Removing it from the wire contract is a
-     * maintainer decision, not a doc fix.
+     * to restoreSizeDuringDragChanged, and the bridge of phosphor-placement-ipc
+     * does not carry this signal. It stays for a snap-on-hover consumer in the process of the engine.
      */
     void zoneGeometryDuringDragChanged(const QString& windowId, int x, int y, int width, int height);
 

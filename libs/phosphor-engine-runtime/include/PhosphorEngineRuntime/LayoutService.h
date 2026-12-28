@@ -58,8 +58,8 @@ namespace PhosphorEngineRuntime {
 class ISettings;
 
 /**
- * @brief Layout management: the service behind
- *        org.phosphor_works.Placement.LayoutRegistry
+ * @brief Layout management, partly the interface LayoutRegistry of the
+ *        placement transport
  *
  * PhosphorZones::Layout CRUD and assignment operations. Transport-agnostic
  * service exposed through phosphor-placement-ipc or in-process host calls.
@@ -295,6 +295,8 @@ public Q_SLOTS:
     /// also having to enumerate unconfigured screens.
     QStringList getAvailableScreenIds();
 
+    /// The stored assignments of each screen as JSON. A mode-only snapping pin
+    /// has no layout id and so no row, but its screen is still listed.
     QString getAllScreenAssignments();
 
     /// Each effective screen's RESOLVED active layout id, as the daemon last
@@ -585,10 +587,8 @@ Q_SIGNALS:
      * @param changedScreenIds Screen IDs whose assignments were modified in this batch, with the
      *        parts of a split monitor that use the assignment of the monitor
      *
-     * Typed as QStringList (not QSet) because this is a Q_SIGNAL on a
-     * QDBusAbstractAdaptor subclass and is therefore auto-exposed over D-Bus;
-     * QSet is not a D-Bus-marshallable type. Internal callers that need
-     * set semantics should convert via `QSet<QString>{list.begin(), list.end()}`.
+     * The ids are in no given order. A receiver that needs set semantics should convert via
+     * `QSet<QString>{list.begin(), list.end()}`.
      */
     void assignmentChangesApplied(const QStringList& changedScreenIds);
 

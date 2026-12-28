@@ -39,8 +39,8 @@ namespace PhosphorEngineRuntime {
 class WindowTracker;
 
 /**
- * @brief The shared tiling-family transport: the service behind
- *        org.phosphor_works.Placement.Tiling
+ * @brief The shared tiling-family surface: the interface Tiling of
+ *        the placement transport
  *
  * Transport-agnostic service exposed through phosphor-placement-ipc or
  * in-process host calls. The transport layer admits compositor-only reports.
@@ -52,7 +52,7 @@ class WindowTracker;
  * it, regardless of which engine owns the screen. The adaptor dispatches
  * per screen/window through IPlacementEngine only — it never sees a
  * concrete engine type. Engine-SPECIFIC verbs live on the sibling
- * interfaces org.phosphor_works.Placement.Autotile and org.phosphor_works.Placement.Scrolling.
+ * services AutotileService and ScrollingService.
  *
  * All engine→adaptor signal connections are made at the composition root
  * (init_engines.cpp), not by the adaptor itself. Most land on a relay entry
@@ -628,8 +628,8 @@ public Q_SLOTS:
 
     // floatWindow, unfloatWindow, toggleFocusedWindowFloat, toggleWindowFloat removed:
     // all float operations are now routed through the unified methods —
-    // org.phosphor_works.Placement.Snap.toggleFloatForWindow (SnapService) for toggle,
-    // org.phosphor_works.Placement.WindowTracking.setWindowFloatingForScreen for directional.
+    // SnapService::toggleFloatForWindow for toggle,
+    // WindowTracker::setWindowFloatingForScreen for directional.
 
 Q_SIGNALS:
     /**
@@ -649,7 +649,7 @@ Q_SIGNALS:
      * @param screenIds List of screen IDs currently engine-managed
      * @param isDesktopSwitch True if the change is due to desktop/activity switch
      * @param screenDesktops screenId -> virtual desktop (int) the announced set
-     *        was RESOLVED AGAINST. See the interface XML for why the stamp is
+     *        was RESOLVED AGAINST. The stamp is
      *        required rather than informational: without it a receiver cannot
      *        distinguish a late announce for the desktop it just left from a
      *        fresh one for the desktop it is on. Every screen the daemon can
@@ -747,8 +747,8 @@ Q_SIGNALS:
      * @brief Emitted when a screen's tab-indicator model changes
      *
      * The KWin effect listens to this to paint tab pills on tabbed scrolling
-     * columns. See the XML DocString for the JSON shape; "[]" retracts the
-     * screen's indicators.
+     * columns. ScrollEngine::tabStripsChanged documents the JSON shape; "[]"
+     * retracts the screen's indicators.
      *
      * @param screenId Effective screen id the model belongs to
      * @param stripsJson JSON array of tabbed-column entries

@@ -392,9 +392,9 @@ void WindowTracker::setZoneAdjacencyResolver(PhosphorSnapEngine::IZoneAdjacencyR
 // ═══════════════════════════════════════════════════════════════════════════════
 // Window Snapping
 //
-// Snap-commit D-Bus slots (windowSnapped, windowSnappedMultiZone,
+// Snap-commit calls (windowSnapped, windowSnappedMultiZone,
 // windowUnsnapped, windowsSnappedBatch, recordSnapIntent) moved to
-// SnapService (org.phosphor_works.Placement.Snap D-Bus interface).
+// SnapService.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 bool WindowTracker::validateWindowId(const QString& windowId, const QString& operation) const

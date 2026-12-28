@@ -435,7 +435,7 @@ QStringList WindowTracker::getFloatingWindows()
 {
     // Return user floats only. Suspension floats (minimize-as-float) are filtered
     // out, so consumers re-seeding float state from this list never adopt a
-    // suspension float (matching the D-Bus XML annotation). Known consumers
+    // suspension float. Known consumers
     // include compositor bring-up re-seeding over IPlacementTransport. Seeding a
     // minimize-float into the compositor cache makes its restart claim sweep read
     // it as a user float and skip adopting it into minimize-float ownership,

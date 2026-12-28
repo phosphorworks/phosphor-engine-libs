@@ -320,7 +320,7 @@ public Q_SLOTS:
                            const QString& activity, int windowType, const QVariantMap& extended);
 
     // windowSnapped, windowSnappedMultiZone, windowUnsnapped, windowsSnappedBatch,
-    // recordSnapIntent moved to SnapService (org.phosphor_works.Placement.Snap D-Bus interface).
+    // recordSnapIntent moved to SnapService.
 
     /// A snapped window was dragged without the activation trigger and dropped
     /// on its own screen: unsnap it as a drag-out (floating, zone cleared).
@@ -343,7 +343,7 @@ public Q_SLOTS:
     /// Report a window moving from @p fromScreenId to @p toScreenId.
     /// Routes to windowCrossedScreens when a tiling engine manages either screen, and to windowScreenChanged otherwise.
     void reportWindowScreenCrossing(const QString& windowId, const QString& fromScreenId, const QString& toScreenId);
-    /// The effect's screen-change settle report: one verdict per window (see WindowTracking.xml).
+    /// The effect's screen-change settle report: one verdict per window (see PhosphorProtocol::OutputSettleRow).
     PhosphorProtocol::OutputSettleVerdictList reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& rows);
     /**
      * Record whether a window is sticky (on all virtual desktops).
@@ -352,7 +352,7 @@ public Q_SLOTS:
      */
     void setWindowSticky(const QString& windowId, bool sticky);
 
-    // windowUnsnappedForFloat moved to SnapService (org.phosphor_works.Placement.Snap D-Bus interface).
+    // windowUnsnappedForFloat moved to SnapService.
 
     /**
      * Get the zone to restore to when unfloating (if any).
@@ -377,7 +377,7 @@ public Q_SLOTS:
      */
     void clearPreFloatZone(const QString& windowId);
 
-    // calculateUnfloatRestore moved to SnapService (org.phosphor_works.Placement.Snap D-Bus interface).
+    // calculateUnfloatRestore moved to SnapService.
 
     /**
      * Store geometry before tiling (unified snap + autotile)
@@ -682,8 +682,7 @@ public Q_SLOTS:
     QString getLastUsedZoneId();
 
     // snapToLastZone, recordSnapIntent, snapToAppRule, snapToEmptyZone and
-    // resolveWindowRestore moved to SnapService
-    // (org.phosphor_works.Placement.Snap D-Bus interface).
+    // resolveWindowRestore moved to SnapService.
 
     /**
      * The zone rect each snapped window holds in the context in view, for the
@@ -707,8 +706,7 @@ public Q_SLOTS:
 
     // moveWindowToAdjacentZone, focusAdjacentZone, swapWindowWithAdjacentZone,
     // pushToEmptyZone, snapToZoneByNumber, cycleWindowsInZone, restoreWindowSize,
-    // rotateWindowsInLayout, moveWindowToZone, swapWindowsById moved to SnapService
-    // (org.phosphor_works.Placement.Snap D-Bus interface).
+    // rotateWindowsInLayout, moveWindowToZone, swapWindowsById moved to SnapService.
 
     /**
      * @brief Get comprehensive state for a single window
@@ -861,9 +859,8 @@ public Q_SLOTS:
     // handleBatchedResnap moved to SnapService.
 
 public:
-    // In-process members below. The bus surface is WindowTrackingAdaptor's,
-    // which forwards only the methods the interface XML names, so nothing
-    // here is reachable over D-Bus. Every caller is in-process.
+    // In-process members below. EnginePlacementTransport has an entry only for
+    // setMinimizeFloatPolicy and minimizeFloatPolicyEnabled.
 
     // getPreTileGeometry (out-param forwarder) removed: zero callers
     // remained — getValidatedPreTileGeometry is the single read path.
@@ -1913,7 +1910,7 @@ Q_SIGNALS:
     /// context disabled, an output added, removed or moved. One emission per burst, a short debounce (F625).
     void pendingRestoresChanged();
 
-    // toggleFloatForWindow moved to SnapService (org.phosphor_works.Placement.Snap D-Bus interface).
+    // toggleFloatForWindow moved to SnapService.
 
 public Q_SLOTS:
     /**

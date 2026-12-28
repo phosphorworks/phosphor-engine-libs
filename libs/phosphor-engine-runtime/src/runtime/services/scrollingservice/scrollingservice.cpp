@@ -27,9 +27,7 @@ namespace PhosphorEngineRuntime {
 namespace {
 /// The presetVocabularyJson payload keys, in one place so the two writes
 /// cannot drift apart (the sibling payloads in this file key on
-/// ZoneJsonKeys::, StripPreviewKey:: and StripModelKey:: the same way). The
-/// XML DocString spells them by hand, per the same kept-in-sync-BY-HAND
-/// rule the bounds literals follow.
+/// ZoneJsonKeys::, StripPreviewKey:: and StripModelKey:: the same way).
 inline QLatin1String presetColumnWidthsKey()
 {
     return QLatin1String("columnWidths");
@@ -178,16 +176,12 @@ void ScrollingService::setScrollEffectBehaviour(const QStringList& focusFollowsM
                                                 const QStringList& cropStraddlerScreens,
                                                 const QStringList& verticalAxisScreens)
 {
-    // Canonicalized HERE, not assumed: the published contract (the XML
-    // DocString and the property doc) says all three lists are sorted, and the
-    // change compare below is a LIST compare, so an unsorted producer would
-    // both break the documented wire shape and make the emit-on-change gate
-    // order-sensitive — the same membership arriving in a different order
-    // would re-broadcast. The in-tree producer builds these lists from a
-    // QSet, whose iteration order is a hash order, so this is the site that
-    // makes the contract true rather than a belt over one that already held.
-    // Duplicates go with the sort: two spellings of one membership must not
-    // compare unequal either.
+    // Canonicalized HERE, not assumed: the published contract (the property doc) says all three lists are sorted, and
+    // the change compare below is a LIST compare, so an unsorted producer would both break the documented wire shape
+    // and make the emit-on-change gate order-sensitive — the same membership arriving in a different order would
+    // re-broadcast. The in-tree producer builds these lists from a QSet, whose iteration order is a hash order, so this
+    // is the site that makes the contract true rather than a belt over one that already held. Duplicates go with the
+    // sort: two spellings of one membership must not compare unequal either.
     const auto canonical = [](QStringList screens) {
         std::sort(screens.begin(), screens.end());
         screens.erase(std::unique(screens.begin(), screens.end()), screens.end());
@@ -597,7 +591,7 @@ QString ScrollingService::visibleStripJson(const QString& screenId) const
         return QStringLiteral("[]");
     }
     // Same screen gate as focusColumn, making the "empty for a screen that is
-    // not scrolling" half of the XML contract explicit at this call site.
+    // not scrolling" half of the contract explicit at this call site.
     // LOAD-BEARING, not belt and braces: setActiveScreens prunes only the
     // CURRENT context's key, so a strip built under a sibling context (another
     // virtual desktop or activity) survives the screen leaving the active set
@@ -640,9 +634,8 @@ QString ScrollingService::visibleStripJson(const QString& screenId) const
             obj[PhosphorProtocol::Service::StripPreviewKey::TabCount] = entry.tile.tabCount;
             obj[PhosphorProtocol::Service::StripPreviewKey::ActiveTab] = entry.tile.activeTabIndex;
             // The numeric wire values are TabIndicatorPosition's explicit
-            // enumerators (ScrollTypes.h). Kept in sync BY HAND with the two
-            // places that spell them out for a reader: this interface's XML
-            // and the StripPreviewKey doc. Renumbering the enum silently
+            // enumerators (ScrollTypes.h). Kept in sync BY HAND with the
+            // StripPreviewKey doc, which spells them out for a reader. Renumbering the enum silently
             // rotates every preview's indicator to the wrong edge.
             obj[PhosphorProtocol::Service::StripPreviewKey::TabPosition] =
                 static_cast<int>(entry.tile.tabIndicatorPosition);

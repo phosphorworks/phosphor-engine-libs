@@ -240,8 +240,7 @@ QString LayoutService::getAllScreenAssignments()
                 // desktop-keyed shape, so it stays unrepresented here. It must
                 // still mark the screen as carrying stored state, or a screen
                 // whose ONLY stored entry is that pin disappeared from the
-                // readback altogether. The omission of the row itself is
-                // documented on the method in org.phosphor_works.Placement.LayoutRegistry.xml.
+                // readback altogether.
                 hasAnyStored = true;
                 if (!desktopId.isEmpty()) {
                     screenObj[QString::number(desktop)] = desktopId;
@@ -914,8 +913,7 @@ void LayoutService::setScrollingTemplateLayout(const QString& screenId, int virt
     // The clear is NOT mode-neutral: assignScrollingTemplate stamps
     // AssignmentEntry::Scrolling on the entry it upserts whatever the
     // template id is, so clearing on a Snapping context flips it to
-    // Scrolling and materializes an entry that was not there before. The
-    // published DocString states this; leaving the mode alone here would
+    // Scrolling and materializes an entry that was not there before. Leaving the mode alone here would
     // desync the clear form from the assigning form, which is why the
     // side effect is contractual rather than guarded.
     if (!layoutId.isEmpty() && layoutId != PhosphorZones::NoScrollingTemplate) {
