@@ -331,12 +331,11 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
     if (m_cachedScrollEngine) {
         addUserFloats(m_cachedScrollEngine, m_cachedScrollEngine->allFloatingWindows());
     }
-    QSet<QString> floats;
+    // Whether each window floats that an engine holds.
+    QHash<QString, bool> floats;
     const PhosphorProtocol::WindowStateList states = getAllWindowStates();
     for (const PhosphorProtocol::WindowStateEntry& state : states) {
-        if (state.isFloating) {
-            floats.insert(state.windowId);
-        }
+        floats.insert(state.windowId, state.isFloating);
     }
     QStringList parked;
     QSet<QString> tilingHeld;
@@ -353,9 +352,17 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
             if (engine != m_snapEngine.data()) {
                 tilingHeld.insert(shadowWindowId(windowId));
                 // Nothing holds a window that did not take its place since the last return. Its place tells the float.
-                if (!engine->isWindowTracked(windowId)
-                    && std::ranges::any_of(engine->parkedPlaces(windowId, physicalScreenId), isFloatOfUser)) {
-                    userFloats.insert(shadowWindowId(windowId));
+                if (!engine->isWindowTracked(windowId)) {
+                    const QList<PhosphorEngine::WaitingPlace> places = engine->parkedPlaces(windowId, physicalScreenId);
+                    if (std::ranges::any_of(places, isFloatOfUser)) {
+                        userFloats.insert(shadowWindowId(windowId));
+                    }
+                    if (!floats.contains(shadowWindowId(windowId))) {
+                        floats.insert(shadowWindowId(windowId),
+                                      std::ranges::any_of(places, [](const PhosphorEngine::WaitingPlace& place) {
+                                          return place.place.isFloat;
+                                      }));
+                    }
                 }
             }
             if (!parked.contains(windowId)) {
@@ -379,7 +386,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         if (known != entries.end()) {
             known->snapFloating = snapFloating;
             known->userFloating = userFloating;
-            known->isFloating = floats.contains(windowId);
+            known->isFloating = floats.value(windowId);
             known->isRestored = false;
             known->owesArrival = false;
             // The user can have changed the window since the last time, so the next report tells its state again.
@@ -390,7 +397,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
             entry.physicalId = physicalScreenId;
             entry.snapFloating = snapFloating;
             entry.userFloating = userFloating;
-            entry.isFloating = floats.contains(windowId);
+            entry.isFloating = floats.value(windowId);
             entry.leftNow = true;
             entries.append(entry);
         }
