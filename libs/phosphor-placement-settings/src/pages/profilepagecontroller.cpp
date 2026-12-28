@@ -11,9 +11,6 @@
 #include "rules/rulecontroller.h"
 #include "rules/rulemodel.h"
 
-#include <QDir>
-#include <QFileInfo>
-
 namespace PhosphorPlacementSettings {
 
 ProfilePageController::ProfilePageController(Settings& settings, RuleController& rules, QObject* parent)
@@ -27,9 +24,7 @@ ProfilePageController::ProfilePageController(Settings& settings, RuleController&
         // ConfigDefaults::profilesDir(). A host can open its config file in
         // a folder other than the default one, and a profile belongs to that
         // config.
-        return QFileInfo(m_settings.configFilePath())
-            .absoluteDir()
-            .filePath(QFileInfo(ConfigDefaults::profilesDir()).fileName());
+        return ConfigDefaults::profilesDirBeside(m_settings.configFilePath());
     };
     config.currentConfig = [this]() {
         return m_settings.exportConfigToJson();

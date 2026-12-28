@@ -19,7 +19,7 @@ The library holds these parts now:
 | Part | What it does |
 | --- | --- |
 | `src/stores/` | The settings profiles (`ProfileStore`: save, inheritance, the diff and the revert), the shader sets of the three shader domains (`ShaderSetStore`), the bridge to the presets of a shader pack (`ShaderPresetBridge`) and the animation preset library. |
-| `src/services/` | The Luau algorithm scaffolds and copies (`AlgorithmService`), the installs of shader packs, the motion-set domain, the connection of every edit signal of `Settings` to a sink (`connectSettingsEdits`), the layout store, the page registry, and the settings session (`SettingsSession`) with its staging. |
+| `src/services/` | The Luau algorithm scaffolds and copies (`AlgorithmService`), the installs of shader packs, the motion-set domain, the connection of every edit signal of `Settings` to a sink (`connectSettingsEdits`), host discovery (`resolvePlacementHost`), the layout store, the page registry, and the settings session (`SettingsSession`) with its staging. |
 | `src/appstate/` | `ISettingsSession`, the interface of the settings session that the pages read. The slices of the state that the pages read as parts: `DirtyState` (`dirty`), `EditActions` (`edits`), `ViewState` (`view`) and `ConfigFileState` (`configFile`). `SettingsTransfer` (`transfer`) exports and imports all settings. |
 | `src/pageids.h` | The page ids: `scopedPageId()` gives the id that the host knows (`placement:<local id>`), and `localPageId()` the local id that the module keys its data on. |
 | `src/pageadapter.h` | `PageAdapter`: the page controller of a page that has no controller of its own, such as a parent page. |
@@ -151,12 +151,21 @@ The host keeps these items, because they are its own:
 | The sections of the host on a page | The host adds them through extensions (`ModuleContext::registerExtension`). |
 | The start and stop of the placement service, the rendering settings, and other pages of the host | They are not placement settings. |
 
-The module reads the config file at `ConfigDefaults::configFilePath()` through `ModuleContext::configBackend()`. The
-rule store is the file beside the config file that the backend reads (`ConfigDefaults::rulesFilePathBeside()`). When
-that backend reads no file, the module registers nothing. Each application gets its own composition. A composition goes
-when its application goes. When the host refuses the registration of a composition, the composition goes at the next
-turn of the event loop or at the next load. `PlacementContext` holds one `Settings` for the process. A new composition
-installs its own. When a composition goes, the newest composition that the host bound installs its `Settings` again.
+The module discovers its placement host through `PhosphorConfig::HostDirectory` for the `placement` API. It reads the
+installed descriptors in `<datadir>/phosphor-works/placement-hosts/*.json`, probes the peer process ID of the socket
+role, and calls `HostDirectory::resolve()` with the host record and `XDG_CURRENT_DESKTOP`. That lets a neutral
+settings process edit the active placement host without adopting its app directory name. When `HostDirectory` finds no
+host and the process installed an explicit `PlacementSettingsHost`, the module falls back to
+`ConfigDefaults::configFilePath()`. When neither gives a host, the module omits all of its pages cleanly and registers
+no domains or search providers.
+
+The module opens the resolved config file through `ModuleContext::configBackend()`. The rule store
+(`ConfigDefaults::rulesFilePathBeside()`), profile directory (`ConfigDefaults::profilesDirBeside()`), session file
+(`ConfigDefaults::sessionFilePathBeside()`), and layout sidecars sit beside that config file. When the backend reads no
+file, the module registers nothing. Each application gets its own composition. A composition goes when its application
+goes. When the host refuses the registration of a composition, the composition goes at the next turn of the event loop
+or at the next load. `PlacementContext` holds one `Settings` for the process. A new composition installs its own. When a
+composition goes, the newest composition that the host bound installs its `Settings` again.
 This repository has no translations. A host that builds the plugin gives the catalogs that translate the page names
 and the search entries of `placement-module.json` (context `PhosphorControlModule`), before it adds this tree:
 
@@ -176,9 +185,9 @@ keys that the host declares.
 The host discards the staged edits, or asks the user, before it destroys the `ApplicationController`. Otherwise the
 config backend saves the staged edits when it is destroyed.
 
-The redirect of `ModuleHost::setConfigRedirect()` moves `config.json` and `rules.json` only. The session file, the
-profiles, layouts, presets and templates stay in the XDG folders. So a test that loads the module isolates the XDG
-folders too.
+The redirect of `ModuleHost::setConfigRedirect()` moves `config.json` and the files beside it (`rules.json`,
+`session.json`, `profiles/`, `quicklayouts.json` and `layout-settings.json`). Layouts, presets and templates stay in
+the XDG data folders. So a test that loads the module isolates the XDG folders too.
 
 ## Dependencies
 

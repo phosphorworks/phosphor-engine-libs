@@ -16,6 +16,9 @@ endif()
 if(NOT TARGET PhosphorPaths::PhosphorPaths)
     find_package(PhosphorPaths CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorRegistry::PhosphorRegistry)
+    find_package(PhosphorRegistry CONFIG REQUIRED)
+endif()
 # The shader items of the pages (org.phosphor.surface): a target of the same
 # build under CPM, else the installed package, whose config adds the plugin.
 if(NOT TARGET PhosphorSurfaceQuickQmlplugin)
@@ -254,6 +257,7 @@ phosphor_placement_settings_add_test(services/test_algorithm_scaffold.cpp)
 phosphor_placement_settings_add_test(services/test_algorithm_scaffold_rejects.cpp)
 phosphor_placement_settings_add_test(services/test_layout_store.cpp)
 phosphor_placement_settings_add_test(services/test_page_registry.cpp)
+phosphor_placement_settings_add_test(services/test_placement_host_resolver.cpp)
 phosphor_placement_settings_add_test(services/test_settings_edits.cpp)
 phosphor_placement_settings_add_test(services/test_settings_session.cpp)
 phosphor_placement_settings_add_test(stores/test_decoration_sets.cpp)
@@ -283,6 +287,33 @@ phosphor_placement_settings_add_test(module/test_placement_module.cpp NAME test_
 target_link_libraries(test_placement_module_no_workspaces PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp
     NAME test_placement_module_testhost_no_workspaces NO_WORKSPACES MODULE)
+
+# Neutral-host discovery test: loads placement.so without linking TestHost.cpp
+# so hasPlacementSettingsHost() starts false and HostDirectory resolution runs
+# without a host-specific app directory name.
+add_executable(test_placement_module_host_discovery module/test_placement_module_host_discovery.cpp)
+target_link_libraries(test_placement_module_host_discovery
+    PRIVATE
+        PhosphorConfig::PhosphorConfig
+        PhosphorControl::PhosphorControl
+        PhosphorEngineRuntime::PhosphorEngineRuntime
+        PhosphorIpc::PhosphorIpcCore
+        PhosphorPaths::PhosphorPaths
+        PhosphorProtocol::Types
+        PhosphorRegistry::PhosphorRegistry
+        PhosphorSurface::PhosphorSurface
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Test
+)
+add_dependencies(test_placement_module_host_discovery PhosphorPlacementSettingsModule)
+target_compile_definitions(test_placement_module_host_discovery PRIVATE
+    "P_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementSettingsModule>\""
+    "P_MODULE_STAGING_DIR=\"${PHOSPHOR_PLACEMENT_SETTINGS_MODULE_STAGING_DIR}\"")
+add_test(NAME test_placement_module_host_discovery COMMAND test_placement_module_host_discovery)
+phosphor_append_test_environment(test_placement_module_host_discovery "QT_QPA_PLATFORM=offscreen")
+set_property(TEST test_placement_module_host_discovery APPEND PROPERTY LABELS "phosphorplacementsettings")
 
 # Every test above runs with a private D-Bus session, XDG tree and HOME.
 phosphor_apply_directory_test_isolation()

@@ -476,6 +476,15 @@ const QVector<EditorSettingEntry>& editorSettingEntries()
     };
     return entries;
 }
+
+QString rulesFilePathForBackend(const PhosphorConfig::IBackend* backend)
+{
+    if (const auto* json = dynamic_cast<const PhosphorConfig::JsonBackend*>(backend);
+        json != nullptr && !json->filePath().isEmpty()) {
+        return ConfigDefaults::rulesFilePathBeside(json->filePath());
+    }
+    return ConfigDefaults::rulesFilePath();
+}
 } // namespace
 
 Settings::Settings(PhosphorConfig::IBackend* backend, PhosphorAnimation::CurveRegistry* curveRegistry,
@@ -485,7 +494,7 @@ Settings::Settings(PhosphorConfig::IBackend* backend, PhosphorAnimation::CurveRe
     , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
     , m_store(std::make_unique<SettingsStore>(backend, buildSettingsSchema(), *m_preview, this))
     , m_ownedRuleStore(ruleStore ? nullptr
-                                 : std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
+                                 : std::make_unique<PhosphorRules::RuleStore>(rulesFilePathForBackend(backend), this))
     , m_ruleStore(ruleStore ? ruleStore : m_ownedRuleStore.get())
     , m_curveRegistry(curveRegistry)
 {
@@ -2355,8 +2364,9 @@ bool Settings::reset()
         reloadFromDisk(true, &beforeReset);
         return false;
     }
-    if (!QFile::remove(ConfigDefaults::sessionFilePath()) && QFile::exists(ConfigDefaults::sessionFilePath())) {
-        qCWarning(lcConfig) << "Failed to remove session file:" << ConfigDefaults::sessionFilePath();
+    const QString sessionPath = ConfigDefaults::sessionFilePathBeside(configFilePath());
+    if (!sessionPath.isEmpty() && !QFile::remove(sessionPath) && QFile::exists(sessionPath)) {
+        qCWarning(lcConfig) << "Failed to remove session file:" << sessionPath;
     }
 
     // The full reload: reparses config.json, reloads the per-screen members

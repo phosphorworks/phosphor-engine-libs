@@ -4,6 +4,7 @@
 #pragma once
 
 #include "placementsettingsnamespace.h"
+#include "services/placementhostresolver.h"
 #include "services/settingssession.h"
 
 #include <PhosphorControl/ConfigPageController.h>
@@ -106,10 +107,10 @@ class PlacementComposition : public QObject
     Q_OBJECT
 
 public:
-    /// Builds the objects and registers them through @p context. Registers
-    /// nothing when the context gives no config backend, so the host refuses
-    /// the module.
-    PlacementComposition(PhosphorControl::ModuleContext& context, QObject* parent);
+    /// Builds the objects for @p host and registers them through @p context.
+    /// Registers nothing when the context gives no config backend, so the host
+    /// refuses the module.
+    PlacementComposition(PhosphorControl::ModuleContext& context, ResolvedPlacementHost host, QObject* parent);
     ~PlacementComposition() override;
 
     /// Whether the host kept the registration: its application is alive and
@@ -142,6 +143,7 @@ private:
                          const QVariantMap& parts = {});
 
     QPointer<PhosphorControl::ApplicationController> m_app;
+    ResolvedPlacementHost m_host;
 
     // ── Lifetime order: each member outlives the ones below it. ──
 
