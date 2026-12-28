@@ -20,6 +20,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorFsLoader/WatchedFileSet.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -62,6 +63,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -846,6 +848,67 @@ private Q_SLOTS:
         }
         QTRY_COMPARE_WITH_TIMEOUT(rtSettings->adjacentThreshold(), externalThreshold, 2000);
         QCOMPARE(rtSettings->shaderFrameRate(), localFrameRate);
+    }
+
+    /// Another program holds the lock of a file for longer than the limit. Changes that nobody waits for stay in
+    /// memory, and the engine saves them later, at the latest when it stops.
+    void aFileInUseGetsTheChangeLater_data()
+    {
+        QTest::addColumn<bool>("stops");
+        QTest::newRow("by itself") << false;
+        QTest::newRow("at the stop") << true;
+    }
+    void aFileInUseGetsTheChangeLater()
+    {
+        using namespace std::chrono_literals;
+        using PhosphorFsLoader::FileLock;
+        QFETCH(const bool, stops);
+        IsolatedXdgGuard xdg;
+        EngineRuntime runtime(makePlatform({}));
+        runtime.setConfigWatchDebounceForTest(20);
+        QVERIFY(runtime.init());
+        runtime.start();
+        auto stopGuard = qScopeGuard([&runtime]() {
+            runtime.stop();
+        });
+        Settings* const settings = runtime.settings();
+        FileLock::setDefaultTimeout(0ms);
+        const auto restore = qScopeGuard([] {
+            FileLock::setDefaultTimeout(std::chrono::milliseconds(FileLock::DefaultTimeoutMs));
+        });
+        runtime.setSaveRetryInterval(stops ? 1h : 20ms);
+        const int threshold = settings->adjacentThreshold() == 24 ? 32 : 24;
+        const auto rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("later"), QStringLiteral("later"), 0, QString(), QStringLiteral("snapping"),
+            QUuid::createUuid().toString(), QString(), 80, QString());
+        const auto hasRule = [&rule] {
+            return PhosphorRules::RuleStore(ConfigDefaults::rulesFilePath()).ruleSet().ruleById(rule.id).has_value();
+        };
+
+        std::optional<FileLock> config(FileLock::acquire(settings->configFilePath()));
+        std::optional<FileLock> rules(FileLock::acquire(ConfigDefaults::rulesFilePath()));
+        QVERIFY(config->isLocked() && rules->isLocked());
+        settings->setAdjacentThreshold(threshold);
+        QVERIFY(!settings->save());
+        QVERIFY(!runtime.ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact))));
+        settings->load();
+        QCOMPARE(settings->adjacentThreshold(), threshold);
+        QVERIFY(Settings().adjacentThreshold() != threshold);
+        QVERIFY(!hasRule());
+
+        config.reset();
+        rules.reset();
+        if (stops) {
+            stopGuard.dismiss();
+            runtime.stop();
+            QCOMPARE(Settings().adjacentThreshold(), threshold);
+            QVERIFY(hasRule());
+        } else {
+            QTRY_COMPARE(Settings().adjacentThreshold(), threshold);
+            QTRY_VERIFY(hasRule());
+        }
+        QCOMPARE(settings->adjacentThreshold(), threshold);
     }
 
     /// The old settings are not converted yet, so the rules of the user stay in memory. A write of another file in the

@@ -264,6 +264,10 @@ public:
     /// Whether settingsFileMistake() waits, for example while the session is locked. After that, it comes only for a
     /// mistake that is still in the file. The changes of the files apply meanwhile.
     void setFileMessagesHeld(bool held);
+    /// Try a save of the rules, the layouts or the settings again after @p interval, without a wait, when it failed
+    /// because another program held the lock of the file. Until then the changes stay in memory, also through a reload.
+    /// For a host with a short FileLock::setDefaultTimeout(). Zero, the default, tries nothing by itself.
+    void setSaveRetryInterval(std::chrono::milliseconds interval);
     /// Read the files of setFileReloadEnabled() now, also while that is off. An
     /// unsaved setting keeps its value.
     void reloadChangedFiles();

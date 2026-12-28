@@ -666,6 +666,9 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     // For each later step that fails. The two locks are never held together.
     const auto putSettingsBack = [&] {
         if (!removedSettings.isEmpty()) {
+            // Half a removal is worse than a wait.
+            const PhosphorFsLoader::FileLock::ScopedTimeout longWait{
+                std::chrono::milliseconds(PhosphorFsLoader::FileLock::DefaultTimeoutMs)};
             m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
             const LayoutSettingsStore restoredSettings = m_layoutSettings;
             if (!writeLayoutSettings(m_layoutSettings)) {

@@ -289,6 +289,11 @@ LayoutRegistry::LayoutRegistry(PhosphorRules::RuleStore* ruleStore, QString layo
         qFatal("LayoutRegistry: layoutSubdirectory is required");
     }
     initCommon();
+    m_saveRetryTimer.setSingleShot(true);
+    connect(&m_saveRetryTimer, &QTimer::timeout, this, [this] {
+        const PhosphorFsLoader::FileLock::ScopedTimeout noWait(std::chrono::milliseconds::zero());
+        (void)savePending();
+    });
 }
 
 LayoutRegistry::~LayoutRegistry()
@@ -509,7 +514,7 @@ void LayoutRegistry::announceGoneLayouts(const QVector<Layout*>& before)
 
 void LayoutRegistry::loadLayouts()
 {
-    finishUnmovedLayoutFiles();
+    (void)savePending();
     // All layouts get the settings below.
     const LayoutSettingsStore settingsBefore =
         std::exchange(m_settingsBeforeAbsorb, std::nullopt).value_or(m_layoutSettings);
@@ -530,6 +535,7 @@ void LayoutRegistry::loadLayouts()
     QVector<QPair<Layout*, QString>> reissuedLayouts;
     m_lastScannedLayoutFiles = scanLayoutsFromDirectories(allDirs, loaded, failedPaths, &reissuedLayouts);
     keepLayoutsWithoutFile(loaded, settingsBefore);
+    keepWaitingLayouts(loaded, settingsBefore);
 
     // Track which old layouts were retained verbatim across transient read
     // failures or without a file so we neither deleteLater() them nor double-connect layoutModified.
@@ -628,8 +634,12 @@ Layout* LayoutRegistry::withNewSettings(Layout* layout, const LayoutSettingsStor
         return layout;
     }
     const QJsonObject full = layout->toJson();
-    const QJsonObject merged = LayoutSettingsStore::mergeSettings(
-        LayoutSettingsStore::stripSettings(full), withChange(LayoutSettingsStore::extractSettings(full), from, to));
+    const QJsonObject own = LayoutSettingsStore::extractSettings(full);
+    // A change whose save waits counts, as it does in the save.
+    const QJsonObject settings = m_waitingSaves.contains(layout->id()) && layout->isDirty()
+        ? LayoutSettingsStore::mergeChanges(from, own, to)
+        : withChange(own, from, to);
+    const QJsonObject merged = LayoutSettingsStore::mergeSettings(LayoutSettingsStore::stripSettings(full), settings);
     // No file can hold a layout without zones, but its settings still change.
     if (merged == full || (layout->zoneCount() > 0 && !isLayoutJsonValid(merged, layout->sourcePath()))) {
         return layout;
@@ -656,6 +666,88 @@ void LayoutRegistry::keepLayoutsWithoutFile(QVector<Layout*>& read, const Layout
     }
 }
 
+bool LayoutRegistry::isFileGone(const Layout& layout) const
+{
+    // The user can rename a file at any time.
+    return !layout.sourcePath().isEmpty() && !QFile::exists(layout.sourcePath())
+        && userFilesWithId(layout.id()).isEmpty();
+}
+
+void LayoutRegistry::keepWaitingLayouts(QVector<Layout*>& read, const LayoutSettingsStore& before)
+{
+    for (Layout* const own : std::as_const(m_layouts)) {
+        if (!own) {
+            continue;
+        }
+        const bool isWaiting = (m_waitingSaves.contains(own->id()) && own->isDirty())
+            || m_movesInUse.contains(QFileInfo(own->sourcePath()).absoluteFilePath());
+        if (!isWaiting || isFileGone(*own)) {
+            continue;
+        }
+        const auto same = std::ranges::find_if(read, [own](const Layout* other) {
+            return other && other->id() == own->id();
+        });
+        if (same == read.end()) {
+            read.append(withNewSettings(own, before));
+        } else if (*same != own) {
+            (*same)->deleteLater();
+            *same = withNewSettings(own, before);
+        }
+    }
+}
+
+void LayoutRegistry::setRetryInterval(std::chrono::milliseconds interval)
+{
+    m_saveRetryTimer.setInterval(interval);
+    if (interval <= std::chrono::milliseconds::zero()) {
+        m_saveRetryTimer.stop();
+        m_waitingSaves.clear();
+        m_movesInUse.clear();
+    }
+}
+
+bool LayoutRegistry::savePending()
+{
+    m_lockTimedOut = false;
+    std::optional<PhosphorFsLoader::FileLock::ScopedTimeout> noWait;
+    // One wait is enough. The files of the others can be free.
+    const auto waitOnce = [this, &noWait] {
+        if (m_lockTimedOut && !noWait) {
+            noWait.emplace(std::chrono::milliseconds::zero());
+        }
+    };
+    const QHash<QString, QList<LayoutFileEdit>> moves = std::exchange(m_unmovedLayoutFiles, {});
+    for (auto it = moves.cbegin(); it != moves.cend(); ++it) {
+        waitOnce();
+        if (!editLayoutFile(it.key(), it.value())) {
+            m_unmovedLayoutFiles.insert(it.key(), it.value());
+        }
+    }
+    bool isSaved = true;
+    for (const QUuid& id : std::exchange(m_waitingSaves, {})) {
+        Layout* const layout = layoutById(id);
+        if (!layout || !layout->isDirty()) {
+            continue;
+        }
+        if (isFileGone(*layout)) {
+            qCWarning(lcZonesLib) << "Another program deleted" << layout->sourcePath()
+                                  << "- its last change is not saved";
+            layout->clearDirty();
+            continue;
+        }
+        if (!m_ruleStore->maySave()) {
+            // The host keeps all saves back for now, and the layout still waits.
+            m_waitingSaves.insert(id);
+            m_saveRetryTimer.start();
+            isSaved = false;
+            continue;
+        }
+        waitOnce();
+        isSaved = saveLayout(layout) && isSaved;
+    }
+    return isSaved && m_unmovedLayoutFiles.isEmpty();
+}
+
 void LayoutRegistry::absorbLayoutSettings(LayoutSettingsStore merged)
 {
     LayoutSettingsStore before = std::exchange(m_layoutSettings, std::move(merged));
@@ -671,7 +763,7 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
     const LayoutSettingsStore before = std::exchange(m_settingsBeforeAbsorb, std::nullopt).value_or(m_layoutSettings);
     const bool onlySettings = m_reloadHeld && !m_reloadRequested && !reloadSettings;
     if (!onlySettings) {
-        finishUnmovedLayoutFiles();
+        (void)savePending();
     }
     bool settingsChanged = settingsAlreadyChanged;
     if (reloadSettings) {
@@ -691,6 +783,9 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
     }
 
     keepLayoutsWithoutFile(candidate, before);
+    if (!onlySettings) {
+        keepWaitingLayouts(candidate, before);
+    }
     // toJson() writes the relative geometry of a fixed zone for the screen of the last recalculation, and a layout that
     // was just read has none.
     for (Layout* const read : std::as_const(candidate)) {
@@ -911,6 +1006,7 @@ bool LayoutRegistry::editLayoutFile(const QString& path, const QList<LayoutFileE
         layout = QJsonDocument::fromJson(file.readAll()).object();
         return true;
     };
+    m_movesInUse.remove(path);
     // Most files need no edit, and then this takes no lock.
     QJsonObject layout;
     bool ok = read(layout);
@@ -919,6 +1015,13 @@ bool LayoutRegistry::editLayoutFile(const QString& path, const QList<LayoutFileE
     }
     if (ok) {
         const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+        if (lock.timedOut()) {
+            m_lockTimedOut = true;
+            if (m_saveRetryTimer.intervalAsDuration() > std::chrono::milliseconds::zero()) {
+                m_movesInUse.insert(path);
+                m_saveRetryTimer.start();
+            }
+        }
         layout = {};
         ok = lock.isLocked() && read(layout);
         if (ok && (layout.isEmpty() || !edit(layout))) {
@@ -931,16 +1034,6 @@ bool LayoutRegistry::editLayoutFile(const QString& path, const QList<LayoutFileE
         qCWarning(lcZonesLib) << "Could not move the screens and desktops in" << path;
     }
     return ok;
-}
-
-void LayoutRegistry::finishUnmovedLayoutFiles()
-{
-    const QHash<QString, QList<LayoutFileEdit>> waiting = std::exchange(m_unmovedLayoutFiles, {});
-    for (auto it = waiting.cbegin(); it != waiting.cend(); ++it) {
-        if (!editLayoutFile(it.key(), it.value())) {
-            m_unmovedLayoutFiles.insert(it.key(), it.value());
-        }
-    }
 }
 
 void LayoutRegistry::readLayoutFilesNow()
@@ -1298,13 +1391,24 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     const QString settingsPath = layoutSettingsFilePath();
     const bool writeSidecar = newSettings != storedSettings || !QFile::exists(settingsPath);
 
+    const auto isLocked = [this, layout](const PhosphorFsLoader::FileLock& lock) {
+        m_lockTimedOut = m_lockTimedOut || lock.timedOut();
+        // The caller of a save of its own copy gets the failure.
+        if (lock.timedOut() && m_layouts.contains(layout)
+            && m_saveRetryTimer.intervalAsDuration() > std::chrono::milliseconds::zero()) {
+            m_waitingSaves.insert(layout->id());
+            m_saveRetryTimer.start();
+        }
+        return lock.isLocked();
+    };
+
     // Acquire locks in a fixed total order (sidecar before layout file) so
     // concurrent writers across layouts cannot deadlock.
     std::optional<PhosphorFsLoader::FileLock> sidecarLock;
     std::optional<QJsonObject> mergedSidecarRoot;
     if (writeSidecar) {
         sidecarLock.emplace(PhosphorFsLoader::FileLock::acquire(settingsPath));
-        if (!sidecarLock->isLocked()) {
+        if (!isLocked(*sidecarLock)) {
             qCWarning(lcZonesLib) << "Failed to acquire lock for layout settings sidecar:" << settingsPath
                                   << "- layout stays dirty for retry";
             return false;
@@ -1318,7 +1422,7 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     }
 
     const auto layoutLock = PhosphorFsLoader::FileLock::acquire(filePath);
-    if (!layoutLock.isLocked()) {
+    if (!isLocked(layoutLock)) {
         qCWarning(lcZonesLib) << "Failed to acquire lock for layout file:" << filePath
                               << "- layout stays dirty for retry";
         return false;
@@ -1380,6 +1484,8 @@ bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     undoOrigin.dismiss();
     layout->setSourcePath(filePath);
     m_unmovedLayoutFiles.remove(QFileInfo(filePath).absoluteFilePath());
+    m_movesInUse.remove(QFileInfo(filePath).absoluteFilePath());
+    m_waitingSaves.remove(layout->id());
     layout->clearDirty();
 
     // Defer reloading m_layouts until the outer caller (such as saveLayouts())
