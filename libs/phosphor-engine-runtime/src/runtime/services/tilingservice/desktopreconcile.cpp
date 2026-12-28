@@ -115,37 +115,96 @@ void TilingService::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
     QObject::disconnect(m_registryDesktopConnection);
     m_registryDesktopConnection = {};
     m_windowRegistry = registry;
+    m_heldMembershipChanges.clear();
+    m_holdsMembershipChanges = false;
     if (!registry) {
         return;
     }
     m_registryDesktopConnection = QObject::connect(
         registry, &PhosphorEngine::WindowRegistry::metadataChanged, this,
-        [this, registry](const QString& instanceId, const PhosphorEngine::WindowMetadata& oldMeta,
-                         const PhosphorEngine::WindowMetadata& newMeta) {
+        [this](const QString& instanceId, const PhosphorEngine::WindowMetadata& oldMeta,
+               const PhosphorEngine::WindowMetadata& newMeta) {
             // Both passes leave out a minimized window, and the compositor
             // announces no window that it announced before.
-            if (oldMeta.isMinimized.value_or(false) && !newMeta.isMinimized.value_or(false)) {
-                const QString windowId = registry->canonicalizeForLookup(instanceId);
-                reconcileWindowMembership(windowId, spanFor(newMeta, windowId));
-                for (const PhosphorEngine::IPlacementEngine* engine : std::as_const(m_lifecycleEngines)) {
-                    if (const auto key = engine->heldKeyForWindow(windowId)) {
-                        adoptFromOtherEngines(key->screenId, {instanceId});
-                        break;
-                    }
-                }
-            }
+            const bool showsAgain = oldMeta.isMinimized.value_or(false) && !newMeta.isMinimized.value_or(false);
             // Only a change to the CONTEXT a window belongs to is a
             // move. The registry re-emits for every metadata edit,
             // title ticks included, and those must not cost an engine
             // walk each.
-            if (sameContextFields(oldMeta, newMeta)) {
+            if (!showsAgain && sameContextFields(oldMeta, newMeta)) {
                 return;
             }
-            // The engines key by the canonical composite id; the registry
-            // signals with the bare instance id.
-            const QString windowId = registry->canonicalizeForLookup(instanceId);
-            reconcileWindowMembership(windowId, spanFor(newMeta, windowId));
+            if (m_holdsMembershipChanges) {
+                const auto held =
+                    std::ranges::find(m_heldMembershipChanges, instanceId, &HeldMembershipChange::instanceId);
+                if (held == m_heldMembershipChanges.end()) {
+                    m_heldMembershipChanges.append({instanceId, showsAgain});
+                } else {
+                    held->showsAgain |= showsAgain;
+                }
+                return;
+            }
+            takeMembershipChange(instanceId, showsAgain);
         });
+}
+
+void TilingService::takeMembershipChange(const QString& instanceId, bool showsAgain)
+{
+    const auto metadata = m_windowRegistry ? m_windowRegistry->metadata(instanceId) : std::nullopt;
+    if (!metadata) {
+        return;
+    }
+    // The engines key by the canonical composite id; the registry
+    // signals with the bare instance id.
+    const QString windowId = m_windowRegistry->canonicalizeForLookup(instanceId);
+    reconcileWindowMembership(windowId, spanFor(*metadata, windowId));
+    if (!showsAgain) {
+        return;
+    }
+    for (const PhosphorEngine::IPlacementEngine* engine : std::as_const(m_lifecycleEngines)) {
+        if (const auto key = engine->heldKeyForWindow(windowId)) {
+            adoptFromOtherEngines(key->screenId, {instanceId});
+            break;
+        }
+    }
+}
+
+void TilingService::holdMembershipChanges()
+{
+    m_holdsMembershipChanges = true;
+}
+
+void TilingService::takeHeldZonesAlong(const PhosphorEngine::DesktopRemap& remap)
+{
+    const PhosphorEngine::DesktopSpanQuery spanOf = desktopSpanQuery();
+    const QList<HeldMembershipChange> held = m_heldMembershipChanges;
+    if (!held.isEmpty() && m_windowTracker) {
+        m_windowTracker->dropPlacesOfRemovedActivities();
+    }
+    for (const HeldMembershipChange& change : held) {
+        const PhosphorEngine::DesktopSpan span = spanOf(change.instanceId);
+        const bool keepsNumbers = std::ranges::all_of(span.desktops, [&remap](int desktop) {
+            return desktop <= remap.oldCount() && remap.map(desktop) == desktop;
+        });
+        if (span.desktops.isEmpty() || !keepsNumbers) {
+            continue;
+        }
+        const QString windowId = m_windowRegistry->canonicalizeForLookup(change.instanceId);
+        for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_membershipEngines)) {
+            engine->takeRecordedPlaces(windowId, span);
+            applyMembershipResult(engine, /*lifecycleEngine=*/false,
+                                  engine->reconcileWindowMemberships(windowId, spanOf));
+        }
+    }
+}
+
+void TilingService::takeHeldMembershipChanges()
+{
+    m_holdsMembershipChanges = false;
+    const QList<HeldMembershipChange> held = std::exchange(m_heldMembershipChanges, {});
+    for (const HeldMembershipChange& change : held) {
+        takeMembershipChange(change.instanceId, change.showsAgain);
+    }
 }
 
 void TilingService::applyMembershipResult(PhosphorEngine::IPlacementEngine* engine, bool lifecycleEngine,

@@ -506,6 +506,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   later. Before, it could get that of another desktop when it went there: in a tiling mode, by a rule for a zone, or
   after a restart. The next window of an app could get the zone of the closed one. The floats stay.
   - `SnapEngine::forgetDeclinedZones()` is new.
+- `phosphor-engine-runtime`: a window keeps its places on its desktops when it tells its new desktop number before the
+  list of the desktops is complete, as after the removal of a desktop. Before, it counted as a window that went to
+  another desktop, and lost them.
+  - `TilingService::holdMembershipChanges()`, `takeHeldZonesAlong()` and `takeHeldMembershipChanges()` are new.
 - `phosphor-scroll-engine`: a window that floats on another monitor gives up its waiting column on the monitor that it
   left. Before, only a window with a column there did.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that opens where tiling runs can take the

@@ -782,6 +782,9 @@ void EngineRuntime::connectDesktopActivity()
                 if (m_windowRegistry) {
                     m_windowRegistry->beginDesktopRenumber();
                 }
+                if (m_tilingService) {
+                    m_tilingService->holdMembershipChanges();
+                }
             });
     // Every change ends here, after its desktopsRenumbered if it renumbered
     // anything. One that renumbered nothing (an append, a rename) or was given
@@ -792,6 +795,9 @@ void EngineRuntime::connectDesktopActivity()
             [this]() {
                 if (m_windowRegistry) {
                     m_windowRegistry->endDesktopRenumber();
+                }
+                if (m_tilingService) {
+                    m_tilingService->takeHeldMembershipChanges();
                 }
             });
 

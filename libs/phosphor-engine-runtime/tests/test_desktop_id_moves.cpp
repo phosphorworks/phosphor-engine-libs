@@ -77,6 +77,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -191,6 +192,8 @@ public:
             return false;
         }
         m_snapshot.desktops.removeAt(removedAt);
+        // The first signal below starts a read, and its answer would end the change.
+        const bool failedReads = std::exchange(failReads, failReads || duringRemoval);
         if (m_snapshot.currentId == id) {
             m_snapshot.currentId = m_snapshot.desktops.value(qMin(removedAt, m_snapshot.desktops.size() - 1)).id;
         }
@@ -199,6 +202,10 @@ public:
             Q_EMIT desktopDataChanged(m_snapshot.desktops.at(i).id, int(i), m_snapshot.desktops.at(i).name);
         }
         Q_EMIT desktopRemoved(id);
+        if (duringRemoval) {
+            duringRemoval();
+            failReads = failedReads;
+        }
         Q_EMIT countChanged(int(m_snapshot.desktops.size()));
         return true;
     }
@@ -253,6 +260,8 @@ public:
         }
     }
 
+    /// Runs inside a removal, while the change of the list is not complete. The reads fail until then.
+    std::function<void()> duringRemoval;
     /// Leaves every read unanswered, so a change that a signal began stays
     /// pending.
     bool holdReads = false;
@@ -9000,6 +9009,164 @@ private Q_SLOTS:
             world.tracker()->pruneStaleWindows({kWindowId});
             QVERIFY(!isLive());
         }
+    }
+
+    // Desktop 1 goes, and the host tells the new desktop number of the window before the list of desktops is complete.
+    // The window did not go to another desktop, so it keeps each of its places.
+    void windowTellsItsNewNumberBeforeTheList_keepsItsPlaces_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("hasZoneOnTwo");
+        QTest::newRow("a zone on desktop 3") << QString() << false;
+        QTest::newRow("a zone on desktops 2 and 3") << QString() << true;
+        for (const QString& mode : {QStringLiteral("autotile:bsp"), QStringLiteral("scrolling:")}) {
+            QTest::addRow("%s on desktop 3", qPrintable(mode)) << mode << false;
+            QTest::addRow("%s on desktop 3, a zone on desktop 2", qPrintable(mode)) << mode << true;
+        }
+    }
+    void windowTellsItsNewNumberBeforeTheList_keepsItsPlaces()
+    {
+        QFETCH(QString, mode);
+        QFETCH(bool, hasZoneOnTwo);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        world.useAllModes(layout);
+        world.assignModes(layout->id().toString());
+        const QString zone = layout->zones().at(1)->id().toString();
+        if (!mode.isEmpty()) {
+            world.runtime->layoutManager()->assignLayoutById(kScreen, 3, QString(), mode);
+        }
+        const QList<int> span = hasZoneOnTwo ? QList<int>{2, 3} : QList<int>{3};
+        world.showDesktop(span.first());
+        world.pushWindow(span.first(), false, span);
+        for (const int desktop : span) {
+            world.showDesktop(desktop);
+            if (desktop == 3 && !mode.isEmpty()) {
+                world.openWindow();
+            } else {
+                world.runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+                settle();
+            }
+        }
+        QHash<PhosphorEngine::DesktopContext, bool> zones;
+        if (hasZoneOnTwo) {
+            zones.insert({1, QString()}, false);
+        }
+        if (mode.isEmpty()) {
+            zones.insert({2, QString()}, false);
+        } else {
+            QCOMPARE(world.floatsOn(mode, 3), std::optional(false));
+        }
+
+        qsizetype desktopsAtReport = 0;
+        world.desktops->duringRemoval = [&] {
+            desktopsAtReport = world.runtime->virtualDesktopManager()->desktopIds().size();
+            world.pushWindow(hasZoneOnTwo ? 1 : 2, false, hasZoneOnTwo ? QList<int>{1, 2} : QList<int>{2});
+        };
+        QVERIFY(world.removeDesktop(1));
+        settle();
+        QCOMPARE(desktopsAtReport, 3);
+        QCOMPARE(world.runtime->virtualDesktopManager()->desktopIds().size(), 2);
+
+        QCOMPARE(world.snappingPlaces(), zones);
+        if (!mode.isEmpty()) {
+            QCOMPARE(world.floatsOn(mode, 2), std::optional(false));
+            QCOMPARE(world.floatsOn(mode, 1), std::nullopt);
+        }
+        for (auto it = zones.cbegin(); it != zones.cend(); ++it) {
+            world.showDesktop(it.key().desktop);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+        }
+    }
+
+    // The window goes to another desktop while the list of the desktops changes. Its zone goes along, also when its
+    // desktop goes, and when the change ends with the same list or is given up.
+    void windowMovesWhileTheListChanges_takesItsZoneAlong_data()
+    {
+        QTest::addColumn<int>("from");
+        QTest::addColumn<int>("to"); ///< its new number
+        QTest::addColumn<int>("removed"); ///< 0: the list stays the same, -1: it does not come
+        QTest::addColumn<bool>("isFloat"); ///< of the user, in place of the zone
+        QTest::newRow("desktop 1 goes") << 3 << 1 << 1 << false;
+        QTest::newRow("the last desktop goes, with the window on it") << 3 << 2 << 3 << false;
+        QTest::newRow("the last desktop goes, with a float on it") << 3 << 2 << 3 << true;
+        QTest::newRow("the middle desktop goes, with the window on it") << 2 << 1 << 2 << false;
+        QTest::newRow("the list stays the same") << 3 << 2 << 0 << false;
+        QTest::newRow("the list does not come") << 3 << 2 << -1 << false;
+    }
+    void windowMovesWhileTheListChanges_takesItsZoneAlong()
+    {
+        QFETCH(int, from);
+        QFETCH(int, to);
+        QFETCH(int, removed);
+        QFETCH(bool, isFloat);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        world.useAllModes(layout);
+        world.assignModes(layout->id().toString());
+        const QString zone = layout->zones().at(1)->id().toString();
+        world.showDesktop(from);
+        world.pushWindow(from);
+        world.runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+        if (isFloat) {
+            world.tracker()->setWindowFloating(kWindowId, true);
+        }
+        settle();
+        if (removed > 0) {
+            qsizetype desktopsAtReport = 0;
+            world.desktops->duringRemoval = [&] {
+                desktopsAtReport = world.runtime->virtualDesktopManager()->desktopIds().size();
+                world.pushWindow(to);
+            };
+            QVERIFY(world.removeDesktop(removed));
+            QCOMPARE(desktopsAtReport, 3);
+        } else {
+            QSignalSpy settled(world.runtime->virtualDesktopManager(),
+                               &PhosphorWorkspaces::VirtualDesktopManager::desktopListChangeSettled);
+            world.desktops->failReads = true;
+            Q_EMIT world.desktops->desktopDataChanged(desktopId(2), 0, QString());
+            world.pushWindow(to);
+            QCOMPARE(settled.count(), 0);
+            world.desktops->failReads = removed < 0;
+            QTRY_COMPARE_WITH_TIMEOUT(settled.count(), 1, 10000);
+            world.desktops->failReads = false;
+        }
+        settle();
+        QCOMPARE(world.snappingPlaces(), (QHash<PhosphorEngine::DesktopContext, bool>{{{to, QString()}, isFloat}}));
+        world.showDesktop(to);
+        QCOMPARE(world.tracker()->isWindowFloating(kWindowId), isFloat);
+        if (!isFloat) {
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+        }
+    }
+
+    // The last desktop goes, and the window on it tells its new desktop before the list is complete. Tiling places it
+    // there.
+    void tiledWindowOfARemovedDesktop_tilesOnItsNewOne_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("autotile") << QStringLiteral("autotile:bsp");
+        QTest::newRow("scrolling") << QStringLiteral("scrolling:");
+    }
+    void tiledWindowOfARemovedDesktop_tilesOnItsNewOne()
+    {
+        QFETCH(QString, mode);
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        world.assignModes(mode);
+        world.showDesktop(3);
+        world.pushWindow(3);
+        world.openWindow();
+        QCOMPARE(world.floatsOn(mode, 3), std::optional(false));
+        world.desktops->duringRemoval = [&world] {
+            world.pushWindow(2);
+        };
+        QVERIFY(world.removeDesktop(3));
+        settle();
+        QCOMPARE(world.floatsOn(mode, 2), std::optional(false));
     }
 
     // Without the restore to zones, a window opens on a desktop that tiles. Its zone on the other desktop does not come
