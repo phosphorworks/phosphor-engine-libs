@@ -102,7 +102,7 @@ transport.start();
 | `placement.windows(filter)`, `placement.window(windowId)` | One `WindowInfo` for each window, or the one with the ID. `active` is the window with the focus. The filter has `screen` and `desktop`. A title is empty while the session is locked. |
 | `placement.windowsChanged(change)` | `revision`, the new `WindowInfo` objects in `changed`, and the IDs in `removed`. A change of only the geometry sends no event. The titles of a locked session come after the unlock. |
 | `placement.focusChanged(change)` | The `windowId` of the window with the focus, and its `screen`. |
-| `placement.zones(screen)` | One `ZoneInfo` for each zone of the desktop that the screen shows. `windowsChanged` tells of other windows in them. New gaps or a new free area send no event. |
+| `placement.zones(screen)` | One `ZoneInfo` for each zone of the desktop that the screen shows. `windowsChanged` tells of other windows in them. The changes of the zones, the free area and the gaps come from `assignments`, `layouts`, `desktops`, `screens`, `settings` and `rules`. No event comes when the gaps of only one monitor change, so ask again after such a change. |
 | `placement.tiles(screen)` | One `TileInfo` for each window of a screen that tiles or scrolls. |
 | `placement.tilesChanged(change)` | The `screen` with another answer of `tiles()`. |
 | `placement.shortcuts()`, `placement.shortcutsChanged()` | One `ShortcutInfo` for each action. |
@@ -116,7 +116,7 @@ transport.start();
 | `placement.toggleTiling(screen)` | Changes between `snapping` and `tiling`, and gives the new `mode`. A screen that scrolls changes to `tiling`. A desktop that is off comes on. `REFUSED` has the `reason` `screen_off` or `activity_off` where the user turned one of the two modes off, `mode_disabled` when the other mode is off for all screens, `mode_rule` when a rule of the user sets the mode, or `no_layout`. `WRITE_FAILED` has `not_saved`. |
 | `placement.setDropProxy(screen, proxy)`, `placement.clearDropProxy(screen)` | Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. `screen` is the ID of a monitor. The proxy ends when its connection closes. |
 | `screens.list()` | One `ScreenInfo` for each monitor, with its parts, device-pixel size (`pixelSize`, `pixelSizeKnown`), and configured strip axis (`stripAxis`). `stripAxis` uses scrolling settings and geometry, without per-desktop or per-activity rules. |
-| `screens.get(screen)` | One `ScreenInfo`, also for a part, which has a `monitor`. An empty `screen` is the screen with the focus. |
+| `screens.get(screen)` | One `ScreenInfo`, also for a part, which has a `monitor`. An empty `screen` is the screen with the focus. No event tells that this is another screen. |
 | `screens.setVirtual(screen, parts)` | Splits the monitor and saves it, or removes the split with an empty list. The position of a part in the list is the number in its ID. A part without a `name` gets a default one. The result is the monitor. |
 | `screens.changed(change)` | `revision`, and the IDs of the monitors in `changed` and `removed`. |
 | `desktops.list()` | One `DesktopInfo` for each desktop. |

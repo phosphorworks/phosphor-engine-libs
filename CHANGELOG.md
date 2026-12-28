@@ -279,6 +279,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-placement-ipc`: the description of each query without an event of its own names the event that covers it, or
+  tells the reason why there is none. ([workspace#199](https://github.com/phosphorworks/workspace/issues/199))
 - `phosphor-placement-ipc`: while the session is locked, the answers of `placement.windows` and `placement.window` have no
   `title`. Before, they had an empty one. The table marks the field as private, so the reference tells it too.
 - `phosphor-placement-ipc`: when another program holds the lock of the file, `WRITE_FAILED` of the rules, the assignments

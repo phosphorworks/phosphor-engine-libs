@@ -460,9 +460,10 @@ QList<PhosphorIpc::IpcFunctionInfo> LayoutsTarget::functionInfo()
          .errors = {{QString::fromLatin1(ErrorCode::InvalidArg), QStringLiteral("There is no such kind.")}}},
         {.name = QStringLiteral("get"),
          .lockClass = IpcLockClass::Allowed,
-         .description =
-             QStringLiteral("One layout with everything that its file has. For an algorithm, it is the preview "
-                            "with the saved settings."),
+         .description = QStringLiteral(
+             "One layout with everything that its file has. For an algorithm, it is the preview with the saved "
+             "settings. The event changed has the ID of a layout that changed. For an algorithm, another number of "
+             "windows in the settings brings the event settings.changed."),
          .arguments = {idArgument},
          .result = {.description = QStringLiteral("The members of the layout, and `kind`."), .fields = layoutFields},
          .errors = {noLayout}},

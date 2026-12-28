@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFuture>
 #include <QPromise>
+#include <QRegularExpression>
 
 #include <chrono>
 
@@ -877,6 +878,89 @@ private Q_SLOTS:
             m_host.reset();
             QCOMPARE(isActive(), std::pair(false, false));
         }
+    }
+
+    // A client that keeps an answer needs to know when it is another one.
+    void eachQueryHasAnEventOrTellsWhyNot()
+    {
+        // They do something, and answer with the result.
+        const QHash<QString, QStringList> actions{
+            {QString(Target::Assignments), {QStringLiteral("apply"), QStringLiteral("applySlot")}},
+            {QString(Target::Daemon), {QStringLiteral("quit")}},
+            {QString(Target::Layouts), {QStringLiteral("exportFile"), QStringLiteral("edit")}},
+            {QString(Target::Placement),
+             {QStringLiteral("activate"), QStringLiteral("setFloating"), QStringLiteral("toggleFloating"),
+              QStringLiteral("moveToZone"), QStringLiteral("moveToDesktop"), QStringLiteral("swap"),
+              QStringLiteral("restoreSize"), QStringLiteral("promote"), QStringLiteral("focusDirection"),
+              QStringLiteral("resizeStep"), QStringLiteral("snapAll"), QStringLiteral("resnap"),
+              QStringLiteral("retile"), QStringLiteral("toggleTiling"), QStringLiteral("setDropProxy"),
+              QStringLiteral("clearDropProxy")}},
+            {QString(Target::Strip),
+             {QStringLiteral("focus"), QStringLiteral("focusStep"), QStringLiteral("moveColumn"),
+              QStringLiteral("moveToTab"), QStringLiteral("scroll"), QStringLiteral("scrollPixels"),
+              QStringLiteral("toggleMaximizeToEdges"), QStringLiteral("toggleMaximizeColumn"), QStringLiteral("link"),
+              QStringLiteral("unlink")}},
+        };
+        const QStringList targets = m_router->listTargets();
+        QVERIFY(targets.contains(QString(Target::Daemon)));
+        QSet<QString> all;
+        for (const QString& target : targets) {
+            for (const PhosphorIpc::IpcEventInfo& event : m_router->eventInfo(target)) {
+                all.insert(target + QLatin1Char('.') + event.name);
+            }
+        }
+        // An event of the same target, or `target.event`. "No event tells" has no name.
+        static const QRegularExpression named(QStringLiteral("(?<!\\bNo )\\bevent (\\w+(?:\\.\\w+)?)"));
+        static const QRegularExpression qualified(QStringLiteral("\\b(\\w+\\.\\w*[cC]hanged)\\b"));
+        static const QRegularExpression reason(QStringLiteral("\\bNo event [^.]*(?:\\.\\w[^.]*)*, because "));
+        QStringList silent;
+        QStringList unknown;
+        // An action that is not there, or that has an effect of its own, does not belong in the list.
+        QStringList stale;
+        int explained = 0;
+        for (const QString& target : targets) {
+            QSet<QString> told;
+            QSet<QString> names;
+            for (const PhosphorIpc::IpcEventInfo& event : m_router->eventInfo(target)) {
+                told.insert(event.query);
+                names.insert(event.name);
+            }
+            QStringList listed = actions.value(target);
+            for (const PhosphorIpc::IpcFunctionInfo& info : m_router->functionInfo(target)) {
+                if (!info.effect.has_value()) {
+                    listed.removeAll(info.name);
+                }
+                const bool isAction = info.effect.has_value() || actions.value(target).contains(info.name);
+                if (isAction || told.contains(info.name)) {
+                    continue;
+                }
+                bool isExplained = info.description.contains(reason);
+                for (const QRegularExpressionMatch& match : named.globalMatch(info.description)) {
+                    const QString event = match.captured(1);
+                    if (names.contains(event) || all.contains(event)) {
+                        isExplained = true;
+                    } else {
+                        unknown.append(event);
+                    }
+                }
+                for (const QRegularExpressionMatch& match : qualified.globalMatch(info.description)) {
+                    if (!all.contains(match.captured(1))) {
+                        unknown.append(match.captured(1));
+                    }
+                }
+                explained += isExplained;
+                if (!isExplained) {
+                    silent.append(target + QLatin1Char('.') + info.name);
+                }
+            }
+            for (const QString& name : std::as_const(listed)) {
+                stale.append(target + QLatin1Char('.') + name);
+            }
+        }
+        QCOMPARE(silent, QStringList());
+        QCOMPARE(unknown, QStringList());
+        QCOMPARE(stale, QStringList());
+        QCOMPARE_GE(explained, 11);
     }
 
     // The answer comes before the program ends.

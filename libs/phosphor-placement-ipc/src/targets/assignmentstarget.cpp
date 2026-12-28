@@ -563,7 +563,12 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                                field("source", "string", "`saved`, or `session` until the host stops.")}}},
         {.name = QStringLiteral("states"),
          .lockClass = IpcLockClass::Allowed,
-         .description = QStringLiteral("The live assignment state of each effective screen on its active desktop."),
+         .description = QStringLiteral(
+             "The live assignment state of each effective screen on its active desktop. The event changed tells "
+             "another assignment or algorithm in effect. Another layout of a mode that does not run there, or a mode "
+             "that the user turns on or off, brings the event rules.changed or settings.changed. The events "
+             "desktops.changed, layouts.changed and "
+             "placement.windowsChanged tell another desktop, name or number of windows."),
          .result =
              {.description = QStringLiteral("One ScreenStateInfo entry for each effective screen."),
               .fields =
@@ -592,7 +597,10 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                          "The live tiled window count. Missing when no tiling engine runs on the screen.")}}},
         {.name = QStringLiteral("resolve"),
          .lockClass = IpcLockClass::Allowed,
-         .description = QStringLiteral("What places the windows of a screen."),
+         .description = QStringLiteral(
+             "What places the windows of a screen. The event changed tells another answer in the current activity. "
+             "No event tells that an empty `screen` is another one, because placement.focusChanged tells only another "
+             "window."),
          .arguments = {{.name = QStringLiteral("screen"),
                         .description = QStringLiteral("The ID. Empty is the screen with the focus.")},
                        {.name = QStringLiteral("desktop"),

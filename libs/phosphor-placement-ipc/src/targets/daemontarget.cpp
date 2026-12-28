@@ -82,7 +82,9 @@ QList<IpcFunctionInfo> DaemonTarget::functionInfo()
         {.name = QStringLiteral("report"),
          .lockClass = IpcLockClass::Refused,
          .timeoutMs = 120000,
-         .description = QStringLiteral("Makes a report of the program for its developers."),
+         .description = QStringLiteral(
+             "Makes a report of the program for its developers. No event tells another answer, because the program "
+             "makes it only for this call."),
          .arguments = {{.name = QStringLiteral("sinceMinutes"),
                         .description = QStringLiteral("The age of its oldest log line. 0 is the default."),
                         .minimum = 0,

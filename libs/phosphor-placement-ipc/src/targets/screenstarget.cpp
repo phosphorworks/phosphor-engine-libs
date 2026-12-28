@@ -370,7 +370,9 @@ QList<PhosphorIpc::IpcFunctionInfo> ScreensTarget::functionInfo()
          .result = {.description = QStringLiteral("One entry for each monitor."), .fields = fields}},
         {.name = QStringLiteral("get"),
          .lockClass = IpcLockClass::Allowed,
-         .description = QStringLiteral("One monitor, or one part of a monitor."),
+         .description = QStringLiteral(
+             "One monitor, or one part of a monitor. The event changed has the ID of a monitor that changed. No event "
+             "tells that an empty `screen` is another one, because placement.focusChanged tells only another window."),
          .arguments = {{.name = QStringLiteral("screen"),
                         .description = QStringLiteral("The ID. Empty is the screen with the focus.")}},
          .result = {.description = QStringLiteral("The monitor, with `parts`, or the part, with `monitor`."),

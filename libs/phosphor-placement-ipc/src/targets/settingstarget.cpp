@@ -354,7 +354,9 @@ QList<PhosphorIpc::IpcFunctionInfo> SettingsTarget::functionInfo()
          .errors = {noKey, {QString::fromLatin1(ErrorCode::InvalidArg), QStringLiteral("A name is no text.")}}},
         {.name = QStringLiteral("schema"),
          .lockClass = IpcLockClass::Allowed,
-         .description = QStringLiteral("What each setting takes."),
+         .description = QStringLiteral(
+             "What each setting takes. No event tells another answer, because it stays the same while the program "
+             "runs."),
          .arguments = {keys},
          .result = {.description = QStringLiteral(
                         "For each name, an object with the `type`, the `default`, `min` and `max` for a range, and "
@@ -400,7 +402,9 @@ QList<PhosphorIpc::IpcFunctionInfo> SettingsTarget::functionInfo()
                                 .type = QStringLiteral("array")}}}},
         {.name = QStringLiteral("runningWindows"),
          .lockClass = IpcLockClass::Refused,
-         .description = QStringLiteral("The windows that the compositor has, to choose one for a rule."),
+         .description = QStringLiteral(
+             "The windows that the compositor has, to choose one for a rule. No event tells another answer, "
+             "because the program asks the compositor only for this call."),
          .result = {.description = QStringLiteral("One entry for each window."),
                     .type = QStringLiteral("array"),
                     .fields = {{.name = QStringLiteral("appId"),
