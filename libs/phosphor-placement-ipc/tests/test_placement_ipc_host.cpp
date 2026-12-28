@@ -579,7 +579,11 @@ private Q_SLOTS:
         QCOMPARE(windows().value(0).title, QString());
         QCOMPARE(windows().value(0).appId, kApp);
         const IpcReply one = call(Target::Placement, QStringLiteral("window"), {kWindow});
-        QVERIFY(one.result.toObject().value(QLatin1StringView("title")).toString().isEmpty());
+        QCOMPARE(one.result.toObject().value(QLatin1StringView("windowId")).toString(), kWindow);
+        QVERIFY(!one.result.toObject().contains(QLatin1StringView("title")));
+        const QJsonArray all = call(Target::Placement, QStringLiteral("windows"), {QJsonObject()}).result.toArray();
+        QCOMPARE(all.size(), 1);
+        QVERIFY(!all.first().toObject().contains(QLatin1StringView("title")));
         // A new title tells nothing, and another change comes without it.
         pushWindow(QStringLiteral("Secret two"), frame);
         windows();
@@ -594,6 +598,22 @@ private Q_SLOTS:
         QTRY_COMPARE(m_events.size(), 2);
         QCOMPARE(changedWindows(1).value(0).title, QStringLiteral("Secret two"));
         QCOMPARE(windows().value(0).title, QStringLiteral("Secret two"));
+    }
+
+    // The title is the only field that these answers leave out while the session is locked.
+    void theTableMarksTheTitleAsPrivate()
+    {
+        const QList<PhosphorIpc::IpcFunctionInfo> table = m_router->functionInfo(QString(Target::Placement));
+        QStringList marked;
+        for (const PhosphorIpc::IpcFunctionInfo& function : table) {
+            for (const PhosphorIpc::IpcResultField& field : function.result.fields) {
+                if (field.isPrivate) {
+                    marked.append(function.name + QLatin1Char('.') + field.name);
+                }
+            }
+        }
+        marked.sort();
+        QCOMPARE(marked, QStringList({QStringLiteral("window.title"), QStringLiteral("windows.title")}));
     }
 
     void windowOnAMonitorThatIsOff_data()

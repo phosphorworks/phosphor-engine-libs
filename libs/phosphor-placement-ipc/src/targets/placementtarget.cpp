@@ -49,6 +49,16 @@ WindowInfo knownForm(WindowInfo window, bool isLocked)
     return window;
 }
 
+/// The answer about a window. A @p reduced one leaves out the title.
+QJsonObject answerOf(const WindowInfo& window, bool reduced)
+{
+    QJsonObject object = window.toJson();
+    if (reduced) {
+        object.remove(QLatin1StringView("title"));
+    }
+    return object;
+}
+
 const QStringList& focusDirections()
 {
     static const QStringList directions{QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"),
@@ -235,11 +245,8 @@ QJsonArray PlacementTarget::windows(const QJsonObject& filter)
     for (const QString& screen : std::as_const(screens)) {
         const int number = isCurrent ? currentDesktop(*engine(), screen) : std::max(desktop, 0);
         const QList<WindowInfo> windows = readWindows(*engine(), screen, number);
-        for (WindowInfo window : windows) {
-            if (reduced) {
-                window.title.clear();
-            }
-            result.append(window.toJson());
+        for (const WindowInfo& window : windows) {
+            result.append(answerOf(window, reduced));
         }
     }
     return result;
@@ -254,13 +261,10 @@ QJsonObject PlacementTarget::window(const QString& windowId)
     const QString id = isActive ? engine()->windowTracker()->lastActiveWindowId() : windowId;
     if (!id.isEmpty()) {
         const QList<WindowInfo> windows = readWindows(*engine());
-        for (WindowInfo window : windows) {
+        for (const WindowInfo& window : windows) {
             // The part with the name of the app can change while the window is open.
             if (window.windowId == id || extractInstanceId(window.windowId) == extractInstanceId(id)) {
-                if (reduced) {
-                    window.title.clear();
-                }
-                return window.toJson();
+                return answerOf(window, reduced);
             }
         }
     }
@@ -665,7 +669,10 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
         field("windowId", "string", "The ID for each argument `windowId`."),
         field("appId", "string", "The ID of the app."),
         field("desktopFile", "string", "The name of the desktop file of the app."),
-        field("title", "string", "Empty while the session is locked."),
+        {.name = QStringLiteral("title"),
+         .description = QStringLiteral("The title. An event while the session is locked has an empty one."),
+         .type = QStringLiteral("string"),
+         .isPrivate = true},
         field("screen", "string", "The ID of its screen. With the state `waiting`, the ID of a monitor that is off."),
         field("desktop", "integer", "The number of its desktop, from 1. 0 is every desktop."),
         field("desktops", "array", "Only for a window on some of the desktops: all of their numbers."),

@@ -641,7 +641,9 @@ protected:
             for (const PhosphorIpc::IpcResultField& field : info->result.fields) {
                 const QString path = name + QLatin1Char('.') + field.name;
                 const QJsonValue value = answer.take(field.name);
-                const bool fits = value.isUndefined() ? sometimes.contains(path) : typeFits(field.type, value);
+                // A reduced answer leaves out the private fields.
+                const bool fits =
+                    value.isUndefined() ? field.isPrivate || sometimes.contains(path) : typeFits(field.type, value);
                 QVERIFY2(fits, qPrintable(path + QStringLiteral(" is not in the answer, or is no ") + field.type));
             }
             // The text tells that a layout has more members.
