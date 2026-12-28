@@ -487,6 +487,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   desktop or activity. Before, the place that the window left replaced it.
 - `phosphor-snap-engine`: a window that goes to the activity in view takes its zone along when its record also has an old
   zone from a time without an activity. Before, it could have none there.
+- `phosphor-snap-engine`, `phosphor-engine-runtime`: without the restore to zones, a window that opens gets no old zone
+  later. Before, it could get that of another desktop when it went there: in a tiling mode, by a rule for a zone, or
+  after a restart. The next window of an app could get the zone of the closed one. The floats stay.
+  - `SnapEngine::forgetDeclinedZones()` is new.
 - `phosphor-scroll-engine`: a window that floats on another monitor gives up its waiting column on the monitor that it
   left. Before, only a window with a column there did.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that opens where tiling runs can take the
