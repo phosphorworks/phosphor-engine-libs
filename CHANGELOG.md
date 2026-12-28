@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-scroll-engine`: `ScrollEngine::isInColumnMaximizedToEdges()` tells if the column of a window is maximized,
+  also when the column holds several windows. `isMaximizedToEdges()` is false for those.
 - `phosphor-engine-runtime`: `ConfigMigrationHost::conversionIsDue` tells that the program could not convert older settings
   yet. Until then, no save writes the settings, the rules, the layouts or the quick layouts, so the next start tries
   again.
