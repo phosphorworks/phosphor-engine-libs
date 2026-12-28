@@ -2775,6 +2775,13 @@ private:
     void writeWaitingPlaces(const QString& windowId);
     /// The user moved the window: it has nothing left on the monitors that are away, in the park and in the record.
     void leaveAbsentMonitors(const QString& windowId);
+    /// The user gave @p windowId a zone in @p key, on the desktop in view. When snapping has places of the window that
+    /// wait for that monitor, their wait ends: the window keeps the new zone, and gets the places of its other desktops
+    /// back. The places in the tiling modes wait until their desktop shows.
+    void endWaitAtSnap(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
+    /// Tells of the places that the window got back, and ends its entries for @p parkedPhysicalId when no engine has a
+    /// place there any more.
+    void retireSeatedEntries(const QString& windowId, const QString& parkedPhysicalId, bool seated);
     bool readoptEvacuee(const QString& windowId, const QString& onScreen, const QString& parkedPhysicalId);
     /// @p userFloating says that the user floated the window on the output that went away. Every other float here is
     /// the daemon's verdict, and its record floats no other window of the app.

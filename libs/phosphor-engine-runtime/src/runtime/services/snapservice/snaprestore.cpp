@@ -260,9 +260,17 @@ void SnapService::resolveWindowRestore(const QString& busId, const QString& scre
         return true;
     };
     // The monitor came back while the program did not run. A tiling screen does this at its own announce.
+    // When only another desktop got its place back at a restart, the desktop in view still gets the place that the
+    // record has for this screen.
     if (isWaiting && m_engine->isSnapModeScreen(screenId) && m_adaptor->readoptOnArrival(windowId, screenId)) {
-        answerHeldZone();
-        return;
+        const auto* const inView = std::as_const(*m_engine).stateForScreen(screenId);
+        const auto record = svc->placementStore().peekExact(windowId);
+        const bool hasPlaceLeft = reason == PhosphorEngine::RestoreReason::DaemonRestartSweep && record
+            && record->screenId == screenId && !(inView && inView->containsWindow(windowId));
+        if (!hasPlaceLeft) {
+            answerHeldZone();
+            return;
+        }
     }
     // An arrival restore runs for the desktop the window is on now. A snap
     // membership it holds anywhere else is stale, which is what a refused

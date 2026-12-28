@@ -182,6 +182,9 @@ void SnapEngine::commitSnapImpl(const QString& windowId, const QStringList& zone
     Q_EMIT windowSnapStateChanged(windowId,
                                   PhosphorProtocol::WindowStateEntry{windowId, primaryZoneId, screenId, false,
                                                                      QStringLiteral("snapped"), zoneIds, false});
+    if (userSnap && !m_isReceivingHandoff && targetKey == currentKeyForScreen(screenId)) {
+        Q_EMIT snappedByUser(windowId, targetKey);
+    }
 
     // Focus-new-windows: activate a window that was just auto-placed into a zone
     // because it genuinely opened. Only AutoRestored asks for it: the D-Bus restore

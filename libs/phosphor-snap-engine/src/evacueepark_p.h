@@ -60,4 +60,26 @@ void dropParkedContextsIf(SnapEvacueePark& park, const Matches& gone)
     });
 }
 
+/// The same for one window that is parked for the output @p physicalId.
+template<typename Matches>
+void dropParkedContextsOf(SnapEvacueePark& park, const QString& physicalId, const QString& windowId,
+                          const Matches& gone)
+{
+    auto& windows = park.byOutput[physicalId];
+    QVector<ParkedSnapContext>& contexts = windows[windowId];
+    contexts.removeIf(gone);
+    if (!contexts.isEmpty()) {
+        return;
+    }
+    windows.remove(windowId);
+    if (windows.isEmpty()) {
+        park.byOutput.remove(physicalId);
+    }
+    if (std::none_of(park.byOutput.cbegin(), park.byOutput.cend(), [&windowId](const auto& parked) {
+            return parked.contains(windowId);
+        })) {
+        park.suppressFloatFalse.remove(windowId);
+    }
+}
+
 } // namespace PhosphorSnapEngine
