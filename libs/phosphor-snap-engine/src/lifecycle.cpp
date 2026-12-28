@@ -347,6 +347,23 @@ bool SnapEngine::keepsPlaceInRecord(const QString& windowId, const PhosphorEngin
            });
 }
 
+bool SnapEngine::waitsOutOfView(const QString& rawWindowId, const QString& screenId) const
+{
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto own = recordOnItsScreen(windowId);
+    const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    if (!own || own->screenId != screenId || !window) {
+        return false;
+    }
+    const PhosphorEngine::DesktopSpan span = spanOfWindow(*window);
+    if (!span.known || span.coversKey(currentKeyForScreen(screenId))) {
+        return false;
+    }
+    return std::ranges::any_of(recordedKeys(*own, span), [&](const auto& entry) {
+        return span.coversKey(entry.first) && keepsPlaceInRecord(windowId, entry.first, {});
+    });
+}
+
 void SnapEngine::forgetDeclinedZones(const QString& rawWindowId, const QString& screenId)
 {
     const QString windowId = canonicalWindowId(rawWindowId);
@@ -1235,6 +1252,13 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
         && !m_shouldRestorePredicate(screenId, currentVirtualDesktopForScreen(screenId), currentActivity())) {
         qCDebug(PhosphorSnapEngine::lcSnapEngine) << "resolveWindowRestore: skipping" << windowId << "on" << screenId
                                                   << "— disabled-context gate rejected restore";
+        return SnapResult::noSnap();
+    }
+
+    // A place given here is one on the desktop in view, and the window would take it along to its own desktop.
+    if (waitsOutOfView(windowId, screenId)) {
+        qCInfo(PhosphorSnapEngine::lcSnapEngine)
+            << "resolveWindowRestore:" << windowId << "does not show, and its recorded place waits";
         return SnapResult::noSnap();
     }
 
