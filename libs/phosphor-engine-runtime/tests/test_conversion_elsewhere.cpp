@@ -11,6 +11,7 @@
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorRules/FieldRegistry.h>
@@ -173,7 +174,16 @@ private Q_SLOTS:
         runtime.start();
         QVERIFY(runtime.settings()->configWaitsForConversion());
         LayoutRegistry* const layouts = runtime.layoutManager();
-        QTest::qWait(50);
+        // A change of the session, which the runtime saves after a moment and at its stop.
+        const auto change = [layouts](const QString& name) {
+            Layout* const layout = makeLayout(name).release();
+            layout->setParent(layouts);
+            layouts->addLayout(layout);
+            layouts->setActiveLayout(layout);
+        };
+        change(QStringLiteral("While it waits"));
+        QTest::qWait(700);
+        QVERIFY(!QFile::exists(ConfigDefaults::sessionFilePath()));
         QVERIFY(!QFile::exists(configFile(QStringLiteral("quicklayouts.json"))));
         QVERIFY(!QFile::exists(configFile(QStringLiteral("layout-settings.json"))));
 
@@ -193,6 +203,10 @@ private Q_SLOTS:
                                 {QStringLiteral("autotile"), QJsonObject()},
                                 {QStringLiteral("scrolling"), QJsonObject()}};
         QVERIFY(writeObject(configFile(QStringLiteral("quicklayouts.json")), quick));
+        const QJsonObject session{
+            {ConfigDefaults::windowTrackingGroup(),
+             QJsonObject{{ConfigDefaults::lastUsedZoneIdKey(), QStringLiteral("the zone of the last session")}}}};
+        QVERIFY(writeObject(ConfigDefaults::sessionFilePath(), session));
         const int threshold = ConfigDefaults::adjacentThreshold() + 1;
         const auto writeConfig = [](int value) {
             const QJsonObject gaps{{ConfigDefaults::adjacentThresholdKey(), value}};
@@ -221,7 +235,12 @@ private Q_SLOTS:
             mine->setHiddenFromSelector(true);
             QTRY_VERIFY(!mine->isDirty());
             layouts->setQuickLayoutSlot(AssignmentEntry::Snapping, 2, mine->id().toString());
+            change(QStringLiteral("After the conversion"));
+            QTest::qWait(700);
+            QCOMPARE(readObject(ConfigDefaults::sessionFilePath()), session);
         }
+        // The stop saves this one.
+        change(QStringLiteral("Before the stop"));
         QSignalSpy follows(runtime.settings(), &Settings::configUnreadableChanged);
         runtime.stop();
         QCOMPARE(runtime.settings()->adjacentThreshold(), threshold);
@@ -235,6 +254,8 @@ private Q_SLOTS:
             readObject(configFile(QStringLiteral("quicklayouts.json"))).value(QStringLiteral("snapping")).toObject();
         QCOMPARE(after.value(QStringLiteral("1")).toString(), id);
         QCOMPARE(after.size(), isSeen ? 2 : 1);
+        // The runtime never read the window places in that file, so it leaves them for the next start.
+        QCOMPARE(readObject(ConfigDefaults::sessionFilePath()), session);
         LayoutSettingsStore saved;
         saved.loadFromFile(configFile(QStringLiteral("layout-settings.json")));
         QCOMPARE(saved.settingsFor(id), hidden);
@@ -242,6 +263,71 @@ private Q_SLOTS:
 
         // The other program saves again. The read that still waits then finds a change while the runtime goes away.
         QVERIFY(writeConfig(threshold + 1));
+    }
+
+    void theSessionIsSavedAgain_data()
+    {
+        QTest::addColumn<QString>("convertedIds");
+        QTest::addColumn<QStringList>("idsAfter");
+        QTest::addColumn<bool>("isFileDeleted");
+        const QStringList same{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")};
+        QTest::newRow("the conversion leaves the session file alone") << QString() << same << false;
+        // The rules get the numbers of now, so the next start must not move them by the ids of before.
+        QTest::newRow("a desktop goes after the conversion") << QStringLiteral("a,b,c") << same.mid(1) << false;
+        QTest::newRow("a desktop less than in the converted file") << QStringLiteral("x,a,b,c") << same << false;
+        QTest::newRow("a reset deletes the converted file") << QStringLiteral("a,b,c") << same << true;
+    }
+
+    void theSessionIsSavedAgain()
+    {
+        QFETCH(QString, convertedIds);
+        QFETCH(QStringList, idsAfter);
+        QFETCH(bool, isFileDeleted);
+        const QString root = m_dir.path() + QLatin1Char('/') + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        for (const char* name : {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"}) {
+            const QString dir = root + QLatin1Char('/') + QLatin1String(name);
+            QVERIFY(QDir().mkpath(dir));
+            qputenv(name, dir.toUtf8());
+        }
+        const auto sessionWith = [](const QString& ids) {
+            return QJsonObject{
+                {ConfigDefaults::windowTrackingGroup(), QJsonObject{{ConfigDefaults::knownDesktopIdsKey(), ids}}}};
+        };
+        const auto savedIds = [] {
+            return readObject(ConfigDefaults::sessionFilePath())
+                .value(ConfigDefaults::windowTrackingGroup())
+                .toObject()
+                .value(ConfigDefaults::knownDesktopIdsKey())
+                .toString();
+        };
+        QVERIFY(writeObject(ConfigDefaults::sessionFilePath(), sessionWith(QStringLiteral("a,b"))));
+        s_isDue = true;
+        EngineRuntime::Platform platform;
+        platform.layerShell = std::make_unique<StubLayerShellTransport>();
+        platform.physicalScreens = std::make_unique<OneScreenSource>();
+        platform.useGeometrySensors = false;
+        EngineRuntime runtime(std::move(platform));
+        QVERIFY(runtime.init());
+        runtime.start();
+        QVERIFY(runtime.settings()->configWaitsForConversion());
+        runtime.windowTracker()->setKnownDesktopIds({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+        QTest::qWait(700);
+        QCOMPARE(savedIds(), QStringLiteral("a,b"));
+
+        if (!convertedIds.isEmpty()) {
+            QVERIFY(writeObject(ConfigDefaults::sessionFilePath(), sessionWith(convertedIds)));
+        }
+        s_isDue = false;
+        QVERIFY(writeObject(ConfigDefaults::configFilePath(), {{ConfigDefaults::versionKey(), configSchemaVersion()}}));
+        QTRY_VERIFY(!runtime.settings()->configUnreadable());
+        if (isFileDeleted) {
+            QVERIFY(QFile::remove(ConfigDefaults::sessionFilePath()));
+        }
+        // The last one marks a change also when no desktop number moves.
+        runtime.windowTracker()->setKnownDesktopIds(idsAfter);
+        runtime.windowTracker()->setKnownDesktopIds(idsAfter + QStringList{QStringLiteral("d")});
+        QTRY_COMPARE(savedIds(), (idsAfter + QStringList{QStringLiteral("d")}).join(QLatin1Char(',')));
+        runtime.stop();
     }
 };
 

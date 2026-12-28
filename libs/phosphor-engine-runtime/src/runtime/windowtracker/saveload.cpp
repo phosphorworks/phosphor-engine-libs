@@ -6,6 +6,7 @@
 #include "runtime/windowtracker/persistenceworker.h"
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Interfaces.h>
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorContext/ContextResolver.h>
@@ -15,6 +16,7 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -76,6 +78,10 @@ void WindowTracker::saveState()
     const QStringList evacuees = m_evacuees->entries.keys();
     for (const QString& windowId : evacuees) {
         writeWaitingPlaces(windowId);
+    }
+    // The changes stay marked, for a save when the file is free again.
+    if (m_waitsForSettings || leavesSessionFile()) {
+        return;
     }
     // Snapshot the dirty mask — after this call the service is clean
     // from our perspective. If the write fails, the persistence worker's
@@ -541,6 +547,38 @@ void WindowTracker::loadState()
             m_service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
         }
     }
+}
+
+void WindowTracker::endWaitForSettings()
+{
+    m_waitsForSettings = false;
+    const auto root = [](const std::unique_ptr<PhosphorConfig::IBackend>& backend) {
+        const auto* const json = dynamic_cast<const PhosphorConfig::JsonBackend*>(backend.get());
+        return json ? json->jsonRootSnapshot() : QJsonObject();
+    };
+    const auto backend = createSessionBackend();
+    const QJsonObject stored = root(backend);
+    if (!stored.isEmpty() && stored != root(m_sessionBackend)) {
+        m_leftSessionDesktops = backend->group(ConfigKeys::windowTrackingGroup())
+                                    ->readString(ConfigKeys::knownDesktopIdsKey())
+                                    .split(QLatin1Char(','), Qt::SkipEmptyParts);
+    }
+    scheduleSaveState();
+}
+
+bool WindowTracker::leavesSessionFile()
+{
+    if (!m_leftSessionDesktops) {
+        return false;
+    }
+    // A reset of the settings deletes the file.
+    if (QFile::exists(ConfigDefaults::sessionFilePath())
+        && PhosphorEngine::DesktopRemap::fromIds(*m_leftSessionDesktops, m_knownDesktopIds).isIdentity()) {
+        return true;
+    }
+    qCWarning(lcDbusWindow) << "The desktops changed or the file is gone, so this run saves its own session";
+    m_leftSessionDesktops.reset();
+    return false;
 }
 
 void WindowTracker::setKnownDesktopIds(const QStringList& ids)

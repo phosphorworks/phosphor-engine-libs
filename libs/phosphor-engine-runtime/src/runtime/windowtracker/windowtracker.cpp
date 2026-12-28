@@ -21,6 +21,7 @@
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
+#include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/VirtualScreen.h>
@@ -333,6 +334,15 @@ WindowTracker::WindowTracker(PhosphorZones::LayoutRegistry* layoutManager, Phosp
 
     // Load persisted window tracking state from previous session
     loadState();
+    if (const auto* const ownSettings = qobject_cast<const Settings*>(settings);
+        ownSettings && ownSettings->configWaitsForConversion()) {
+        m_waitsForSettings = true;
+        connect(ownSettings, &Settings::configUnreadableChanged, this, [this, ownSettings] {
+            if (m_waitsForSettings && !ownSettings->configUnreadable()) {
+                endWaitForSettings();
+            }
+        });
+    }
 
     // Exclude-pattern pruning is driven from EngineRuntime::init: its priming call
     // and its rulesChanged refilter (see WTA::pruneExcludedPlacements).
