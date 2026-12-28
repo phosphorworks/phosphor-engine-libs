@@ -49,6 +49,8 @@ pp_add_test(test_windowtrackingservice_dod test_windowtrackingservice_dod.cpp)
 
 pp_add_test(test_engine_float_reopen test_engine_float_reopen.cpp)
 target_link_libraries(test_engine_float_reopen PRIVATE PhosphorTileEngine::PhosphorTileEngine PhosphorTiles::PhosphorTiles)
+# It has a QGuiApplication. Without this it aborts where no display is, and uses the display of the user elsewhere.
+phosphor_append_test_environment(test_engine_float_reopen "QT_QPA_PLATFORM=offscreen")
 
 pp_add_test(test_phosphorplacement_benchmark test_phosphorplacement_benchmark.cpp)
 set_property(TEST test_phosphorplacement_benchmark APPEND PROPERTY LABELS "benchmark")
