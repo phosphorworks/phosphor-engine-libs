@@ -538,6 +538,26 @@ void ScrollEngine::setWindowFloatAnnounced(const QString& rawWindowId, bool shou
         }
     }
 
+    if (!shouldFloat && !screenId.isEmpty() && isActiveOnScreen(screenId)
+        && hasPlaceOnlyOnAnotherDesktop(windowId, currentKeyForScreen(screenId))) {
+        // The caller means the desktop that shows. The window has no place there, and only the user ends the float of
+        // the user on another desktop. A float of the engine ends on each desktop.
+        const QList<PhosphorEngine::PlacementStateKey> heldKeys = m_states.membershipsForWindow(windowId);
+        for (const PhosphorEngine::PlacementStateKey& held : heldKeys) {
+            const ScrollState* const heldState = m_states.stateForKey(held);
+            if (held.screenId == screenId && heldState && heldState->isEngineFloat(windowId)) {
+                liftFloatInHiddenContext(windowId, held);
+                // It must not hold back the first rect of the tile.
+                m_lastAppliedRect.remove(windowId);
+            }
+        }
+        if (!allFloatingWindows().contains(windowId)) {
+            m_scrollFloatedWindows.remove(windowId);
+        }
+        announceFloat(FloatAnnounce::Passive, windowId, false, screenId);
+        return;
+    }
+
     if (shouldFloat) {
         // The float of a minimize lasts until the window shows again, so it is
         // not a float of the user.

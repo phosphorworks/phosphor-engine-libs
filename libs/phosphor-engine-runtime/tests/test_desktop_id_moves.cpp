@@ -2953,6 +2953,138 @@ private Q_SLOTS:
         QCOMPARE(world.tracker()->service()->isWindowFloating(kWindowId), userFloat);
     }
 
+    // The user floats a window on desktop 1. It is on all desktops, and its engine gives such a window no place on
+    // another one. A program that ends the float while desktop 2 shows changes nothing on desktop 1.
+    void endOfAFloat_staysOnTheDesktopThatShows_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("tiles") << QStringLiteral("autotile:bsp");
+        QTest::newRow("scrolls") << QStringLiteral("scrolling:");
+        QTest::newRow("snaps") << QString();
+    }
+    void endOfAFloat_staysOnTheDesktopThatShows()
+    {
+        QFETCH(QString, mode);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(layout);
+        world.assignModes(mode.isEmpty() ? layout->id().toString() : mode);
+        const auto floats = [&](int desktop) {
+            return mode.isEmpty() ? world.snappingPlaces().value({desktop, QString()})
+                                  : world.floatsOn(mode, desktop).value_or(false);
+        };
+        world.pushWindow(1);
+        if (mode.isEmpty()) {
+            world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(0)->id().toString(), kScreen);
+            settle();
+        } else {
+            world.openWindow();
+            // Without a window of desktop 1 only, the engine shows the same tiles on each desktop.
+            const QString other = QStringLiteral("other");
+            world.tracker()->setWindowMetadata(other, kAppId, kAppId, other, QString(), 101, 1, QString(),
+                                               static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+            world.runtime->tilingService()->windowOpened(kAppId + QLatin1Char('|') + other, kScreen, 0, 0);
+            settle();
+        }
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        QVERIFY(floats(1));
+        const auto ignored = PhosphorEngine::StickyWindowHandling::IgnoreAll;
+        settings->setAutotileStickyWindowHandling(ignored);
+        settings->setScrollingStickyWindowHandling(static_cast<int>(ignored));
+        settings->setSnappingStickyWindowHandling(ignored);
+        world.pushWindow(1, false, {}, true);
+        settle();
+        world.showDesktop(2);
+        QVERIFY(!floats(2));
+        QVERIFY(mode.isEmpty() || !world.floatsOn(mode, 2));
+        world.tracker()->setWindowFloating(kWindowId, false);
+        settle();
+        QVERIFY(floats(1));
+        world.showDesktop(1);
+        QVERIFY(floats(1));
+        QVERIFY(world.tracker()->service()->isWindowFloating(kWindowId));
+    }
+
+    // The window has a tile on desktop 1 and floats on desktop 3. A program ends its float while desktop 2 shows, where
+    // the window has no place. The float of desktop 3 stays, and the engine still knows it as its own.
+    void endOfAFloat_keepsTheOneBehindATile_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("tiles") << QStringLiteral("autotile:bsp");
+        QTest::newRow("scrolls") << QStringLiteral("scrolling:");
+    }
+    void endOfAFloat_keepsTheOneBehindATile()
+    {
+        QFETCH(QString, mode);
+        World world;
+        QVERIFY(world.start());
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(world.addColumns(2));
+        world.assignModes(mode);
+        const PhosphorEngine::PlacementEngineBase* engine = world.runtime->autotileEngine();
+        if (mode == QLatin1String("scrolling:")) {
+            engine = world.runtime->scrollEngine();
+        }
+        world.pushWindow(1, false, {1, 3});
+        world.openWindow();
+        const QString other = QStringLiteral("other");
+        world.tracker()->setWindowMetadata(other, kAppId, kAppId, other, QString(), 101, 1, QString(),
+                                           static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+        world.runtime->tilingService()->windowOpened(kAppId + QLatin1Char('|') + other, kScreen, 0, 0);
+        settle();
+        world.showDesktop(3);
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        QCOMPARE(world.floatsOn(mode, 1), std::optional<bool>(false));
+        QCOMPARE(world.floatsOn(mode, 3), std::optional<bool>(true));
+        const auto ignored = PhosphorEngine::StickyWindowHandling::IgnoreAll;
+        settings->setAutotileStickyWindowHandling(ignored);
+        settings->setScrollingStickyWindowHandling(static_cast<int>(ignored));
+        world.pushWindow(3, false, {}, true);
+        settle();
+        world.showDesktop(2);
+        QVERIFY(!world.floatsOn(mode, 2));
+        world.tracker()->setWindowFloating(kWindowId, false);
+        settle();
+        QCOMPARE(world.floatsOn(mode, 1), std::optional<bool>(false));
+        QCOMPARE(world.floatsOn(mode, 3), std::optional<bool>(true));
+        QVERIFY(engine->isModeSpecificFloated(kWindowId));
+    }
+
+    // The user floats the window on desktop 1, minimizes it, and shows it again on desktop 2, where it has no place
+    // yet. The float of the user stays, and the window floats on the new desktop as on its other one.
+    void floatOfTheUser_goesAlongWhenTheWindowShowsOnANewDesktop_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("tiles") << QStringLiteral("autotile:bsp");
+        QTest::newRow("scrolls") << QStringLiteral("scrolling:");
+    }
+    void floatOfTheUser_goesAlongWhenTheWindowShowsOnANewDesktop()
+    {
+        QFETCH(QString, mode);
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        world.assignModes(mode);
+        world.pushWindow(1, false, {1, 2});
+        world.openWindow();
+        world.tracker()->setWindowFloating(kWindowId, true);
+        settle();
+        world.pushWindow(1, true, {1, 2});
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+        settle();
+        world.showDesktop(2);
+        world.pushWindow(1, false, {1, 2});
+        world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, false);
+        settle();
+        QCOMPARE(world.floatsOn(mode, 1), std::optional<bool>(true));
+        world.showDesktop(1);
+        world.showDesktop(2);
+        QCOMPARE(world.floatsOn(mode, 1), std::optional<bool>(true));
+        QCOMPARE(world.floatsOn(mode, 2), std::optional<bool>(true));
+    }
+
     // A desktop that is only passed while the window is minimized gets no float that stays.
     void minimizedWindow_floatsOnNoDesktopItPassed_data()
     {
@@ -10506,6 +10638,106 @@ private Q_SLOTS:
         QCOMPARE(floatsOn(1), std::optional(isFloat));
         show(1);
         QCOMPARE(floatsOn(1), std::optional(isFloat));
+    }
+
+    // Each way to minimize a window gives it a float of the engine. So the window is a tile where it is restored, on a
+    // desktop that it did not have in view, and on the desktop where it was minimized.
+    void minimizedWindow_isATileWhereItIsRestored_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("way");
+        for (const auto& [name, mode] :
+             {std::pair{"tiles", QStringLiteral("autotile:bsp")}, std::pair{"scrolls", QStringLiteral("scrolling:")}}) {
+            for (const char* const way :
+                 {"policy", "policy, minimized before the start", "policy, restart", "policy, restart, older file",
+                  "policy, restart, older file with a float of the engine",
+                  "policy, restart, older file with a float without a mark", "host", "host, told on each desktop",
+                  "host, minimized before the start", "host, restart", "host, restart, older file",
+                  "host, restart, older file with a float of the engine",
+                  "host, restart, older file with a float without a mark"}) {
+                QTest::addRow("%s, %s", name, way) << mode << QString::fromLatin1(way);
+            }
+        }
+    }
+
+    void minimizedWindow_isATileWhereItIsRestored()
+    {
+        QFETCH(QString, mode);
+        QFETCH(QString, way);
+        const bool hasPolicy = way.startsWith(QLatin1String("policy"));
+        const bool restarts = way.contains(QLatin1String("restart"));
+        const bool isMinimizedFirst = way.contains(QLatin1String("before the start"));
+        const QList<int> span{1, 2};
+        auto world = std::make_unique<World>();
+        QVERIFY(world->start());
+        const PhosphorZones::Layout* const layout = world->addColumns(2);
+        const QUuid layoutId = layout->id();
+        const auto prepare = [&](const PhosphorZones::Layout* standard) {
+            world->useAllModes(standard);
+            if (hasPolicy) {
+                world->tracker()->setMinimizeFloatPolicy(true, 0, 0);
+            }
+            world->assignModes(mode);
+        };
+        const auto tellFloat = [&](bool isFloating) {
+            if (!hasPolicy) {
+                world->tracker()->setWindowFloatingForScreen(kWindowId, kScreen, isFloating);
+            }
+            settle();
+        };
+        prepare(layout);
+        if (!isMinimizedFirst) {
+            world->pushWindow(1, false, span);
+            world->openWindow();
+            QCOMPARE(world->floatsOn(mode, 1), std::optional(false));
+        }
+        world->pushWindow(1, true, span);
+        if (isMinimizedFirst && hasPolicy) {
+            world->openWindow();
+        }
+        tellFloat(true);
+        if (restarts) {
+            world.reset();
+            if (way.contains(QLatin1String("older file"))) {
+                // The record of a minimized tile has no place for a desktop, so makeSessionFileOlder() does not fit.
+                QFile file(PhosphorEngineRuntime::ConfigDefaults::sessionFilePath());
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                const QJsonObject before = QJsonDocument::fromJson(file.readAll()).object();
+                file.close();
+                QByteArray text = QJsonDocument(asOlderProgram(before, 0, 0).toObject()).toJson();
+                // An older program can have written the float instead of the tile.
+                const QByteArray tile = QByteArrayLiteral("\"state\": \"tiled\"");
+                QVERIFY(text.contains(tile));
+                if (way.endsWith(QLatin1String("of the engine"))) {
+                    text.replace(tile, "\"state\": \"floating\", \"engineDecided\": true");
+                } else if (way.endsWith(QLatin1String("without a mark"))) {
+                    text.replace(tile, "\"state\": \"floating\"");
+                }
+                QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size());
+            }
+            world = std::make_unique<World>();
+            QVERIFY(world->start());
+            prepare(world->runtime->layoutManager()->layoutById(layoutId));
+            world->pushWindow(1, true, span);
+            if (hasPolicy) {
+                world->openWindow();
+            }
+            tellFloat(true);
+        }
+        QVERIFY(world->floatsOn(mode, 1).value_or(true));
+
+        world->showDesktop(2);
+        if (way.endsWith(QLatin1String("each desktop"))) {
+            tellFloat(true);
+        }
+        world->pushWindow(1, false, span);
+        tellFloat(false);
+        if (!hasPolicy) {
+            world->openWindow();
+        }
+        QCOMPARE(world->floatsOn(mode, 2), std::optional(false));
+        world->showDesktop(1);
+        QCOMPARE(world->floatsOn(mode, 1), std::optional(false));
     }
 
     // The window is minimized on a desktop that snaps, so no tiling engine has it in view. A desktop that is shown for
