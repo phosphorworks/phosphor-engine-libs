@@ -667,9 +667,10 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
     // unminimize arrives here with the screen showing a desktop the window
     // has no membership in. The primary would resolve to the FIRST held
     // context, read "not floating" and return, leaving the window unmanaged
-    // where the user sees it and floating where they do not. So: the
-    // suspension float is lifted in every context that holds it, and the
-    // desktop in view adopts the window as a tile.
+    // where the user sees it and floating where they do not. So: the float
+    // of the engine is lifted in every context that holds it, and the
+    // desktop in view adopts the window: as a tile, or as a float when the
+    // user floats it on each of its other desktops, as on any new desktop.
     if (!shouldFloat && !callerScreenId.isEmpty()) {
         const TilingStateKey viewKey = currentKeyForScreen(callerScreenId);
         // Membership-verified, not hasWindow: a key whose state no longer
@@ -714,7 +715,10 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
                     continue;
                 }
                 PhosphorTiles::TilingState* heldState = m_states.stateForKey(held);
-                if (heldState && heldState->isFloating(windowId)) {
+                // The caller means the desktop that shows, so a float of the user on another one stays.
+                const bool isFloatOfUser = heldState && heldState->isFloating(windowId)
+                    && !heldState->isEngineFloat(windowId) && !m_overflow.isOverflowIn(windowId, held);
+                if (heldState && heldState->isFloating(windowId) && !isFloatOfUser) {
                     heldState->setFloating(windowId, false);
                     if (held != currentKeyForScreen(held.screenId)) {
                         noteBackgroundChange(held);

@@ -447,6 +447,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   another desktop. `PerScreenStates` has a second template parameter for it. `ScrollState::floatSlot()`,
   `ScrollState::setFloatSlot()` and `ScrollState::setFloatMinimumSize()` replace `ScrollState::markFloatWithoutSlot()` and
   `ScrollState::isFloatWithoutSlot()`. Programs that use the library need a rebuild.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a program that ends the float of a window on the desktop that shows
+  no longer ends a float of the user on another desktop. In scrolling, a float of the engine now ends on each desktop.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: `placement` resolves each host's config schema version from
   `HostDescriptor::configVersion` and passes it to `createConfigBackend()`. A foreign host without a declared version
   defaults to `1`. A version-1 host config loads and saves cleanly when a higher-version `ConfigMigrationHost` is
