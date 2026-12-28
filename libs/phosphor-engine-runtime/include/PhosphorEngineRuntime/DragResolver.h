@@ -11,6 +11,7 @@
 #include <QHash>
 #include <QObject>
 #include <QPoint>
+#include <QPointer>
 #include <QString>
 #include <QRect>
 #include <QSize>
@@ -876,6 +877,8 @@ private:
     /// the drop's physical-screen guard then rejects, so the window
     /// float-drops instead of snapping.
     QString m_currentZoneScreenId;
+    /// The layout of that zone. Only its replacement ends the selection.
+    QPointer<PhosphorZones::Layout> m_currentZoneLayout;
     QRect m_currentZoneGeometry;
     bool m_snapCancelled = false;
     bool m_triggerReleasedAfterCancel = false; // Tracks release→press cycle for retrigger after Escape
@@ -1241,6 +1244,9 @@ private Q_SLOTS:
      * Clears cached zone state to prevent stale geometry being used on snap
      */
     void onLayoutChanged();
+    /// The set of layouts or the active one changed. Calls onLayoutChanged() unless the zone below the pointer still
+    /// belongs to the same layout.
+    void onLayoutsRead();
 
     /**
      * Called when snap assist is dismissed (selection, timeout, click-away, etc.)

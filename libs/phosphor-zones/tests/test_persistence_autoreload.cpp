@@ -469,6 +469,203 @@ private Q_SLOTS:
         QCOMPARE(registry.activeLayout(), high.data());
     }
 
+    // Another program changes one layout file. Others hold pointers to the layouts that stay as they are.
+    void layouts_changeOfOneFileKeepsTheOtherObjects()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const auto filePath = [&layoutDir](const QUuid& id) {
+            return layoutDir + QLatin1Char('/') + id.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+        };
+        const QUuid sameId = QUuid::createUuid();
+        const QUuid changedId = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(filePath(sameId), makeLayoutJson(sameId, QStringLiteral("Same"))));
+        QVERIFY(writeAtomicJson(filePath(changedId), makeLayoutJson(changedId, QStringLiteral("Before"))));
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        const QPointer<Layout> same = registry.layoutById(sameId);
+        const QPointer<Layout> changed = registry.layoutById(changedId);
+        QVERIFY(same && changed);
+        registry.setActiveLayout(same);
+        // The relative geometry of a fixed zone depends on the screen of the last recalculation.
+        const QPointer<Layout> fixed = new Layout(QStringLiteral("Fixed"), &registry);
+        auto* const half = new Zone(fixed);
+        half->setGeometryMode(PhosphorZones::ZoneGeometryMode::Fixed);
+        half->setFixedGeometry(QRectF(0, 0, 960, 1080));
+        half->setZoneNumber(1);
+        fixed->addZone(half);
+        registry.addLayout(fixed);
+        fixed->recalculateZoneGeometries(QRectF(0, 0, 1920, 1080));
+        QSignalSpy layoutsSpy(&registry, &LayoutRegistry::layoutsChanged);
+        QSignalSpy activeSpy(&registry, &LayoutRegistry::activeLayoutChanged);
+        registry.reloadChangedFiles();
+        const int orderChanges = layoutsSpy.count(); // The new layout can get another place.
+        QVERIFY(orderChanges <= 1);
+        registry.reloadChangedFiles();
+        QCOMPARE(layoutsSpy.count(), orderChanges);
+
+        QVERIFY(writeAtomicJson(filePath(changedId), makeLayoutJson(changedId, QStringLiteral("After"))));
+        registry.reloadChangedFiles();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(registry.layouts().size(), 3);
+        QCOMPARE(layoutsSpy.count(), orderChanges + 1);
+        QCOMPARE(activeSpy.count(), 0);
+        QVERIFY(fixed);
+        QCOMPARE(registry.layoutById(fixed->id()), fixed.data());
+        QVERIFY(!changed);
+        QCOMPARE(registry.layoutById(changedId)->name(), QStringLiteral("After"));
+        QVERIFY(same);
+        QCOMPARE(registry.layoutById(sameId), same.data());
+        QCOMPARE(registry.activeLayout(), same.data());
+
+        // The registry still saves an edit of the layout that it kept.
+        same->setName(QStringLiteral("Edited"));
+        QTRY_VERIFY(!same->isDirty());
+        LayoutRegistry reader(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        reader.setLayoutDirectory(layoutDir);
+        reader.loadLayouts();
+        QCOMPARE(reader.layoutById(sameId)->name(), QStringLiteral("Edited"));
+    }
+
+    // Another program puts a copied file back that has the zone IDs of another layout. The memory has the corrected IDs
+    // already, and the file needs them too.
+    void layouts_takenZoneIdsAreCorrectedInTheFileAgain()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        // Only a layout below the data directory of the user is written back.
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", tempDir.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([&prevDataHome]() {
+            if (prevDataHome.isNull()) {
+                qunsetenv("XDG_DATA_HOME");
+            } else {
+                qputenv("XDG_DATA_HOME", prevDataHome);
+            }
+        });
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QUuid firstId(QStringLiteral("{00000000-0000-4000-8000-000000000001}"));
+        const QUuid copyId(QStringLiteral("{ffffffff-0000-4000-8000-000000000000}"));
+        const auto filePath = [&layoutDir](const QUuid& id) {
+            return layoutDir + QLatin1Char('/') + id.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+        };
+        const auto zoneIdInFile = [&filePath](const QUuid& id) {
+            QFile file(filePath(id));
+            const QByteArray bytes = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+            return QUuid::fromString(QJsonDocument::fromJson(bytes)
+                                         .object()
+                                         .value(PhosphorZones::ZoneJsonKeys::Zones)
+                                         .toArray()
+                                         .first()
+                                         .toObject()
+                                         .value(PhosphorZones::ZoneJsonKeys::Id)
+                                         .toString());
+        };
+        const QJsonObject first = makeLayoutJson(firstId, QStringLiteral("First"));
+        QJsonObject copy = first;
+        copy.insert(PhosphorZones::ZoneJsonKeys::Id, copyId.toString());
+        copy.insert(PhosphorZones::ZoneJsonKeys::Name, QStringLiteral("Copy"));
+        QVERIFY(writeAtomicJson(filePath(firstId), first));
+        QVERIFY(writeAtomicJson(filePath(copyId), copy));
+        const QUuid taken = zoneIdInFile(firstId);
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        const QPointer<Layout> known = registry.layoutById(copyId);
+        QVERIFY(known);
+        const QUuid corrected = known->zones().constFirst()->id();
+        QVERIFY(corrected != taken);
+        QCOMPARE(zoneIdInFile(copyId), corrected);
+
+        QVERIFY(writeAtomicJson(filePath(copyId), copy));
+        QCOMPARE(zoneIdInFile(copyId), taken);
+        registry.reloadChangedFiles();
+        QCOMPARE(zoneIdInFile(copyId), corrected);
+        QCOMPARE(registry.layoutById(copyId), known.data());
+
+        // The same, together with a change of another layout.
+        QVERIFY(writeAtomicJson(filePath(copyId), copy));
+        const QUuid otherId = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(filePath(otherId), makeLayoutJson(otherId, QStringLiteral("Other"))));
+        registry.reloadChangedFiles();
+        QVERIFY(registry.layoutById(otherId));
+        QCOMPARE(zoneIdInFile(copyId), corrected);
+        QCOMPARE(registry.layoutById(copyId), known.data());
+    }
+
+    // A new layout has no file before it gets its first zone. A read of the files must not drop it.
+    void layouts_layoutWithoutAFileStays()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const auto filePath = [&layoutDir](const QUuid& id) {
+            return layoutDir + QLatin1Char('/') + id.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+        };
+        QVERIFY(QDir().mkpath(layoutDir));
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        QPointer<Layout> fresh = registry.addSavedLayout(std::make_unique<Layout>(QStringLiteral("New")));
+        QVERIFY(fresh);
+        const QUuid freshId = fresh->id();
+        QVERIFY(!QFile::exists(filePath(freshId)));
+
+        // No file changed.
+        QSignalSpy layoutsSpy(&registry, &LayoutRegistry::layoutsChanged);
+        QSignalSpy removedSpy(&registry, &LayoutRegistry::layoutRemoved);
+        registry.reloadChangedFiles();
+        QCOMPARE(layoutsSpy.count(), 0);
+
+        const QUuid otherId = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(filePath(otherId), makeLayoutJson(otherId, QStringLiteral("Other"))));
+        registry.reloadChangedFiles();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(registry.layoutById(otherId));
+        QVERIFY(fresh);
+        QCOMPARE(registry.layoutById(freshId), fresh.data());
+        registry.loadLayouts();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(fresh);
+        QCOMPARE(registry.layoutById(freshId), fresh.data());
+
+        // Another program changes a setting of it.
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        const auto writeHidden = [&](bool hidden) {
+            return writeAtomicJson(
+                settingsPath,
+                QJsonObject{
+                    {freshId.toString(), QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, hidden}}}});
+        };
+        QVERIFY(writeHidden(true));
+        registry.reloadChangedFiles();
+        fresh = registry.layoutById(freshId);
+        QVERIFY(fresh);
+        QVERIFY(fresh->hiddenFromSelector());
+        QVERIFY(writeHidden(false));
+        registry.loadLayouts();
+        fresh = registry.layoutById(freshId);
+        QVERIFY(fresh);
+        QVERIFY(!fresh->hiddenFromSelector());
+        QCOMPARE(removedSpy.count(), 0);
+
+        // With its first zone it gets a file, and it goes when the file goes.
+        auto* const zone = new Zone(fresh);
+        zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+        zone->setZoneNumber(1);
+        fresh->addZone(zone);
+        QTRY_VERIFY(QFile::exists(filePath(freshId)));
+        QVERIFY(QFile::remove(filePath(freshId)));
+        registry.reloadChangedFiles();
+        QCOMPARE(registry.layoutById(freshId), nullptr);
+        QCOMPARE(removedSpy.count(), 1);
+    }
+
     void scrollingTemplates_watcherAddEditDeleteAndTransientBadRead()
     {
         QTemporaryDir dataHome;

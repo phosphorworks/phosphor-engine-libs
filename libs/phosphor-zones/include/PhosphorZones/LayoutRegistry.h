@@ -1604,6 +1604,11 @@ private:
     void finishUnmovedLayoutFiles();
     /// The layouts of the memory, with new objects where a setting changed since @p before.
     [[nodiscard]] QVector<Layout*> layoutsWithNewSettings(const LayoutSettingsStore& before);
+    /// @p layout, or a new object when a setting of it changed since @p before.
+    [[nodiscard]] Layout* withNewSettings(Layout* layout, const LayoutSettingsStore& before);
+    /// Add the layouts of the memory that have no file yet to @p read. Such a layout has no zones, or its first save
+    /// failed. Its missing file does not mean that another program deleted it.
+    void keepLayoutsWithoutFile(QVector<Layout*>& read, const LayoutSettingsStore& before);
     /// Take @p merged, which has settings of another program that a write of the runtime found in the file.
     void absorbLayoutSettings(LayoutSettingsStore merged);
     void ensureSidecarWatcher();

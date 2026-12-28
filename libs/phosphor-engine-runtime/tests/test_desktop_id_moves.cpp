@@ -10741,6 +10741,10 @@ private Q_SLOTS:
         world.runtime->layoutManager()->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp"));
         settle();
         QVERIFY(!world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
+        // The file watcher can read the layouts at any time. No file holds the layout without zones.
+        world.runtime->layoutManager()->reloadChangedFiles();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        settle();
 
         settings->setDefaultLayoutId(after->id().toString());
         const QString lastUsed = world.tracker()->service()->lastUsedZoneId();

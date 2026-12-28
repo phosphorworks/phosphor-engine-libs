@@ -411,6 +411,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-zones`: a change of one layout file does not replace the layouts that did not change, and
+  `activeLayoutChanged` comes only when the active layout changes. Before, each layout got a new object, and the zone
+  selection of a drag ended.
+- `phosphor-zones`: a layout file gets its corrected zone IDs again when another program puts the old file back. Before,
+  the file kept zone IDs of another layout.
+- `phosphor-zones`: a new layout without zones, or one whose first save failed, stays when the program reads the layout
+  files again. Before, the program dropped it.
 - `phosphor-placement`, `phosphor-engine-runtime`: a window has a zone after the user gave its desktop another layout
   while placement was off there. It goes to the zone with the same number when placement comes on. Before, the next
   change of any layout ended the zone. This is the same for a monitor or an activity that is off, and for snapping that

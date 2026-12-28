@@ -215,27 +215,19 @@ QJsonObject withChange(QJsonObject now, const QJsonObject& from, const QJsonObje
     return now;
 }
 
+bool isSameLayout(const Layout* a, const Layout* b)
+{
+    if (a == b) {
+        return true;
+    }
+    return a && b && a->id() == b->id() && a->sourcePath() == b->sourcePath()
+        && a->systemSourcePath() == b->systemSourcePath() && a->defaultOrder() == b->defaultOrder()
+        && a->toJson() == b->toJson();
+}
+
 bool layoutsEquivalent(const QVector<Layout*>& a, const QVector<Layout*>& b)
 {
-    if (a.size() != b.size()) {
-        return false;
-    }
-    for (int i = 0; i < a.size(); ++i) {
-        const Layout* la = a.at(i);
-        const Layout* lb = b.at(i);
-        if (la == lb) {
-            continue;
-        }
-        if (!la || !lb) {
-            return false;
-        }
-        if (la->id() != lb->id() || la->sourcePath() != lb->sourcePath()
-            || la->systemSourcePath() != lb->systemSourcePath() || la->defaultOrder() != lb->defaultOrder()
-            || la->toJson() != lb->toJson()) {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::equal(a, b, isSameLayout);
 }
 
 /// @p layouts in the order of @p files. A layout that is not in @p files stays at the end.
@@ -518,7 +510,9 @@ void LayoutRegistry::announceGoneLayouts(const QVector<Layout*>& before)
 void LayoutRegistry::loadLayouts()
 {
     finishUnmovedLayoutFiles();
-    m_settingsBeforeAbsorb.reset(); // All layouts get the settings below.
+    // All layouts get the settings below.
+    const LayoutSettingsStore settingsBefore =
+        std::exchange(m_settingsBeforeAbsorb, std::nullopt).value_or(m_layoutSettings);
     m_layoutsLoaded = true;
     ensureLayoutDirectory();
 
@@ -535,9 +529,10 @@ void LayoutRegistry::loadLayouts()
     QSet<QString> failedPaths;
     QVector<QPair<Layout*, QString>> reissuedLayouts;
     m_lastScannedLayoutFiles = scanLayoutsFromDirectories(allDirs, loaded, failedPaths, &reissuedLayouts);
+    keepLayoutsWithoutFile(loaded, settingsBefore);
 
     // Track which old layouts were retained verbatim across transient read
-    // failures so we neither deleteLater() them nor double-connect layoutModified.
+    // failures or without a file so we neither deleteLater() them nor double-connect layoutModified.
     QSet<Layout*> retained;
     for (Layout* l : std::as_const(loaded)) {
         if (m_layouts.contains(l)) {
@@ -618,28 +613,47 @@ QVector<Layout*> LayoutRegistry::layoutsWithNewSettings(const LayoutSettingsStor
 {
     QVector<Layout*> layouts;
     layouts.reserve(m_layouts.size());
-    for (Layout* layout : std::as_const(m_layouts)) {
-        layouts.append(layout);
-        const QString id = layout ? layout->id().toString() : QString();
-        const QJsonObject from = before.settingsFor(id);
-        const QJsonObject to = m_layoutSettings.settingsFor(id);
-        if (!layout || from == to) {
-            continue;
-        }
-        const QJsonObject full = layout->toJson();
-        const QJsonObject merged = LayoutSettingsStore::mergeSettings(
-            LayoutSettingsStore::stripSettings(full), withChange(LayoutSettingsStore::extractSettings(full), from, to));
-        if (merged == full || !isLayoutJsonValid(merged, layout->sourcePath())) {
-            continue;
-        }
-        if (Layout* const changed = Layout::fromJson(merged, this)) {
-            changed->setSourcePath(layout->sourcePath());
-            changed->setDefaultOrder(layout->defaultOrder());
-            layout->isDirty() ? changed->markDirty() : changed->clearDirty();
-            layouts.last() = changed;
-        }
+    for (Layout* const layout : std::as_const(m_layouts)) {
+        layouts.append(withNewSettings(layout, before));
     }
     return layouts;
+}
+
+Layout* LayoutRegistry::withNewSettings(Layout* layout, const LayoutSettingsStore& before)
+{
+    const QString id = layout ? layout->id().toString() : QString();
+    const QJsonObject from = before.settingsFor(id);
+    const QJsonObject to = m_layoutSettings.settingsFor(id);
+    if (!layout || from == to) {
+        return layout;
+    }
+    const QJsonObject full = layout->toJson();
+    const QJsonObject merged = LayoutSettingsStore::mergeSettings(
+        LayoutSettingsStore::stripSettings(full), withChange(LayoutSettingsStore::extractSettings(full), from, to));
+    // No file can hold a layout without zones, but its settings still change.
+    if (merged == full || (layout->zoneCount() > 0 && !isLayoutJsonValid(merged, layout->sourcePath()))) {
+        return layout;
+    }
+    Layout* const changed = Layout::fromJson(merged, this);
+    if (!changed) {
+        return layout;
+    }
+    changed->setSourcePath(layout->sourcePath());
+    changed->setDefaultOrder(layout->defaultOrder());
+    layout->isDirty() ? changed->markDirty() : changed->clearDirty();
+    return changed;
+}
+
+void LayoutRegistry::keepLayoutsWithoutFile(QVector<Layout*>& read, const LayoutSettingsStore& before)
+{
+    for (Layout* const layout : std::as_const(m_layouts)) {
+        if (layout && layout->sourcePath().isEmpty()
+            && !std::ranges::contains(read, layout->id(), [](const Layout* other) {
+                   return other ? other->id() : QUuid();
+               })) {
+            read.append(withNewSettings(layout, before));
+        }
+    }
 }
 
 void LayoutRegistry::absorbLayoutSettings(LayoutSettingsStore merged)
@@ -654,7 +668,7 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
 {
     // A write of the runtime took the settings of others from the file that they share. While the reload is held, the
     // files of the layouts still wait, so only the settings of the layouts in memory change.
-    const std::optional<LayoutSettingsStore> before = std::exchange(m_settingsBeforeAbsorb, std::nullopt);
+    const LayoutSettingsStore before = std::exchange(m_settingsBeforeAbsorb, std::nullopt).value_or(m_layoutSettings);
     const bool onlySettings = m_reloadHeld && !m_reloadRequested && !reloadSettings;
     if (!onlySettings) {
         finishUnmovedLayoutFiles();
@@ -670,16 +684,26 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
     QVector<QPair<Layout*, QString>> reissuedLayouts;
     QStringList watchedFiles = m_lastScannedLayoutFiles;
     if (onlySettings) {
-        candidate = layoutsWithNewSettings(before.value_or(m_layoutSettings));
+        candidate = layoutsWithNewSettings(before);
     } else {
         watchedFiles = scanLayoutsFromDirectories(allDirs, candidate, failedPaths, &reissuedLayouts);
         m_lastScannedLayoutFiles = watchedFiles;
     }
 
+    keepLayoutsWithoutFile(candidate, before);
+    // toJson() writes the relative geometry of a fixed zone for the screen of the last recalculation, and a layout that
+    // was just read has none.
+    for (Layout* const read : std::as_const(candidate)) {
+        const Layout* const known = read ? layoutById(read->id()) : nullptr;
+        if (known && known != read) {
+            read->setLastRecalcGeometry(known->lastRecalcGeometry(), known->lastRecalcScale());
+        }
+    }
+
     // A new layout is the last one until its file is read. Its place can be another one then, and
     // that alone must not replace the layouts, because others hold pointers to them.
     const QVector<Layout*> ordered = inOrderOf(m_layouts, candidate);
-    if (layoutsEquivalent(ordered, candidate)) {
+    if (reissuedLayouts.isEmpty() && layoutsEquivalent(ordered, candidate)) {
         // Self-write echo or no-op rescan: discard candidate objects without
         // disturbing existing pointers or emitting spurious signals.
         for (Layout* l : std::as_const(candidate)) {
@@ -701,11 +725,27 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
     const QUuid activeIdBefore = m_activeLayout ? m_activeLayout->id() : QUuid();
     const QUuid previousIdBefore = m_previousLayout ? m_previousLayout->id() : QUuid();
 
+    const Layout* const activeBefore = m_activeLayout;
+
+    // For the same reason, a change of one layout keeps the objects of the others.
     QSet<Layout*> retained;
-    for (Layout* l : std::as_const(candidate)) {
-        if (m_layouts.contains(l)) {
-            retained.insert(l);
+    for (Layout*& read : candidate) {
+        const auto same = std::ranges::find_if(m_layouts, [read](const Layout* layout) {
+            return layout && isSameLayout(layout, read);
+        });
+        if (same == m_layouts.end()) {
+            continue;
         }
+        if (*same != read) {
+            for (auto& [reissued, path] : reissuedLayouts) {
+                if (reissued == read) {
+                    reissued = *same;
+                }
+            }
+            read->deleteLater();
+            read = *same;
+        }
+        retained.insert(read);
     }
 
     const QVector<Layout*> retired = m_layouts;
@@ -757,7 +797,7 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
         } else if (hadActive) {
             Q_EMIT activeLayoutChanged(nullptr);
         }
-    } else if (m_activeLayout || hadActive) {
+    } else if (m_activeLayout != activeBefore) {
         Q_EMIT activeLayoutChanged(m_activeLayout);
     }
 
