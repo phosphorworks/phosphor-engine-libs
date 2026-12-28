@@ -8024,6 +8024,172 @@ private Q_SLOTS:
         }
     }
 
+    // The window has a zone in both activities, and the layout of the hidden one is another after the restart. Its zone
+    // there waits for the old layout. A move that leaves another context does not write over it.
+    void waitingPlaceInAHiddenActivity_staysAtAMove_data()
+    {
+        QTest::addColumn<bool>("isActivityMove");
+        QTest::newRow("the window leaves the activity that shows") << true;
+        QTest::newRow("the window leaves a desktop") << false;
+    }
+    void waitingPlaceInAHiddenActivity_staysAtAMove()
+    {
+        QFETCH(bool, isActivityMove);
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        // The zone that waits is on desktop 2 of the activity "work".
+        const QList<int> span = isActivityMove ? QList{2} : QList{2, 1};
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            World world;
+            world.activities->setActivities({home, work});
+            world.activities->enter(home);
+            QVERIFY(world.start());
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            const QStringList zones{layout->zones().at(0)->id().toString(), layout->zones().at(1)->id().toString()};
+            world.useAllModes(layout);
+            world.assignModes(snapping);
+            if (isFirst) {
+                world.pushWindow(2, false, span, false, false, home, {home, work});
+                for (const QString& activity : {work, home}) {
+                    world.enterActivity(activity);
+                    for (const int desktop : span) {
+                        const bool isWaiting = activity == work && desktop == 2;
+                        world.showDesktop(desktop);
+                        world.runtime->snapService()->windowSnapped(kWindowId, zones.at(isWaiting ? 1 : 0), kScreen);
+                        settle();
+                    }
+                }
+                continue;
+            }
+            const QString other = world.addColumns(3)->id().toString();
+            world.runtime->layoutManager()->assignLayoutById(kScreen, 2, work, other);
+            settle();
+            world.showDesktop(2);
+            world.pushWindow(2, false, span, false, false, home, {home, work});
+            world.restoreWindow(PhosphorEngine::RestoreReason::DaemonRestartSweep);
+            settle();
+            if (isActivityMove) {
+                world.pushWindow(2, false, {}, false, false, work);
+            } else {
+                world.pushWindow(2, false, {}, false, false, home, {home, work});
+            }
+            settle();
+            world.runtime->layoutManager()->assignLayoutById(kScreen, 2, work, snapping);
+            settle();
+            world.enterActivity(work);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zones.at(1)});
+        }
+    }
+
+    // A zone from a time without an activity stays beside the newer one of "home", and the layout of "work" has
+    // neither. The window goes from one activity to the other. The place that it leaves goes along, in the layout of
+    // "work".
+    void placeWithoutAnActivity_doesNotStopAMoveToAnotherActivity_data()
+    {
+        QTest::addColumn<bool>("isOutOfView");
+        QTest::newRow("to the activity that shows") << false;
+        QTest::newRow("to an activity out of view") << true;
+    }
+    void placeWithoutAnActivity_doesNotStopAMoveToAnotherActivity()
+    {
+        QFETCH(bool, isOutOfView);
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        QString snapping;
+        for (const int start : {0, 1, 2}) {
+            World world;
+            world.activities->setActivities({home, work});
+            if (start > 0) {
+                world.activities->enter(home);
+            }
+            QVERIFY(world.start());
+            if (start == 0) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout);
+            world.assignModes(snapping);
+            if (start < 2) {
+                world.pushWindow(1, false, {}, false, false, start == 0 ? QString() : home);
+                world.restoreWindow();
+                world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(start)->id().toString(),
+                                                            kScreen);
+                settle();
+                continue;
+            }
+            const PhosphorZones::Layout* const other = world.addColumns(3);
+            world.runtime->layoutManager()->assignLayoutById(kScreen, 1, work, other->id().toString());
+            settle();
+            world.pushWindow(1, false, {}, false, false, home);
+            QVERIFY(world.restoreWindow());
+            world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+            settle();
+            if (!isOutOfView) {
+                world.enterActivity(work);
+            }
+            world.pushWindow(1, false, {}, false, false, work);
+            settle();
+            world.enterActivity(work);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                     QStringList{other->zones().at(1)->id().toString()});
+        }
+    }
+
+    // As waitingPlaceInAHiddenActivity_staysAtAMove(), but the user deletes the layout of the zone that waits. It waits
+    // for nothing then, and the zone that the window leaves goes along.
+    void zoneOfADeletedLayout_doesNotStopAMove()
+    {
+        const QString home = QStringLiteral("home");
+        const QString work = QStringLiteral("work");
+        QString snapping;
+        QString old;
+        for (const bool isFirst : {true, false}) {
+            World world;
+            world.activities->setActivities({home, work});
+            world.activities->enter(home);
+            QVERIFY(world.start());
+            PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+                old = world.addColumns(4)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout = layouts->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout);
+            world.assignModes(snapping);
+            if (isFirst) {
+                layouts->assignLayoutById(kScreen, 1, work, old);
+                settle();
+                world.pushWindow(1, false, {}, false, false, home, {home, work});
+                world.enterActivity(work);
+                world.runtime->snapService()->windowSnapped(
+                    kWindowId, layouts->layoutById(QUuid::fromString(old))->zones().at(3)->id().toString(), kScreen);
+                settle();
+                world.enterActivity(home);
+                world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(0)->id().toString(), kScreen);
+                settle();
+                continue;
+            }
+            const PhosphorZones::Layout* const other = world.addColumns(3);
+            layouts->assignLayoutById(kScreen, 1, work, other->id().toString());
+            settle();
+            QVERIFY(layouts->removeLayoutById(QUuid::fromString(old)));
+            settle();
+            world.pushWindow(1, false, {}, false, false, home, {home, work});
+            world.restoreWindow(PhosphorEngine::RestoreReason::DaemonRestartSweep);
+            world.pushWindow(1, false, {}, false, false, work);
+            settle();
+            world.enterActivity(work);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                     QStringList{other->zones().at(0)->id().toString()});
+        }
+    }
+
     // The window has a zone on desktop 1, and its column on desktop 2 is past the edge, on the next monitor. It leaves
     // desktop 1 for 3 before its restore. Its strip tells that it is still on its own monitor, so the zone goes along.
     void columnPastTheEdge_takesItsZoneAlong()
