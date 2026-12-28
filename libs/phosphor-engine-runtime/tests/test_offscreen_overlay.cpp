@@ -10,6 +10,7 @@
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ShaderRegistry.h>
+#include <PhosphorEngineRuntime/ZoneSelectorLayout.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorLayer/Surface.h>
 #include <PhosphorOverlay/ShellState.h>
@@ -342,6 +343,22 @@ QQuickItem* findMainOverlaySlot(QQuickItem* item)
     const auto children = item->childItems();
     for (QQuickItem* child : children) {
         if (QQuickItem* found = findMainOverlaySlot(child)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/// The slot of the zone selector in the shell.
+QQuickItem* findZoneSelectorSlot(QQuickItem* item)
+{
+    if (item->metaObject()->indexOfProperty("selectedStripColumn") >= 0
+        && item->metaObject()->indexOfProperty("labelHeight") >= 0) {
+        return item;
+    }
+    const auto children = item->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = findZoneSelectorSlot(child)) {
             return found;
         }
     }
@@ -1011,6 +1028,62 @@ private Q_SLOTS:
         }
     }
 
+    /// The name of a layout follows the text size of the user, and each row of the selector has the height of its
+    /// cards.
+    void theZoneSelectorHasRoomForItsNames_data()
+    {
+        QTest::addColumn<qreal>("textScale");
+        QTest::newRow("90 percent") << 0.9;
+        QTest::newRow("100 percent") << 1.0;
+        QTest::newRow("115 percent") << 1.15;
+    }
+
+    void theZoneSelectorHasRoomForItsNames()
+    {
+        QFETCH(const qreal, textScale);
+        QQmlEngine engine;
+        auto* const metrics = engine.singletonInstance<QObject*>("Phosphor.Design", "Metrics");
+        QVERIFY(metrics != nullptr);
+        QVERIFY(metrics->setProperty("textScale", textScale));
+        QQmlComponent shellComponent(
+            &engine, QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/PassiveOverlayShell.qml")));
+        const std::unique_ptr<QObject> shell(shellComponent.create());
+        QVERIFY2(shell, qPrintable(shellComponent.errorString()));
+        const QObject* const slot = shell->property("zoneSelectorSlotItem").value<QObject*>();
+        QVERIFY(slot != nullptr);
+
+        ZoneSelectorConfig config;
+        config.layoutMode = static_cast<int>(ZoneSelectorLayoutMode::Vertical);
+        const ZoneSelectorLayout layout = computeZoneSelectorLayout(config, QRect(0, 0, 1920, 1080), 12, {}, false,
+                                                                    slot->property("labelHeight").toInt());
+        QVERIFY(layout.needsScrolling);
+        QVariantList layouts;
+        for (int i = 0; i < 12; ++i) {
+            layouts.append(QVariantMap{{QStringLiteral("id"), QString::number(i)},
+                                       {QStringLiteral("displayName"), QStringLiteral("Columns")},
+                                       {QStringLiteral("zones"), QVariantList{}}});
+        }
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/ZoneSelectorContent.qml")));
+        const std::unique_ptr<QObject> object(
+            component.createWithInitialProperties({{QStringLiteral("indicatorWidth"), layout.indicatorWidth},
+                                                   {QStringLiteral("indicatorHeight"), layout.indicatorHeight},
+                                                   {QStringLiteral("layouts"), layouts}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QList<const QQuickItem*> cards;
+        QList<QQuickItem*> all{qobject_cast<QQuickItem*>(object.get())};
+        for (qsizetype i = 0; i < all.size(); ++i) {
+            all += all[i]->childItems();
+            if (all[i]->property("selectedZone").isValid() && all[i]->property("previewWidth").isValid()) {
+                cards.append(all[i]);
+            }
+        }
+        QCOMPARE(cards.size(), 12);
+        for (const QQuickItem* const card : cards) {
+            QCOMPARE(qRound(card->implicitHeight()), layout.cellHeight);
+        }
+    }
+
     /// The fade at the edges of the scrolling list has the color of the card below it.
     void theFadeOfTheZoneSelectorIsGlassWithItsCard()
     {
@@ -1406,6 +1479,38 @@ private Q_SLOTS:
                 labelSettings.setLabelFontFamily(QStringLiteral("Label Test Font"));
                 QCOMPARE(extractLabelFontSettings(&labelSettings, mainSlot).fontFamily,
                          QStringLiteral("Label Test Font"));
+            }
+
+            // A selector that is open follows the text size of the user, and its size is the one that the service
+            // tells the code that closes it.
+            {
+                QQuickItem* const selector = findZoneSelectorSlot(offscreenWindow->contentItem());
+                QVERIFY(selector != nullptr);
+                auto* const metrics = qmlEngine(selector)->singletonInstance<QObject*>("Phosphor.Design", "Metrics");
+                QVERIFY(metrics != nullptr);
+                OpenContexts contexts;
+                overlayService.setContextResolver(&contexts);
+                const auto reset = qScopeGuard([&overlayService, metrics]() {
+                    metrics->setProperty("textScale", 1.0);
+                    overlayService.setContextResolver(nullptr);
+                });
+                overlayService.showZoneSelector(screenId);
+                QVERIFY(selector->isVisible());
+                QCOMPARE(overlayService.selectorLabelHeight(screenId), 20);
+                const int height = selector->property("containerHeight").toInt();
+                QVERIFY(height > 0);
+                QVERIFY(metrics->setProperty("textScale", 1.15));
+                QCOMPARE(overlayService.selectorLabelHeight(screenId), 23);
+                QCOMPARE(selector->property("containerHeight").toInt(), height + 3);
+
+                // The next show has the size of the text size at that time.
+                overlayService.hideZoneSelector();
+                QTRY_VERIFY(!selector->isVisible());
+                QVERIFY(metrics->setProperty("textScale", 1.0));
+                overlayService.showZoneSelector(screenId);
+                QCOMPARE(selector->property("containerHeight").toInt(), height);
+                overlayService.hideZoneSelector();
+                QTRY_VERIFY(!selector->isVisible());
             }
 
             // A display that is up takes the colors of a new scheme.

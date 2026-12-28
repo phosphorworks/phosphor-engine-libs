@@ -275,8 +275,10 @@ bool DragResolver::isNearTriggerEdge(QScreen* screen, int cursorX, int cursorY, 
             m_overlayService ? m_overlayService->selectorStripFractions(effectiveId) : QList<qreal>();
         const bool stripVerticalAxis =
             m_overlayService ? m_overlayService->selectorStripVerticalAxis(effectiveId) : false;
+        const int labelHeight =
+            m_overlayService ? m_overlayService->selectorLabelHeight(effectiveId) : ZoneSelectorLayout{}.labelHeight;
         const ZoneSelectorLayout selectorLayout =
-            computeZoneSelectorLayout(config, screenGeom, layoutCount, stripFractions, stripVerticalAxis);
+            computeZoneSelectorLayout(config, screenGeom, layoutCount, stripFractions, stripVerticalAxis, labelHeight);
         const int barHeight = selectorLayout.barHeight;
         const int barWidth = selectorLayout.barWidth;
         // Keep-visible: the UNION of the pre-show trigger region (computed

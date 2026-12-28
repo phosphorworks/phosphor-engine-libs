@@ -26,7 +26,7 @@ struct ZoneSelectorLayout
     int containerTopMargin = 10;
     int containerSideMargin = 10;
     int labelTopMargin = 8;
-    int labelHeight = 20;
+    int labelHeight = 20; // The line height of the name. It follows the text size of the user.
     int labelSpace = 28;
     // The measures of OverlayLayoutCard.qml around its picture: 10 px above
     // the picture, 8 px between the picture and the name (labelTopMargin), the
@@ -88,12 +88,14 @@ inline int stripCardPreviewWidth(int indicatorExtent, qreal widthFraction)
  * disagree). Empty = uniform cells (layout mode, or an empty strip's single
  * hittable cell — that whole-bar target lives in the CALLER's empty-strip
  * branch, selector_strip.cpp, not here).
+ * @param labelHeight The line height of the name of a layout, IOverlayService::selectorLabelHeight().
  */
 inline ZoneSelectorLayout computeZoneSelectorLayout(const ZoneSelectorConfig& config, const QRect& screenGeom,
                                                     int layoutCount, const QList<qreal>& stripFractions = {},
-                                                    bool stripVerticalAxis = false)
+                                                    bool stripVerticalAxis = false, int labelHeight = 20)
 {
     ZoneSelectorLayout layout;
+    layout.labelHeight = labelHeight;
     const qreal screenAspectRatio =
         screenGeom.height() > 0 ? static_cast<qreal>(screenGeom.width()) / screenGeom.height() : (16.0 / 9.0);
 

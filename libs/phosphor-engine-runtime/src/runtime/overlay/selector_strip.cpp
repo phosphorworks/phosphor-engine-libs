@@ -91,6 +91,27 @@ bool OverlayService::selectorStripVerticalAxis(const QString& screenId) const
     return stripIsVertical(screenId);
 }
 
+int OverlayService::selectorLabelHeight(const QString& screenId) const
+{
+    const auto it = m_screenStates.constFind(screenId);
+    const QObject* const slot = it != m_screenStates.constEnd() ? it->zoneSelectorSlot() : nullptr;
+    return slot ? slot->property("labelHeight").toInt() : IOverlayService::selectorLabelHeight(screenId);
+}
+
+void OverlayService::onZoneSelectorSizeOld()
+{
+    if (!m_zoneSelectorVisible) {
+        return;
+    }
+    const QStringList screenIds = m_screenStates.keys();
+    for (const QString& screenId : screenIds) {
+        const auto it = m_screenStates.constFind(screenId);
+        if (it != m_screenStates.constEnd() && it->zoneSelectorSlot() && it->zoneSelectorSlot()->isVisible()) {
+            updateZoneSelectorWindow(screenId);
+        }
+    }
+}
+
 void OverlayService::refreshStripSelector(const QString& screenId)
 {
     // The reshaped strip renumbers targets, so a stored selection keyed to
