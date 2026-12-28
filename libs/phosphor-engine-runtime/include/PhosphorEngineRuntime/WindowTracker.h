@@ -2706,6 +2706,15 @@ private:
     bool m_hasPendingRestores = false; // True once the placement store held records at load or a layout change
     bool m_pendingRestoresEmitted = false; // True if we already emitted pendingRestoresAvailable
     bool m_shutdownSaveGuard = false; // True after saveStateOnShutdown() to prevent destruction-phase saves
+    /// Older settings waited for their conversion, and that ended. A session file that is still the one of the start
+    /// gets the saves of this run again.
+    void endWaitForSettings();
+    /// Older settings wait for their conversion since the start. No save writes the session file, as with the settings.
+    bool m_waitsForSettings = false;
+    /// The conversion put another session in the file, with these desktop ids. It stays for the next start while the
+    /// desktops have the same numbers. The rules get the numbers of now, and the next start moves them by these ids.
+    std::optional<QStringList> m_leftSessionDesktops;
+    bool leavesSessionFile();
 
     /// Effect-probed per-output-desktops mode (unset until the first report).
     std::optional<bool> m_perOutputDesktopsMode;
