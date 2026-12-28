@@ -126,7 +126,7 @@ ResolvedPlacementHost resolvePlacementHost(const QList<PhosphorConfig::HostDescr
 
 ResolvedPlacementHost resolvePlacementHost()
 {
-    const PhosphorConfig::HostDirectory directory(QString(PhosphorProtocol::Service::HostApi));
+    const PhosphorConfig::HostDirectory directory{QString{PhosphorProtocol::Service::HostApi}};
     const QList<PhosphorConfig::HostDescriptor> descriptors = directory.descriptors();
     const std::optional<PhosphorConfig::HostRecord> record = directory.record();
 
