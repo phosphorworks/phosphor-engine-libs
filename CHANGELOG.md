@@ -459,6 +459,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: a window that was just restored gets no zone, by a rule or as the fallback, when the user
   chooses snapping before the compositor ends the float of the minimize. A later float of the window does not count as
   one of that minimize.
+- `phosphor-snap-engine`: a window that the user floated in snapping, and that was a tile at a restart, keeps its zone at
+  the first change to snapping. Before, it did not go back to the zone when the user ended the float. After an update
+  from an older version, the float also did not count as one of the user.
 - `phosphor-scroll-engine`: a window that floats on another monitor gives up its waiting column on the monitor that it
   left. Before, only a window with a column there did.
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that opens where tiling runs can take the

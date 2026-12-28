@@ -673,7 +673,8 @@ public:
     /// with the float (setFloatingOnScreen), so the capture and the cross-desktop focus walk can place it; every
     /// other float is the bare bit, as before.
     void setFloatingWithResidence(const QString& windowId, const QString& screenId);
-    /// A float that comes back is one of the user when the record says so for the desktop of @p key.
+    /// A float that comes back is one of the user when the record says so for the desktop of @p key. It has the zone
+    /// of that float then.
     void takeRecordedChoice(SnapState* state, const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
     /// Takes the places of a restored record besides the one of @p shown, which the caller gives.
     void takeOtherPlaces(const QString& windowId, const PhosphorEngine::WindowPlacement& record,

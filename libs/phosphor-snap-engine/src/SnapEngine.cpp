@@ -405,10 +405,18 @@ void SnapEngine::takeRecordedChoice(SnapState* state, const QString& windowId,
                                     const PhosphorEngine::PlacementStateKey& key)
 {
     const auto record = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
-    if (record && (key.screenId.isEmpty() || record->screenId == key.screenId)
-        && record->slotFor(engineId())
-               .isSnapFloatOfUser({key.desktop, key.activity.isEmpty() ? record->activity : key.activity})) {
-        state->setUserFloat(windowId, true);
+    const PhosphorEngine::DesktopContext context{key.desktop,
+                                                 key.activity.isEmpty() && record ? record->activity : key.activity};
+    if (!record || (!key.screenId.isEmpty() && record->screenId != key.screenId)
+        || !record->slotFor(engineId()).isSnapFloatOfUser(context)) {
+        return;
+    }
+    state->setUserFloat(windowId, true);
+    // Without the zone, the next capture writes a record that has none.
+    if (const QStringList zones = record->snapSlotIn(context).zoneIds;
+        !zones.isEmpty() && state->preFloatZones(windowId).isEmpty()) {
+        state->addPreFloatZone(windowId, zones);
+        state->addPreFloatScreen(windowId, record->screenId);
     }
 }
 

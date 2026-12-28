@@ -318,7 +318,10 @@ bool WindowTracker::isUserFloatInView(const QString& windowId, const QString& sc
     const auto* const state = m_cachedSnapEngine
         ? static_cast<const PhosphorSnapEngine::SnapState*>(std::as_const(*m_cachedSnapEngine).stateForScreen(screenId))
         : nullptr;
-    return state && state->isFloating(windowId) && !state->isMinimizeFloat(windowId);
+    // A float that came back without a position is in no store of a desktop yet.
+    return (state && state->isFloating(windowId) && !state->isMinimizeFloat(windowId))
+        || (m_cachedSnapEngine && !m_cachedSnapEngine->heldKeyForWindow(windowId)
+            && m_cachedSnapEngine->isFloating(windowId) && m_cachedSnapEngine->isUserFloat(windowId));
 }
 
 bool WindowTracker::endMinimizeOnUserFloat(const QString& windowId, const QString& screenId)
