@@ -231,6 +231,12 @@ const std::array layoutSettingKeys{
 
 } // namespace
 
+QJsonObject LayoutSettingsStore::mergeChanges(const QJsonObject& base, const QJsonObject& ours,
+                                              const QJsonObject& theirs)
+{
+    return mergeJsonObject3Way(base, ours, theirs);
+}
+
 QJsonObject LayoutSettingsStore::extractSettings(const QJsonObject& fullLayout)
 {
     QJsonObject settings;

@@ -3,6 +3,7 @@
 
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
+#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorLayoutApi/AspectRatioClass.h>
 #include <PhosphorRules/FieldRegistry.h>
 #include <PhosphorRules/RuleAction.h>
@@ -30,6 +31,8 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <chrono>
+#include <optional>
 #include <unistd.h>
 
 namespace {
@@ -102,6 +105,198 @@ private Q_SLOTS:
     {
         PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
         PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+    }
+
+    /// Another program holds the lock of the layout file or of the file with the settings. The change stays in memory,
+    /// also through a reload, and reaches the files by itself.
+    void layouts_changeWaitsForTheLock_data()
+    {
+        QTest::addColumn<bool>("isSettingsFile");
+        QTest::newRow("layout file") << false;
+        QTest::newRow("settings file") << true;
+    }
+    void layouts_changeWaitsForTheLock()
+    {
+        using namespace std::chrono_literals;
+        using PhosphorFsLoader::FileLock;
+        QFETCH(const bool, isSettingsFile);
+        QTemporaryDir tempDir;
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const auto pathOf = [&layoutDir](const QUuid& id) {
+            return QStringLiteral("%1/%2.json").arg(layoutDir, id.toString(QUuid::WithoutBraces));
+        };
+        const QUuid id = QUuid::createUuid();
+        const QUuid other = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(pathOf(id), makeLayoutJson(id, QStringLiteral("Mine"))));
+        QVERIFY(writeAtomicJson(pathOf(other), makeLayoutJson(other, QStringLiteral("Other"))));
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLiveReload(false);
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        // The files are as the registry writes them.
+        registry.layoutById(id)->setShowZoneNumbers(!registry.layoutById(id)->showZoneNumbers());
+        registry.setRetryInterval(20ms);
+        FileLock::setDefaultTimeout(0ms);
+        const auto restore = qScopeGuard([] {
+            FileLock::setDefaultTimeout(std::chrono::milliseconds(FileLock::DefaultTimeoutMs));
+        });
+        const bool shown = !registry.layoutById(id)->showZoneNumbers();
+        const auto isInFiles = [&] {
+            PhosphorRules::RuleStore rules(tempDir.filePath(QStringLiteral("rules.json")));
+            LayoutRegistry reader(&rules, QStringLiteral("phosphor-test/layouts"));
+            reader.setLiveReload(false);
+            reader.setLayoutDirectory(layoutDir);
+            reader.loadLayouts();
+            const Layout* const layout = reader.layoutById(id);
+            return layout && layout->name() == QLatin1String("Changed") && layout->showZoneNumbers() == shown;
+        };
+
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        std::optional<FileLock> lock(FileLock::acquire(isSettingsFile ? settingsPath : pathOf(id)));
+        QVERIFY(lock->isLocked());
+        registry.layoutById(id)->setShowZoneNumbers(shown);
+        registry.layoutById(id)->setName(QStringLiteral("Changed"));
+        QVERIFY(registry.layoutById(id)->isDirty());
+        QVERIFY(!registry.savePending());
+
+        QVERIFY(writeAtomicJson(pathOf(other), makeLayoutJson(other, QStringLiteral("Other 2"))));
+        registry.reloadChangedFiles();
+        QCOMPARE(registry.layoutById(other)->name(), QStringLiteral("Other 2"));
+        QCOMPARE(registry.layoutById(id)->name(), QStringLiteral("Changed"));
+        registry.loadLayouts();
+        QCOMPARE(registry.layouts().size(), 2);
+        QCOMPARE(registry.layoutById(id)->name(), QStringLiteral("Changed"));
+        QTest::qWait(60);
+        QVERIFY(!isInFiles());
+
+        // The host keeps all saves back for a while.
+        bool maySave = false;
+        ruleStore.setSaveCondition([&maySave] {
+            return maySave;
+        });
+        lock.reset();
+        QTest::qWait(60);
+        registry.reloadChangedFiles();
+        QCOMPARE(registry.layoutById(id)->name(), QStringLiteral("Changed"));
+        QVERIFY(!isInFiles());
+        maySave = true;
+        registry.reloadChangedFiles();
+        QVERIFY(!registry.layoutById(id)->isDirty());
+        QVERIFY(isInFiles());
+        QVERIFY(registry.savePending());
+        ruleStore.setSaveCondition({});
+
+        // An explicit command reports the failure and changes nothing, now or later.
+        lock.emplace(FileLock::acquire(pathOf(id)));
+        QVERIFY(!registry.changeLayout(id, [](Layout& layout) {
+            layout.setName(QStringLiteral("Refused"));
+        }));
+        lock.reset();
+        QTest::qWait(60);
+        QCOMPARE(registry.layoutById(id)->name(), QStringLiteral("Changed"));
+        QVERIFY(isInFiles());
+    }
+
+    /// A setting that the user cleared waits for the file of the layout. A reload with another setting of another
+    /// program does not bring it back.
+    void layouts_waitingSettingStaysCleared()
+    {
+        using namespace std::chrono_literals;
+        using PhosphorFsLoader::FileLock;
+        QTemporaryDir tempDir;
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QUuid id = QUuid::createUuid();
+        const QString path = QStringLiteral("%1/%2.json").arg(layoutDir, id.toString(QUuid::WithoutBraces));
+        QVERIFY(writeAtomicJson(path, makeLayoutJson(id, QStringLiteral("Main"))));
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLiveReload(false);
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        registry.layoutById(id)->setHiddenFromSelector(true);
+        QVERIFY(!registry.layoutById(id)->isDirty());
+        registry.setRetryInterval(20ms);
+        FileLock::setDefaultTimeout(0ms);
+        const auto restore = qScopeGuard([] {
+            FileLock::setDefaultTimeout(std::chrono::milliseconds(FileLock::DefaultTimeoutMs));
+        });
+
+        std::optional<FileLock> lock(FileLock::acquire(path));
+        QVERIFY(lock->isLocked());
+        registry.layoutById(id)->setHiddenFromSelector(false);
+        QVERIFY(registry.layoutById(id)->isDirty());
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        LayoutSettingsStore theirs;
+        QVERIFY(theirs.loadFromFile(settingsPath));
+        QJsonObject settings = theirs.settingsFor(id.toString());
+        QVERIFY(settings.value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool());
+        settings.insert(PhosphorZones::ZoneJsonKeys::ZonePadding, 7);
+        theirs.setSettingsFor(id.toString(), settings);
+        QVERIFY(theirs.saveToFile(settingsPath));
+        registry.reloadChangedFiles();
+        QCOMPARE(registry.layoutById(id)->zonePadding(), 7);
+        QVERIFY(!registry.layoutById(id)->hiddenFromSelector());
+
+        lock.reset();
+        QTRY_VERIFY(!registry.layoutById(id)->isDirty());
+        LayoutSettingsStore stored;
+        QVERIFY(stored.loadFromFile(settingsPath));
+        const QJsonObject after = stored.settingsFor(id.toString());
+        QCOMPARE(after.value(PhosphorZones::ZoneJsonKeys::ZonePadding).toInt(), 7);
+        QVERIFY(!after.value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool());
+    }
+
+    /// Two layouts wait. One gets its file, and then takes the change of another program. The other one stays gone when
+    /// that program deletes it.
+    void layouts_waitingLayoutsFollowOtherPrograms()
+    {
+        using namespace std::chrono_literals;
+        using PhosphorFsLoader::FileLock;
+        QTemporaryDir tempDir;
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const auto pathOf = [&layoutDir](const QUuid& id) {
+            return QStringLiteral("%1/%2.json").arg(layoutDir, id.toString(QUuid::WithoutBraces));
+        };
+        const QUuid saved = QUuid::createUuid();
+        const QUuid deleted = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(pathOf(saved), makeLayoutJson(saved, QStringLiteral("Saved"))));
+        QVERIFY(writeAtomicJson(pathOf(deleted), makeLayoutJson(deleted, QStringLiteral("Deleted"))));
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLiveReload(false);
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        registry.setRetryInterval(20ms);
+        FileLock::setDefaultTimeout(0ms);
+        const auto restore = qScopeGuard([] {
+            FileLock::setDefaultTimeout(std::chrono::milliseconds(FileLock::DefaultTimeoutMs));
+        });
+
+        std::optional<FileLock> savedLock(FileLock::acquire(pathOf(saved)));
+        std::optional<FileLock> deletedLock(FileLock::acquire(pathOf(deleted)));
+        QVERIFY(savedLock->isLocked() && deletedLock->isLocked());
+        registry.layoutById(saved)->setName(QStringLiteral("Saved 2"));
+        registry.layoutById(deleted)->setName(QStringLiteral("Deleted 2"));
+        savedLock.reset();
+        QTRY_VERIFY(!registry.layoutById(saved)->isDirty());
+        QVERIFY(registry.layoutById(deleted)->isDirty());
+
+        QVERIFY(writeAtomicJson(pathOf(saved), makeLayoutJson(saved, QStringLiteral("Theirs"))));
+        registry.reloadChangedFiles();
+        QCOMPARE(registry.layoutById(saved)->name(), QStringLiteral("Theirs"));
+        QCOMPARE(registry.layoutById(deleted)->name(), QStringLiteral("Deleted 2"));
+
+        QVERIFY(QFile::remove(pathOf(deleted)));
+        deletedLock.reset();
+        QTest::qWait(60);
+        QVERIFY(!QFile::exists(pathOf(deleted)));
+        registry.saveLayouts();
+        QVERIFY(!QFile::exists(pathOf(deleted)));
+        registry.reloadChangedFiles();
+        QVERIFY(!registry.layoutById(deleted));
+        QVERIFY(!QFile::exists(pathOf(deleted)));
+        QCOMPARE(registry.layouts().size(), 1);
     }
 
     void quickLayouts_missingBlankCorruptPreservesPrior()

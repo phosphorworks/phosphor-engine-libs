@@ -30,8 +30,10 @@
 #include <PhosphorRules/Rule.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorFsLoader/FileLock.h>
 
 #include <algorithm>
+#include <chrono>
 #include <optional>
 
 namespace PhosphorZones {
@@ -428,6 +430,9 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
     if (changed && !m_ruleStore->commitAllRules(kept)) {
         qCWarning(lcZonesLib) << "purgeLayoutIdFromAssignments: the rules were not saved, so they keep" << layoutId;
         putSlotsBack();
+        // Half a removal is worse than a wait.
+        const PhosphorFsLoader::FileLock::ScopedTimeout longWait{
+            std::chrono::milliseconds(PhosphorFsLoader::FileLock::DefaultTimeoutMs)};
         if (slotRemoved && !writeQuickLayouts()) {
             qCWarning(lcZonesLib) << "purgeLayoutIdFromAssignments: the file of the quick slots has lost" << layoutId;
         }

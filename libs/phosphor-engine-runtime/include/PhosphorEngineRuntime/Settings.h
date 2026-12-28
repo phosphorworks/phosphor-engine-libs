@@ -34,11 +34,13 @@
 #include <QMap>
 #include <QPair>
 #include <QSet>
+#include <QTimer>
 #include <QUuid>
 #include <QVariantMap>
 #include <QVector>
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -2466,6 +2468,11 @@ public:
     // Persistence
     void load() override;
     bool save() override;
+    /// Try a save() again after @p interval when it failed because another
+    /// program held the lock of the file, until it works or fails for another
+    /// reason. Until then a load() keeps the changes. Zero, the default, tries
+    /// nothing by itself, so that a settings app can still discard them.
+    void setRetryInterval(std::chrono::milliseconds interval);
 
     /// Adopt what disk now holds for every schema key this process has NOT
     /// modified, and keep the unsaved edits on the ones it has. The settings
@@ -3265,6 +3272,8 @@ private:
     /// Replaces the entries again after a read of the file.
     void replaceWrongEntries(const QMap<std::pair<QString, QString>, ReplacedValue>& values);
     QJsonObject m_ownFileContent;
+    /// See setRetryInterval().
+    QTimer m_retryTimer{this};
 
     /// A wrong entry of the settings of one screen: a value, a screen, a kind of settings or all of them.
     struct ScreenMistake

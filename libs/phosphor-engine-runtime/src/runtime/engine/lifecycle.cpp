@@ -69,6 +69,13 @@
 
 namespace PhosphorEngineRuntime {
 
+void EngineRuntime::setSaveRetryInterval(std::chrono::milliseconds interval)
+{
+    m_ruleStore->setRetryInterval(interval);
+    m_settings->setRetryInterval(interval);
+    m_layoutManager->setRetryInterval(interval);
+}
+
 void EngineRuntime::start()
 {
     if (m_running) {
@@ -942,8 +949,14 @@ void EngineRuntime::stop()
 
     // Save state. The window-tracking state was saved above the running gate,
     // before the engine borrows and layout providers were severed.
+    if (!m_layoutManager->savePending()) {
+        qCWarning(lcDaemon) << "The last changes of the layouts are not in their files yet";
+    }
     m_layoutManager->saveLayouts();
     m_layoutManager->saveAssignments();
+    if (!m_ruleStore->savePending()) {
+        qCWarning(lcDaemon) << "The last changes of the rules are not in" << m_ruleStore->filePath();
+    }
     {
         // save() re-reads a config.json that was unreadable and has since
         // been repaired, and announces what that adopts. Nothing here can act

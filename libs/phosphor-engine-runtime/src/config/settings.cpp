@@ -20,6 +20,7 @@
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorFsLoader/FileLock.h>
 
 #include <QDir>
 #include <QFile>
@@ -34,6 +35,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <chrono>
 #include <optional>
 
 namespace PhosphorEngineRuntime {
@@ -595,9 +597,24 @@ QString Settings::normalizeUuidString(const QString& uuidStr)
 
 // ── load() dispatcher ────────────────────────────────────────────────────────
 
+void Settings::setRetryInterval(std::chrono::milliseconds interval)
+{
+    m_retryTimer.setSingleShot(true);
+    disconnect(&m_retryTimer, nullptr, this, nullptr);
+    connect(&m_retryTimer, &QTimer::timeout, this, [this] {
+        const PhosphorFsLoader::FileLock::ScopedTimeout noWait(std::chrono::milliseconds::zero());
+        (void)save();
+    });
+    m_retryTimer.setInterval(interval);
+    if (interval <= std::chrono::milliseconds::zero()) {
+        m_retryTimer.stop();
+    }
+}
+
 void Settings::load()
 {
-    reloadFromDisk(false);
+    // Changes that wait for the lock of the file are no edits that a load may drop.
+    reloadFromDisk(m_retryTimer.isActive() && !save());
     qCInfo(lcConfig) << "Settings loaded";
 }
 
@@ -1439,7 +1456,15 @@ bool Settings::save()
         return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
     };
     const QByteArray bytesBefore = fileBytes();
-    if (!m_configBackend->commit()) {
+    const bool isWritten = m_configBackend->commit();
+    const auto* const file = dynamic_cast<const PhosphorConfig::JsonBackend*>(m_configBackend);
+    if (!isWritten && file && file->lockTimedOut()
+        && m_retryTimer.intervalAsDuration() > std::chrono::milliseconds::zero()) {
+        m_retryTimer.start();
+    } else {
+        m_retryTimer.stop();
+    }
+    if (!isWritten) {
         // Nothing reached disk. The backend stays dirty and retries on the next
         // sync, so the values are not lost — but the baseline must NOT move:
         // it is the "what disk holds" reference per-page Discard reverts to and
@@ -2352,7 +2377,13 @@ bool Settings::reset()
         }
         // The disable rules come back after that, because a listener of the
         // rule store can read or reload these settings.
-        const bool rulesRestored = !hadDisableRules || m_ruleStore->commitAllRules(rulesBeforeReset);
+        const auto restoreRules = [&] {
+            // Half a reset is worse than a wait.
+            const PhosphorFsLoader::FileLock::ScopedTimeout longWait{
+                std::chrono::milliseconds(PhosphorFsLoader::FileLock::DefaultTimeoutMs)};
+            return m_ruleStore->commitAllRules(rulesBeforeReset);
+        };
+        const bool rulesRestored = !hadDisableRules || restoreRules();
         if (!rulesRestored) {
             qCWarning(lcConfig) << "reset: failed to put the disable rules back, so they stay reset";
         }

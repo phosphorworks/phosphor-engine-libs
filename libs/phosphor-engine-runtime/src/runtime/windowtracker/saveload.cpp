@@ -248,12 +248,10 @@ void WindowTracker::saveState()
         //      `m_persistenceWorker` before calling `saveState()`, so the
         //      async branch is unavailable on the very last save.
         //
-        // sync() returns void, so we have no way to detect a failed
-        // write and re-mark the committed bits for retry. The mask has
-        // already been taken (above), which means a silent failure here
-        // silently loses the committed bits — same behavior as
-        // pre-Phase-3 code. A backend that is not a JsonBackend warns once;
-        // the shutdown save is expected and logs at debug.
+        // The mask has already been taken (above), and nothing tries again
+        // after a shutdown save, so a failed write is reported here. A
+        // backend that is not a JsonBackend warns once; the shutdown save is
+        // expected and logs at debug.
         if (jsonBackend) {
             // The shutdown save: saveStateOnShutdown reset the worker first.
             qCDebug(lcDbusWindow) << "saveState: shutdown save written synchronously";
@@ -261,7 +259,9 @@ void WindowTracker::saveState()
             qCWarning(lcDbusWindow) << "saveState: using synchronous fallback backend; failed writes cannot be retried";
             m_syncFallbackWarned = true;
         }
-        m_sessionBackend->sync();
+        if (!m_sessionBackend->sync()) {
+            qCWarning(lcDbusWindow) << "saveState: the places of the windows were not saved";
+        }
     }
     // userSnappedArray is only filled when the DirtyUserSnapped bit was set, so
     // logging its size unconditionally reported "0 user-snapped classes" for

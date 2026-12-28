@@ -15,6 +15,7 @@
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
+#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleSet.h>
@@ -36,8 +37,10 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 
 using PhosphorZones::AssignmentEntry;
@@ -595,6 +598,63 @@ private Q_SLOTS:
         // Each move applies once.
         m_registry->reloadChangedFiles();
         QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), (QList<int>{20, 60}));
+    }
+
+    /// A file that never takes the move does not hide what another program writes into it.
+    void renumberAllowedDesktops_heldFileThatStaysReadOnlyIsRead()
+    {
+        m_first->setAllowedDesktops({1});
+        const QUuid id = m_first->id();
+        const QString path = m_first->sourcePath();
+        m_registry->loadLayouts();
+        m_registry->setRetryInterval(std::chrono::hours(1));
+        m_registry->setReloadHeld(true);
+        // Nobody can lock the file for a write then, also not root.
+        QVERIFY(QDir().mkdir(path + QStringLiteral(".lock")));
+        m_registry->renumberAllowedDesktops([](int desktop) {
+            return desktop + 1;
+        });
+        QVERIFY(editJson(path, path, [](QJsonObject& json) {
+            json.insert(PhosphorZones::ZoneJsonKeys::Name, QStringLiteral("Edited"));
+        }));
+        m_registry->setReloadHeld(false);
+        m_registry->reloadChangedFiles();
+        QCOMPARE(m_registry->layoutById(id)->name(), QStringLiteral("Edited"));
+    }
+
+    /// Another program holds the lock of a file longer than the limit. The layout keeps the move through a reload, and
+    /// savePending() writes it.
+    void renumberAllowedDesktops_heldFileInUseMovesLater()
+    {
+        using PhosphorFsLoader::FileLock;
+        m_registry->setRetryInterval(std::chrono::hours(1));
+        m_first->setAllowedDesktops({1});
+        const QUuid id = m_first->id();
+        const QString path = m_first->sourcePath();
+        m_registry->loadLayouts();
+        m_registry->setReloadHeld(true);
+        FileLock::setDefaultTimeout(std::chrono::milliseconds::zero());
+        const auto restore = qScopeGuard([] {
+            FileLock::setDefaultTimeout(std::chrono::milliseconds(FileLock::DefaultTimeoutMs));
+        });
+        std::optional<FileLock> lock(FileLock::acquire(path));
+        QVERIFY(lock->isLocked());
+        m_registry->renumberAllowedDesktops([](int desktop) {
+            return desktop + 1;
+        });
+        m_registry->setReloadHeld(false);
+        m_registry->reloadChangedFiles();
+        QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), QList<int>{2});
+        QVERIFY(!m_registry->savePending());
+
+        lock.reset();
+        QVERIFY(m_registry->savePending());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(json.value(PhosphorZones::ZoneJsonKeys::AllowedDesktops).toArray(), QJsonArray{2});
+        m_registry->reloadChangedFiles();
+        QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), QList<int>{2});
     }
 
     /// An edit that no file has yet stays unsaved when the desktops move while the reload is held.

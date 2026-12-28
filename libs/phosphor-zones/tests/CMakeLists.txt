@@ -40,9 +40,11 @@ target_link_libraries(test_layoutregistry_refused_save PRIVATE PhosphorEngineRul
 phosphorzones_add_test(test_layoutregistry_save_undo test_layoutregistry_save_undo.cpp)
 target_link_libraries(test_layoutregistry_save_undo PRIVATE PhosphorRules::PhosphorRules)
 phosphorzones_add_test(test_layoutregistry_session test_layoutregistry_session.cpp)
-target_link_libraries(test_layoutregistry_session PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
+target_link_libraries(test_layoutregistry_session PRIVATE PhosphorEngineRules::PhosphorEngineRules
+                                                          PhosphorFsLoader::PhosphorFsLoader PhosphorRules::PhosphorRules)
 phosphorzones_add_test(test_persistence_autoreload test_persistence_autoreload.cpp)
-target_link_libraries(test_persistence_autoreload PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
+target_link_libraries(test_persistence_autoreload PRIVATE PhosphorEngineRules::PhosphorEngineRules
+                                                          PhosphorFsLoader::PhosphorFsLoader PhosphorRules::PhosphorRules)
 phosphorzones_add_test(test_zonegeometrytable test_zonegeometrytable.cpp)
 phosphorzones_add_test(test_phosphorzones_benchmark test_phosphorzones_benchmark.cpp)
 set_property(TEST test_phosphorzones_benchmark APPEND PROPERTY LABELS "benchmark")

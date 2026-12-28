@@ -24,7 +24,9 @@
 #include <QSet>
 #include <QSize>
 #include <QString>
+#include <QTimer>
 #include <QUuid>
+#include <chrono>
 #include <expected>
 #include <functional>
 #include <memory>
@@ -208,6 +210,15 @@ public:
     /// files are as they were, and the layout keeps its changes for the next save.
     /// A layout without a name or zones gets no file, because no reader takes it.
     bool saveLayout(Layout* layout);
+    /// Try a save again after @p interval when it failed because another program held the lock of a file, until it
+    /// works or fails for another reason. Until then the layout keeps its changes, also through a reload, unless
+    /// another program deletes its file. Such a try does not wait for the lock. Zero, the default, tries nothing by
+    /// itself.
+    void setRetryInterval(std::chrono::milliseconds interval);
+    /// Try the saves and the moves in files that wait now, for example before the program ends. Returns false when one
+    /// of them fails. A move that another program made itself since then applies twice, because the file does not say
+    /// which numbers it has.
+    bool savePending();
 
     /// Load a layout from @p filePath and add it to the registry.
     ///
@@ -1598,10 +1609,7 @@ private:
     void finishLayoutMoves(const QList<MovedLayout>& moved, const LayoutFileEdit& moveFile);
     [[nodiscard]] bool hasUserFile(const Layout& layout) const;
     /// Write the file at @p path when @p edits change its object. False when the file could not be read or written.
-    [[nodiscard]] static bool editLayoutFile(const QString& path, const QList<LayoutFileEdit>& edits);
-    /// Try the files again that finishLayoutMoves() could not write. A list that another program moved itself since
-    /// then moves twice, because the file does not say which numbers it has.
-    void finishUnmovedLayoutFiles();
+    [[nodiscard]] bool editLayoutFile(const QString& path, const QList<LayoutFileEdit>& edits);
     /// The layouts of the memory, with new objects where a setting changed since @p before.
     [[nodiscard]] QVector<Layout*> layoutsWithNewSettings(const LayoutSettingsStore& before);
     /// @p layout, or a new object when a setting of it changed since @p before.
@@ -1609,6 +1617,10 @@ private:
     /// Add the layouts of the memory that have no file yet to @p read. Such a layout has no zones, or its first save
     /// failed. Its missing file does not mean that another program deleted it.
     void keepLayoutsWithoutFile(QVector<Layout*>& read, const LayoutSettingsStore& before);
+    /// Puts the layouts whose save or whose move waits in the place of those that a scan read from the files.
+    void keepWaitingLayouts(QVector<Layout*>& read, const LayoutSettingsStore& before);
+    /// Whether another program deleted the file of @p layout.
+    [[nodiscard]] bool isFileGone(const Layout& layout) const;
     /// Take @p merged, which has settings of another program that a write of the runtime found in the file.
     void absorbLayoutSettings(LayoutSettingsStore merged);
     void ensureSidecarWatcher();
@@ -2195,6 +2207,11 @@ private:
     bool m_filesMoveApart = false; ///< finishLayoutMoves() writes the user files itself
     /// The files that finishLayoutMoves() could not write, with the moves that they miss.
     QHash<QString, QList<LayoutFileEdit>> m_unmovedLayoutFiles;
+    /// See setRetryInterval().
+    QTimer m_saveRetryTimer{this};
+    QSet<QUuid> m_waitingSaves; ///< The layouts whose save waits for the lock of a file
+    QSet<QString> m_movesInUse; ///< The files of m_unmovedLayoutFiles that another program holds
+    bool m_lockTimedOut = false; ///< Whether a file was in use for too long since the start of savePending()
     bool m_layoutsLoaded = false;
     bool m_deferredSettingsReloadScheduled = false;
     int m_watchDebounceOverrideMs = -1;

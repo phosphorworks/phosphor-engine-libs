@@ -13,12 +13,14 @@
 #include "config/settings/settingsstore.h"
 
 #include <PhosphorConfig/JsonBackend.h>
+#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleStore.h>
 
 #include <QSignalBlocker>
 
 #include <algorithm>
+#include <chrono>
 
 namespace PhosphorEngineRuntime {
 
@@ -95,9 +97,13 @@ Settings::ChangeResult Settings::changeTogether(const std::function<bool()>& cha
         }
     }
     // After the settings, because its listeners read them.
-    if (result == ChangeResult::NotWritten && m_ruleStore->ruleSet().rules() != rules
-        && !m_ruleStore->commitAllRules(rules)) {
-        qCWarning(lcConfig) << "changeTogether: failed to put the rules back";
+    if (result == ChangeResult::NotWritten && m_ruleStore->ruleSet().rules() != rules) {
+        // Half a change is worse than a wait.
+        const PhosphorFsLoader::FileLock::ScopedTimeout longWait{
+            std::chrono::milliseconds(PhosphorFsLoader::FileLock::DefaultTimeoutMs)};
+        if (!m_ruleStore->commitAllRules(rules)) {
+            qCWarning(lcConfig) << "changeTogether: failed to put the rules back";
+        }
     }
     announceMoved(before);
     announceConfigUnreadableIfMoved();

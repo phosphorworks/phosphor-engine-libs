@@ -66,6 +66,10 @@ public:
     /// round-trips correctly even with an empty store entry.
     static QJsonObject mergeSettings(QJsonObject structural, const QJsonObject& settings);
 
+    /// The settings of @p theirs with each change that @p ours made since @p base. For the same key, ours counts. The
+    /// save of the file merges in the same way.
+    static QJsonObject mergeChanges(const QJsonObject& base, const QJsonObject& ours, const QJsonObject& theirs);
+
     // ── Sidecar persistence ────────────────────────────────────────────────
 
     /// Parse @p path into a temporary map and replace the in-memory map on a
