@@ -778,6 +778,8 @@ public Q_SLOTS:
     /**
      * @brief The states of the windows on one screen and desktop.
      *
+     * A window that waits for a monitor that is off has no row, see
+     * setWaitingScreenResolver.
      * The rows are those of getAllWindowStates, and one row with no zone for
      * each free window: an application window that no engine holds, such as a
      * window that is open when the desktop changes from tiling to snapping.
@@ -1437,11 +1439,18 @@ public:
     {
         PhosphorProtocol::WindowStateEntry state;
         bool free = false; ///< No engine holds it
+        bool isWaiting = false; ///< It is on a monitor that is off. The state has the ID of that monitor, and no zone.
     };
     /// The rows of getWindowStatesForDesktop, with one row for each window when
     /// @p desktop is 0, which is every desktop here. An empty @p screenId is
     /// every screen.
     QList<OpenWindow> openWindows(const QString& screenId, int desktop);
+    /// A monitor that is off is no screen for the engine, but the windows of a host can stay on it. @p screenOf gives
+    /// the ID of that monitor for a window, and an empty text for each other window. openWindows() then has these
+    /// windows in each mode, and getWindowStatesForDesktop() has none of them. It changes no place. The tracker asks
+    /// at each read. A host that changes the answer without a change of the screens emits waitingWindowsChanged(), and
+    /// it removes the function before it ends.
+    void setWaitingScreenResolver(std::function<QString(const QString& windowId)> screenOf);
 
     /// Borrowed window registry populated by setWindowMetadata. It can be null in minimal tests.
     PhosphorEngine::WindowRegistry* windowRegistry() const
@@ -1862,6 +1871,9 @@ Q_SIGNALS:
     /// attention, or closed while urgent (reported as false). Emitted once
     /// per edge, never for a push that repeats the current state.
     void windowUrgencyChanged(const QString& windowId, bool urgent);
+
+    /// The host has another answer for setWaitingScreenResolver(). The host emits this.
+    void waitingWindowsChanged();
 
     /// Daemon-initiated cross-output move: the daemon is moving @p windowId onto
     /// @p targetScreenId. Its placement follows on the same connection (an
@@ -2446,6 +2458,7 @@ private:
     /// Tells the kept notices: the engines took and released their windows by now.
     void flushFreeWindowNotices();
     QHash<QString, FreeWindowNotice> m_freeWindowNotices;
+    std::function<QString(const QString&)> m_waitingScreenOf;
     /// getWindowState's row (convenience.cpp): the tiling engine's view of a window it tracks
     /// unless snap holds the window on a context that runs snapping, else snap's.
     PhosphorProtocol::WindowStateEntry stateRowFor(const QString& windowId) const;

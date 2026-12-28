@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-ipc`, `phosphor-engine-runtime`: a window on a monitor that is off has the new state `waiting` in
+  `placement.windows()`, with the ID of that monitor as `screen`. Before, a window without a zone was on another monitor
+  in the list, and the windows of tiling and scrolling were not in it. A host gives the monitor with
+  `WindowTracker::setWaitingScreenResolver()` and the signal `waitingWindowsChanged()`. Without them, nothing changes.
+  The version of the contract is 1.5. Programs that use the libraries need a rebuild.
 - `phosphor-engine-runtime`: `ConfigMigrationHost::configFilePath` names the config file that the installed migration
   host owns. `configMigrationHostConfigFilePath()` returns that path, or `ConfigDefaults::configFilePath()` when null.
   `isMigrationHostConfigPath()` compares a path against it after resolving symbolic links component by component. A

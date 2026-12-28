@@ -112,7 +112,7 @@ struct WindowInfo
     QString appId;
     QString desktopFile;
     QString title; ///< Empty while the session is locked
-    QString screen;
+    QString screen; ///< With the state `waiting`, a monitor that is off, which `screens.list` does not have
     int desktop = 0; ///< From 1, and 0 for a window on every desktop
     QList<int> desktops; ///< Only for a window on some of the desktops: all of their numbers
     QString state; ///< One of WindowState

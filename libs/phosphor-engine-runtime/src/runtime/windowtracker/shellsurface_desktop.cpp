@@ -18,6 +18,7 @@
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
+#include "runtime/windowtracker/evacueeledger.h"
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
@@ -96,18 +97,48 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
     const QList<OpenWindow> windows = openWindows(screenId, desktop);
     out.reserve(windows.size());
     for (const OpenWindow& window : windows) {
-        out.append(window.state);
+        if (!window.isWaiting) {
+            out.append(window.state);
+        }
     }
     return out;
+}
+
+void WindowTracker::setWaitingScreenResolver(std::function<QString(const QString& windowId)> screenOf)
+{
+    m_waitingScreenOf = std::move(screenOf);
 }
 
 QList<WindowTracker::OpenWindow> WindowTracker::openWindows(const QString& screenId, int desktop)
 {
     QList<OpenWindow> out;
+    const auto waitingScreen = [this](const QString& windowId) {
+        return m_waitingScreenOf ? m_waitingScreenOf(windowId) : QString();
+    };
+    // The engine parked the window when the monitor went off, and holds it no more.
+    const auto parkedEntry = [this](const QString& windowId, const QString& monitor) -> const EvacueeLedger::Entry* {
+        const auto entries = m_evacuees->entries.constFind(windowId);
+        if (entries == m_evacuees->entries.cend()) {
+            return nullptr;
+        }
+        const auto entry = std::ranges::find_if(*entries, [&monitor](const EvacueeLedger::Entry& known) {
+            return PhosphorIdentity::VirtualScreenId::samePhysical(known.physicalId, monitor);
+        });
+        return entry == entries->cend() ? nullptr : &*entry;
+    };
+    // A dialog has a row only when an engine holds it, or held it until the monitor went off.
+    const auto isPlacedWhileWaiting = [&](const QString& windowId) {
+        const QString waitsFor = waitingScreen(windowId);
+        return !waitsFor.isEmpty() && (isHeldByEngine(windowId) || parkedEntry(windowId, waitsFor));
+    };
     const PhosphorProtocol::WindowStateList all = getAllWindowStates();
     QSet<QString> held;
     held.reserve(all.size());
     for (const auto& entry : all) {
+        if (!waitingScreen(entry.windowId).isEmpty()) {
+            // The loop below adds it.
+            continue;
+        }
         held.insert(entry.windowId);
         if (!screenId.isEmpty() && entry.screenId != screenId) {
             continue;
@@ -137,7 +168,8 @@ QList<WindowTracker::OpenWindow> WindowTracker::openWindows(const QString& scree
     // unchanged set are equal.
     QList<std::pair<quint64, QString>> freeWindows;
     for (auto it = m_shellWindowFacts.cbegin(); it != m_shellWindowFacts.cend(); ++it) {
-        if (!it->application || held.contains(it.key()) || !factsOnCurrentActivity(*it)) {
+        if ((!it->application && !isPlacedWhileWaiting(it.key())) || held.contains(it.key())
+            || !factsOnCurrentActivity(*it)) {
             continue;
         }
         if (desktop <= 0 || factsOnDesktop(*it, desktop) || (m_service && m_service->isWindowSticky(it.key()))) {
@@ -146,17 +178,27 @@ QList<WindowTracker::OpenWindow> WindowTracker::openWindows(const QString& scree
     }
     std::sort(freeWindows.begin(), freeWindows.end());
     for (const auto& [seq, windowId] : std::as_const(freeWindows)) {
-        const PhosphorProtocol::WindowStateEntry entry = freeWindowRow(windowId);
+        PhosphorProtocol::WindowStateEntry entry = freeWindowRow(windowId);
+        const QString waitsFor = waitingScreen(windowId);
+        if (!waitsFor.isEmpty()) {
+            entry.screenId = waitsFor;
+            const EvacueeLedger::Entry* const parked = parkedEntry(windowId, waitsFor);
+            entry.isFloating =
+                parked ? parked->isFloating : m_service && m_service->floatingWindows().contains(windowId);
+            if (entry.isFloating && m_shellWindowFacts.value(windowId).skipTaskbar) {
+                continue;
+            }
+        }
         if (!screenId.isEmpty() && entry.screenId != screenId) {
             continue;
         }
         // Only a snapping desktop has windows in no zone. In the other modes,
         // a window that the engine does not hold is not in the layout, and a
         // row with no zone is the row of a tile there.
-        if (!isOnSnappingDesktop(entry, desktop)) {
+        if (waitsFor.isEmpty() && !isOnSnappingDesktop(entry, desktop)) {
             continue;
         }
-        out.append({.state = entry, .free = true});
+        out.append({.state = entry, .free = waitsFor.isEmpty(), .isWaiting = !waitsFor.isEmpty()});
     }
     return out;
 }
