@@ -63,6 +63,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <ranges>
 
 namespace OverflowMoveTest {
 
@@ -524,13 +525,14 @@ struct Session
         Scrolling
     };
     Mode mode = Snapping;
+    int desktopCount = 2;
     QStringList layouts;
     std::unique_ptr<World> world;
 
     bool start(bool isScreenAAway)
     {
         world.reset();
-        world = std::make_unique<World>(2, 2, isScreenAAway);
+        world = std::make_unique<World>(2, desktopCount, isScreenAAway);
         if (!world->start()) {
             return false;
         }
@@ -3989,6 +3991,218 @@ private Q_SLOTS:
         QCOMPARE(places.size(), 1);
         QCOMPARE(places.constFirst().context.desktop, 1);
         QCOMPARE(places.constFirst().place.zoneIds, QStringList{session.zone(0, 0)});
+    }
+
+    // Desktop 1 tiles the window, and its zone on desktop 2 waits for a layout. The monitor goes away while the tile
+    // engine holds the window. The zone waits for the monitor too.
+    void waitingZoneBesideATile_waitsForAnAbsentMonitor()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        for (const int desktop : {2, 1}) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        const auto assign = [&session](int desktop, const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, desktop, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        QVERIFY(session.start(false));
+        assign(2, session.layouts.at(1));
+        session.announce(instance, kScreenA, {1, 2});
+        assign(1, QStringLiteral("autotile:bsp"));
+        const PhosphorEngine::IPlacementState* const tiles =
+            session.world->runtime->autotileEngine()->stateForContext(kScreenA, 1, QString());
+        QVERIFY(tiles && tiles->containsWindow(window));
+
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, false);
+        const auto waiting = session.waiting(window);
+        QCOMPARE(waiting.size(), 1);
+        const auto places = waiting.constFirst().places.value(QStringLiteral("snap"));
+        const auto second = std::ranges::find(places, 2, [](const PhosphorEngine::WaitingPlace& place) {
+            return place.context.desktop;
+        });
+        QVERIFY(second != places.cend());
+        QCOMPARE(second->place.zoneIds, QStringList{session.zone(0, 1)});
+
+        session.returnScreenA();
+        assign(2, session.layouts.at(0));
+        session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // The window has a zone on desktop 2, and its zone on desktop 3 waits for a layout. Desktop 1 shows. The monitor
+    // goes away and comes back. The compositor gets the zone of desktop 2 again, as for a window without the waiting
+    // one.
+    void zoneOfAHiddenDesktop_isToldAgainBesideAWaitingZone_data()
+    {
+        QTest::addColumn<bool>("isWaiting");
+        QTest::newRow("one zone") << false;
+        QTest::newRow("a zone waits beside it") << true;
+    }
+    void zoneOfAHiddenDesktop_isToldAgainBesideAWaitingZone()
+    {
+        QFETCH(bool, isWaiting);
+        Session session;
+        session.desktopCount = 3;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QVariantList desktops = isWaiting ? QVariantList{2, 3} : QVariantList{2};
+        const QString window = session.announce(instance, kScreenA, desktops);
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        for (const QVariant& desktop : desktops | std::views::reverse) {
+            show(desktop.toInt());
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop.toInt() - 2),
+                                                                 kScreenA);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(session.start(false));
+        session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 3, QString(), session.layouts.at(1));
+        QCoreApplication::processEvents();
+        session.announce(instance, kScreenA, desktops);
+        show(1);
+
+        session.world->screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        session.settle(window, false, /*isShown=*/false);
+        session.returnScreenA();
+        show(1);
+        QSignalSpy told(session.world->snap(), &PhosphorSnapEngine::SnapEngine::restatementGeometryRequested);
+        QCOMPARE(session.settle(window, true, /*isShown=*/false),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(told.count(), 1);
+        QCOMPARE(told.constFirst().at(5).toString(), session.zone(0, 0));
+    }
+
+    // Snapping holds a zone on desktop 1, and the record has a further one there, of an activity. The monitor goes away
+    // in the session. Only the zone that snapping holds waits for it.
+    void zoneInTheRecordAlone_doesNotWaitBesideAHeldOne()
+    {
+        Session session;
+        QVERIFY(session.start(false));
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 0), kScreenA);
+        QCoreApplication::processEvents();
+        const QString snapping = PhosphorEngine::WindowPlacement::snapEngineId();
+        QVERIFY(session.tracker()->service()->placementStore().recordPlace(
+            window, snapping, kScreenA, {1, QStringLiteral("work")}, {false, {session.zone(0, 1)}}));
+        session.removeScreenA({window});
+        const auto waiting = session.waiting(window);
+        QCOMPARE(waiting.size(), 1);
+        const auto places = waiting.constFirst().places.value(snapping);
+        QCOMPARE(places.size(), 1);
+        QCOMPARE(places.constFirst().place.zoneIds, QStringList{session.zone(0, 0)});
+    }
+
+    // The record tells of a float without an activity, which is the last one, and of a place in an activity. The
+    // program starts without the monitor. Both wait for it.
+    void floatWithoutAnActivity_waitsBesideAPlaceOfAnActivity_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::newRow("snapping") << int(Session::Snapping);
+        QTest::newRow("tiling") << int(Session::Autotile);
+        QTest::newRow("scrolling") << int(Session::Scrolling);
+    }
+    void floatWithoutAnActivity_waitsBesideAPlaceOfAnActivity()
+    {
+        QFETCH(int, mode);
+        Session session;
+        session.mode = static_cast<Session::Mode>(mode);
+        QVERIFY(session.start(true));
+        const QString window = QStringLiteral("org.example.app|one");
+        const bool snaps = mode == Session::Snapping;
+        const QString engine =
+            snaps ? PhosphorEngine::WindowPlacement::snapEngineId() : session.tilingEngine()->engineId();
+        PhosphorEngine::WindowPlacement record =
+            floatRecord(window, QStringLiteral("org.example.app"), kScreenA, engine);
+        record.engines[engine].placeByContext.insert({1, QString()}, {true, {}, false});
+        record.engines[engine].placeByContext.insert({1, QStringLiteral("play")},
+                                                     {false, snaps ? QStringList{session.zone(0, 0)} : QStringList{}});
+        QVERIFY(session.tracker()->service()->placementStore().record(record));
+        session.describe(QStringLiteral("one"), kScreenB, {1});
+        session.tracker()->pruneStaleWindows({window});
+        const auto waiting = session.waiting(window);
+        QCOMPARE(waiting.size(), 1);
+        const auto places = waiting.constFirst().places.value(engine);
+        QCOMPARE(places.size(), 2);
+        const auto unnamed = std::ranges::find(places, QString(), [](const PhosphorEngine::WaitingPlace& place) {
+            return place.context.activity;
+        });
+        QVERIFY(unnamed != places.cend());
+        QVERIFY(unnamed->place.isFloat);
+    }
+
+    // The zone of desktop 2 waits for its layout when the window leaves desktop 1, so its record is released and keeps
+    // that zone. Then the monitor goes away. The zone waits for the monitor too.
+    void releasedRecord_keepsItsZoneForAnAbsentMonitor_data()
+    {
+        QTest::addColumn<bool>("goesInTheSession");
+        QTest::newRow("goes away in the session") << true;
+        QTest::newRow("goes away while stopped") << false;
+    }
+
+    void releasedRecord_keepsItsZoneForAnAbsentMonitor()
+    {
+        QFETCH(bool, goesInTheSession);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        for (const int desktop : {2, 1}) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        const auto giveSecondDesktop = [&session](int layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(),
+                                                                      session.layouts.at(layout));
+            QCoreApplication::processEvents();
+        };
+        QVERIFY(session.start(false));
+        giveSecondDesktop(1);
+        session.announce(instance, kScreenA, {1, 2});
+        session.describe(instance, kScreenA, {2});
+        QCoreApplication::processEvents();
+        const auto record = session.tracker()->service()->placementStore().peekExact(window);
+        QVERIFY(record);
+        const auto slot = record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId());
+        QCOMPARE(slot.state, QString(PhosphorEngine::WindowPlacement::stateReleased()));
+        QCOMPARE(slot.zonesIn({2, QString()}), QStringList{session.zone(0, 1)});
+        if (goesInTheSession) {
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            session.settle(window, false, /*isShown=*/false);
+        } else {
+            QVERIFY(session.start(true));
+            session.describe(instance, kScreenB, {2});
+            session.tracker()->pruneStaleWindows({window});
+        }
+        const auto waiting = session.waiting(window);
+        QCOMPARE(waiting.size(), 1);
+        const auto places = waiting.constFirst().places.value(QStringLiteral("snap"));
+        QCOMPARE(places.size(), 1);
+        QCOMPARE(places.constFirst().context.desktop, 2);
+        QCOMPARE(places.constFirst().place.zoneIds, QStringList{session.zone(0, 1)});
+        QVERIFY(!waiting.constFirst().isFloatOfUser);
+
+        session.returnScreenA();
+        giveSecondDesktop(0);
+        session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
     }
 
     // The output of a minimized tile goes away and comes back with another id, as a dock with a new connector does it.
