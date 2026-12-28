@@ -231,6 +231,10 @@ public:
         m_managedRestorePredicate = std::move(predicate);
     }
 
+    /// Ends the zones in the record of @p windowId, which names @p screenId, when the managed restore gate declines
+    /// them. The floats stay. For a genuine open on a tiling desktop, where no restore of snapping does this.
+    void forgetDeclinedZones(const QString& windowId, const QString& screenId);
+
     /**
      * @brief Whether the desktop session is in its login phase.
      *

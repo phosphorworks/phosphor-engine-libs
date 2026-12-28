@@ -11,6 +11,7 @@
 #include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
 
 #include <QScopeGuard>
 
@@ -579,6 +580,21 @@ void TilingService::dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowO
     const auto restoreFocusIntent = qScopeGuard([this] {
         for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_lifecycleEngines)) {
             engine->setOpenFocusEligible(true);
+        }
+    });
+    // An engine can give a new window the record of a closed one. Its zones in
+    // snapping still have to pass the setting. The restore of snapping asked
+    // for a window that an engine had before. The record of a new window can
+    // hold the frame that the host saved, and no engine.
+    const auto engineRecord = [this, &entry]() -> std::optional<PhosphorEngine::WindowPlacement> {
+        auto* const service = m_windowTracker ? m_windowTracker->service() : nullptr;
+        const auto own = service ? service->placementStore().peekExact(entry.windowId) : std::nullopt;
+        return own && !own->engines.isEmpty() ? own : std::nullopt;
+    };
+    const auto askSettingForTakenZones = qScopeGuard([this, &entry, engineRecord, isNew = !engineRecord()] {
+        const auto taken = isNew ? engineRecord() : std::nullopt;
+        if (taken && m_windowTracker->snapEngine()) {
+            m_windowTracker->snapEngine()->forgetDeclinedZones(entry.windowId, taken->screenId);
         }
     });
     // The reopen claim FIRST, before the arrival-screen dispatch: a window

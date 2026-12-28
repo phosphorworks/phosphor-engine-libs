@@ -8190,6 +8190,224 @@ private Q_SLOTS:
         }
     }
 
+    // A rule places the window on desktop 1 at its open, without the restore to zones. Its zone on desktop 2 ends.
+    void zoneBesideARule_endsAtAnOpenWithoutTheSetting_data()
+    {
+        QTest::addColumn<bool>("isOlder");
+        QTest::newRow("new file") << false;
+        QTest::newRow("older file") << true;
+    }
+    void zoneBesideARule_endsAtAnOpenWithoutTheSetting()
+    {
+        QFETCH(bool, isOlder);
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            QVERIFY(isFirst || !isOlder || makeSessionFileOlder());
+            World world;
+            QVERIFY(world.start());
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout)->setRestoreWindowsToZonesOnLogin(false);
+            world.assignModes(snapping);
+            world.pushWindow(1, false, {1, 2});
+            if (isFirst) {
+                for (const int desktop : {2, 1}) {
+                    world.showDesktop(desktop);
+                    world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(0)->id().toString(),
+                                                                kScreen);
+                    settle();
+                }
+                continue;
+            }
+            QVERIFY(world.addRule(PhosphorEngineRules::ActionType::SnapToZone,
+                                  {{QString(PhosphorEngineRules::ActionParam::Zones), QJsonArray{2}}}));
+            QVERIFY(world.restoreWindow());
+            world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+            settle();
+            world.showDesktop(2);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+        }
+    }
+
+    // The next window of an app opens with a new id, without the restore to zones. It takes the record of the closed
+    // window, by a rule for a zone on desktop 1, or by a tiling mode that had the closed window there as a float. The
+    // zone of desktop 2 ends.
+    void nextWindow_takesNoOldZoneWithoutTheSetting_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("a rule") << QString();
+        QTest::newRow("autotile") << QStringLiteral("autotile:bsp");
+        QTest::newRow("scrolling") << QStringLiteral("scrolling:");
+    }
+    void nextWindow_takesNoOldZoneWithoutTheSetting()
+    {
+        QFETCH(QString, mode);
+        World world;
+        QVERIFY(world.start());
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        world.useAllModes(layout)->setRestoreWindowsToZonesOnLogin(false);
+        world.assignModes(layout->id().toString());
+        const auto snap = [&world, layout](const QString& windowId, int zone) {
+            world.runtime->snapService()->windowSnapped(windowId, layout->zones().at(zone)->id().toString(), kScreen);
+            settle();
+        };
+        world.pushWindow(1, false, {1, 2});
+        world.showDesktop(2);
+        snap(kWindowId, 0);
+        world.showDesktop(1);
+        if (mode.isEmpty()) {
+            snap(kWindowId, 0);
+        } else {
+            world.assignFirst(mode);
+            world.openWindow();
+            world.tracker()->setWindowFloating(kWindowId, true);
+            settle();
+        }
+        world.tracker()->windowClosed(kWindowId, kScreen);
+        settle();
+        if (mode.isEmpty()) {
+            QVERIFY(world.addRule(PhosphorEngineRules::ActionType::SnapToZone,
+                                  {{QString(PhosphorEngineRules::ActionParam::Zones), QJsonArray{2}}}));
+        }
+        const QString next = kAppId + QStringLiteral("|next");
+        world.tracker()->setWindowMetadata(QStringLiteral("next"), kAppId, kAppId, QStringLiteral("Mover"), QString(),
+                                           100, 1, QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal),
+                                           {{QString(MetaKey::VirtualDesktops), QVariantList{1, 2}}});
+        world.tracker()->setFrameGeometry(next, 100, 100, 800, 600);
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+        bool isSnapped = false;
+        world.runtime->snapService()->resolveWindowRestore(next, kScreen, false, 0, x, y, width, height, isSnapped);
+        QCOMPARE(isSnapped, mode.isEmpty());
+        if (isSnapped) {
+            snap(next, 1);
+        } else {
+            // The host saves the frame of a new window before it tells of the open.
+            world.tracker()->storePreTileGeometry(next, 100, 100, 800, 600, kScreen, true);
+            world.runtime->tilingService()->windowOpened(next, kScreen, 0, 0);
+            settle();
+        }
+        world.showDesktop(2);
+        QCOMPARE(world.tracker()->service()->zonesForWindow(next), QStringList{});
+    }
+
+    // The window has a zone on desktop 1 only. It opens again on desktop 2, which does not show, without the restore to
+    // zones, and it is maximized, so that it has no free position to save. After a restart, it has no zone on
+    // desktop 2.
+    void zoneInTheState_endsAtAnOpenOutOfView_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("isOlder");
+        QTest::newRow("desktop 2 snaps") << QString() << false;
+        QTest::newRow("desktop 2 tiles") << QStringLiteral("autotile:bsp") << false;
+        QTest::newRow("desktop 2 scrolls") << QStringLiteral("scrolling:") << false;
+        QTest::newRow("desktop 2 tiles, an older file") << QStringLiteral("autotile:bsp") << true;
+    }
+    void zoneInTheState_endsAtAnOpenOutOfView()
+    {
+        QFETCH(QString, mode);
+        QFETCH(bool, isOlder);
+        QString snapping;
+        for (const int session : {1, 2, 3}) {
+            QVERIFY(!isOlder || session != 2 || makeSessionFileOlder());
+            World world;
+            QVERIFY(world.start());
+            if (session == 1) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout)->setRestoreWindowsToZonesOnLogin(false);
+            world.assignModes(snapping);
+            if (session == 1) {
+                world.pushWindow();
+                world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+                settle();
+            } else if (session == 2) {
+                if (!mode.isEmpty()) {
+                    world.runtime->layoutManager()->assignLayoutById(kScreen, 2, QString(), mode);
+                    settle();
+                }
+                world.pushWindow(2, false, {}, false, /*fullscreen=*/true);
+                QVERIFY(!world.restoreWindow());
+            } else {
+                world.showDesktop(2);
+                world.pushWindow(2);
+                QVERIFY(!world.restoreWindow(PhosphorEngine::RestoreReason::DaemonRestartSweep));
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            }
+        }
+    }
+
+    // The window opens without the restore to zones. It has a zone on another desktop, and on this one when that tiles.
+    // The zones of its record end, also those of an older program, which told no activity. No later request gives one.
+    void zonesOfTheRecord_endAtAnOpenWithoutTheSetting_data()
+    {
+        QTest::addColumn<bool>("isOlder");
+        QTest::addColumn<bool>("hasActivity");
+        QTest::addColumn<bool>("isTiling");
+        for (const bool isTiling : {true, false}) {
+            for (const bool isOlder : {false, true}) {
+                for (const bool hasActivity : {false, true}) {
+                    QTest::addRow("%s file, %s activity, the desktop %s", isOlder ? "older" : "new",
+                                  hasActivity ? "an" : "no", isTiling ? "tiles" : "snaps")
+                        << isOlder << hasActivity << isTiling;
+                }
+            }
+        }
+    }
+    void zonesOfTheRecord_endAtAnOpenWithoutTheSetting()
+    {
+        QFETCH(bool, isOlder);
+        QFETCH(bool, hasActivity);
+        QFETCH(bool, isTiling);
+        const QString home = hasActivity ? QStringLiteral("home") : QString();
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            QVERIFY(isFirst || !isOlder || makeSessionFileOlder());
+            World world;
+            if (hasActivity) {
+                world.activities->enter(home);
+            }
+            QVERIFY(world.start());
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout)->setRestoreWindowsToZonesOnLogin(false);
+            world.assignModes(snapping);
+            if (isFirst) {
+                world.pushWindow(1, false, {1, 2}, false, false, home);
+                for (const int desktop : isTiling ? QList{2, 1} : QList{2}) {
+                    world.showDesktop(desktop);
+                    world.runtime->snapService()->windowSnapped(
+                        kWindowId, layout->zones().at(desktop - 1)->id().toString(), kScreen);
+                    settle();
+                }
+                continue;
+            }
+            if (isTiling) {
+                world.assignFirst(QStringLiteral("autotile:bsp"));
+            }
+            world.pushWindow(1, false, {1, 2}, false, false, home);
+            QVERIFY(!world.restoreWindow());
+            world.openWindow();
+            world.showDesktop(2);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            QVERIFY(!world.restoreWindow(PhosphorEngine::RestoreReason::DesktopArrival));
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            world.showDesktop(1);
+            world.assignFirst(snapping);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+        }
+    }
+
     // The window has a zone on desktop 1, and its column on desktop 2 is past the edge, on the next monitor. It leaves
     // desktop 1 for 3 before its restore. Its strip tells that it is still on its own monitor, so the zone goes along.
     void columnPastTheEdge_takesItsZoneAlong()

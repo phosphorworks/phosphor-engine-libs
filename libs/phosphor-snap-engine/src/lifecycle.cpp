@@ -338,10 +338,49 @@ bool SnapEngine::keepsPlaceInRecord(const QString& windowId, const PhosphorEngin
            });
 }
 
+void SnapEngine::forgetDeclinedZones(const QString& rawWindowId, const QString& screenId)
+{
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto own = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
+    if (!isEnabled() || !own || own->screenId != screenId || !m_managedRestorePredicate) {
+        return;
+    }
+    const PhosphorEngine::EngineSlot slot = own->slotFor(engineId());
+    QSet<int> desktops(slot.zonesByDesktop.keyBegin(), slot.zonesByDesktop.keyEnd());
+    for (auto it = slot.placeByContext.constBegin(); it != slot.placeByContext.constEnd(); ++it) {
+        if (!it->isFloat && !it->zoneIds.isEmpty()) {
+            desktops.insert(it.key().desktop);
+        }
+    }
+    const bool isSnapped = slot.state == PhosphorEngine::WindowPlacement::stateSnapped();
+    if ((desktops.isEmpty() && !isSnapped) || isWindowExcluded(windowId, screenId)
+        || m_managedRestorePredicate(windowId)) {
+        return;
+    }
+    for (const int desktop : std::as_const(desktops)) {
+        m_windowTracker->forgetDesktopZones(windowId, engineId(), desktop);
+    }
+    // The state of a window that was minimized tells of a float with the zone.
+    if (isSnapped || hasZoneIn(slot, {own->virtualDesktop, own->activity})) {
+        m_windowTracker->releaseSlotKeepingPlaces(windowId, engineId());
+    }
+}
+
 SnapEngine::RequestedPlaces SnapEngine::placesForRequest(const QString& rawWindowId, const QString& screenId,
                                                          PhosphorEngine::RestoreReason reason)
 {
     const QString windowId = canonicalWindowId(rawWindowId);
+    // Only a genuine open asks the setting. Where the window opens on a tiling desktop, in view or not, no restore of
+    // snapping follows that ends the zones.
+    if (const auto record = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
+        record && reason == PhosphorEngine::RestoreReason::Open
+        && (!isSnapModeScreen(screenId)
+            || (m_layoutManager
+                && m_layoutManager->modeForScreen(screenId, restoreDesktopFor(windowId, *record, screenId),
+                                                  currentActivity())
+                    != PhosphorZones::AssignmentEntry::Mode::Snapping))) {
+        forgetDeclinedZones(windowId, screenId);
+    }
     const auto own = recordToTake(windowId);
     const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
     if (!own || own->screenId != screenId || !window) {
@@ -361,14 +400,6 @@ SnapEngine::RequestedPlaces SnapEngine::placesForRequest(const QString& rawWindo
             }
         }
         places.removeIf(isZone);
-        // On a tiling desktop, no new placement of snapping follows that writes the slot. That of a window that was
-        // minimized tells of a float with the zone.
-        const PhosphorEngine::EngineSlot slot = own->slotFor(engineId());
-        if (!isSnapModeScreen(screenId)
-            && (slot.state == PhosphorEngine::WindowPlacement::stateSnapped()
-                || hasZoneIn(slot, {own->virtualDesktop, own->activity}))) {
-            m_windowTracker->releaseSlotKeepingPlaces(windowId, engineId());
-        }
     }
     return {places, span};
 }
@@ -789,11 +820,40 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
             rec->windowId = windowId;
             m_windowTracker->recordPlacement(*rec);
 
+            // The managed-restore gate (restoreWindowsToZonesOnLogin and the
+            // SetRestoreToZoneOnLogin rule, skipped for a re-entry, whose
+            // window is already where the user left it) governs every zone the
+            // record remembers, not only the restore desktop's. A declined
+            // restore forgets every zone the record keeps per desktop: kept,
+            // the first visit to another of its desktops put the window back
+            // in its remembered zone through the adoption (F395). Asked only
+            // where a zone is remembered, so a floated single-desktop record
+            // never consults it.
+            const auto managedRestoreAllowed = [&]() {
+                return reEntry || !m_managedRestorePredicate || m_managedRestorePredicate(windowId);
+            };
+            const auto forgetRememberedDesktops = [&]() {
+                for (auto it = slot.zonesByDesktop.constBegin(); it != slot.zonesByDesktop.constEnd(); ++it) {
+                    m_windowTracker->forgetDesktopZones(windowId, engineId(), it.key());
+                }
+                for (auto it = slot.placeByContext.constBegin(); it != slot.placeByContext.constEnd(); ++it) {
+                    m_windowTracker->forgetDesktopZones(windowId, engineId(), it.key().desktop);
+                }
+                // The state names a zone too, which a later sweep or arrival would take.
+                if (slot.state == WindowPlacement::stateSnapped()) {
+                    m_windowTracker->releaseSlotKeepingPlaces(windowId, engineId());
+                }
+            };
+
             // The record (and its float-back geometry) is now re-bound to the live
             // window. A matched SnapToZone rule overrides the remembered placement
             // here — the window snaps to the rule's zones while its freeGeo survives
             // in the record for a later Meta+F float.
             if (placementRuleWins) {
+                // The rule gives the place on one desktop. The declined zones of the others end here.
+                if (!managedRestoreAllowed()) {
+                    forgetRememberedDesktops();
+                }
                 qCInfo(PhosphorSnapEngine::lcSnapEngine)
                     << "resolveWindowRestore: placement rule overrides stored record for" << windowId
                     << "zones=" << placementRuleResult.zoneIds << "(freeGeo preserved=" << freeGeo << ")";
@@ -850,26 +910,6 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
             } else if (slot.state == WindowPlacement::stateSnapped()) {
                 restoreZones = slot.zoneIds;
             }
-            // The managed-restore gate (restoreWindowsToZonesOnLogin and the
-            // SetRestoreToZoneOnLogin rule, skipped for a re-entry, whose
-            // window is already where the user left it) governs every zone the
-            // record remembers, not only the restore desktop's. A declined
-            // restore forgets every zone the record keeps per desktop: kept,
-            // the first visit to another of its desktops put the window back
-            // in its remembered zone through the adoption (F395). Asked only
-            // where a zone is remembered, so a floated single-desktop record
-            // never consults it.
-            const auto managedRestoreAllowed = [&]() {
-                return reEntry || !m_managedRestorePredicate || m_managedRestorePredicate(windowId);
-            };
-            const auto forgetRememberedDesktops = [&]() {
-                for (auto it = slot.zonesByDesktop.constBegin(); it != slot.zonesByDesktop.constEnd(); ++it) {
-                    m_windowTracker->forgetDesktopZones(windowId, engineId(), it.key());
-                }
-                for (auto it = slot.placeByContext.constBegin(); it != slot.placeByContext.constEnd(); ++it) {
-                    m_windowTracker->forgetDesktopZones(windowId, engineId(), it.key().desktop);
-                }
-            };
             // A window in view that would be free opens as a new one instead, and
             // so does one whose zone here the request forgot.
             const bool hadZoneHere = !place && restoreZones.isEmpty() && hasZoneIn(before, here);
@@ -1040,7 +1080,10 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // stores exactly as a snapped restore's do, or the window
                 // comes back floating everywhere. Under the same managed-
                 // restore gate a snapped restore answers to (F395).
-                if (!slot.zonesByDesktop.isEmpty() || !slot.placeByContext.isEmpty()) {
+                // The state can still name the zone of another desktop when the
+                // request forgot all others.
+                const bool namesZone = isFreeHere && slot.state == WindowPlacement::stateSnapped();
+                if (!slot.zonesByDesktop.isEmpty() || !slot.placeByContext.isEmpty() || namesZone) {
                     if (managedRestoreAllowed()) {
                         takeOtherPlaces(windowId, *rec, {restoreScreen, restoreDesktop, restoreActivity});
                     } else {
