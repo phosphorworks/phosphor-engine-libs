@@ -15,7 +15,8 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
   changes on reload, discard and reset.
 - The mistakes in the settings file. A wrong entry keeps the value from before, stays in the file, and gives a message
   (`configMistakes()`, `EngineRuntime::settingsFileMistake()`). The same signal tells the wrong rules in
-  `rules.json`, and a `rules.json` or `layout-settings.json` that the runtime cannot use.
+  `rules.json`, the wrong values in `layout-settings.json` and `quicklayouts.json`, and each of these files that the
+  runtime cannot use.
 - The host settings extension. Through it, a host adds its own keys to the same file, names the keys that belong to
   one machine, and labels its token keys.
 - The name of the host's config directory. Every config and data path is composed from it.

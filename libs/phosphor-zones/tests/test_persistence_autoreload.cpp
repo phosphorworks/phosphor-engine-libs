@@ -43,6 +43,7 @@ using PhosphorZones::LayoutRegistry;
 using PhosphorZones::LayoutSettingsStore;
 using PhosphorZones::ScrollingTemplate;
 using PhosphorZones::ScrollingTemplateStore;
+using PhosphorZones::WrongSetting;
 using PhosphorZones::Zone;
 
 bool writeAtomicBytes(const QString& path, const QByteArray& bytes)
@@ -1388,6 +1389,278 @@ private Q_SLOTS:
         QCOMPARE(settings.value(PhosphorZones::ZoneJsonKeys::ZonePadding).toInt(), 12);
         // A setting of the layout that is gone goes away.
         QVERIFY(!settings.contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector));
+    }
+
+    /// The store keeps the value from before, and a save leaves the wrong one in the file until the program changes the
+    /// same setting.
+    void layoutSettings_aWrongValueKeepsTheOneFromBefore_data()
+    {
+        QTest::addColumn<QByteArray>("wrong");
+        QTest::addColumn<QStringList>("path");
+        const QString id = QStringLiteral("autotile:deck");
+        QTest::newRow("layout") << QByteArray(R"("autotile:deck": 5)") << QStringList{id};
+        QTest::newRow("flag") << QByteArray(R"("autotile:deck": {"hiddenFromSelector": "yes"})")
+                              << QStringList{id, QStringLiteral("hiddenFromSelector")};
+        QTest::newRow("part of a pixel") << QByteArray(
+            R"("autotile:deck": {"hiddenFromSelector": true, "zonePadding": 1.5})")
+                                         << QStringList{id, QStringLiteral("zonePadding")};
+        QTest::newRow("entry of a list") << QByteArray(
+            R"("autotile:deck": {"hiddenFromSelector": true, "allowedScreens": [5]})")
+                                         << QStringList{id, QStringLiteral("allowedScreens")};
+        QTest::newRow("color") << QByteArray(
+            R"("autotile:deck": {"hiddenFromSelector": true, "zoneAppearance": {"z": {"borderColor": "redd"}}})")
+                               << QStringList{id, QStringLiteral("zoneAppearance"), QStringLiteral("z"),
+                                              QStringLiteral("borderColor")};
+    }
+    void layoutSettings_aWrongValueKeepsTheOneFromBefore()
+    {
+        QFETCH(const QByteArray, wrong);
+        QFETCH(const QStringList, path);
+        const QString id = path.constFirst();
+        const QString other = QStringLiteral("autotile:bsp");
+        const QString hidden = QStringLiteral("hiddenFromSelector");
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("layout-settings.json"));
+        QVERIFY(writeAtomicBytes(file, R"({"_version": 1, "autotile:deck": {"hiddenFromSelector": true}})"));
+        LayoutSettingsStore store;
+        QVERIFY(store.loadFromFile(file));
+        QVERIFY(store.wrongSettings().isEmpty());
+
+        QVERIFY(writeAtomicBytes(file, R"({"_version": 1, )" + wrong + "}"));
+        QVERIFY(store.loadFromFile(file));
+        QCOMPARE(store.wrongSettings().size(), 1);
+        QCOMPARE(store.wrongSettings().constFirst().path, path);
+        QVERIFY(store.settingsFor(id).value(hidden).toBool());
+
+        const auto wrongOnDisk = [&file] {
+            QFile json(file);
+            return json.open(QIODevice::ReadOnly)
+                ? WrongSetting::inLayoutSettings(QJsonDocument::fromJson(json.readAll()).object())
+                : QList<WrongSetting>();
+        };
+        store.setSettingsFor(other, {{hidden, true}});
+        QVERIFY(store.saveToFile(file));
+        QCOMPARE(wrongOnDisk().size(), 1);
+        QCOMPARE(wrongOnDisk().constFirst().path, path);
+        QVERIFY(store.settingsFor(id).value(hidden).toBool());
+
+        // An empty entry clears the settings, and with them a wrong value in place of all of them.
+        LayoutSettingsStore cleared = store;
+        cleared.setSettingsFor(id, {});
+        QVERIFY(cleared.saveToFile(file));
+        QVERIFY(path.size() > 1 || wrongOnDisk().isEmpty());
+
+        QVERIFY(writeAtomicBytes(file, R"({"_version": 1, )" + wrong + "}"));
+        QVERIFY(store.loadFromFile(file));
+        QFile raw(file);
+        QVERIFY(raw.open(QIODevice::ReadOnly));
+        const QJsonValue entry = QJsonDocument::fromJson(raw.readAll()).object().value(id);
+        LayoutSettingsStore restored = store;
+        const QJsonObject inUse = restored.settingsFor(id);
+        restored.removeLayout(id);
+        QVERIFY(restored.saveToFile(file));
+        QVERIFY(wrongOnDisk().isEmpty());
+        restored.restoreLayout(id, inUse);
+        QVERIFY(restored.hasWrongSettings(id));
+        // Neither the restore nor a second removal gets the lock. The entry waits for the next save.
+        {
+            const auto lock = PhosphorFsLoader::FileLock::acquire(file);
+            QVERIFY(lock.isLocked());
+            const PhosphorFsLoader::FileLock::ScopedTimeout noWait(std::chrono::milliseconds::zero());
+            QVERIFY(!restored.saveToFile(file));
+            restored.removeLayout(id);
+            QVERIFY(!restored.saveToFile(file));
+            restored.setSettingsFor(id, inUse);
+            // The watcher sees the first removal.
+            QVERIFY(restored.loadFromFile(file));
+            QCOMPARE(restored.settingsFor(id), inUse);
+            QVERIFY(restored.hasEntriesToRestore());
+        }
+        QVERIFY(restored.saveToFile(file));
+        QCOMPARE(restored.settingsFor(id), inUse);
+        QFile back(file);
+        QVERIFY(back.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(back.readAll()).object().value(id), entry);
+
+        store.removeLayout(id);
+        QVERIFY(store.saveToFile(file));
+        QVERIFY(wrongOnDisk().isEmpty());
+        QVERIFY(store.settingsFor(id).isEmpty());
+    }
+
+    /// The entry of a zone goes with the zone.
+    void layoutSettings_aRemovedZoneTakesItsWrongValuesAlong_data()
+    {
+        QTest::addColumn<QByteArray>("first");
+        QTest::addColumn<QByteArray>("wrong");
+        QTest::newRow("no value from before") << QByteArray() << QByteArray(R"({"borderColor": "redd"})");
+        QTest::newRow("a value from before")
+            << QByteArray("{\"borderColor\": \"#ff112233\"}") << QByteArray(R"({"borderColor": "redd"})");
+        QTest::newRow("no object") << QByteArray() << QByteArray("5");
+    }
+    void layoutSettings_aRemovedZoneTakesItsWrongValuesAlong()
+    {
+        QFETCH(const QByteArray, first);
+        QFETCH(const QByteArray, wrong);
+        QTemporaryDir tempDir;
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        const QUuid id = QUuid::createUuid();
+        QJsonObject json = makeLayoutJson(id, QStringLiteral("Mine"));
+        QJsonArray zones = json.value(PhosphorZones::ZoneJsonKeys::Zones).toArray();
+        zones.append(makeLayoutJson(id, QString()).value(PhosphorZones::ZoneJsonKeys::Zones).toArray().first());
+        json.insert(PhosphorZones::ZoneJsonKeys::Zones, zones);
+        const QUuid zone(zones.last().toObject().value(PhosphorZones::ZoneJsonKeys::Id).toString());
+        QVERIFY(writeAtomicJson(QStringLiteral("%1/%2.json").arg(layoutDir, id.toString(QUuid::WithoutBraces)), json));
+        const auto write = [&](const QByteArray& entry) {
+            const QByteArray layoutKey = '"' + id.toString().toUtf8() + '"';
+            const QByteArray zoneKey = '"' + zone.toString().toUtf8() + '"';
+            return writeAtomicBytes(settingsPath,
+                                    '{' + layoutKey + ": {\"zoneAppearance\": {" + zoneKey + ": " + entry + "}}}");
+        };
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setLiveReload(false);
+        if (!first.isEmpty()) {
+            QVERIFY(write(first));
+            registry.loadLayouts();
+        }
+        QVERIFY(write(wrong));
+        registry.loadLayouts();
+        Layout* const layout = registry.layoutById(id);
+        QVERIFY(layout);
+        Zone* const removed = layout->zoneById(zone);
+        QVERIFY(removed);
+
+        layout->setName(QStringLiteral("Other"));
+        layout->removeZone(removed);
+        QVERIFY(!layout->isDirty());
+        QFile file(settingsPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray saved = file.readAll();
+        QVERIFY2(!saved.contains(zone.toString().toUtf8()), saved.constData());
+    }
+
+    /// The program leaves the side gaps alone while it cannot read the flag for them.
+    void layoutSettings_aWrongFlagKeepsTheSideGaps()
+    {
+        QTemporaryDir tempDir;
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        const QUuid id = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(QStringLiteral("%1/%2.json").arg(layoutDir, id.toString(QUuid::WithoutBraces)),
+                                makeLayoutJson(id, QStringLiteral("Mine"))));
+        const QJsonObject entry{{QStringLiteral("usePerSideOuterGap"), QStringLiteral("yes")},
+                                {QStringLiteral("outerGapTop"), 10},
+                                {QStringLiteral("outerGapLeft"), 8}};
+        QVERIFY(writeAtomicJson(settingsPath, {{id.toString(), entry}}));
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+        Layout* const layout = registry.layoutById(id);
+        QVERIFY(layout);
+        layout->setName(QStringLiteral("Other"));
+        QVERIFY(!layout->isDirty());
+        QFile file(settingsPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object().value(id.toString()).toObject();
+        for (auto it = entry.constBegin(); it != entry.constEnd(); ++it) {
+            QCOMPARE(saved.value(it.key()), QJsonValue(it.value()));
+        }
+    }
+
+    /// With the flag from before, the layout does have side gaps, and the user can clear one.
+    void layoutSettings_aSideGapCanGoWithAWrongFlag()
+    {
+        const QString id = QStringLiteral("{00000000-0000-4000-8000-000000000001}");
+        const QString flag = QStringLiteral("usePerSideOuterGap");
+        const QString top = QStringLiteral("outerGapTop");
+        const QJsonObject stored{{flag, true}, {top, 10}};
+        const QList<WrongSetting> wrong{{.path = {id, flag}, .expected = WrongSetting::Expected::Bool}};
+        QCOMPARE(WrongSetting::withoutUnchanged({{flag, true}}, wrong, id, stored, stored),
+                 (QJsonObject{{flag, true}}));
+        QCOMPARE(WrongSetting::withoutUnchanged({}, wrong, id, {}, {{top, 10}}), (QJsonObject{{top, 10}}));
+    }
+
+    /// A layout writes its defaults with each save. They do not go over a wrong value that had none from before.
+    void layoutSettings_aSaveOfTheLayoutLeavesTheWrongValue_data()
+    {
+        QTest::addColumn<QByteArray>("wrong");
+        QTest::addColumn<bool>("isGoneAfterItsOwnChange");
+        QTest::newRow("flag") << QByteArray(R"({"showZoneNumbers": "yes"})") << true;
+        QTest::newRow("all settings") << QByteArray("5") << true;
+        QTest::newRow("color") << QByteArray(R"({"zoneAppearance": {"%1": {"borderColor": "redd"}}})") << false;
+        QTest::newRow("zone") << QByteArray(R"({"zoneAppearance": {"%1": 5}})") << false;
+        QTest::newRow("a number that the schema refuses")
+            << QByteArray(R"({"zoneAppearance": {"%1": {"activeOpacity": 1e30}}})") << false;
+        QTest::newRow("the same with an unknown name")
+            << QByteArray(R"({"zoneAppearance": {"%1": {"glow": [1e30]}}})") << false;
+    }
+    void layoutSettings_aSaveOfTheLayoutLeavesTheWrongValue()
+    {
+        QFETCH(QByteArray, wrong);
+        QFETCH(const bool, isGoneAfterItsOwnChange);
+        QTemporaryDir tempDir;
+        // A layout outside of this directory is one of the system, and nobody can remove it.
+        const QByteArray dataHomeBefore = qgetenv("XDG_DATA_HOME");
+        const auto restoreDataHome = qScopeGuard([&dataHomeBefore] {
+            dataHomeBefore.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", dataHomeBefore);
+        });
+        qputenv("XDG_DATA_HOME", QFile::encodeName(tempDir.path()));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        const QUuid id = QUuid::createUuid();
+        const QJsonObject json = makeLayoutJson(id, QStringLiteral("Mine"));
+        const QString zone = json.value(PhosphorZones::ZoneJsonKeys::Zones)
+                                 .toArray()
+                                 .first()
+                                 .toObject()
+                                 .value(PhosphorZones::ZoneJsonKeys::Id)
+                                 .toString();
+        QVERIFY(writeAtomicJson(QStringLiteral("%1/%2.json").arg(layoutDir, id.toString(QUuid::WithoutBraces)), json));
+        wrong.replace("%1", zone.toUtf8());
+        QVERIFY(
+            writeAtomicBytes(settingsPath, R"({"_version": 1, ")" + id.toString().toUtf8() + R"(": )" + wrong + "}"));
+        const auto entry = [&settingsPath, &id] {
+            QFile file(settingsPath);
+            return file.open(QIODevice::ReadOnly)
+                ? QJsonDocument::fromJson(file.readAll()).object().value(id.toString())
+                : QJsonValue(QJsonValue::Undefined);
+        };
+        const auto mistakes = [&entry, &id] {
+            return WrongSetting::inLayoutSettings({{id.toString(), entry()}}).size();
+        };
+
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+        Layout* const layout = registry.layoutById(id);
+        QVERIFY(layout);
+
+        // Each change is saved at once.
+        layout->setName(QStringLiteral("Other"));
+        QVERIFY(!layout->isDirty());
+        QCOMPARE(mistakes(), 1);
+        layout->setShowZoneNumbers(!layout->showZoneNumbers());
+        QVERIFY(!layout->isDirty());
+        QCOMPARE(mistakes(), isGoneAfterItsOwnChange ? 0 : 1);
+        QCOMPARE(entry().toObject().value(PhosphorZones::ZoneJsonKeys::ShowZoneNumbers),
+                 QJsonValue(layout->showZoneNumbers()));
+
+        // The entry goes with the layout, also when the program could use nothing of it.
+        QVERIFY(
+            writeAtomicBytes(settingsPath, R"({"_version": 1, ")" + id.toString().toUtf8() + R"(": )" + wrong + "}"));
+        LayoutRegistry again(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        again.setLayoutDirectory(layoutDir);
+        again.setLiveReload(false);
+        again.loadLayouts();
+        QVERIFY(again.removeLayoutById(id));
+        QVERIFY(entry().isUndefined());
     }
 };
 

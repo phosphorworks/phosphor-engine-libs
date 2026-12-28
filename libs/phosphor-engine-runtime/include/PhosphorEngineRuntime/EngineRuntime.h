@@ -460,8 +460,9 @@ public:
     void onCheatsheetDismissed();
 
 Q_SIGNALS:
-    /// The user saved config.json, rules.json or layout-settings.json with a mistake, or start() found one. @p message
-    /// is ready to show, below the title PhosphorFsLoader::settingsFileMessageTitle(). It comes one time for each
+    /// The user saved config.json, rules.json, layout-settings.json or quicklayouts.json with a mistake, or start()
+    /// found one. @p message is ready to show, below the title
+    /// PhosphorFsLoader::settingsFileMessageTitle(). It comes one time for each
     /// faulty save. Only a save of rules.json can give two: one for the rules that keep their version from before, and
     /// one for the rules that do not count. A save of another program that leaves the mistake in the file is one too.
     /// When a hold starts between the two, both come after the hold.
@@ -1643,10 +1644,11 @@ private:
     /// Watches config.json for external writes (for example from a settings UI
     /// or hand edit) and reloads through Settings::reloadPreservingLocalEdits().
     std::unique_ptr<PhosphorFsLoader::WatchedFileSet> m_configWatcher;
-    /// They tell the user about a faulty config.json, rules.json and layout-settings.json.
+    /// They tell the user about a faulty config.json, rules.json, layout-settings.json and quicklayouts.json.
     std::unique_ptr<SettingsFileNotice> m_configNotice;
     std::unique_ptr<SettingsFileNotice> m_rulesNotice;
     std::unique_ptr<SettingsFileNotice> m_layoutSettingsNotice;
+    std::unique_ptr<SettingsFileNotice> m_quickLayoutsNotice;
     void forEachFileNotice(const std::function<void(SettingsFileNotice&)>& change);
     /// Reads rules.json again.
     void loadRules();

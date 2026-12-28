@@ -3,6 +3,7 @@
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 
+#include "config/configmistakes_p.h"
 #include "config/settingsfilenotice.h"
 
 #include <QDir>
@@ -152,6 +153,47 @@ QList<FileMistake> rulesFileMistakes(const QJsonObject& content, const PhosphorR
                          .entry = mistake.source});
     }
     return mistakes;
+}
+
+QString reasonOf(const PhosphorZones::WrongSetting& wrong)
+{
+    using Expected = PhosphorZones::WrongSetting::Expected;
+    const QString name = wrong.path.join(u'.');
+    switch (wrong.expected) {
+    case Expected::Object:
+        return ConfigMistakeDetail::mustBeObject(name);
+    case Expected::List:
+        return ConfigMistakeDetail::mustBeList(name);
+    case Expected::Bool:
+        return ConfigMistakeDetail::mustBeBool(name);
+    case Expected::WholeNumber:
+        return ConfigMistakeDetail::mustBeWholeNumber(name);
+    case Expected::Number:
+        return ConfigMistakeDetail::mustBeNumber(name);
+    case Expected::Text:
+        return ConfigMistakeDetail::mustBeText(name);
+    case Expected::ValidValue:
+        break;
+    }
+    return ConfigMistakeDetail::notValid(name);
+}
+
+QList<FileMistake> layoutFileMistakes(const QList<PhosphorZones::WrongSetting>& wrong)
+{
+    QList<FileMistake> mistakes;
+    for (const PhosphorZones::WrongSetting& setting : wrong) {
+        mistakes.append({.reason = reasonOf(setting), .place = {.path = setting.path}});
+    }
+    return mistakes;
+}
+
+QList<SettingsFileNotice::Place> placesOf(const QList<PhosphorZones::WrongSetting>& wrong)
+{
+    QList<SettingsFileNotice::Place> places;
+    for (const PhosphorZones::WrongSetting& setting : wrong) {
+        places.append({.path = setting.path});
+    }
+    return places;
 }
 
 /// @p written is what the program wrote since the last look at the file. It is empty when it wrote nothing.
@@ -321,20 +363,47 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
                                            return isOwnWrite(content, m_ruleStore->takeWrittenDocument());
                                        },
                                    .maxBytes = MAX_STORE_FILE_BYTES});
-    // The layout registry reads this file, and it takes no part of a faulty one. A wrong value in it gives no message.
-    const QString layoutSettingsPath =
-        QFileInfo(m_ruleStore->filePath()).absolutePath() + QStringLiteral("/layout-settings.json");
+    // The layout registry reads these two files.
+    const QString storeDirectory = QFileInfo(m_ruleStore->filePath()).absolutePath();
     m_layoutSettingsNotice = std::make_unique<SettingsFileNotice>(
-        layoutSettingsPath,
-        SettingsFileNotice::Checks{.mistakes = {}, .takeOwnWrite = {}, .maxBytes = MAX_STORE_FILE_BYTES});
-    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::layoutSettingsFileRead, this, [this] {
-        if (m_layoutSettingsNotice) {
-            m_layoutSettingsNotice->noteRead();
-        }
+        storeDirectory + QStringLiteral("/layout-settings.json"),
+        SettingsFileNotice::Checks{.mistakes =
+                                       [](const QJsonObject& content) {
+                                           return layoutFileMistakes(
+                                               PhosphorZones::WrongSetting::inLayoutSettings(content));
+                                       },
+                                   .takeOwnWrite =
+                                       [this](const QJsonObject& content) {
+                                           return isOwnWrite(content, m_layoutManager->takeWrittenLayoutSettings());
+                                       },
+                                   .maxBytes = MAX_STORE_FILE_BYTES});
+    m_quickLayoutsNotice = std::make_unique<SettingsFileNotice>(
+        storeDirectory + QStringLiteral("/quicklayouts.json"),
+        SettingsFileNotice::Checks{.mistakes =
+                                       [](const QJsonObject& content) {
+                                           return layoutFileMistakes(
+                                               PhosphorZones::WrongSetting::inQuickLayouts(content));
+                                       },
+                                   .takeOwnWrite =
+                                       [this](const QJsonObject& content) {
+                                           return isOwnWrite(content, m_layoutManager->takeWrittenQuickLayouts());
+                                       },
+                                   .maxBytes = MAX_STORE_FILE_BYTES});
+    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::layoutSettingsFileRead, this,
+            [this](const QList<PhosphorZones::WrongSetting>& wrong) {
+                if (m_layoutSettingsNotice) {
+                    m_layoutSettingsNotice->noteRead(placesOf(wrong));
+                }
+            });
+    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::quickLayoutsFileRead, this,
+            [this](const QList<PhosphorZones::WrongSetting>& wrong) {
+                if (m_quickLayoutsNotice) {
+                    m_quickLayoutsNotice->noteRead(placesOf(wrong));
+                }
+            });
+    forEachFileNotice([this](SettingsFileNotice& notice) {
+        connect(&notice, &SettingsFileNotice::mistakeFound, this, &EngineRuntime::settingsFileMistake);
     });
-    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get(), m_layoutSettingsNotice.get()}) {
-        connect(notice, &SettingsFileNotice::mistakeFound, this, &EngineRuntime::settingsFileMistake);
-    }
 
     const auto noteReadOfConfig = [this] {
         const Settings::ReadFile& read = m_settings->lastReadFile();
@@ -574,7 +643,8 @@ void EngineRuntime::loadRules()
 void EngineRuntime::forEachFileNotice(const std::function<void(SettingsFileNotice&)>& change)
 {
     // stop() ends them.
-    for (SettingsFileNotice* const notice : {m_configNotice.get(), m_rulesNotice.get(), m_layoutSettingsNotice.get()}) {
+    for (SettingsFileNotice* const notice :
+         {m_configNotice.get(), m_rulesNotice.get(), m_layoutSettingsNotice.get(), m_quickLayoutsNotice.get()}) {
         if (notice) {
             change(*notice);
         }

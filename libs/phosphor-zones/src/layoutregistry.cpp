@@ -645,10 +645,11 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     // A layout with no sidecar entry skips the write entirely: toJson() omits
     // empty entries, so removing one cannot change the file's bytes. That keeps
     // an unwritable sidecar from blocking the deletion of layouts that never
-    // had settings in the first place.
+    // had settings in the first place. A wrong value is in the file only.
     const QJsonObject removedSettings = m_layoutSettings.settingsFor(layoutIdStr);
     bool absorbedExternalSettings = false;
-    if (!removedSettings.isEmpty()) {
+    const bool hasEntry = !removedSettings.isEmpty() || m_layoutSettings.hasWrongSettings(layoutIdStr);
+    if (hasEntry) {
         m_layoutSettings.removeLayout(layoutIdStr);
         const LayoutSettingsStore intendedSettings = m_layoutSettings;
         if (!writeLayoutSettings(m_layoutSettings)) {
@@ -665,11 +666,11 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
 
     // For each later step that fails. The two locks are never held together.
     const auto putSettingsBack = [&] {
-        if (!removedSettings.isEmpty()) {
+        if (hasEntry) {
             // Half a removal is worse than a wait.
             const PhosphorFsLoader::FileLock::ScopedTimeout longWait{
                 std::chrono::milliseconds(PhosphorFsLoader::FileLock::DefaultTimeoutMs)};
-            m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
+            m_layoutSettings.restoreLayout(layoutIdStr, removedSettings);
             const LayoutSettingsStore restoredSettings = m_layoutSettings;
             if (!writeLayoutSettings(m_layoutSettings)) {
                 qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr;

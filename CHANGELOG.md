@@ -452,6 +452,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: a zone that waits for its layout also waits for its monitor when that goes away, also after
   the window left its other desktops, and while tiling or scrolling holds the window on another desktop. The layout must
   be back before the monitor is.
+- `phosphor-zones`, `phosphor-engine-runtime`: a wrong value in `layout-settings.json` or `quicklayouts.json` keeps the
+  one from before, or has the default at the start. Before, it reset the setting, so a hidden layout came back, or it
+  emptied the slot. The entry stays in the file until the user or a change of the same setting corrects it.
+  `EngineRuntime::settingsFileMistake()` tells each of these values, and a `quicklayouts.json` that the runtime cannot
+  use. `WrongSetting` has the checks, and `LayoutRegistry::layoutSettingsFileRead()` and `quickLayoutsFileRead()` give
+  the wrong values of each read. Programs that use the libraries need a rebuild.
+  ([workspace#251](https://github.com/phosphorworks/workspace/issues/251))
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: `placement` resolves each host's config schema version from
   `HostDescriptor::configVersion` and passes it to `createConfigBackend()`. A foreign host without a declared version
   defaults to `1`. A version-1 host config loads and saves cleanly when a higher-version `ConfigMigrationHost` is
