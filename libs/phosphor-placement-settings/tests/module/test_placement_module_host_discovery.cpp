@@ -146,6 +146,7 @@ struct IsolatedSessionEnv
     ScopedEnvVar dataHome{"XDG_DATA_HOME"};
     ScopedEnvVar dataDirs{"XDG_DATA_DIRS"};
     ScopedEnvVar stateHome{"XDG_STATE_HOME"};
+    ScopedEnvVar runtimeDir{"XDG_RUNTIME_DIR"};
     ScopedEnvVar desktop{"XDG_CURRENT_DESKTOP"};
     ScopedEnvVar socketEnv{"PHOSPHOR_PLACEMENT_SOCKET"};
 
@@ -158,14 +159,18 @@ struct IsolatedSessionEnv
         const QString data = root.filePath(QStringLiteral("data"));
         const QString sysData = root.filePath(QStringLiteral("sysdata"));
         const QString state = root.filePath(QStringLiteral("state"));
+        const QString runtime = root.filePath(QStringLiteral("runtime"));
         QDir().mkpath(cfg);
         QDir().mkpath(data);
         QDir().mkpath(sysData);
         QDir().mkpath(state);
+        QDir().mkpath(runtime);
+        QFile::setPermissions(runtime, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
         configHome.set(cfg.toUtf8());
         dataHome.set(data.toUtf8());
         dataDirs.set(sysData.toUtf8());
         stateHome.set(state.toUtf8());
+        runtimeDir.set(runtime.toUtf8());
         desktop.unset();
         socketEnv.set(root.filePath(QStringLiteral("placement-test.sock")).toUtf8());
     }
@@ -393,7 +398,7 @@ private Q_SLOTS:
         });
 
         const QString betaConfig = env.configPathFor(QStringLiteral("beta"));
-        PhosphorConfig::HostDirectory hosts(QString(PhosphorProtocol::Service::HostApi));
+        PhosphorConfig::HostDirectory hosts{QString{PhosphorProtocol::Service::HostApi}};
         QVERIFY(hosts.writeRecord(QStringLiteral("beta"), betaConfig, QCoreApplication::applicationPid()));
 
         // XDG_CURRENT_DESKTOP names alpha's desktop, yet running beta must win.
