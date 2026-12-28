@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: the end of `OverlayService` does not crash when a layout file or a shader file changes at
+  that moment, or when one of its timers is due. Its windows went in an event loop that ran after most of its data was
+  gone, and a program could crash there when it closed.
 - `phosphor-engine-runtime`: a save no longer deletes the settings of an old `config.json` whose migration failed, for
   example because the disk was full. Before, the first save removed each entry of the old version, and the user got the
   defaults for them. Such a file now counts as one that cannot be read. Nothing writes it, and the next start tries the

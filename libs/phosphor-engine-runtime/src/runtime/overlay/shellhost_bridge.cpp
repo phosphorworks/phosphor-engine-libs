@@ -87,6 +87,12 @@ OverlayService::PerScreenOverlayState* OverlayService::ensurePassiveShellFor(con
     // ShellState pointer on the daemon's PerScreenOverlayState so every
     // downstream consumer of `state->shell` reaches the lib's single
     // source of truth.
+    //
+    // ~OverlayService resets the host and then runs an event loop, and a deferred
+    // show can still be due in it.
+    if (!m_shellHost) {
+        return nullptr;
+    }
     auto* shellState = m_shellHost->ensureShell(effectiveId, physScreen);
     // Helper: enforce the "non-null shell pointer ⇒ live surface"
     // contract on either failure-return path by nulling any stale
