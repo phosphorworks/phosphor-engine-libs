@@ -198,6 +198,10 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
         return;
     }
 
+    // The rects of these zones go out ahead of the announce below, as those of a report before the change do.
+    if (m_tilingService) {
+        m_tilingService->takeHeldZonesAlong(remap);
+    }
     // The rules first, because everything below reads them: the re-seed
     // resolves each screen's mode, diffActiveAssignments resolves each context
     // through isContextDisabled, and hideDisabledAndRefresh is named for it.
@@ -310,6 +314,10 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
         // updates every engine's per-output desktop to the new numbering.
         const TilingService::OffContextFlushSuppressScope suppressOffContextFlush(m_tilingService);
         m_windowRegistry->remapDesktops(remap);
+        // A window that told its new number before this waits for the engines.
+        if (m_tilingService) {
+            m_tilingService->takeHeldMembershipChanges();
+        }
     }
     // The desktops each layout is allowed on, after the engines and the
     // window records: the change emits layoutsChanged, whose subscribers

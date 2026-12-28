@@ -133,7 +133,8 @@ public:
     /// The engines own the membership, and the registry carries the
     /// window's authoritative desktop set, so the invariant is enforced here:
     /// whenever a window's desktop set changes, any state holding it under a
-    /// desktop the window no longer belongs to releases it. The effect's arms
+    /// desktop the window no longer belongs to releases it. While the list of
+    /// the desktops changes, that waits (holdMembershipChanges). The effect's arms
     /// keep doing their effect-side work (pre-tile stash, decoration) and
     /// their placement of the arrival; the membership question is no longer
     /// theirs. Pass nullptr on shutdown. Not owned.
@@ -170,6 +171,17 @@ public:
     /// Public so the contract is testable directly, without driving a registry
     /// round-trip to reach it.
     void reconcileWindowMembership(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
+
+    /// While the list of the desktops changes, a window can already tell its new desktop number, and the engines still
+    /// have the old ones. The changes of the windows wait from this call on.
+    void holdMembershipChanges();
+    /// The desktops change with @p remap, and the engines still have the old numbers. Snapping judges a window that
+    /// waits already now when each of its desktops keeps its number, so its zone goes along from a desktop that goes.
+    /// The change still waits for takeHeldMembershipChanges().
+    void takeHeldZonesAlong(const PhosphorEngine::DesktopRemap& remap);
+    /// The engines have the new numbers, or the change of the list ended. Each window that waits is judged once, with
+    /// the desktops that it has now.
+    void takeHeldMembershipChanges();
 
     /// What decides whether a window is in view: its screen and its registry span.
     using InViewTest = std::function<bool(const QString& screenId, const PhosphorEngine::DesktopSpan& span)>;
@@ -994,6 +1006,15 @@ private:
     /// prune and clearEngine.
     PhosphorProtocol::WindowOpenedList m_offContextOpens;
     int m_offContextFlushSuppressDepth = 0;
+    /// The window @p instanceId changed its desktops or activities. @p showsAgain: its minimize ended.
+    void takeMembershipChange(const QString& instanceId, bool showsAgain);
+    bool m_holdsMembershipChanges = false;
+    struct HeldMembershipChange
+    {
+        QString instanceId;
+        bool showsAgain = false; ///< the minimize of the window ended
+    };
+    QList<HeldMembershipChange> m_heldMembershipChanges; ///< one for each window, the first that changed first
     bool matchesDeferredWindow(const QString& entryWindowId, const QString& windowId) const;
     void parkOffContextOpen(const PhosphorProtocol::WindowOpenedEntry& entry);
     void removeOffContextOpen(const QString& windowId);
