@@ -268,6 +268,16 @@ public:
         m_leftScreenPredicate = std::move(predicate);
     }
 
+    /// Whether the records and the windows count the desktops in the same way now. They do not while the list of
+    /// desktops changes, or while the first one is late. When unset (default), they do.
+    using DesktopNumbersPredicate = std::function<bool()>;
+
+    /// Inject the check of the desktop numbers. Same lifetime contract as setManagedRestorePredicate.
+    void setDesktopNumbersPredicate(DesktopNumbersPredicate predicate)
+    {
+        m_desktopNumbersPredicate = std::move(predicate);
+    }
+
     /// The daemon's live mode resolver (its ScreenModeRouter, an unclaimed tiling mode downgraded to Snapping).
     /// isActiveOnScreen, isSnapModeScreen, the capture gate and isTilingOutput consult it, so a screen ENTERING a
     /// tiling mode can still presave its snap state, which the raw cascade would refuse. Unset, isActiveOnScreen
@@ -698,8 +708,10 @@ public:
     /// The places of @p record for a window that is where @p span tells.
     RecordedPlaces recordedKeys(const PhosphorEngine::WindowPlacement& record,
                                 const PhosphorEngine::DesktopSpan& span) const;
-    /// The record of @p windowId, when snapping can take places from it now. Not one of an older program: such a
-    /// window gets what its record tells for the desktop where the restore finds it.
+    /// The record of @p windowId, when its monitor is connected and snapping holds the window on no other screen. Not
+    /// one of an older program: such a window gets what its record tells for the desktop where the restore finds it.
+    std::optional<PhosphorEngine::WindowPlacement> recordOnItsScreen(const QString& windowId) const;
+    /// The same record, when snapping can take places from it now: snapping is on, and does not exclude the window.
     std::optional<PhosphorEngine::WindowPlacement> recordToTake(const QString& windowId) const;
     /// Whether a window that is where @p span tells left one of @p places.
     static bool hasLeftOneOf(const RecordedPlaces& places, const PhosphorEngine::DesktopSpan& span);
@@ -716,7 +728,11 @@ public:
     /// Drops the recorded place of @p key, a context that a window with @p span left.
     void forgetPlace(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
                      const PhosphorEngine::DesktopSpan& span);
-    /// Drops each recorded place that the window left while the host did not run. A rule places the window instead.
+    /// Drops each recorded place that a window with @p span left. Snapping cannot take it, so it does not go along.
+    /// Nothing ends while the desktop numbers of the record and of the window can differ.
+    void endLeftPlaces(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
+    /// The same for a window that asks for its restore, with the desktops that it has now. A rule places the window
+    /// instead, or snapping does not.
     void endLeftPlaces(const QString& windowId);
     /// Takes the places and runs the normal move, when the window left one of them while the host did not run. The
     /// answer is whether it did.
@@ -1465,6 +1481,7 @@ private:
     ManagedRestorePredicate m_managedRestorePredicate{};
     LoginPhasePredicate m_loginPhasePredicate{};
     LeftScreenPredicate m_leftScreenPredicate{};
+    DesktopNumbersPredicate m_desktopNumbersPredicate{};
     bool m_movesFromRecord = false; ///< While moveFromRecordedPlaces() runs the move.
     LiveModeResolver m_liveModeResolver{};
     FloatPredicate m_floatPredicate{};

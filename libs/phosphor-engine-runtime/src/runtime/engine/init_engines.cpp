@@ -50,6 +50,7 @@
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleStore.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 
 #include <QJsonObject>
 #include <QPointer>
@@ -1019,6 +1020,11 @@ void EngineRuntime::initEnginesAndWiring()
     // in stop() before the router is destroyed.
     snapEngine->setLiveModeResolver([this](const QString& screenId) {
         return m_screenModeRouter ? m_screenModeRouter->modeFor(screenId) : PhosphorZones::AssignmentEntry::Snapping;
+    });
+    // The windows have the new desktop numbers before the records do, until the change of the list ends.
+    snapEngine->setDesktopNumbersPredicate([this]() {
+        return !m_lateStartupRenumberUpTo
+            && !(m_virtualDesktopManager && m_virtualDesktopManager->isDesktopListChanging());
     });
     // Mode gates, hidden contexts included (F1137): snap re-seats a parked zone and takes a floating handoff only where
     // the router would answer Snapping (an opt-out context is not one); autotile re-seats a parked tile where it runs.

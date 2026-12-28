@@ -240,7 +240,7 @@ public:
     }
     std::optional<Snapshot> readSnapshot() override
     {
-        return m_snapshot;
+        return failReads ? std::nullopt : std::optional<Snapshot>(m_snapshot);
     }
     void readSnapshotAsync(SnapshotCallback done) override
     {
@@ -446,6 +446,8 @@ struct World
     ActivityService* activities = nullptr;
     std::unique_ptr<EngineRuntime> runtime;
     bool started = false;
+    /// The frame that pushWindow() reports.
+    QRect frame{100, 100, 800, 600};
 
     explicit World(const QString& screenId = kScreen, int desktopCount = 3)
     {
@@ -570,13 +572,13 @@ struct World
         }
         extended.insert(QString(MetaKey::IsMinimized), minimized);
         extended.insert(QString(MetaKey::IsFullscreen), fullscreen);
-        extended.insert(QString(MetaKey::Width), 800);
-        extended.insert(QString(MetaKey::Height), 600);
-        extended.insert(QString(MetaKey::PositionX), 100);
-        extended.insert(QString(MetaKey::PositionY), 100);
+        extended.insert(QString(MetaKey::Width), frame.width());
+        extended.insert(QString(MetaKey::Height), frame.height());
+        extended.insert(QString(MetaKey::PositionX), frame.x());
+        extended.insert(QString(MetaKey::PositionY), frame.y());
         tracker()->setWindowMetadata(kInstance, kAppId, kAppId, QStringLiteral("Mover"), QString(), 100, desktop,
                                      activity, static_cast<int>(PhosphorProtocol::WindowType::Normal), extended);
-        tracker()->setFrameGeometry(kWindowId, 100, 100, 800, 600);
+        tracker()->setFrameGeometry(kWindowId, frame.x(), frame.y(), frame.width(), frame.height());
     }
 
     /// Give the three desktops the mode or the layout @p id.
@@ -8405,6 +8407,254 @@ private Q_SLOTS:
             world.showDesktop(1);
             world.assignFirst(snapping);
             QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+        }
+    }
+
+    // The window has a zone on desktop 1 and goes to desktop 2 while snapping cannot place it: snapping is off, or a
+    // rule excludes the window. Its zone ends there, also when snapping did not take the window after a restart. So the
+    // window gets no zone when it comes back.
+    void zoneOfALeftDesktop_endsWhileSnappingCannotPlaceTheWindow_data()
+    {
+        QTest::addColumn<bool>("isExcluded");
+        QTest::addColumn<QString>("leaves");
+        for (const bool isExcluded : {false, true}) {
+            const char* const cause = isExcluded ? "excluded" : "snapping is off";
+            QTest::addRow("%s, in the session of the snap", cause) << isExcluded << QStringLiteral("at once");
+            QTest::addRow("%s, after a restart", cause) << isExcluded << QStringLiteral("after");
+            QTest::addRow("%s, during a restart", cause) << isExcluded << QStringLiteral("during");
+        }
+    }
+    void zoneOfALeftDesktop_endsWhileSnappingCannotPlaceTheWindow()
+    {
+        QFETCH(bool, isExcluded);
+        QFETCH(QString, leaves);
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            World world;
+            QVERIFY(world.start());
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            PhosphorEngineRuntime::Settings* const settings = world.useAllModes(layout);
+            // With a tiling mode on, the desktops go to that mode when snapping goes off.
+            settings->setAutotileEnabled(false);
+            settings->setScrollingEnabled(false);
+            world.assignModes(snapping);
+            if (isFirst) {
+                world.pushWindow(1);
+                world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(0)->id().toString(), kScreen);
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId).size(), 1);
+                if (leaves != QLatin1String("at once")) {
+                    continue;
+                }
+            }
+            const QUuid exclusion = QUuid::createUuid();
+            if (isExcluded) {
+                QVERIFY(world.addRule(PhosphorEngineRules::ActionType::Exclude, {}, exclusion));
+            } else {
+                settings->setSnappingEnabled(false);
+            }
+            settle();
+            if (!isFirst) {
+                world.pushWindow(leaves == QLatin1String("during") ? 2 : 1);
+                QVERIFY(!world.restoreWindow());
+            }
+            world.pushWindow(2);
+            settle();
+            QVERIFY(!world.snappingPlaces().contains({1, QString()}));
+            if (isExcluded) {
+                QVERIFY(world.runtime->ruleService()->removeRule(exclusion.toString()));
+            } else {
+                settings->setSnappingEnabled(true);
+            }
+            settle();
+            world.showDesktop(2);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            world.pushWindow(1);
+            world.showDesktop(1);
+            QCOMPARE(world.runtime->layoutManager()->modeForScreen(kScreen, 1, QString()),
+                     PhosphorZones::AssignmentEntry::Mode::Snapping);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            QVERIFY(!world.restoreWindow(PhosphorEngine::RestoreReason::DesktopArrival));
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            break;
+        }
+    }
+
+    // The window has a zone on each of two desktops. After a restart, it leaves desktop 1 while snapping is off. Its
+    // zone on desktop 2 stays, and the one on desktop 1 does not come back.
+    void zoneOfTheOtherDesktop_staysWhileSnappingIsOff()
+    {
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            World world;
+            QVERIFY(world.start());
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            PhosphorEngineRuntime::Settings* const settings = world.useAllModes(layout);
+            settings->setAutotileEnabled(false);
+            settings->setScrollingEnabled(false);
+            world.assignModes(snapping);
+            if (isFirst) {
+                world.pushWindow(1, false, {1, 2});
+                for (const int desktop : {2, 1}) {
+                    world.showDesktop(desktop);
+                    world.runtime->snapService()->windowSnapped(
+                        kWindowId, layout->zones().at(desktop - 1)->id().toString(), kScreen);
+                    settle();
+                }
+                continue;
+            }
+            settings->setSnappingEnabled(false);
+            world.pushWindow(1, false, {1, 2});
+            QVERIFY(!world.restoreWindow());
+            world.pushWindow(2);
+            settings->setSnappingEnabled(true);
+            settle();
+            world.showDesktop(2);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                     QStringList{layout->zones().at(1)->id().toString()});
+            world.pushWindow(2, false, {2, 1});
+            world.showDesktop(1);
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            QVERIFY(!world.restoreWindow(PhosphorEngine::RestoreReason::DesktopArrival));
+        }
+    }
+
+    // The window has a zone on desktop 2 of the left part of a monitor, and it waits for its layout. While a rule
+    // excludes the window, it opens on the right part and on desktop 3. The record tells of the left part, so the zone
+    // stays.
+    void waitingPlaceOnAnotherPart_staysWhileTheWindowIsExcluded()
+    {
+        const QString left = kScreen + QStringLiteral("/vs:0");
+        const QString right = kScreen + QStringLiteral("/vs:1");
+        QString snapping;
+        for (const int session : {1, 2, 3}) {
+            World world;
+            QVERIFY(world.start());
+            QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreen, twoParts(kScreen)));
+            settle();
+            if (session == 1) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            const QString zone = layout->zones().at(1)->id().toString();
+            world.useAllModes(layout);
+            for (const QString& part : {left, right}) {
+                world.tracker()->seedScreenDesktop(part, 1);
+                for (const int desktop : {1, 2, 3}) {
+                    world.runtime->layoutManager()->assignLayoutById(part, desktop, QString(), snapping);
+                }
+            }
+            settle();
+            const auto restoreOn = [&world](const QString& part) {
+                int x = 0;
+                int y = 0;
+                int width = 0;
+                int height = 0;
+                bool isSnapped = false;
+                world.runtime->snapService()->resolveWindowRestore(
+                    kWindowId, part, false, static_cast<int>(PhosphorEngine::RestoreReason::DaemonRestartSweep), x, y,
+                    width, height, isSnapped);
+                settle();
+            };
+            if (session == 1) {
+                world.pushWindow(1, false, {1, 2});
+                for (const int desktop : {2, 1}) {
+                    world.runtime->virtualDesktopManager()->updateScreenDesktop(left, desktop);
+                    settle();
+                    world.runtime->snapService()->windowSnapped(kWindowId,
+                                                                layout->zones().at(desktop - 1)->id().toString(), left);
+                    settle();
+                }
+                continue;
+            }
+            const auto slot = [&world] {
+                const auto own = world.tracker()->service()->placementStore().peekExact(kWindowId);
+                return own ? own->slotFor(PhosphorEngine::WindowPlacement::snapEngineId())
+                           : PhosphorEngine::EngineSlot{};
+            };
+            if (session == 2) {
+                const QString other = world.addColumns(3)->id().toString();
+                world.runtime->layoutManager()->assignLayoutById(left, 2, QString(), other);
+                settle();
+                world.pushWindow(1, false, {1, 2});
+                restoreOn(left);
+                world.pushWindow(2);
+                settle();
+                QCOMPARE(slot().state, QString(PhosphorEngine::WindowPlacement::stateReleased()));
+                QCOMPARE(slot().zonesIn({2, QString()}), QStringList{zone});
+                continue;
+            }
+            QVERIFY(world.addRule(PhosphorEngineRules::ActionType::Exclude, {}));
+            settle();
+            world.frame.moveLeft(1500);
+            world.pushWindow(3);
+            restoreOn(right);
+            QCOMPARE(slot().zonesIn({2, QString()}), QStringList{zone});
+        }
+    }
+
+    // Snapping is off, and the window has a zone on desktop 3. Desktop 1 goes away, so the compositor counts desktop 3
+    // as 2, and the list of the desktops does not tell it yet. The restore of the window ends nothing.
+    void zoneWhileSnappingIsOff_staysWhileTheDesktopNumbersDiffer_data()
+    {
+        QTest::addColumn<QString>("list");
+        QTest::newRow("the list comes after the window") << QStringLiteral("late");
+        QTest::newRow("the list did not come in time") << QStringLiteral("given up");
+        QTest::newRow("the first list after a restart comes late") << QStringLiteral("first");
+    }
+    void zoneWhileSnappingIsOff_staysWhileTheDesktopNumbersDiffer()
+    {
+        QFETCH(QString, list);
+        const bool isFirstList = list == QLatin1String("first");
+        // Without a list, the program knows only desktop 1, so desktop 2 becomes that one.
+        const int before = isFirstList ? 2 : 3;
+        QString snapping;
+        for (const bool isFirst : {true, false}) {
+            World world(kScreen, !isFirst && isFirstList ? 2 : 3);
+            if (!isFirst && isFirstList) {
+                world.desktops->startWith({2, 3});
+                world.desktops->failReads = true;
+            }
+            QVERIFY(world.start());
+            if (isFirst) {
+                snapping = world.addColumns(2)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            PhosphorEngineRuntime::Settings* const settings = world.useAllModes(layout);
+            settings->setAutotileEnabled(false);
+            settings->setScrollingEnabled(false);
+            world.assignModes(snapping);
+            if (isFirst) {
+                world.pushWindow(before);
+                world.showDesktop(before);
+                world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(0)->id().toString(), kScreen);
+                settle();
+                continue;
+            }
+            settings->setSnappingEnabled(false);
+            if (!isFirstList) {
+                QSignalSpy settled(world.runtime->virtualDesktopManager(),
+                                   &PhosphorWorkspaces::VirtualDesktopManager::desktopListChangeSettled);
+                world.desktops->failReads = true;
+                Q_EMIT world.desktops->desktopDataChanged(desktopId(2), 0, QString());
+                if (list == QLatin1String("given up")) {
+                    QTRY_COMPARE_WITH_TIMEOUT(settled.count(), 1, 10000);
+                }
+            }
+            world.pushWindow(before - 1);
+            QVERIFY(!world.restoreWindow());
+            QCOMPARE(world.snappingPlaces(),
+                     (QHash<PhosphorEngine::DesktopContext, bool>{{{before, QString()}, false}}));
         }
     }
 

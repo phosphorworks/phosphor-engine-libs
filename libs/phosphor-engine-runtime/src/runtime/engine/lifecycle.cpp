@@ -658,6 +658,7 @@ void EngineRuntime::stop()
         // teardown grep-discoverable like every other late-bound borrow.
         concreteSnap->setLiveModeResolver({});
         concreteSnap->setContextModeResolver({});
+        concreteSnap->setDesktopNumbersPredicate({});
         // The window-registry borrow, cleared in every engine block. Member
         // order already makes the registry outlive the engines. The engine-settings
         // borrow (setEngineSettings refuses null) and snap's autotile borrow die

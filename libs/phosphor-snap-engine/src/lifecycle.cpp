@@ -220,15 +220,14 @@ recordedPlaces(const PhosphorEngine::WindowPlacement& record)
 }
 } // namespace
 
-std::optional<PhosphorEngine::WindowPlacement> SnapEngine::recordToTake(const QString& windowId) const
+std::optional<PhosphorEngine::WindowPlacement> SnapEngine::recordOnItsScreen(const QString& windowId) const
 {
-    if (!isEnabled() || !m_windowTracker) {
+    if (!m_windowTracker) {
         return std::nullopt;
     }
     auto own = m_windowTracker->placementStore().peekExact(windowId);
     // The state of an older program is not that of one known desktop, so the restore alone reads it.
-    if (!own || own->screenId.isEmpty() || own->slotFor(engineId()).placeByContext.isEmpty()
-        || isWindowExcluded(windowId, own->screenId)) {
+    if (!own || own->screenId.isEmpty() || own->slotFor(engineId()).placeByContext.isEmpty()) {
         return std::nullopt;
     }
     // A monitor that is not connected is not one that the window left.
@@ -243,14 +242,24 @@ std::optional<PhosphorEngine::WindowPlacement> SnapEngine::recordToTake(const QS
     return own;
 }
 
+std::optional<PhosphorEngine::WindowPlacement> SnapEngine::recordToTake(const QString& windowId) const
+{
+    auto own = isEnabled() ? recordOnItsScreen(windowId) : std::nullopt;
+    return own && !isWindowExcluded(windowId, own->screenId) ? own : std::nullopt;
+}
+
 void SnapEngine::takeRecordedPlaces(const QString& rawWindowId, const PhosphorEngine::DesktopSpan& span)
 {
     const QString windowId = canonicalWindowId(rawWindowId);
-    const auto own = recordToTake(windowId);
+    const auto own = recordOnItsScreen(windowId);
     // Only the restore judges a window on another screen that snapping holds nowhere.
     const bool isHeld = !m_states.membershipsForWindow(windowId).isEmpty();
     if (!own || !span.known
         || (!isHeld && m_leftScreenPredicate && m_leftScreenPredicate(windowId, /*isVisit=*/false))) {
+        return;
+    }
+    if (!isEnabled() || isWindowExcluded(windowId, own->screenId)) {
+        endLeftPlaces(windowId, span);
         return;
     }
     const RecordedPlaces places = recordedKeys(*own, span);
@@ -404,19 +413,36 @@ SnapEngine::RequestedPlaces SnapEngine::placesForRequest(const QString& rawWindo
     return {places, span};
 }
 
+void SnapEngine::endLeftPlaces(const QString& rawWindowId, const PhosphorEngine::DesktopSpan& span)
+{
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto own = recordOnItsScreen(windowId);
+    if (!own || !span.known || (m_desktopNumbersPredicate && !m_desktopNumbersPredicate())) {
+        return;
+    }
+    bool hasEnded = false;
+    for (const auto& [key, place] : recordedKeys(*own, span)) {
+        if (!span.coversKey(key)) {
+            forgetPlace(windowId, key, span);
+            hasEnded = true;
+        }
+    }
+    if (!hasEnded || !m_states.membershipsForWindow(windowId).isEmpty()) {
+        return;
+    }
+    // Without a place, the record reads as one of an older program, and the next request would take its state.
+    const auto left = m_windowTracker->placementStore().peekExact(windowId);
+    if (left && std::ranges::none_of(left->slotFor(engineId()).placeByContext, isPlace)) {
+        m_windowTracker->releaseSlotKeepingPlaces(windowId, engineId());
+    }
+}
+
 void SnapEngine::endLeftPlaces(const QString& rawWindowId)
 {
     const QString windowId = canonicalWindowId(rawWindowId);
-    const auto own = recordToTake(windowId);
     const auto window = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
-    if (!own || !window) {
-        return;
-    }
-    const PhosphorEngine::DesktopSpan span = spanOfWindow(*window);
-    for (const auto& [key, place] : recordedKeys(*own, span)) {
-        if (span.known && !span.coversKey(key)) {
-            forgetPlace(windowId, key, span);
-        }
+    if (window) {
+        endLeftPlaces(windowId, spanOfWindow(*window));
     }
 }
 
@@ -488,6 +514,14 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
         return SnapResult::noSnap();
     }
 
+    // For a window that snapping does not place now. The record of a window on another screen waits.
+    const auto endLeftPlacesHere = [&] {
+        if (const auto record = recordOnItsScreen(canonicalWindowId(windowId));
+            record && record->screenId == screenId) {
+            endLeftPlaces(windowId);
+        }
+    };
+
     // Global snapping kill-switch. When the user turns snapping off entirely,
     // no window may be auto-snapped on open — not via SnapToZone placement rules,
     // session restore, empty-zone auto-assign, or last-used-zone. The screen-mode gate
@@ -497,6 +531,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     if (!isEnabled()) {
         qCDebug(PhosphorSnapEngine::lcSnapEngine)
             << "resolveWindowRestore:" << windowId << "snapping globally disabled, skipping";
+        endLeftPlacesHere();
         return SnapResult::noSnap();
     }
 
@@ -653,6 +688,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     // resolve otherwise.
     if (m_windowTracker && isWindowExcluded(windowId, screenId)) {
         qCInfo(PhosphorSnapEngine::lcSnapEngine) << "resolveWindowRestore:" << windowId << "excluded by rule or size";
+        endLeftPlacesHere();
         return SnapResult::noSnap();
     }
 
