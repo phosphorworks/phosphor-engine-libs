@@ -344,6 +344,16 @@ struct EngineSlot
         }
     }
 
+    /// Whether a released slot still keeps a zone or a float of any desktop
+    /// (WindowPlacementStore::releaseSlotKeepingPlaces()).
+    bool isReleasedWithPlaces() const
+    {
+        return state == QLatin1String("released")
+            && (!zonesByDesktop.isEmpty() || std::ranges::any_of(placeByContext, [](const DesktopPlace& place) {
+                   return place.isFloat || !place.zoneIds.isEmpty();
+               }));
+    }
+
     bool isUserFloat() const
     {
         return userFloat && !engineDecided && state == QLatin1String("floating");
@@ -1130,19 +1140,19 @@ bool loginCrossOutputSnapRestore(const WindowPlacement& p, const QString& openin
 /// opening on while some engine still holds a live slot for it: the "left its
 /// screen" test of the reopen contract. Exact (virtual-screen level) compare.
 /// Such a window is not restored, and every engine slot of the record is
-/// released rather than left to read as a home later. Released slots do not
-/// count: they are already a verdict.
+/// released rather than left to read as a home later. A released slot is
+/// already a verdict. One that still keeps places counts when the window is on
+/// another monitor. A split can change the part of the monitor in the record.
 inline bool ownRecordLeftScreen(const WindowPlacement& own, const QString& openingScreenId)
 {
     if (own.screenId.isEmpty() || openingScreenId.isEmpty() || own.screenId == openingScreenId) {
         return false;
     }
-    for (auto it = own.engines.constBegin(); it != own.engines.constEnd(); ++it) {
-        if (!it.value().state.isEmpty() && it.value().state != WindowPlacement::stateReleased()) {
-            return true;
-        }
-    }
-    return false;
+    const bool isOnOtherMonitor = !PhosphorIdentity::VirtualScreenId::samePhysical(own.screenId, openingScreenId);
+    return std::ranges::any_of(own.engines, [isOnOtherMonitor](const EngineSlot& slot) {
+        return (!slot.state.isEmpty() && slot.state != WindowPlacement::stateReleased())
+            || (isOnOtherMonitor && slot.isReleasedWithPlaces());
+    });
 }
 
 } // namespace PhosphorEngine

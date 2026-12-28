@@ -198,6 +198,10 @@ void PlacementEngineBase::releaseLeftRecord(IWindowTrackingService* tracker, con
             });
         }
         if (keepEngineId.isEmpty() || it.key() != keepEngineId) {
+            // The release below skips a slot that is released already.
+            for (auto zones = it->zonesByDesktop.constBegin(); zones != it->zonesByDesktop.constEnd(); ++zones) {
+                tracker->forgetDesktopZones(windowId, it.key(), zones.key());
+            }
             tracker->releaseEngineSlot(windowId, it.key());
         }
     }
