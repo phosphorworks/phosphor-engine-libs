@@ -466,6 +466,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   away again. On a split monitor, the new zone also stays when a tile of another desktop comes back.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: a tile or a column that waits for its monitor goes on waiting when
   the monitor goes away a second time. Before, it was lost when another window had gone back to the monitor.
+- `phosphor-scroll-engine`: a column that did not come back yet keeps its place in the strip when the state is saved,
+  and a stacked window its column. Before, it went to the end of the strip after a restart, in a column of its own. A
+  linked column that waits stays in its linked group, unless the user changed the group.
 - `phosphor-scroll-engine`: a window that floats on several desktops goes back to its own column on each one. Before,
   the desktops shared one remembered column. The float also keeps the minimum size of the window when the window leaves
   its column on another desktop. The column also stays while the desktop has another mode, when the window has a place on

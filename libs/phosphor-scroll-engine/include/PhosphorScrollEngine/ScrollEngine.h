@@ -2414,6 +2414,12 @@ private:
     StashedStrip
     buildStashFromState(const ScrollState* state,
                         std::optional<PhosphorProtocol::ScrollAxis> preResolvedFallbackAxis = std::nullopt) const;
+    /// Fold what still waits of @p older, an earlier stash of the same strip, into the captured strip @p stash. A tile
+    /// goes back to its column when a sibling is there. Another column goes before its next neighbor of @p older,
+    /// and the last columns of a linked group go to the end of that group.
+    /// Tiles in @p consumed do not wait any more.
+    static void foldWaitingColumns(StashedStrip& stash, const QVector<StashedColumn>& older,
+                                   const QSet<QString>& consumed);
     /// Mode-round-trip structure stash (see stashStripStructure). A restore leaves the stashed lists INTACT
     /// (positions count against windows already present) and records the claim in m_stripStashConsumed; both drop
     /// once every id is consumed. Swept with the context on desktop/activity/output removal, of a closed window's

@@ -508,12 +508,24 @@ QJsonObject ScrollEngine::serializeStripState() const
     }
     for (auto it = liveStrips.cbegin(); it != liveStrips.cend(); ++it) {
         StashedStrip merged = it.value();
-        // Live columns first: they are the strip as it stands, and the stash
-        // holds only windows that have not come back to it. focusedWindowId,
+        // The live columns are the strip as it stands, and the stash holds
+        // only windows that have not come back to it. focusedWindowId,
         // the viewAnchor/viewDetached pair and the captured axis stay the LIVE
         // ones for the same reason.
         const StashedStrip stash = prunedStashes.take(it.key());
-        merged.columns += stash.columns;
+        // They go where a second stash of the strip would put them.
+        if (!stash.columns.isEmpty()) {
+            QSet<QString> gone;
+            const QVector<StashedColumn> older = m_stripStash.value(it.key()).columns;
+            for (const StashedColumn& column : older) {
+                for (const StashedTile& tile : column.tiles) {
+                    if (!stash.holdsTile(tile.windowId)) {
+                        gone.insert(tile.windowId);
+                    }
+                }
+            }
+            foldWaitingColumns(merged, older, gone);
+        }
         // The blueprint cursor is the one field where the STASH can outrank
         // the live strip: it counts entries this context spent, and the stash
         // side holds the windows that have not come back yet, so its count can
