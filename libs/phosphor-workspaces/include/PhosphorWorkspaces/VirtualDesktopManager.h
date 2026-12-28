@@ -145,6 +145,9 @@ public:
     /// ignored by KWin, and nothing here keeps a ledger of renames.
     void setDesktopName(const QString& desktopId, const QString& name);
     int desktopCount() const;
+    /// Whether the compositor can count the desktops in another way than desktopIds() does. That is so from the first
+    /// signal of a change until a list commits, also when the change was given up (desktopListChangeSettled).
+    bool isDesktopListChanging() const;
     /// Number of rows in KWin's virtual-desktop grid (>= 1). With the count,
     /// this gives the grid shape that cross-desktop directional navigation
     /// walks. Defaults to 1 until the first KWin refresh.

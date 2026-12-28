@@ -420,6 +420,11 @@ void VirtualDesktopManager::retryOrAbandonRefresh()
     }
 }
 
+bool VirtualDesktopManager::isDesktopListChanging() const
+{
+    return m_desktopListChangePending || m_holdScreenReports;
+}
+
 bool VirtualDesktopManager::holdScreenReport(const QString& screenId, int desktop, bool seed)
 {
     if (!m_holdScreenReports) {

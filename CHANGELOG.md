@@ -492,6 +492,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   desktop or activity. Before, the place that the window left replaced it.
 - `phosphor-snap-engine`: a window that goes to the activity in view takes its zone along when its record also has an old
   zone from a time without an activity. Before, it could have none there.
+- `phosphor-snap-engine`: a zone or a float in snapping ends when the window leaves its desktop or activity while snapping
+  is off, or while a rule or its size excludes the window. This is the same after a restart now. Before, the window could
+  get it back when it returned.
+  - `SnapEngine::setDesktopNumbersPredicate()` and `VirtualDesktopManager::isDesktopListChanging()` are new.
 - `phosphor-snap-engine`, `phosphor-engine-runtime`: without the restore to zones, a window that opens gets no old zone
   later. Before, it could get that of another desktop when it went there: in a tiling mode, by a rule for a zone, or
   after a restart. The next window of an app could get the zone of the closed one. The floats stay.
