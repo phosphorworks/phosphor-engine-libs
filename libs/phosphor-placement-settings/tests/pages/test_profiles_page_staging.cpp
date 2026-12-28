@@ -25,14 +25,20 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
+#include <QUuid>
 
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/Settings.h>
 
 #include "helpers/IsolatedConfigGuard.h"
@@ -248,6 +254,86 @@ private Q_SLOTS:
         QVERIFY(besideConfig.exists());
         QVERIFY(!besideConfig.entryList({QStringLiteral("*.json")}, QDir::Files).isEmpty());
         QVERIFY(!QFileInfo::exists(ConfigDefaults::profilesDir()));
+    }
+
+    /// A ProfilePageController backed by a version-1 foreign host writes and
+    /// activates version-1 profiles. A higher-version migration host in the same
+    /// process does not block or migrate them.
+    void profiles_foreignVersionOneHostUsesBackendSchemaVersion()
+    {
+        IsolatedConfigGuard guard;
+        static bool s_migrateCalled = false;
+        s_migrateCalled = false;
+
+        const auto savedHost = configMigrationHost();
+        const auto restoreHost = qScopeGuard([savedHost] {
+            if (configMigrationHost().schemaVersion != savedHost.schemaVersion) {
+                QTest::ignoreMessage(QtWarningMsg,
+                                     QRegularExpression(QStringLiteral("installed after the schema version")));
+            }
+            setConfigMigrationHost(savedHost);
+        });
+
+        (void)configSchemaVersion();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("installed after the schema version")));
+        ConfigMigrationHost host;
+        host.schemaVersion = 12;
+        host.oldestProfileVersion = 5;
+        host.migrateProfile = [](QJsonObject&, bool) {
+            s_migrateCalled = true;
+            return false;
+        };
+        setConfigMigrationHost(host);
+
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        const QString configPath = home.filePath(QStringLiteral("config.json"));
+        const auto backend = createConfigBackend(configPath, 1);
+        Settings settings(backend.get(), nullptr, nullptr, nullptr);
+        QCOMPARE(settings.configSchemaVersion(), 1);
+        QVERIFY(!settings.usesConfigMigrationHost());
+
+        RuleController rules{scopedPageId(QStringLiteral("rules"))};
+        ProfilePageController profiles(settings, rules);
+
+        settings.setShowOsd(false);
+        const QString id = profiles.bridge()->createProfile(QStringLiteral("Foreign"), QString(), QString());
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(profiles.bridge()->availableProfiles().size(), 1);
+
+        // The saved profile file carries _version == 1 on disk.
+        const QString profilesDir = ConfigDefaults::profilesDirBeside(configPath);
+        const QString savedProfilePath =
+            profilesDir + QLatin1Char('/') + QUuid(id).toString(QUuid::WithoutBraces) + QStringLiteral(".json");
+        QFile savedFile(savedProfilePath);
+        QVERIFY(savedFile.open(QIODevice::ReadOnly));
+        const QJsonObject savedRoot = QJsonDocument::fromJson(savedFile.readAll()).object();
+        savedFile.close();
+        QCOMPARE(savedRoot.value(ConfigDefaults::versionKey()).toInt(), 1);
+
+        // Revert live setting and activate the saved profile.
+        settings.setShowOsd(true);
+        QVERIFY(profiles.bridge()->activateProfile(id));
+        QCOMPARE(settings.showOsd(), false);
+
+        // A version-12 profile file is rejected without invoking migrateProfile.
+        const QUuid foreignV12Id = QUuid::createUuid();
+        const QString v12Path = home.filePath(QStringLiteral("v12-profile.json"));
+        const QJsonObject v12Doc{
+            {ConfigDefaults::versionKey(), 12},
+            {QStringLiteral("id"), foreignV12Id.toString()},
+            {QStringLiteral("name"), QStringLiteral("VersionTwelve")},
+            {QStringLiteral("description"), QString()},
+            {QStringLiteral("parent"), QJsonValue(QJsonValue::Null)},
+            {QStringLiteral("config"), QJsonObject{}},
+        };
+        QFile v12File(v12Path);
+        QVERIFY(v12File.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(v12File.write(QJsonDocument(v12Doc).toJson()) > 0);
+        v12File.close();
+
+        QVERIFY(profiles.bridge()->importProfile(v12Path).isEmpty());
+        QVERIFY(!s_migrateCalled);
     }
 };
 

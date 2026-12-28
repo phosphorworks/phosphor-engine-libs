@@ -121,6 +121,10 @@ public:
         /// formatVersion. An older file is refused. It defaults to
         /// ConfigMigrationHost::oldestProfileVersion of the installed host.
         int oldestReadableVersion = PhosphorEngineRuntime::configMigrationHost().oldestProfileVersion;
+        /// Whether this store may call ConfigMigrationHost::migrateProfile to
+        /// bring an older profile file up to formatVersion. True by default.
+        /// Set to false when editing another host.
+        bool allowHostProfileMigration = true;
     };
 
     explicit ProfileStore(Config config, QObject* parent = nullptr);

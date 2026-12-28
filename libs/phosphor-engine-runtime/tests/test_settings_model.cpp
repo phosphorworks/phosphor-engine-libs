@@ -1885,6 +1885,244 @@ private Q_SLOTS:
         QCOMPARE(settings.rulesFilePath(), ConfigDefaults::rulesFilePathBeside(customConfig));
         QVERIFY(settings.rulesFilePath() != ConfigDefaults::rulesFilePath());
     }
+
+    /// A version-1 foreign host config works in both write orders while a
+    /// higher-version ConfigMigrationHost with conversionIsDue is installed.
+    void explicitSchemaVersion_supportsForeignHostInBothWriteOrders()
+    {
+        static QString s_alphaPath;
+        const auto savedHost = configMigrationHost();
+        const auto restoreHost = qScopeGuard([savedHost] {
+            if (configMigrationHost().schemaVersion != savedHost.schemaVersion) {
+                QTest::ignoreMessage(QtWarningMsg,
+                                     QRegularExpression(QStringLiteral("installed after the schema version")));
+            }
+            setConfigMigrationHost(savedHost);
+        });
+
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        s_alphaPath = root.filePath(QStringLiteral("alpha/config.json"));
+        const QString foreignPath = root.filePath(QStringLiteral("beta/config.json"));
+        QVERIFY(QDir().mkpath(QFileInfo(s_alphaPath).absolutePath()));
+        QVERIFY(QDir().mkpath(QFileInfo(foreignPath).absolutePath()));
+
+        constexpr int kHostVersion = 12;
+        (void)configSchemaVersion();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("installed after the schema version")));
+        ConfigMigrationHost host = savedHost;
+        host.schemaVersion = kHostVersion;
+        host.configFilePath = []() {
+            return s_alphaPath;
+        };
+        host.conversionIsDue = [](const QJsonObject&) {
+            return true;
+        };
+        setConfigMigrationHost(host);
+
+        const auto readJsonFile = [](const QString& path) -> QJsonObject {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) {
+                return {};
+            }
+            return QJsonDocument::fromJson(file.readAll()).object();
+        };
+
+        // Order A: foreign host writes first with version 1 and a non-default value.
+        {
+            const QJsonObject hostDoc{
+                {ConfigDefaults::versionKey(), 1},
+                {QStringLiteral("Snapping"),
+                 QJsonObject{{QStringLiteral("Effects"), QJsonObject{{QStringLiteral("ShowOsd"), false}}}}},
+            };
+            QFile file(foreignPath);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(file.write(QJsonDocument(hostDoc).toJson()) > 0);
+            file.close();
+
+            const auto backend = createConfigBackend(foreignPath, 1);
+            Settings settings(backend.get(), nullptr, nullptr, nullptr);
+            QVERIFY(!settings.configUnreadable());
+            QVERIFY(!settings.configWaitsForConversion());
+            QCOMPARE(settings.configSchemaVersion(), 1);
+            QVERIFY(!settings.usesConfigMigrationHost());
+            QCOMPARE(settings.showOsd(), false);
+
+            // A mistake in a v1 document is still reported rather than skipped as an older schema.
+            const QJsonObject badV1{
+                {ConfigDefaults::versionKey(), 1},
+                {QStringLiteral("Snapping"),
+                 QJsonObject{
+                     {QStringLiteral("Effects"), QJsonObject{{QStringLiteral("ShowOsd"), QStringLiteral("x")}}}}},
+            };
+            QVERIFY(!settings.fileMistakes(badV1).isEmpty());
+
+            settings.setShowOsdOnLayoutSwitch(false);
+            QVERIFY(settings.save());
+
+            const QJsonObject saved = readJsonFile(foreignPath);
+            QCOMPARE(saved.value(ConfigDefaults::versionKey()).toInt(), 1);
+            QCOMPARE(saved.value(QStringLiteral("Snapping"))
+                         .toObject()
+                         .value(QStringLiteral("Effects"))
+                         .toObject()
+                         .value(QStringLiteral("ShowOsd"))
+                         .toBool(true),
+                     false);
+            QCOMPARE(saved.value(QStringLiteral("Snapping"))
+                         .toObject()
+                         .value(QStringLiteral("Effects"))
+                         .toObject()
+                         .value(QStringLiteral("OsdOnLayoutSwitch"))
+                         .toBool(true),
+                     false);
+        }
+
+        // Order B: settings writes first when foreignPath does not exist yet.
+        QVERIFY(QFile::remove(foreignPath));
+        {
+            const auto backend = createConfigBackend(foreignPath, 1);
+            Settings settings(backend.get(), nullptr, nullptr, nullptr);
+            QVERIFY(!settings.configUnreadable());
+            QVERIFY(!settings.configWaitsForConversion());
+            QCOMPARE(settings.configSchemaVersion(), 1);
+            QVERIFY(!settings.usesConfigMigrationHost());
+
+            settings.setShowOsd(false);
+            QVERIFY(settings.save());
+
+            const QJsonObject saved = readJsonFile(foreignPath);
+            QCOMPARE(saved.value(ConfigDefaults::versionKey()).toInt(), 1);
+        }
+
+        // A version-1 reader opens what settings wrote without conversion failure.
+        {
+            const auto readerBackend = createConfigBackend(foreignPath, 1);
+            Settings reader(readerBackend.get(), nullptr, nullptr, nullptr);
+            QVERIFY(!reader.configUnreadable());
+            QVERIFY(!reader.configWaitsForConversion());
+            QCOMPARE(reader.showOsd(), false);
+        }
+    }
+
+    /// In a neutral host whose appDirectoryName() differs from the migration
+    /// host's config path, ConfigMigrationHost::configFilePath directs
+    /// conversionIsDue to the migration host's config file and leaves other
+    /// hosts untouched.
+    void neutralHost_conversionIsDueMatchesMigrationHostConfigFilePath()
+    {
+        static QString s_alphaPath;
+        static int s_quarantineCalls = 0;
+        const auto savedHost = configMigrationHost();
+        const QString savedAppDir = PhosphorPaths::appDirectoryName();
+        const auto restore = qScopeGuard([savedHost, savedAppDir] {
+            PhosphorPaths::setAppDirectoryName(savedAppDir);
+            if (configMigrationHost().schemaVersion != savedHost.schemaVersion) {
+                QTest::ignoreMessage(QtWarningMsg,
+                                     QRegularExpression(QStringLiteral("installed after the schema version")));
+            }
+            setConfigMigrationHost(savedHost);
+        });
+
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        s_alphaPath = root.filePath(QStringLiteral("real/nested/alpha/config.json"));
+        const QString foreignPath = root.filePath(QStringLiteral("real/nested/beta/config.json"));
+        QVERIFY(QDir().mkpath(QFileInfo(s_alphaPath).absolutePath()));
+        QVERIFY(QDir().mkpath(QFileInfo(foreignPath).absolutePath()));
+
+        PhosphorPaths::setAppDirectoryName(QStringLiteral("neutral-settings-host"));
+        QVERIFY(QDir::cleanPath(ConfigDefaults::configFilePath()) != QDir::cleanPath(s_alphaPath));
+
+        constexpr int kHostVersion = 12;
+        s_quarantineCalls = 0;
+        (void)configSchemaVersion();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("installed after the schema version")));
+        ConfigMigrationHost host = savedHost;
+        host.schemaVersion = kHostVersion;
+        host.configFilePath = []() {
+            return s_alphaPath;
+        };
+        host.conversionIsDue = [](const QJsonObject&) {
+            return true;
+        };
+        host.quarantineCopies = [](const QString& path) {
+            ++s_quarantineCalls;
+            return QStringList{path + QStringLiteral(".bak")};
+        };
+        setConfigMigrationHost(host);
+
+        QCOMPARE(configMigrationHostConfigFilePath(), s_alphaPath);
+        QVERIFY(isMigrationHostConfigPath(s_alphaPath));
+        QVERIFY(!isMigrationHostConfigPath(foreignPath));
+        QVERIFY(!isMigrationHostConfigPath(ConfigDefaults::configFilePath()));
+        QVERIFY(!isMigrationHostConfigPath(QString()));
+
+        // Symlink and `..`-after-symlink paths resolve component by component,
+        // matching both existing and nonexistent target files.
+        const QString linkedDir = root.filePath(QStringLiteral("alpha-link"));
+        QVERIFY(QFile::link(QFileInfo(s_alphaPath).absolutePath(), linkedDir));
+        QVERIFY(isMigrationHostConfigPath(linkedDir + QStringLiteral("/config.json")));
+        // `..` after a symlink leaves the link target (real/nested), not root.
+        QVERIFY(isMigrationHostConfigPath(linkedDir + QStringLiteral("/../alpha/config.json")));
+        QVERIFY(!isMigrationHostConfigPath(linkedDir + QStringLiteral("/../beta/config.json")));
+        // A direct symlink to a nonexistent target file still resolves to that target.
+        const QString linkedFile = root.filePath(QStringLiteral("direct-config-link.json"));
+        QVERIFY(QFile::link(s_alphaPath, linkedFile));
+        QVERIFY(!QFile::exists(s_alphaPath));
+        QVERIFY(isMigrationHostConfigPath(linkedFile));
+
+        // hostQuarantineCopies() runs for the migration host's path (including symlinks)
+        // and returns empty without invoking the callback for a foreign path.
+        QVERIFY(hostQuarantineCopies(foreignPath).isEmpty());
+        QCOMPARE(s_quarantineCalls, 0);
+        QCOMPARE(hostQuarantineCopies(linkedDir + QStringLiteral("/config.json")),
+                 QStringList{linkedDir + QStringLiteral("/config.json.bak")});
+        QCOMPARE(s_quarantineCalls, 1);
+
+        // The migration host's own config path waits for conversion and refuses writes.
+        {
+            const auto alphaBackend = createConfigBackend(s_alphaPath, kHostVersion);
+            PhosphorRules::RuleStore alphaRules(ConfigDefaults::rulesFilePathBeside(s_alphaPath));
+            Settings alphaSettings(alphaBackend.get(), nullptr, &alphaRules, nullptr);
+            QVERIFY(alphaSettings.configUnreadable());
+            QVERIFY(alphaSettings.configWaitsForConversion());
+            QVERIFY(alphaSettings.usesConfigMigrationHost());
+            alphaSettings.setShowOsd(false);
+            QVERIFY(!alphaSettings.save());
+            QVERIFY(!QFile::exists(s_alphaPath));
+            QVERIFY(!alphaRules.save());
+            QVERIFY(!QFile::exists(ConfigDefaults::rulesFilePathBeside(s_alphaPath)));
+        }
+
+        // A faulty (non-JSON) migration-host config file still holds rules via followConversion().
+        {
+            QFile broken(s_alphaPath);
+            QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate) && broken.write("{") == 1);
+            broken.close();
+            const auto alphaBackend = createConfigBackend(s_alphaPath, kHostVersion);
+            PhosphorRules::RuleStore alphaRules(ConfigDefaults::rulesFilePathBeside(s_alphaPath));
+            Settings alphaSettings(alphaBackend.get(), nullptr, &alphaRules, nullptr);
+            QVERIFY(alphaSettings.configUnreadable());
+            QVERIFY(!alphaSettings.configWaitsForConversion());
+            QVERIFY(!alphaRules.save());
+            QVERIFY(QFile::remove(s_alphaPath));
+        }
+
+        // A foreign host config path does not trigger conversionIsDue and saves cleanly.
+        {
+            const auto foreignBackend = createConfigBackend(foreignPath, 1);
+            PhosphorRules::RuleStore foreignRules(ConfigDefaults::rulesFilePathBeside(foreignPath));
+            Settings foreignSettings(foreignBackend.get(), nullptr, &foreignRules, nullptr);
+            QVERIFY(!foreignSettings.configUnreadable());
+            QVERIFY(!foreignSettings.configWaitsForConversion());
+            QVERIFY(!foreignSettings.usesConfigMigrationHost());
+            foreignSettings.setShowOsd(false);
+            QVERIFY(foreignSettings.save());
+            QVERIFY(QFile::exists(foreignPath));
+            QVERIFY(foreignRules.save());
+        }
+    }
 };
 
 QTEST_MAIN(TestSettingsModel)

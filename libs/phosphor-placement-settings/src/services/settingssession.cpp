@@ -67,7 +67,7 @@ SettingsSession::SettingsSession(const Services& services, QObject* parent)
     // one that was already there.
     m_configUnreadable = m_s.settings->configUnreadable();
     m_configWaitsForConversion = m_s.settings->configWaitsForConversion();
-    if (m_configUnreadable) {
+    if (m_configUnreadable && m_s.settings->usesConfigMigrationHost()) {
         m_quarantineCopiesWhenUnreadable = quarantineCopyStamps(m_s.settings->configFilePath());
     }
     // From here on Settings announces flips.

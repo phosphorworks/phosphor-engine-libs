@@ -102,6 +102,15 @@ struct ConfigMigrationHost
     /// failed on that file. A user can also make such a file by hand while the
     /// program runs, and it applies. Null when a conversion has no other parts.
     bool (*conversionIsDue)(const QJsonObject& config) = nullptr;
+    /// The config file that this migration host owns. A neutral settings host
+    /// runs with its own app directory name, so ConfigDefaults::configFilePath()
+    /// names the settings host's file rather than this host's file. Set this
+    /// function when the migration host can run inside another process. When it
+    /// is null, configMigrationHostConfigFilePath() falls back to
+    /// ConfigDefaults::configFilePath(), and Settings::usesConfigMigrationHost()
+    /// scopes only by schemaVersion. A host that can edit a same-version foreign
+    /// host must set this function.
+    QString (*configFilePath)() = nullptr;
 };
 
 /// Install the host's config history. Call once at startup, before the first
@@ -113,6 +122,21 @@ PHOSPHORENGINERUNTIME_EXPORT void setConfigMigrationHost(const ConfigMigrationHo
 PHOSPHORENGINERUNTIME_EXPORT const ConfigMigrationHost& configMigrationHost();
 /// The schema version of the installed history.
 PHOSPHORENGINERUNTIME_EXPORT int configSchemaVersion();
+/// The config file path of the installed migration host. Returns
+/// ConfigMigrationHost::configFilePath() when set. When that pointer is null,
+/// this returns ConfigDefaults::configFilePath(), which requires
+/// PhosphorPaths::setAppDirectoryName().
+PHOSPHORENGINERUNTIME_EXPORT QString configMigrationHostConfigFilePath();
+/// Whether @p path refers to the config file of the installed migration host.
+/// Both paths resolve symbolic links component by component. Returns false when
+/// @p path or the migration host's path is empty. When
+/// ConfigMigrationHost::configFilePath is null, this calls
+/// ConfigDefaults::configFilePath(), which requires
+/// PhosphorPaths::setAppDirectoryName().
+PHOSPHORENGINERUNTIME_EXPORT bool isMigrationHostConfigPath(const QString& path);
+/// Whether @p path matches @p migrationHostPath after resolving symbolic links
+/// component by component. Returns false when either path is empty.
+PHOSPHORENGINERUNTIME_EXPORT bool isMigrationHostConfigPath(const QString& path, const QString& migrationHostPath);
 /// Run the host's migration. True when there is none.
 PHOSPHORENGINERUNTIME_EXPORT bool ensureHostConfig();
 /// Run the host's migration of a profile delta (migrateProfile) on @p delta.

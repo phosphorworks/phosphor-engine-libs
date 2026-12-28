@@ -4,6 +4,7 @@
 #include "services/placementhostresolver.h"
 
 #include <PhosphorConfig/HostDirectory.h>
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorIpc/IpcRouter.h>
 
 #include <QCoreApplication>
@@ -372,6 +373,117 @@ private Q_SLOTS:
         QCOMPARE(runningFallback.source, ResolvedPlacementHost::Source::LegacyHost);
         QVERIFY(runningFallback.candidates.isEmpty());
         QCOMPARE(runningFallback.running, true);
+    }
+
+    void configVersion_resolvesPerHostAndFallsBackSafely()
+    {
+        QTemporaryDir configRoot;
+        QVERIFY(configRoot.isValid());
+        const QByteArray savedConfig = qgetenv("XDG_CONFIG_HOME");
+        const bool hadConfig = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", configRoot.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([savedConfig, hadConfig] {
+            if (hadConfig) {
+                qputenv("XDG_CONFIG_HOME", savedConfig);
+            } else {
+                qunsetenv("XDG_CONFIG_HOME");
+            }
+        });
+
+        static QString s_alphaPath;
+        s_alphaPath = configRoot.filePath(QStringLiteral("phosphor-works/alpha/config.json"));
+
+        const auto savedHost = PhosphorEngineRuntime::configMigrationHost();
+        const auto restoreHost = qScopeGuard([savedHost] {
+            PhosphorEngineRuntime::setConfigMigrationHost(savedHost);
+        });
+        PhosphorEngineRuntime::ConfigMigrationHost host;
+        host.schemaVersion = 12;
+        host.configFilePath = []() {
+            return s_alphaPath;
+        };
+        PhosphorEngineRuntime::setConfigMigrationHost(host);
+
+        // 1. Explicit ConfigVersion: 1 wins over process-wide schemaVersion 12.
+        HostDescriptor betaExplicit = makeDescriptor(QStringLiteral("beta"), QStringLiteral("Beta Host"),
+                                                     QStringLiteral("$XDG_CONFIG_HOME/phosphor-works/beta/config.json"),
+                                                     {QStringLiteral("DesktopBeta")});
+        betaExplicit.configVersion = 1;
+        const ResolvedPlacementHost resolvedBetaExplicit =
+            resolvePlacementHost({betaExplicit}, std::nullopt, 0, {QStringLiteral("DesktopBeta")}, false);
+        QCOMPARE(resolvedBetaExplicit.source, ResolvedPlacementHost::Source::HostDirectory);
+        QCOMPARE(resolvedBetaExplicit.configVersion, std::optional<int>(1));
+
+        // 2. Explicit ConfigVersion: 12 propagates cleanly.
+        HostDescriptor alphaExplicit = makeDescriptor(
+            QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+            QStringLiteral("$XDG_CONFIG_HOME/phosphor-works/alpha/config.json"), {QStringLiteral("DesktopAlpha")});
+        alphaExplicit.configVersion = 12;
+        const ResolvedPlacementHost resolvedAlphaExplicit =
+            resolvePlacementHost({alphaExplicit}, std::nullopt, 0, {QStringLiteral("DesktopAlpha")}, false);
+        QCOMPARE(resolvedAlphaExplicit.source, ResolvedPlacementHost::Source::HostDirectory);
+        QCOMPARE(resolvedAlphaExplicit.configVersion, std::optional<int>(12));
+
+        // 3. Omitted ConfigVersion for a foreign host defaults to 1 (not 12).
+        const HostDescriptor betaOmitted = makeDescriptor(
+            QStringLiteral("beta"), QStringLiteral("Beta Host"),
+            QStringLiteral("$XDG_CONFIG_HOME/phosphor-works/beta/config.json"), {QStringLiteral("DesktopBeta")});
+        const ResolvedPlacementHost resolvedBetaOmitted =
+            resolvePlacementHost({betaOmitted}, std::nullopt, 0, {QStringLiteral("DesktopBeta")}, false);
+        QCOMPARE(resolvedBetaOmitted.source, ResolvedPlacementHost::Source::HostDirectory);
+        QCOMPARE(resolvedBetaOmitted.configVersion, std::optional<int>(1));
+
+        // 4. Omitted ConfigVersion for the migration host's own config path uses schemaVersion (12).
+        const HostDescriptor alphaOmitted = makeDescriptor(
+            QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+            QStringLiteral("$XDG_CONFIG_HOME/phosphor-works/alpha/config.json"), {QStringLiteral("DesktopAlpha")});
+        const ResolvedPlacementHost resolvedAlphaOmitted =
+            resolvePlacementHost({alphaOmitted}, std::nullopt, 0, {QStringLiteral("DesktopAlpha")}, false);
+        QCOMPARE(resolvedAlphaOmitted.source, ResolvedPlacementHost::Source::HostDirectory);
+        QCOMPARE(resolvedAlphaOmitted.configVersion, std::optional<int>(12));
+
+        // 5. Legacy fallback uses schemaVersion (12).
+        const ResolvedPlacementHost resolvedLegacy = resolvePlacementHost(
+            {}, std::nullopt, 0, {QStringLiteral("DesktopAlpha")}, true,
+            [] {
+                return s_alphaPath;
+            },
+            [](const QString& role) {
+                return QStringLiteral("/run/test/%1.sock").arg(role);
+            });
+        QCOMPARE(resolvedLegacy.source, ResolvedPlacementHost::Source::LegacyHost);
+        QCOMPARE(resolvedLegacy.configVersion, std::optional<int>(12));
+
+        // 6. Non-positive ConfigVersion in a descriptor is ignored and falls back safely.
+        HostDescriptor betaNonPositive = betaOmitted;
+        betaNonPositive.configVersion = 0;
+        const ResolvedPlacementHost resolvedNonPositive =
+            resolvePlacementHost({betaNonPositive}, std::nullopt, 0, {QStringLiteral("DesktopBeta")}, false);
+        QCOMPARE(resolvedNonPositive.source, ResolvedPlacementHost::Source::HostDirectory);
+        QCOMPARE(resolvedNonPositive.configVersion, std::optional<int>(1));
+
+        // 7. When configFilePath is null and hasExplicitHost is true, omitted
+        // ConfigVersion matches against legacyConfigPath.
+        PhosphorEngineRuntime::ConfigMigrationHost noPathHost;
+        noPathHost.schemaVersion = 12;
+        PhosphorEngineRuntime::setConfigMigrationHost(noPathHost);
+        const ResolvedPlacementHost resolvedExplicitMatch =
+            resolvePlacementHost({alphaOmitted}, std::nullopt, 0, {QStringLiteral("DesktopAlpha")}, true, [] {
+                return s_alphaPath;
+            });
+        QCOMPARE(resolvedExplicitMatch.source, ResolvedPlacementHost::Source::HostDirectory);
+        QCOMPARE(resolvedExplicitMatch.configVersion, std::optional<int>(12));
+
+        const ResolvedPlacementHost resolvedNeutralNoPath =
+            resolvePlacementHost({alphaOmitted}, std::nullopt, 0, {QStringLiteral("DesktopAlpha")}, false);
+        QCOMPARE(resolvedNeutralNoPath.source, ResolvedPlacementHost::Source::HostDirectory);
+        QCOMPARE(resolvedNeutralNoPath.configVersion, std::optional<int>(1));
+
+        // 8. Unresolved host leaves configVersion empty.
+        const ResolvedPlacementHost resolvedNone =
+            resolvePlacementHost({}, std::nullopt, 0, {QStringLiteral("DesktopAlpha")}, false);
+        QCOMPARE(resolvedNone.source, ResolvedPlacementHost::Source::None);
+        QCOMPARE(resolvedNone.configVersion, std::nullopt);
     }
 };
 

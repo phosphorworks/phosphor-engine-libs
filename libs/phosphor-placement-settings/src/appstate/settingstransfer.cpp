@@ -53,7 +53,7 @@ enum class BlobSchema {
     Unreadable, ///< A stamp that is not a whole number from 0 to INT_MAX. The schema is unknown.
 };
 
-BlobSchema importedBlobSchema(const QJsonObject& root)
+BlobSchema importedBlobSchema(const QJsonObject& root, int schemaVersion)
 {
     const QJsonValue version = root.value(ConfigDefaults::versionKey());
     if (version.isUndefined()) {
@@ -68,7 +68,7 @@ BlobSchema importedBlobSchema(const QJsonObject& root)
     if (stamp != std::trunc(stamp) || stamp < 0 || stamp > std::numeric_limits<int>::max()) {
         return BlobSchema::Unreadable;
     }
-    return version.toInt() <= configSchemaVersion() ? BlobSchema::Upgradable : BlobSchema::Newer;
+    return version.toInt() <= schemaVersion ? BlobSchema::Upgradable : BlobSchema::Newer;
 }
 
 /// The version of an imported document for the rule-store check. A document
@@ -82,8 +82,11 @@ int importedVersion(const QJsonObject& root)
 /// Whether a document of @p version is older than the rule store, so that
 /// its migration would drop what it holds for the rule store
 /// (ConfigMigrationHost::oldestImportOverRules).
-bool olderThanRuleStore(int version)
+bool olderThanRuleStore(int version, bool allowHostMigration)
 {
+    if (!allowHostMigration) {
+        return false;
+    }
     const int oldest = configMigrationHost().oldestImportOverRules;
     return oldest > 0 && version < oldest;
 }
@@ -472,7 +475,12 @@ bool SettingsTransfer::importAll(const QString& filePath)
             isLegacy = !head.isEmpty() && head.at(0) != '{';
         }
     }
-    if (isLegacy && !configMigrationHost().convertLegacyConfig) {
+    const int targetSchemaVersion = m_settings.configSchemaVersion();
+    const bool allowHostMigration = m_settings.usesConfigMigrationHost();
+    const bool canConvertLegacy = allowHostMigration && configMigrationHost().convertLegacyConfig != nullptr;
+    const bool canMigrateImported = allowHostMigration && configMigrationHost().migrateImportedConfig != nullptr;
+
+    if (isLegacy && !canConvertLegacy) {
         // The host has no earlier format, so the file is not a settings
         // file. Refuse it before the backup.
         qCWarning(lcCore) << "Import file is not JSON and the host converts no earlier format, refusing:" << filePath;
@@ -483,7 +491,7 @@ bool SettingsTransfer::importAll(const QString& filePath)
     // The migration of the host moves data into the rule store. It must not replace one that does not load, and an
     // empty file counts as one too: the daemon can still run with the rules that it held. Refuse before anything
     // changes, and name the file that the user must repair.
-    if (configMigrationHost().migrateImportedConfig || isLegacy) {
+    if (canMigrateImported || isLegacy) {
         if (const auto mistake = ruleStoreMistake(rulesPath)) {
             qCWarning(lcCore) << "importAll: the rule store does not load, refusing:" << rulesPath;
             Q_EMIT failed(PhosphorFsLoader::settingsFileMessage(rulesPath, *mistake,
@@ -535,7 +543,7 @@ bool SettingsTransfer::importAll(const QString& filePath)
         // A file in an earlier format converts to version 1, so it is older
         // than every rule store, with the loss of data that the JSON branch
         // below explains. Refuse it for the same reason, with the same words.
-        if (olderThanRuleStore(1) && haveValidRuleStore(rulesPath)) {
+        if (olderThanRuleStore(1, allowHostMigration) && haveValidRuleStore(rulesPath)) {
             qCWarning(lcCore) << "importAll: refusing an import in an earlier format over an existing rule store:"
                               << safeFilePath;
             Q_EMIT failed(olderThanRulesReason());
@@ -569,7 +577,7 @@ bool SettingsTransfer::importAll(const QString& filePath)
                 qCWarning(lcCore) << "Invalid JSON in import file:" << safeFilePath << parseErr.errorString();
                 Q_EMIT failed(PlacementI18n::tr("That is not a settings file this app can read."));
                 ok = false;
-            } else if (importedBlobSchema(importDoc.object()) == BlobSchema::Newer) {
+            } else if (importedBlobSchema(importDoc.object(), targetSchemaVersion) == BlobSchema::Newer) {
                 // A document newer than this build cannot be migrated down.
                 // Checked before anything is written: on a new profile there
                 // is no backup, so a refusal after the write would leave the
@@ -577,7 +585,7 @@ bool SettingsTransfer::importAll(const QString& filePath)
                 qCWarning(lcCore) << "Imported settings are from a newer schema:" << safeFilePath;
                 Q_EMIT failed(PlacementI18n::tr("That settings file is from a newer version of this app."));
                 ok = false;
-            } else if (importedBlobSchema(importDoc.object()) == BlobSchema::Unreadable) {
+            } else if (importedBlobSchema(importDoc.object(), targetSchemaVersion) == BlobSchema::Unreadable) {
                 // Other words than for a newer schema, because it is another
                 // fault: the file can be a current settings file with a
                 // damaged stamp. A guess of version 1 would run the whole
@@ -585,8 +593,7 @@ bool SettingsTransfer::importAll(const QString& filePath)
                 qCWarning(lcCore) << "Imported settings carry an unreadable version stamp:" << safeFilePath;
                 Q_EMIT failed(PlacementI18n::tr("That settings file does not say which version of this app wrote it."));
                 ok = false;
-            } else if (importedVersion(importDoc.object()) < configSchemaVersion()
-                       && !configMigrationHost().migrateImportedConfig) {
+            } else if (importedVersion(importDoc.object()) < targetSchemaVersion && !canMigrateImported) {
                 // An older document needs the host's migration, and this host
                 // gives none. migrateImportedHostConfig would then report
                 // success with the file unchanged. The document would read as
@@ -599,7 +606,8 @@ bool SettingsTransfer::importAll(const QString& filePath)
                 Q_EMIT failed(PlacementI18n::tr(
                     "That settings file is from an older version of this app, which this version cannot upgrade."));
                 ok = false;
-            } else if (olderThanRuleStore(importedVersion(importDoc.object())) && haveValidRuleStore(rulesPath)) {
+            } else if (olderThanRuleStore(importedVersion(importDoc.object()), allowHostMigration)
+                       && haveValidRuleStore(rulesPath)) {
                 // A document older than the rule store still holds data that
                 // its migration moves into a new rule store. With a rule store
                 // on disk, the migration keeps that store and drops the data,
@@ -648,7 +656,7 @@ bool SettingsTransfer::importAll(const QString& filePath)
                         // Says what failed, not what the restore below does. The
                         // restore runs after this and can fail too.
                         Q_EMIT failed(PlacementI18n::tr("Could not replace your settings with that file."));
-                    } else if (!migrateImportedHostConfig(configPath)) {
+                    } else if (canMigrateImported && !migrateImportedHostConfig(configPath)) {
                         // An imported document can be of any older version, and
                         // the migration at the start of the host has already run,
                         // so nothing else migrates it. A document that is not

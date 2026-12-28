@@ -99,7 +99,7 @@ runtime. It makes them at the top of its `main()`, before it uses the library:
 | --- | --- |
 | `PhosphorPaths::setAppDirectoryName()` | The directory of the host's config and data files. |
 | `setHostSettingsExtension()` (`SettingsSchema.h`) | The host's own keys, which the module keeps in the config file. Its machine-scoped keys stay out of each profile. The labels of its token keys. |
-| `setConfigMigrationHost()` (`ConfigMigrationHost.h`) | The schema version of the config file. The oldest version of a profile file that the host reads (`oldestProfileVersion`). The migration of a profile delta in memory (`migrateProfile`). The copies that the host made of a config file that it could not read (`quarantineCopies`). The migration of an imported config file (`migrateImportedConfig`). Without it, an imported file older than the schema is refused. The conversion of an imported file in an earlier format (`convertLegacyConfig`), and the oldest version of an imported file that can replace the config while the rule store holds rules (`oldestImportOverRules`). |
+| `setConfigMigrationHost()` (`ConfigMigrationHost.h`) | The schema version of the config file and its `configFilePath` when the host runs inside a neutral settings process. The oldest version of a profile file that the host reads (`oldestProfileVersion`). The migration of a profile delta in memory (`migrateProfile`). The copies that the host made of a config file that it could not read (`quarantineCopies`). The migration of an imported config file (`migrateImportedConfig`). Without it, an imported file older than the schema is refused. The conversion of an imported file in an earlier format (`convertLegacyConfig`), and the oldest version of an imported file that can replace the config while the rule store holds rules (`oldestImportOverRules`). |
 | `PhosphorSurfaceShaders::setSurfacePackDataSubdir()` (phosphor-surface) | The data subdirectory of the surface packs. While it is not set, the module reads no installed or user surface pack. |
 | `setPlacementSettingsHost()` (`PlacementSettingsHost.h`) | The lattice that moves the window in the animation preview (`createMoveLattice`). Whether the host has dynamic workspaces, the prerequisite of the feature and a watch of it. The sources that import layouts from another program (`layoutImportSources`). Whether the host draws the borders, title bars, opacity, tint and focus fade of windows from these settings and applies the window filter (`appliesWindowAppearance`). When it does not, the module hides their cards. What the host binds to each `Settings` that the module makes (`settingsCreated`), for example its animation profiles with `AnimationBootstrap::bindToSettings()`. |
 
@@ -159,13 +159,16 @@ host and the process installed an explicit `PlacementSettingsHost`, the module f
 `ConfigDefaults::configFilePath()`. When neither gives a host, the module omits all of its pages cleanly and registers
 no domains or search providers.
 
-The module opens the resolved config file through `ModuleContext::configBackend()`. The rule store
-(`ConfigDefaults::rulesFilePathBeside()`), profile directory (`ConfigDefaults::profilesDirBeside()`), session file
-(`ConfigDefaults::sessionFilePathBeside()`), and layout sidecars sit beside that config file. When the backend reads no
-file, the module registers nothing. Each application gets its own composition. A composition goes when its application
-goes. When the host refuses the registration of a composition, the composition goes at the next turn of the event loop
-or at the next load. `PlacementContext` holds one `Settings` for the process. A new composition installs its own. When a
-composition goes, the newest composition that the host bound installs its `Settings` again.
+The module opens the resolved config file through `ModuleContext::configBackend()` and passes the resolved host's
+config version to `createConfigBackend()`. It reads `HostDescriptor::configVersion` when present. When a descriptor
+omits it, the module uses the migration host's `schemaVersion` for the migration host's own config path and `1` for
+other hosts. The rule store (`ConfigDefaults::rulesFilePathBeside()`), profile directory
+(`ConfigDefaults::profilesDirBeside()`), session file (`ConfigDefaults::sessionFilePathBeside()`), and layout sidecars
+sit beside that config file. When the backend reads no file, the module registers nothing. Each application gets its
+own composition. A composition goes when its application goes. When the host refuses the registration of a composition,
+the composition goes at the next turn of the event loop or at the next load. `PlacementContext` holds one `Settings`
+for the process. A new composition installs its own. When a composition goes, the newest composition that the host
+bound installs its `Settings` again.
 This repository has no translations. A host that builds the plugin gives the catalogs that translate the page names
 and the search entries of `placement-module.json` (context `PhosphorControlModule`), before it adds this tree:
 

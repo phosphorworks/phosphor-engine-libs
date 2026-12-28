@@ -4,6 +4,7 @@
 #include "services/placementhostresolver.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorIpc/IpcClient.h>
 #include <PhosphorIpc/IpcRouter.h>
@@ -100,6 +101,22 @@ ResolvedPlacementHost resolvePlacementHost(const QList<PhosphorConfig::HostDescr
             out.descriptor = directoryResult->host;
             out.configPath = directoryResult->configPath;
             out.socketPath = resolveSocketPath(directoryResult->host->socketRole, socketPathForRole);
+            if (directoryResult->host->configVersion.has_value() && *directoryResult->host->configVersion >= 1) {
+                out.configVersion = *directoryResult->host->configVersion;
+            } else if (const int hostVersion = PhosphorEngineRuntime::configMigrationHost().schemaVersion;
+                       hostVersion > 1) {
+                bool matchesMigrationHost = false;
+                if (PhosphorEngineRuntime::configMigrationHost().configFilePath != nullptr) {
+                    matchesMigrationHost = PhosphorEngineRuntime::isMigrationHostConfigPath(out.configPath);
+                } else if (hasExplicitHost) {
+                    const QString hostPath =
+                        legacyConfigPath ? legacyConfigPath() : PhosphorEngineRuntime::ConfigDefaults::configFilePath();
+                    matchesMigrationHost = PhosphorEngineRuntime::isMigrationHostConfigPath(out.configPath, hostPath);
+                }
+                out.configVersion = matchesMigrationHost ? hostVersion : 1;
+            } else {
+                out.configVersion = 1;
+            }
             out.running = directoryResult->running;
             return out;
         }
@@ -112,6 +129,7 @@ ResolvedPlacementHost resolvePlacementHost(const QList<PhosphorConfig::HostDescr
             out.source = ResolvedPlacementHost::Source::LegacyHost;
             out.configPath = path;
             out.socketPath = resolveSocketPath(QString(PhosphorPlacementIpc::SocketRole), socketPathForRole);
+            out.configVersion = PhosphorEngineRuntime::configMigrationHost().schemaVersion;
             out.running = hostPid > 0;
             return out;
         }

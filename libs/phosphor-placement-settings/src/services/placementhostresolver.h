@@ -39,6 +39,8 @@ struct ResolvedPlacementHost
     /// descriptor declares no socketRole, when source is None, or when no
     /// socket path can be derived for the current environment.
     QString socketPath;
+    /// Schema version of the host's config.json, or nullopt when source is None.
+    std::optional<int> configVersion = std::nullopt;
     /// The resolved descriptor when source is HostDirectory.
     std::optional<PhosphorConfig::HostDescriptor> descriptor;
     /// Descriptors that matched the current desktop when several matched and

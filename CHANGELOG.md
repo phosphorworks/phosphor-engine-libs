@@ -12,6 +12,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `ConfigMigrationHost::configFilePath` names the config file that the installed migration
+  host owns. `configMigrationHostConfigFilePath()` returns that path, or `ConfigDefaults::configFilePath()` when null.
+  `isMigrationHostConfigPath()` compares a path against it after resolving symbolic links component by component. A
+  neutral settings host applies `conversionIsDue`, schema versions, and host migration hooks only to the migration
+  host's config file. Adding this field changes the size and layout of `ConfigMigrationHost`, which breaks the ABI.
+  Rebuild consumers against the new header.
+- `phosphor-engine-runtime`: a two-argument overload of `createConfigBackend()` takes an optional schema version. The
+  backend stamps and checks that version instead of the process-wide `configSchemaVersion()`.
+  `Settings::configSchemaVersion()` returns the backend's effective schema version.
+  `Settings::usesConfigMigrationHost()` reports whether the instance edits the installed migration host's config.
+  ([workspace#26](https://github.com/phosphorworks/workspace/issues/26))
 - `phosphor-workspaces`: `VirtualDesktopManager::isAwaitingFirstList()` tells that the first list of the desktops is not
   there yet after `init()` and `start()`. `firstListSettled()` tells that it came, or that the manager gave it up.
   Programs that use the library need a rebuild.
@@ -425,6 +436,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`, `phosphor-placement-settings`: `placement` resolves each host's config schema version from
+  `HostDescriptor::configVersion` and passes it to `createConfigBackend()`. A foreign host without a declared version
+  defaults to `1`. A version-1 host config loads and saves cleanly when a higher-version `ConfigMigrationHost` is
+  installed in the same process, in either write order. `SettingsTransfer`, `ProfileStore`, and `SettingsSession` no
+  longer apply the migration host's version checks or hooks to another host's config.
+  ([workspace#26](https://github.com/phosphorworks/workspace/issues/26))
 - `phosphor-engine-runtime`: the rows of the zone selector have room for the names of the layouts at a larger text size.
   Before, the name in the last row of a long list could be cut. `IOverlayService::selectorLabelHeight()` gives the
   height to the code that opens and closes the selector. This new virtual function breaks the ABI.

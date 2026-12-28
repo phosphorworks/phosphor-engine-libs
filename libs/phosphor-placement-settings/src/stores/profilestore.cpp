@@ -189,7 +189,7 @@ bool ProfileStore::readProfileFile(const QString& path, Record* out) const
         // a profile. A child's delta is relative to its parent, which a step
         // may need to know.
         const bool hasParent = !QUuid(root.value(kProfParentKey).toString()).isNull();
-        if (!configMigrationHost().migrateProfile) {
+        if (!m_config.allowHostProfileMigration || !configMigrationHost().migrateProfile) {
             qCWarning(lcConfig) << "ProfileStore: profile file" << path << "has version" << fileVersion
                                 << "and the host has no profile migration — refusing";
             return false;

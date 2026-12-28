@@ -3,7 +3,11 @@
 
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
+
+#include <QDir>
+#include <QFileInfo>
 
 #include <atomic>
 
@@ -19,6 +23,49 @@ ConfigMigrationHost& installedConfigMigrationHost()
 /// Set when something read the schema version. A host installed after that
 /// comes too late: a schema or a backend already took the old version.
 std::atomic<bool> s_versionRead{false};
+
+/// Normalize @p path by resolving symbolic links component by component.
+/// Follows links up to 40 hops, resolves `.` and `..` after each link target,
+/// and keeps nonexistent trailing segments verbatim.
+QString normalizedConfigPath(const QString& path)
+{
+    constexpr int MaxLinksFollowed = 40;
+    const auto namesIn = [](const QString& part) {
+        return part.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    };
+    // Avoid QFileInfo::absoluteFilePath(), which collapses `..` lexically before
+    // symlink resolution (turning `link/..` into the link's parent instead of
+    // the link target's parent).
+    const QString absolute = QDir::isAbsolutePath(path) ? path : QDir::currentPath() + QLatin1Char('/') + path;
+    QStringList pending = namesIn(absolute);
+    QStringList resolved;
+    int linksFollowed = 0;
+    while (!pending.isEmpty()) {
+        const QString name = pending.takeFirst();
+        if (name == QLatin1String(".")) {
+            continue;
+        }
+        if (name == QLatin1String("..")) {
+            if (!resolved.isEmpty()) {
+                resolved.removeLast();
+            }
+            continue;
+        }
+        const QFileInfo entry(QLatin1Char('/') + (resolved + QStringList{name}).join(QLatin1Char('/')));
+        const QString target =
+            entry.isSymbolicLink() && linksFollowed < MaxLinksFollowed ? entry.readSymLink() : QString();
+        if (target.isEmpty()) {
+            resolved.append(name);
+            continue;
+        }
+        ++linksFollowed;
+        if (target.startsWith(QLatin1Char('/'))) {
+            resolved.clear();
+        }
+        pending = namesIn(target) + pending;
+    }
+    return QLatin1Char('/') + resolved.join(QLatin1Char('/'));
+}
 } // namespace
 
 void setConfigMigrationHost(const ConfigMigrationHost& host)
@@ -49,6 +96,28 @@ int configSchemaVersion()
     return configMigrationHost().schemaVersion;
 }
 
+QString configMigrationHostConfigFilePath()
+{
+    const auto pathFn = configMigrationHost().configFilePath;
+    return pathFn ? pathFn() : ConfigDefaults::configFilePath();
+}
+
+bool isMigrationHostConfigPath(const QString& path)
+{
+    if (path.isEmpty()) {
+        return false;
+    }
+    return isMigrationHostConfigPath(path, configMigrationHostConfigFilePath());
+}
+
+bool isMigrationHostConfigPath(const QString& path, const QString& migrationHostPath)
+{
+    if (path.isEmpty() || migrationHostPath.isEmpty()) {
+        return false;
+    }
+    return normalizedConfigPath(path) == normalizedConfigPath(migrationHostPath);
+}
+
 bool ensureHostConfig()
 {
     const auto ensure = configMigrationHost().ensureConfig;
@@ -63,8 +132,14 @@ bool migrateHostProfile(QJsonObject& delta, bool hasParent)
 
 QStringList hostQuarantineCopies(const QString& filePath)
 {
-    const auto copies = configMigrationHost().quarantineCopies;
-    return copies ? copies(filePath) : QStringList();
+    const ConfigMigrationHost& host = configMigrationHost();
+    if (!host.quarantineCopies) {
+        return {};
+    }
+    if (host.configFilePath != nullptr && !isMigrationHostConfigPath(filePath)) {
+        return {};
+    }
+    return host.quarantineCopies(filePath);
 }
 
 bool migrateImportedHostConfig(const QString& configPath)
