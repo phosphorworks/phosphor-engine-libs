@@ -768,16 +768,23 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                      QStringLiteral("The filter is wrong. The detail names the member.")}}},
         {.name = QStringLiteral("window"),
          .lockClass = IpcLockClass::Reduced,
-         .description = QStringLiteral("One window."),
+         .description = QStringLiteral(
+             "One window. The event windowsChanged tells its changes, but not one of only the geometry. For "
+             "`active`, the event focusChanged tells another window."),
          .arguments = {{.name = QStringLiteral("windowId"),
                         .description = QStringLiteral("The ID, or `active` for the window with the focus.")}},
          .result = {.description = QStringLiteral("The window."), .fields = windowFields},
          .errors = {{QString::fromLatin1(ErrorCode::NoWindow), QStringLiteral("windows() has no such window.")}}},
         {.name = QStringLiteral("zones"),
          .lockClass = IpcLockClass::Allowed,
-         .description =
-             QStringLiteral("The zones of a screen on the desktop that it shows. New gaps or a new free area send no "
-                            "event."),
+         .description = QStringLiteral(
+             "The zones of a screen on the desktop that it shows. The event windowsChanged tells other windows in "
+             "them. Other zones bring the event assignments.changed, layouts.changed, desktops.changed or "
+             "settings.changed. Another free area brings the event screens.changed, and other gaps bring the event "
+             "settings.changed, layouts.changed or rules.changed. No event comes when the gaps of only one monitor "
+             "change, because settings.changed has only the settings that settings.get gives. Ask again after such a "
+             "change. No event tells that an empty `screen` is another one, because placement.focusChanged tells only "
+             "another window."),
          .arguments = screenArguments,
          .result = {.description = QStringLiteral("One entry for each zone. Empty on a screen without zones."),
                     .fields = {field("id", "string", "The ID of the zone."), field("number", "integer", "From 1."),
