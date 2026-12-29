@@ -8,6 +8,7 @@
 #include "targets/daemontarget.h"
 #include "targets/desktopstarget.h"
 #include "targets/layoutstarget.h"
+#include "targets/modestarget.h"
 #include "targets/overlaytarget.h"
 #include "targets/placementtarget.h"
 #include "targets/rulestarget.h"
@@ -135,6 +136,7 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
         d->bridge = new BridgeTarget(runtime, options);
         d->isCompositor = options.isCompositor;
     }
+    auto* const modes = new ModesTarget(runtime);
     d->placement = new PlacementTarget(runtime, std::move(options));
     auto* const screens = new ScreensTarget(runtime);
     auto* const desktops = new DesktopsTarget(runtime);
@@ -144,6 +146,7 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     auto* const rules = new RulesTarget(runtime);
     d->settings = new SettingsTarget(runtime);
     d->add(Target::Placement, d->placement);
+    d->add(Target::Modes, modes);
     d->add(Target::Screens, screens);
     d->add(Target::Desktops, desktops);
     d->add(Target::Strip, strip);
@@ -181,6 +184,8 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     d->forward(Target::Placement, d->placement, &PlacementTarget::focusChanged, Event::FocusChanged);
     d->forward(Target::Placement, d->placement, &PlacementTarget::tilesChanged, Event::TilesChanged);
     d->forward(Target::Placement, d->placement, &PlacementTarget::shortcutsChanged, Event::ShortcutsChanged);
+    d->forward(Target::Modes, modes, &ModesTarget::changed, Event::Changed);
+    d->forward(Target::Modes, modes, &ModesTarget::stateChanged, Event::StateChanged);
     d->forward(Target::Screens, screens, &ScreensTarget::changed, Event::Changed);
     d->forward(Target::Desktops, desktops, &DesktopsTarget::changed, Event::Changed);
     d->forward(Target::Desktops, desktops, &DesktopsTarget::activitiesChanged, Event::ActivitiesChanged);

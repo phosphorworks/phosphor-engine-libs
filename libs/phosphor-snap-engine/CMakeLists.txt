@@ -219,6 +219,8 @@ phosphor_install_devel(FILES
     DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/PhosphorSnapEngine
 )
 
+add_subdirectory(plugin)
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Tests
 # ═══════════════════════════════════════════════════════════════════════════════

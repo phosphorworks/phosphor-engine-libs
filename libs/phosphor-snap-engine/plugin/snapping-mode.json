@@ -1,0 +1,16 @@
+{
+    "Id": "snapping",
+    "ApiVersion": 1,
+    "Name": "Snapping",
+    "Description": "Manual zone-based window snapping layouts",
+    "Icon": "view-grid-symbolic",
+    "Order": 10,
+    "LayoutIdPrefix": "",
+    "LayoutSupport": "placement",
+    "DragModel": "zoneOverlay",
+    "RequiresHostCapabilities": [],
+    "OptionalHostCapabilities": [],
+    "SettingsModuleId": "placement",
+    "DefaultEnabled": true,
+    "FallbackEligible": true
+}

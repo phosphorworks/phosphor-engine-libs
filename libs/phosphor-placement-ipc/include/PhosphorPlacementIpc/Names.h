@@ -26,7 +26,7 @@ inline constexpr QLatin1StringView SocketRole("phosphor-placement");
 /// The version of the functions and events. A break raises the major number,
 /// and a new function or field raises the minor number.
 inline constexpr int ApiMajor = 1;
-inline constexpr int ApiMinor = 5;
+inline constexpr int ApiMinor = 6;
 
 /// The longest request line of the bridge, with a picture of a window or the list of
 /// all windows in it. IpcPlacementTransport and the host set it.
@@ -42,6 +42,7 @@ inline constexpr QLatin1StringView Assignments("assignments");
 inline constexpr QLatin1StringView Rules("rules");
 inline constexpr QLatin1StringView Settings("settings");
 inline constexpr QLatin1StringView Overlay("overlay");
+inline constexpr QLatin1StringView Modes("modes");
 /// Only when the compositor is another process, and only for it
 inline constexpr QLatin1StringView Bridge("bridge");
 /// Only when the host gives one of its functions
@@ -50,6 +51,7 @@ inline constexpr QLatin1StringView Daemon("daemon");
 
 namespace Event {
 inline constexpr QLatin1StringView Changed("changed");
+inline constexpr QLatin1StringView StateChanged("stateChanged");
 inline constexpr QLatin1StringView StatusChanged("statusChanged");
 inline constexpr QLatin1StringView ActivitiesChanged("activitiesChanged");
 inline constexpr QLatin1StringView WindowsChanged("windowsChanged");
@@ -70,6 +72,8 @@ namespace Error {
 inline constexpr QLatin1StringView Refused("REFUSED");
 /// The mode of the screen does not have the action, or the user turned the mode off.
 inline constexpr QLatin1StringView WrongMode("WRONG_MODE");
+/// The requested placement mode is not loaded or is disabled.
+inline constexpr QLatin1StringView ModeUnavailable("MODE_UNAVAILABLE");
 inline constexpr QLatin1StringView NoZone("NO_ZONE");
 inline constexpr QLatin1StringView NoDesktop("NO_DESKTOP");
 inline constexpr QLatin1StringView NoColumn("NO_COLUMN");

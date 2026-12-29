@@ -1,0 +1,16 @@
+{
+    "Id": "monocle",
+    "ApiVersion": 1,
+    "Name": "Monocle",
+    "Description": "Out-of-tree fixture mode showing one focused window at a time",
+    "Icon": "view-fullscreen",
+    "Order": 40,
+    "LayoutIdPrefix": "monocle:",
+    "LayoutSupport": "placement",
+    "DragModel": "engineBypass",
+    "RequiresHostCapabilities": [],
+    "OptionalHostCapabilities": ["overview"],
+    "SettingsModuleId": "placement",
+    "DefaultEnabled": true,
+    "FallbackEligible": false
+}

@@ -1,0 +1,16 @@
+{
+    "Id": "bad-abi",
+    "ApiVersion": 1,
+    "Name": "Bad ABI Fixture",
+    "Description": "Fixture plugin stamped with an incompatible ABI",
+    "Icon": "dialog-error",
+    "Order": 90,
+    "LayoutIdPrefix": "bad-abi:",
+    "LayoutSupport": "none",
+    "DragModel": "passthrough",
+    "RequiresHostCapabilities": [],
+    "OptionalHostCapabilities": [],
+    "SettingsModuleId": "",
+    "DefaultEnabled": true,
+    "FallbackEligible": false
+}

@@ -5,6 +5,8 @@
 
 #include <PhosphorPlacementIpc/Names.h>
 
+#include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
@@ -212,6 +214,96 @@ QList<ShortcutInfo> readShortcuts(const EngineRuntime& engine)
                                    .templateDescription = text(QLatin1StringView("templatesDescription")),
                                    .mode = mode == QLatin1StringView("autotile") ? QString(Mode::Tiling) : mode,
                                    .sequences = textList(row.value(QLatin1StringView("triggers")))});
+    }
+    return result;
+}
+
+QString layoutSupportWireName(PhosphorEngine::LayoutSupport support)
+{
+    switch (support) {
+    case PhosphorEngine::LayoutSupport::None:
+        return QStringLiteral("none");
+    case PhosphorEngine::LayoutSupport::Placement:
+        return QStringLiteral("placement");
+    case PhosphorEngine::LayoutSupport::Templates:
+        return QStringLiteral("templates");
+    }
+    return QStringLiteral("none");
+}
+
+QString dragModelWireName(PhosphorEngine::PlacementModeDragModel model)
+{
+    switch (model) {
+    case PhosphorEngine::PlacementModeDragModel::ZoneOverlay:
+        return QStringLiteral("zoneOverlay");
+    case PhosphorEngine::PlacementModeDragModel::EngineBypass:
+        return QStringLiteral("engineBypass");
+    case PhosphorEngine::PlacementModeDragModel::DragInsert:
+        return QStringLiteral("dragInsert");
+    case PhosphorEngine::PlacementModeDragModel::Passthrough:
+        return QStringLiteral("passthrough");
+    }
+    return QStringLiteral("passthrough");
+}
+
+QMap<QString, QString> readActiveModesByScreen(const EngineRuntime& engine)
+{
+    QMap<QString, QString> result;
+    const PhosphorScreens::ScreenManager* const screens = engine.screenManager();
+    const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
+    if (!screens) {
+        return result;
+    }
+    for (const QString& screenId : screens->effectiveScreenIds()) {
+        const QString modeId = router ? router->modeIdFor(screenId) : QString();
+        result.insert(screenId, modeId);
+    }
+    return result;
+}
+
+QHash<QString, QStringList> groupScreensByActiveMode(const QMap<QString, QString>& activeByScreen)
+{
+    QHash<QString, QStringList> grouped;
+    for (auto it = activeByScreen.cbegin(); it != activeByScreen.cend(); ++it) {
+        if (!it.value().isEmpty()) {
+            grouped[it.value()].append(it.key());
+        }
+    }
+    return grouped;
+}
+
+QList<ModeOverviewActionInfo> readOverviewActions(const QList<PhosphorEngine::PlacementModeOverviewAction>& actions)
+{
+    QList<ModeOverviewActionInfo> result;
+    result.reserve(actions.size());
+    for (const PhosphorEngine::PlacementModeOverviewAction& action : actions) {
+        result.append(ModeOverviewActionInfo{.id = action.id, .icon = action.icon, .label = action.label});
+    }
+    return result;
+}
+
+QList<ModeSummaryInfo> readModeSummaries(const EngineRuntime& engine)
+{
+    QList<ModeSummaryInfo> result;
+    const PhosphorEngine::PlacementModeRegistry* const registry = engine.modeRegistry();
+    if (!registry) {
+        return result;
+    }
+    const QHash<QString, QStringList> screensByMode = groupScreensByActiveMode(readActiveModesByScreen(engine));
+    const QList<PhosphorEngine::PlacementModeDescriptor> descriptors = registry->descriptors();
+    result.reserve(descriptors.size());
+    for (const PhosphorEngine::PlacementModeDescriptor& desc : descriptors) {
+        result.append(ModeSummaryInfo{
+            .id = desc.id,
+            .name = desc.name,
+            .icon = desc.icon,
+            .enabled = engine.modeEnabledById(desc.id),
+            .activeScreens = screensByMode.value(desc.id),
+            .layoutSupport = layoutSupportWireName(desc.layoutSupport),
+            .dragModel = dragModelWireName(desc.dragModel),
+            .shortcutScope = desc.shortcutScope,
+            .overviewActions = readOverviewActions(desc.overviewActions),
+        });
     }
     return result;
 }

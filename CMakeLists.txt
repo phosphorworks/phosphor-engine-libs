@@ -208,6 +208,9 @@ if(PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
     add_subdirectory(libs/phosphor-engine)           # unified placement engine contracts
     add_subdirectory(libs/phosphor-placement-ipc)    # client-only placement IPC types and names
 else()
+    set(PHOSPHOR_PLACEMENT_ENGINE_PLUGIN_OUTPUT_DIR "${CMAKE_BINARY_DIR}/plugins/placement-engine" CACHE INTERNAL "")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorPlacementModePlugin.cmake")
+
     add_subdirectory(libs/phosphor-engine-rules)     # the rule action vocabulary of the engines and their host (depends on phosphor-rules only)
     add_subdirectory(libs/phosphor-zones)            # zone primitives + LayoutManager (depends on phosphor-config IBackend, phosphor-screens ScreenIdentity)
     add_subdirectory(libs/phosphor-context-resolver) # frozen-snapshot per-screen mode + disable/lock cascade façade (depends on phosphor-zones for AssignmentEntry::Mode)
@@ -288,8 +291,11 @@ else()
     set(PHOSPHOR_ENGINE_TARGETS
         PhosphorZones
         PhosphorSnapEngine
+        PhosphorSnapModePlugin
         PhosphorTileEngine
+        PhosphorAutotileModePlugin
         PhosphorScrollEngine
+        PhosphorScrollModePlugin
         PhosphorEngine
         PhosphorWorkspaces
         PhosphorWorkspacesPlasma
@@ -317,6 +323,7 @@ endif()
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     add_subdirectory(tests/firewalls)
+    add_subdirectory(tests/mode-plugins)
 endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════

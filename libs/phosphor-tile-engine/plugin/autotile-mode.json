@@ -1,0 +1,16 @@
+{
+    "Id": "autotile",
+    "ApiVersion": 1,
+    "Name": "Autotile",
+    "Description": "Automatic algorithmic window tiling",
+    "Icon": "view-split-left-right",
+    "Order": 20,
+    "LayoutIdPrefix": "autotile:",
+    "LayoutSupport": "placement",
+    "DragModel": "dragInsert",
+    "RequiresHostCapabilities": [],
+    "OptionalHostCapabilities": [],
+    "SettingsModuleId": "placement",
+    "DefaultEnabled": true,
+    "FallbackEligible": false
+}

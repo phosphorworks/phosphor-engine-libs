@@ -36,3 +36,15 @@ SPDX-License-Identifier = "LGPL-2.1-or-later"
 path = "libs/phosphor-placement-settings/module/placement-module.json"
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
+
+# JSON has no comment syntax: the metadata of the placement-engine mode plugins
+# and test fixture plugins.
+[[annotations]]
+path = [
+    "libs/phosphor-snap-engine/plugin/*.json",
+    "libs/phosphor-tile-engine/plugin/*.json",
+    "libs/phosphor-scroll-engine/plugin/*.json",
+    "tests/mode-plugins/fixtures/*.json",
+]
+SPDX-FileCopyrightText = "2026 Phosphor Works Team"
+SPDX-License-Identifier = "LGPL-2.1-or-later"

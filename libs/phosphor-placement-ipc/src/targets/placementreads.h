@@ -3,12 +3,16 @@
 
 #pragma once
 
+#include <PhosphorEngine/PlacementModeDescriptor.h>
 #include <PhosphorPlacementIpc/PlacementTypes.h>
 
 #include <PhosphorZones/AssignmentEntry.h>
 
+#include <QHash>
 #include <QList>
+#include <QMap>
 #include <QString>
+#include <QStringList>
 
 namespace PhosphorEngineRuntime {
 class EngineRuntime;
@@ -37,5 +41,11 @@ QList<ZoneInfo> readZones(const PhosphorEngineRuntime::EngineRuntime& engine, co
 /// Empty for a screen with zones.
 QList<TileInfo> readTiles(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen);
 QList<ShortcutInfo> readShortcuts(const PhosphorEngineRuntime::EngineRuntime& engine);
+QString layoutSupportWireName(PhosphorEngine::LayoutSupport support);
+QString dragModelWireName(PhosphorEngine::PlacementModeDragModel model);
+QHash<QString, QStringList> groupScreensByActiveMode(const QMap<QString, QString>& activeByScreen);
+QList<ModeOverviewActionInfo> readOverviewActions(const QList<PhosphorEngine::PlacementModeOverviewAction>& actions);
+QList<ModeSummaryInfo> readModeSummaries(const PhosphorEngineRuntime::EngineRuntime& engine);
+QMap<QString, QString> readActiveModesByScreen(const PhosphorEngineRuntime::EngineRuntime& engine);
 
 } // namespace PhosphorPlacementIpc

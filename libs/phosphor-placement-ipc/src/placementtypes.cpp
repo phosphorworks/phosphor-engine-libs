@@ -48,6 +48,13 @@ constexpr QLatin1StringView kScrollingEnabled("scrollingEnabled");
 constexpr QLatin1StringView kScrollingScreens("scrollingScreens");
 constexpr QLatin1StringView kScreens("screens");
 constexpr QLatin1StringView kFocusedWindow("focusedWindow");
+constexpr QLatin1StringView kModes("modes");
+constexpr QLatin1StringView kActiveModeByScreen("activeModeByScreen");
+constexpr QLatin1StringView kActiveScreens("activeScreens");
+constexpr QLatin1StringView kLayoutSupport("layoutSupport");
+constexpr QLatin1StringView kDragModel("dragModel");
+constexpr QLatin1StringView kShortcutScope("shortcutScope");
+constexpr QLatin1StringView kOverviewActions("overviewActions");
 constexpr QLatin1StringView kRevision("revision");
 constexpr QLatin1StringView kWindowId("windowId");
 constexpr QLatin1StringView kAppId("appId");
@@ -522,8 +529,60 @@ std::optional<ScreenStateInfo> ScreenStateInfo::fromJson(const QJsonObject& obje
     return info;
 }
 
+QJsonObject ModeOverviewActionInfo::toJson() const
+{
+    return {{kId, id}, {kIcon, icon}, {kLabel, label}};
+}
+
+std::optional<ModeOverviewActionInfo> ModeOverviewActionInfo::fromJson(const QJsonObject& object)
+{
+    ModeOverviewActionInfo info;
+    info.id = object.value(kId).toString();
+    if (info.id.isEmpty()) {
+        return std::nullopt;
+    }
+    info.icon = object.value(kIcon).toString();
+    info.label = object.value(kLabel).toString();
+    return info;
+}
+
+QJsonObject ModeSummaryInfo::toJson() const
+{
+    return {{kId, id},
+            {kName, name},
+            {kIcon, icon},
+            {kEnabled, enabled},
+            {kActiveScreens, QJsonArray::fromStringList(activeScreens)},
+            {kLayoutSupport, layoutSupport},
+            {kDragModel, dragModel},
+            {kShortcutScope, shortcutScope},
+            {kOverviewActions, listToJson(overviewActions)}};
+}
+
+std::optional<ModeSummaryInfo> ModeSummaryInfo::fromJson(const QJsonObject& object)
+{
+    ModeSummaryInfo info;
+    info.id = object.value(kId).toString();
+    if (info.id.isEmpty()) {
+        return std::nullopt;
+    }
+    info.name = object.value(kName).toString();
+    info.icon = object.value(kIcon).toString();
+    info.enabled = object.value(kEnabled).toBool();
+    info.activeScreens = stringList(object.value(kActiveScreens));
+    info.layoutSupport = object.value(kLayoutSupport).toString();
+    info.dragModel = object.value(kDragModel).toString();
+    info.shortcutScope = object.value(kShortcutScope).toString();
+    info.overviewActions = listFromJson<ModeOverviewActionInfo>(object.value(kOverviewActions).toArray());
+    return info;
+}
+
 QJsonObject PlacementStatus::toJson() const
 {
+    QJsonObject activeByScreen;
+    for (auto it = activeModeByScreen.cbegin(); it != activeModeByScreen.cend(); ++it) {
+        activeByScreen.insert(it.key(), it.value());
+    }
     return {{kRunning, running},
             {kLocked, locked},
             {kApi, QJsonObject{{kMajor, apiMajor}, {kMinor, apiMinor}}},
@@ -536,7 +595,9 @@ QJsonObject PlacementStatus::toJson() const
             {kScrollingEnabled, scrollingEnabled},
             {kScrollingScreens, QJsonArray::fromStringList(scrollingScreens)},
             {kScreens, QJsonArray::fromStringList(screens)},
-            {kFocusedWindow, focusedWindow}};
+            {kFocusedWindow, focusedWindow},
+            {kModes, listToJson(modes)},
+            {kActiveModeByScreen, activeByScreen}};
 }
 
 std::optional<PlacementStatus> PlacementStatus::fromJson(const QJsonObject& object)
@@ -562,6 +623,13 @@ std::optional<PlacementStatus> PlacementStatus::fromJson(const QJsonObject& obje
     status.scrollingScreens = stringList(object.value(kScrollingScreens));
     status.screens = stringList(object.value(kScreens));
     status.focusedWindow = object.value(kFocusedWindow).toString();
+    status.modes = listFromJson<ModeSummaryInfo>(object.value(kModes).toArray());
+    const QJsonObject activeByScreen = object.value(kActiveModeByScreen).toObject();
+    for (auto it = activeByScreen.cbegin(); it != activeByScreen.cend(); ++it) {
+        if (it.value().isString()) {
+            status.activeModeByScreen.insert(it.key(), it.value().toString());
+        }
+    }
     return status;
 }
 

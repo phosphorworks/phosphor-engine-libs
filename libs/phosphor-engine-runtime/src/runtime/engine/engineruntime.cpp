@@ -308,6 +308,10 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     m_publishCurveRegistry = std::move(platform.publishCurveRegistry);
     m_liveMinSizeReports = platform.liveMinSizeReports;
     m_modePluginsOverride = std::move(platform.modePlugins);
+    m_hostCapabilities = std::move(platform.hostCapabilities);
+    m_pluginSearchDirs = std::move(platform.pluginSearchDirs);
+    m_appPrivatePluginDir = std::move(platform.appPrivatePluginDir);
+    m_discoverModePlugins = platform.discoverModePlugins;
     // Install the layout screen-id resolver before any Daemon-owned machinery
     // starts loading layouts. First-call ensures the once-only install runs
     // exactly once across all Daemon constructions in the process; subsequent

@@ -137,17 +137,29 @@ void EngineRuntime::initEnginesAndWiring()
     m_screenModeAdapter.reset();
     m_workspaceStateAdapter.reset();
     m_screenModeRouter.reset();
+    if (m_modeRegistry) {
+        m_modeRegistry->clearEngines();
+    }
     m_modeRegistry.reset();
+    m_modePluginLoader.reset();
     m_crossSurfaceResolver.reset();
+
+    ModePluginConfig pluginConfig;
+    pluginConfig.discoverPlugins = m_discoverModePlugins;
+    pluginConfig.searchDirectories = m_pluginSearchDirs;
+    pluginConfig.appPrivatePluginDir = m_appPrivatePluginDir;
+    pluginConfig.hostCapabilities = m_hostCapabilities;
+    pluginConfig.explicitPlugins = m_modePluginsOverride;
 
     auto engines = createEngines(m_layoutManager.get(), m_windowTracker->service(), m_screenManager.get(),
                                  m_algorithmRegistry.get(), m_zoneDetector.get(), m_settings.get(),
-                                 m_virtualDesktopManager.get(), m_windowRegistry.get(), m_modePluginsOverride);
+                                 m_virtualDesktopManager.get(), m_windowRegistry.get(), pluginConfig);
     if (!engines.modeRegistry || !engines.router) {
         qFatal("EngineRuntime::initEnginesAndWiring: createEngines returned null registry or router");
     }
 
     m_crossSurfaceResolver = std::move(engines.crossSurfaceResolver);
+    m_modePluginLoader = std::move(engines.pluginLoader);
     m_modeRegistry = std::move(engines.modeRegistry);
     m_screenModeRouter = std::move(engines.router);
 
