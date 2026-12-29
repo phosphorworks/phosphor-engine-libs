@@ -2057,6 +2057,201 @@ private Q_SLOTS:
         QCOMPARE(fx.zones().size(), 3);
         QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
     }
+
+    /// Monitor 1 returns under a new ID with granted places while Monitor 2 takes
+    /// Monitor 1's old ID with its own windows and split ratio. Disconnecting
+    /// Monitor 2 must neither overwrite Monitor 1's ratio nor lose Monitor 2's.
+    void swappedMonitorIds_keepSeparateSplitRatios()
+    {
+        const QString m1Old = kScreen;
+        const QString m1New = kScreen2;
+        EngineFixture fx(QRect(0, 0, 2000, 1200), /*twoScreens=*/true);
+        fx.useAlgorithm(QStringLiteral("test-memory"));
+        fx.engine.setContextModeResolver([](const QString&, int desktop, const QString&) {
+            return desktop == 2;
+        });
+        fx.engine.setAutotileScreens(QSet<QString>{m1Old});
+        fx.engine.setCurrentDesktopForScreen(m1Old, 2);
+        const QString a1 = QStringLiteral("org.example.app|a1");
+        const QString a2 = QStringLiteral("org.example.app|a2");
+        fx.engine.windowOpened(a1, m1Old, 0, 0);
+        fx.engine.windowOpened(a2, m1Old, 0, 0);
+        fx.engine.retile(m1Old);
+        QCoreApplication::processEvents();
+        fx.engine.windowFocused(a1, m1Old);
+        fx.engine.increaseMasterRatio(0.2);
+        QCoreApplication::processEvents();
+        const auto* const initialM1 =
+            static_cast<const PhosphorTiles::TilingState*>(fx.engine.stateForContext(m1Old, 2, QString()));
+        QVERIFY(initialM1);
+        const qreal ratioM1 = initialM1->splitRatio();
+        QVERIFY(qAbs(ratioM1 - 0.7) < 0.02);
+
+        // Monitor 1 disconnects while desktop 1 is shown.
+        fx.engine.setCurrentDesktopForScreen(m1Old, 1);
+        fx.engine.setAutotileScreens({});
+        QCOMPARE(fx.engine.parkOutput(m1Old).size(), 2);
+        fx.engine.pruneStatesForRemovedScreen(m1Old);
+
+        // Monitor 1 returns under a new ID on desktop 1 (not tiling yet): grants live on m1New.
+        fx.engine.setCurrentDesktopForScreen(m1New, 1);
+        QVERIFY(fx.engine.readoptParked(a1, m1Old, m1New));
+        QVERIFY(fx.engine.readoptParked(a2, m1Old, m1New));
+        QVERIFY(!fx.engine.hasParked(a1, m1Old));
+        QVERIFY(!fx.engine.hasParked(a2, m1Old));
+
+        // Monitor 2 takes m1Old on desktop 2 with its own windows and split ratio 0.3.
+        fx.engine.setCurrentDesktopForScreen(m1Old, 2);
+        fx.engine.setAutotileScreens(QSet<QString>{m1Old});
+        const QString b1 = QStringLiteral("org.example.app|b1");
+        const QString b2 = QStringLiteral("org.example.app|b2");
+        fx.engine.windowOpened(b1, m1Old, 0, 0);
+        fx.engine.windowOpened(b2, m1Old, 0, 0);
+        fx.engine.retile(m1Old);
+        QCoreApplication::processEvents();
+        fx.engine.windowFocused(b1, m1Old);
+        fx.engine.decreaseMasterRatio(0.2);
+        QCoreApplication::processEvents();
+        const auto* const initialM2 =
+            static_cast<const PhosphorTiles::TilingState*>(fx.engine.stateForContext(m1Old, 2, QString()));
+        QVERIFY(initialM2);
+        const qreal ratioM2 = initialM2->splitRatio();
+        QVERIFY(qAbs(ratioM2 - 0.3) < 0.02);
+
+        // Monitor 2 disconnects.
+        QCOMPARE(fx.engine.parkOutput(m1Old).size(), 2);
+        fx.engine.pruneStatesForRemovedScreen(m1Old);
+
+        // Monitor 1 switches to desktop 2: its granted places restore ratioM1 (0.7), not ratioM2.
+        fx.engine.setCurrentDesktopForScreen(m1New, 2);
+        fx.engine.setAutotileScreens(QSet<QString>{m1New});
+        fx.engine.windowOpened(a2, m1New, 0, 0);
+        fx.engine.windowOpened(a1, m1New, 0, 0);
+        fx.engine.retile(m1New);
+        QCoreApplication::processEvents();
+        const auto* const stateM1 =
+            static_cast<const PhosphorTiles::TilingState*>(fx.engine.stateForContext(m1New, 2, QString()));
+        QVERIFY(stateM1);
+        QCOMPARE(stateM1->windowOrder(), QStringList({a1, a2}));
+        QVERIFY2(qAbs(stateM1->splitRatio() - ratioM1) < 0.02, "Monitor 1 must keep its own split ratio");
+
+        // Monitor 2 returns on desktop 2: it must keep ratioM2 (0.3), not revert to default.
+        fx.engine.setCurrentDesktopForScreen(m1Old, 2);
+        fx.engine.setAutotileScreens(QSet<QString>{m1New, m1Old});
+        QVERIFY(fx.engine.readoptParked(b1, m1Old, m1Old));
+        QVERIFY(fx.engine.readoptParked(b2, m1Old, m1Old));
+        fx.engine.retile(m1Old);
+        QCoreApplication::processEvents();
+        const auto* const stateM2 =
+            static_cast<const PhosphorTiles::TilingState*>(fx.engine.stateForContext(m1Old, 2, QString()));
+        QVERIFY(stateM2);
+        QCOMPARE(stateM2->windowOrder(), QStringList({b1, b2}));
+        QVERIFY2(qAbs(stateM2->splitRatio() - ratioM2) < 0.02, "Monitor 2 must keep its own split ratio");
+    }
+
+    /// Opening a new window on a hidden desktop under another monitor ID must not
+    /// lose the split ratio carried by granted places on that context.
+    void newWindowOnHiddenDesktopUnderNewMonitorId_preservesSplitRatio()
+    {
+        const QString m1Old = kScreen;
+        const QString m1New = kScreen2;
+        EngineFixture fx(QRect(0, 0, 2000, 1200), /*twoScreens=*/true);
+        fx.useAlgorithm(QStringLiteral("test-memory"));
+        fx.engine.setContextModeResolver([](const QString&, int desktop, const QString&) {
+            return desktop == 2;
+        });
+        fx.engine.setAutotileScreens(QSet<QString>{m1Old});
+        fx.engine.setCurrentDesktopForScreen(m1Old, 2);
+        const QString w1 = QStringLiteral("org.example.app|w1");
+        const QString w2 = QStringLiteral("org.example.app|w2");
+        fx.engine.windowOpened(w1, m1Old, 0, 0);
+        fx.engine.windowOpened(w2, m1Old, 0, 0);
+        fx.engine.retile(m1Old);
+        QCoreApplication::processEvents();
+        fx.engine.windowFocused(w1, m1Old);
+        fx.engine.increaseMasterRatio(0.2);
+        QCoreApplication::processEvents();
+        const auto* const initial =
+            static_cast<const PhosphorTiles::TilingState*>(fx.engine.stateForContext(m1Old, 2, QString()));
+        QVERIFY(initial);
+        const qreal tuned = initial->splitRatio();
+        QVERIFY(qAbs(tuned - 0.7) < 0.02);
+
+        // First absence, then return under m1New with desktop 1 in view (grants on m1New desktop 2).
+        fx.engine.setCurrentDesktopForScreen(m1Old, 1);
+        fx.engine.setAutotileScreens({});
+        QCOMPARE(fx.engine.parkOutput(m1Old).size(), 2);
+        fx.engine.pruneStatesForRemovedScreen(m1Old);
+        fx.engine.setCurrentDesktopForScreen(m1New, 1);
+        QVERIFY(fx.engine.readoptParked(w1, m1Old, m1New));
+        QVERIFY(fx.engine.readoptParked(w2, m1Old, m1New));
+
+        // A new window opens on desktop 2 of m1New without user tuning, then m1New disconnects.
+        fx.engine.setCurrentDesktopForScreen(m1New, 2);
+        fx.engine.setAutotileScreens(QSet<QString>{m1New});
+        const QString w3 = QStringLiteral("org.example.app|w3");
+        fx.engine.windowOpened(w3, m1New, 0, 0);
+        fx.engine.retile(m1New);
+        QCoreApplication::processEvents();
+        const QStringList reparked = fx.engine.parkOutput(m1New);
+        QVERIFY(reparked.contains(w1));
+        QVERIFY(reparked.contains(w2));
+        QVERIFY(reparked.contains(w3));
+        fx.engine.pruneStatesForRemovedScreen(m1New);
+
+        // m1New returns with desktop 2 in view: all three windows are seated and the tuned ratio survives.
+        fx.engine.setCurrentDesktopForScreen(m1New, 2);
+        fx.engine.setAutotileScreens(QSet<QString>{m1New});
+        QVERIFY(fx.engine.readoptParked(w1, m1New, m1New));
+        QVERIFY(fx.engine.readoptParked(w2, m1New, m1New));
+        QVERIFY(fx.engine.readoptParked(w3, m1New, m1New));
+        fx.engine.retile(m1New);
+        QCoreApplication::processEvents();
+        const auto* const state =
+            static_cast<const PhosphorTiles::TilingState*>(fx.engine.stateForContext(m1New, 2, QString()));
+        QVERIFY(state);
+        QCOMPARE(state->windowCount(), 3);
+        QVERIFY2(qAbs(state->splitRatio() - tuned) < 0.02, "Split ratio must survive a new window on another ID");
+    }
+
+    /// An empty or dropped park entry of a third monitor must not be taken over
+    /// or interfere with another monitor's parked or granted places.
+    void emptyThirdMonitorParkEntry_notTakenOver()
+    {
+        const QString m1 = kScreen;
+        const QString m3 = QStringLiteral("Acme:M3:3003");
+        EngineFixture fx;
+        fx.engine.setContextModeResolver([](const QString&, int desktop, const QString&) {
+            return desktop == 2;
+        });
+
+        // Third monitor disconnects with nothing to park, and a parked window on it is dropped.
+        QVERIFY(fx.engine.parkOutput(m3).isEmpty());
+        QVERIFY(fx.engine.parkedPlaces(QStringLiteral("org.example.app|ghost"), m3).isEmpty());
+
+        fx.engine.setAutotileScreens(QSet<QString>{m1});
+        fx.engine.setCurrentDesktopForScreen(m1, 2);
+        const QString w1 = QStringLiteral("org.example.app|w1");
+        fx.engine.windowOpened(w1, m1, 0, 0);
+        fx.engine.retile(m1);
+        QCoreApplication::processEvents();
+
+        fx.engine.setCurrentDesktopForScreen(m1, 1);
+        fx.engine.setAutotileScreens({});
+        QCOMPARE(fx.engine.parkOutput(m1), QStringList{w1});
+        fx.engine.pruneStatesForRemovedScreen(m1);
+
+        // Return on m1 (hidden desktop 2 -> granted), then park m3 again: m1's grant stays untouched.
+        fx.engine.setCurrentDesktopForScreen(m1, 1);
+        QVERIFY(fx.engine.readoptParked(w1, m1, m1));
+        QVERIFY(fx.engine.parkOutput(m3).isEmpty());
+        QVERIFY(!fx.engine.hasParked(w1, m3));
+
+        // m1 disconnects again: w1 re-parks under m1, not m3.
+        QCOMPARE(fx.engine.parkOutput(m1), QStringList{w1});
+        QVERIFY(fx.engine.hasParked(w1, m1));
+        QVERIFY(!fx.engine.hasParked(w1, m3));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAutotileMinSize)

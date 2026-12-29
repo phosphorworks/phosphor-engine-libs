@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <tuple>
 #include <utility>
 
@@ -80,10 +81,13 @@ bool pulledBackOntoParkedOutput(const EvacueeLedger& ledger, const QString& wind
            });
 }
 
+using ActiveEngineResolver = std::function<QString(const QString& screenId, int desktop, const QString& activity)>;
+
 /// The places of @p record on @p physicalId, in the form that waits. A program that starts without the monitor finds
-/// them in the engine slots. @p heldBy is the engine of the mode that the monitor had.
+/// them in the engine slots. @p activeEngineFor names the engine running each context of the monitor. Frozen places
+/// of other modes still travel in @ref WaitingPlaces::places, but do not decide who made a float.
 PhosphorEngine::WaitingPlaces placesOnMonitor(const PhosphorEngine::WindowPlacement& record, const QString& physicalId,
-                                              const QString& heldBy)
+                                              const ActiveEngineResolver& activeEngineFor = {})
 {
     using PhosphorEngine::DesktopContext;
     using PhosphorEngine::DesktopPlace;
@@ -91,6 +95,7 @@ PhosphorEngine::WaitingPlaces placesOnMonitor(const PhosphorEngine::WindowPlacem
     PhosphorEngine::WaitingPlaces waiting;
     waiting.physicalId = physicalId;
     const DesktopContext last{record.virtualDesktop, record.activity};
+    const QString snapId = WindowPlacement::snapEngineId();
     for (auto it = record.engines.cbegin(); it != record.engines.cend(); ++it) {
         const PhosphorEngine::EngineSlot& slot = it.value();
         // A released slot can keep places that wait. Its state tells nothing of the last desktop.
@@ -98,7 +103,7 @@ PhosphorEngine::WaitingPlaces placesOnMonitor(const PhosphorEngine::WindowPlacem
         if (slot.isEmpty() || (isReleased && !slot.isReleasedWithPlaces())) {
             continue;
         }
-        const bool isSnapping = it.key() == WindowPlacement::snapEngineId();
+        const bool isSnapping = it.key() == snapId;
         const bool isFloat = slot.state == WindowPlacement::stateFloating();
         QHash<DesktopContext, DesktopPlace> places = slot.placeByContext;
         if (places.isEmpty()) {
@@ -123,15 +128,50 @@ PhosphorEngine::WaitingPlaces placesOnMonitor(const PhosphorEngine::WindowPlacem
         if (!list.isEmpty()) {
             waiting.places.insert(it.key(), list);
         }
-        waiting.floatsInSnapping = waiting.floatsInSnapping || (isSnapping && isFloat);
     }
-    // The memory of another mode does not tell who made the float.
-    const PhosphorEngine::EngineSlot held = record.slotFor(heldBy);
-    const bool isHeldByTiling =
-        heldBy != WindowPlacement::snapEngineId() && !held.isEmpty() && held.state != WindowPlacement::stateReleased();
-    waiting.isFloatOfUser = isHeldByTiling
-        ? held.isUserFloat()
-        : waiting.floatsInSnapping && record.slotFor(WindowPlacement::snapEngineId()).isSnapFloatOfUser(last);
+    bool classifiedFromPlaces = false;
+    for (auto it = waiting.places.cbegin(); it != waiting.places.cend(); ++it) {
+        const QString& engineId = it.key();
+        const QList<PhosphorEngine::WaitingPlace>& list = it.value();
+        for (const PhosphorEngine::WaitingPlace& place : list) {
+            // An activity-less place is shadowed when a newer place with an activity exists on the same desktop.
+            if (place.context.activity.isEmpty()
+                && std::ranges::any_of(list, [&place](const PhosphorEngine::WaitingPlace& other) {
+                       return other.screenId == place.screenId && other.context.desktop == place.context.desktop
+                           && !other.context.activity.isEmpty();
+                   })) {
+                continue;
+            }
+            const QString owner = activeEngineFor
+                ? activeEngineFor(place.screenId, place.context.desktop, place.context.activity)
+                : QString();
+            if (!owner.isEmpty() && owner != engineId) {
+                continue;
+            }
+            classifiedFromPlaces = true;
+            if (engineId == snapId && place.place.isFloat) {
+                waiting.floatsInSnapping = true;
+            }
+            if (place.place.isFloat && !place.place.isUnchosen) {
+                waiting.isFloatOfUser = true;
+            }
+        }
+    }
+    if (!classifiedFromPlaces) {
+        const QString heldBy =
+            activeEngineFor ? activeEngineFor(record.screenId, record.virtualDesktop, record.activity) : snapId;
+        if (heldBy == snapId) {
+            const PhosphorEngine::EngineSlot snapSlot = record.slotFor(snapId);
+            const bool snapFloats = snapSlot.state == WindowPlacement::stateFloating();
+            waiting.floatsInSnapping = snapFloats;
+            waiting.isFloatOfUser = snapFloats && snapSlot.isSnapFloatOfUser(last);
+        } else {
+            const PhosphorEngine::EngineSlot held = record.slotFor(heldBy);
+            const bool isHeldByTiling = !held.isEmpty() && held.state != WindowPlacement::stateReleased();
+            waiting.floatsInSnapping = false;
+            waiting.isFloatOfUser = isHeldByTiling && held.isUserFloat();
+        }
+    }
     return waiting;
 }
 
@@ -149,12 +189,12 @@ void WindowTracker::takeWaitingPlaces(const QString& rawWindowId)
     PhosphorScreens::ScreenManager* const mgr = m_service->screenManager();
     if (mgr && !lastMonitor.isEmpty() && !outputConnected(mgr, lastMonitor)
         && !std::ranges::contains(waiting, lastMonitor, &PhosphorEngine::WaitingPlaces::physicalId)) {
-        const QString modeId = runningModeIdFor(record->screenId, record->virtualDesktop, record->activity);
-        const PhosphorEngine::PlacementEngineBase* const resolved = engineForModeId(modeId);
-        const PhosphorEngine::PlacementEngineBase* const heldBy =
-            (resolved && resolved != m_snapEngine.data()) ? resolved : nullptr;
-        waiting.append(placesOnMonitor(*record, lastMonitor,
-                                       heldBy ? heldBy->engineId() : PhosphorEngine::WindowPlacement::snapEngineId()));
+        const auto activeEngineFor = [this](const QString& screenId, int desktop, const QString& activity) -> QString {
+            const QString modeId = runningModeIdFor(screenId, desktop, activity);
+            const PhosphorEngine::PlacementEngineBase* const resolved = engineForModeId(modeId);
+            return resolved ? resolved->engineId() : PhosphorEngine::WindowPlacement::snapEngineId();
+        };
+        waiting.append(placesOnMonitor(*record, lastMonitor, activeEngineFor));
     }
     QList<EvacueeLedger::Entry> entries = m_evacuees->entries.value(windowId);
     const qsizetype known = entries.size();
@@ -312,7 +352,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
     if (physicalScreenId.isEmpty()) {
         return {};
     }
-    // Read before the engines park: scrolling releases its windows there.
+    // Read before the engines park for custom engines that may not populate parkedPlaces.
     QSet<QString> userFloats;
     const auto addUserFloats = [&](const PhosphorEngine::PlacementEngineBase* engine, const QStringList& floats) {
         for (const QString& windowId : floats) {
@@ -322,16 +362,12 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         }
     };
     for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
-        if (!engine || engine == m_snapEngine.data()) {
+        if (!engine || engine == m_snapEngine.data()
+            || (m_cachedAutotileEngine && engine == m_cachedAutotileEngine.data())
+            || (m_cachedScrollEngine && engine == m_cachedScrollEngine.data())) {
             continue;
         }
-        if (m_cachedAutotileEngine && engine == m_cachedAutotileEngine.data()) {
-            addUserFloats(engine, m_cachedAutotileEngine->allFloatingWindows());
-        } else if (m_cachedScrollEngine && engine == m_cachedScrollEngine.data()) {
-            addUserFloats(engine, m_cachedScrollEngine->allFloatingWindows());
-        } else {
-            addUserFloats(engine, engine->floatingWindows());
-        }
+        addUserFloats(engine, engine->floatingWindows());
     }
     // Whether each window floats that an engine holds.
     QHash<QString, bool> floats;
@@ -340,7 +376,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         floats.insert(state.windowId, state.isFloating);
     }
     QStringList parked;
-    QSet<QString> tilingHeld;
+    QSet<QString> snapParkedFloats;
     const auto isFloatOfUser = [](const PhosphorEngine::WaitingPlace& place) {
         return place.place.isFloat && !place.place.isUnchosen;
     };
@@ -350,20 +386,23 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         }
         const QStringList windows = engine->parkOutput(physicalScreenId);
         for (const QString& windowId : windows) {
-            if (engine != m_snapEngine.data()) {
-                tilingHeld.insert(shadowWindowId(windowId));
-                // Nothing holds a window that did not take its place since the last return. Its place tells the float.
-                if (!engine->isWindowTracked(windowId)) {
-                    const QList<PhosphorEngine::WaitingPlace> places = engine->parkedPlaces(windowId, physicalScreenId);
-                    if (std::ranges::any_of(places, isFloatOfUser)) {
-                        userFloats.insert(shadowWindowId(windowId));
-                    }
-                    if (!floats.contains(shadowWindowId(windowId))) {
-                        floats.insert(shadowWindowId(windowId),
-                                      std::ranges::any_of(places, [](const PhosphorEngine::WaitingPlace& place) {
-                                          return place.place.isFloat;
-                                      }));
-                    }
+            const QString shadowId = shadowWindowId(windowId);
+            if (engine == m_snapEngine.data()) {
+                if (m_cachedSnapEngine && m_cachedSnapEngine->hasActiveParkedUserFloat(windowId, physicalScreenId)) {
+                    userFloats.insert(shadowId);
+                }
+                if (m_cachedSnapEngine && m_cachedSnapEngine->hasActiveParkedFloat(windowId, physicalScreenId)) {
+                    snapParkedFloats.insert(shadowId);
+                }
+            } else {
+                const QList<PhosphorEngine::WaitingPlace> places = engine->parkedPlaces(windowId, physicalScreenId);
+                if (std::ranges::any_of(places, isFloatOfUser)) {
+                    userFloats.insert(shadowId);
+                }
+                if (!engine->isWindowTracked(windowId) && !floats.contains(shadowId)) {
+                    floats.insert(shadowId, std::ranges::any_of(places, [](const PhosphorEngine::WaitingPlace& place) {
+                                      return place.place.isFloat;
+                                  }));
                 }
             }
             if (!parked.contains(windowId)) {
@@ -375,12 +414,12 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
         const QString windowId = shadowWindowId(rawId);
         QList<EvacueeLedger::Entry>& entries = m_evacuees->entries[windowId];
         // Read before the prunes, which drop the float with its store (F670).
-        const bool snapFloating = m_cachedSnapEngine && m_cachedSnapEngine->isFloating(windowId);
-        // Snap keeps the float of a window whose screen tiles now. It is the word of the user only where no tiling
-        // engine held the window, and only when no minimize made it.
-        const bool userFloating = tilingHeld.contains(windowId)
-            ? userFloats.contains(windowId)
-            : snapFloating && !m_cachedSnapEngine->isMinimizeFloat(windowId);
+        const bool screenlessSnapFloat = m_cachedSnapEngine && !m_cachedSnapEngine->heldKeyForWindow(windowId)
+            && m_cachedSnapEngine->isFloating(windowId) && !m_cachedSnapEngine->isFrozenFloat(windowId);
+        const bool snapFloating = snapParkedFloats.contains(windowId) || screenlessSnapFloat;
+        const bool screenlessSnapUserFloat = screenlessSnapFloat && m_cachedSnapEngine->isUserFloat(windowId)
+            && !m_cachedSnapEngine->isMinimizeFloat(windowId);
+        const bool userFloating = userFloats.contains(windowId) || screenlessSnapUserFloat;
         const auto known = std::find_if(entries.begin(), entries.end(), [&](const EvacueeLedger::Entry& e) {
             return e.physicalId == physicalScreenId;
         });
@@ -414,7 +453,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
                 if (m_snapEngine) {
                     const QString snapping = PhosphorEngine::WindowPlacement::snapEngineId();
                     QList<PhosphorEngine::WaitingPlace> places =
-                        placesOnMonitor(*rec, physicalScreenId, snapping).places.value(snapping);
+                        placesOnMonitor(*rec, physicalScreenId).places.value(snapping);
                     const auto desktopOf = [](const PhosphorEngine::WaitingPlace& place) {
                         return place.context.desktop;
                     };

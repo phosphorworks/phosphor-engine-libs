@@ -158,6 +158,7 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
     // Take a value copy of the pending list — the erase below invalidates iterators/refs.
     bool inserted = false;
     bool preSeeded = false;
+    bool cameBackAsTile = false;
     auto pendingIt = m_pendingInitialOrders.find(screenId);
     if (pendingIt != m_pendingInitialOrders.end()) {
         const QStringList pendingOrder = pendingIt.value(); // copy, not reference (BUG-1 fix)
@@ -240,8 +241,17 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
             // dead code without also collapsing that contract.
             const bool strict = m_strictInitialOrderScreens.contains(screenId) || exactWindowIdMatch;
             if (strict || insertAt >= state->windowCount()) {
-                state->addWindow(windowId, insertAt);
-                inserted = true;
+                const auto place = takeGrantedParkedPlace(windowId, currentKeyForScreen(screenId), state);
+                inserted = state->addWindow(windowId, insertAt);
+                if (inserted && place) {
+                    cameBackAsTile = !place->isFloating;
+                    if (place->isFloating) {
+                        state->setFloating(windowId, true);
+                        if (place->isEngineFloat) {
+                            state->markEngineFloat(windowId);
+                        }
+                    }
+                }
                 qCDebug(PhosphorTileEngine::lcTileEngine)
                     << "Inserted pre-seeded window" << windowId << "at position=" << insertAt
                     << "desired=" << desiredPos << (strict ? "(strict)" : "(advisory)");
@@ -270,7 +280,17 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         if (const auto hold = m_ownWorkspaceHolds.constFind(windowId);
             hold != m_ownWorkspaceHolds.constEnd() && hold->origin == currentKeyForScreen(screenId)) {
             m_maximizedToEdgesWindows.remove(windowId);
+            const auto place = takeGrantedParkedPlace(windowId, hold->origin, state);
             inserted = state->addWindow(windowId, ownWorkspaceReturnIndex(*hold, windowId, *state));
+            if (inserted && place) {
+                cameBackAsTile = !place->isFloating;
+                if (place->isFloating) {
+                    state->setFloating(windowId, true);
+                    if (place->isEngineFloat) {
+                        state->markEngineFloat(windowId);
+                    }
+                }
+            }
             m_ownWorkspaceHolds.remove(windowId);
         }
     }
@@ -278,7 +298,6 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
     // An evacuee granted its parked place in this context while the context
     // was out of view takes that place now, with its float bit and, for the
     // first one back, the context's tuning.
-    bool cameBackAsTile = false;
     if (!inserted) {
         if (const auto place = takeGrantedParkedPlace(windowId, currentKeyForScreen(screenId), state)) {
             inserted = state->addWindow(windowId, place->index);
@@ -288,6 +307,31 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
                 if (place->isEngineFloat) {
                     state->markEngineFloat(windowId);
                 }
+            }
+        }
+    }
+
+    // A context that changed away from autotile while parked or granted stashed
+    // its window order here. Restore that order if it switched back without a
+    // newer mode-transition seed.
+    if (!inserted) {
+        const TilingStateKey key = currentKeyForScreen(screenId);
+        if (const auto stashed = m_stashedOrders.constFind(key);
+            stashed != m_stashedOrders.cend() && stashed->contains(windowId)) {
+            int insertAt = 0;
+            for (const QString& earlier : *stashed) {
+                if (earlier == windowId) {
+                    break;
+                }
+                if (state->containsWindow(earlier)) {
+                    ++insertAt;
+                }
+            }
+            inserted = state->addWindow(windowId, insertAt);
+            if (inserted && std::ranges::all_of(*stashed, [state](const QString& id) {
+                    return state->containsWindow(id);
+                })) {
+                m_stashedOrders.remove(key);
             }
         }
     }

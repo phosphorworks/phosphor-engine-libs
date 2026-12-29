@@ -26,6 +26,9 @@
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -506,6 +509,17 @@ void EngineRuntime::updateEngineScreens()
     reconcileMembershipsForScreens(m_tilingService, QStringList(toAdoptOn.cbegin(), toAdoptOn.cend()));
     // A desktop just given the tiling opt-out drops the floats snap held there (autotile_none_float_owner).
     WindowTrackingInternal::dropOptOutFloats(m_windowTracker);
+    // Mark live snapping floats on contexts that no longer run snapping as frozen,
+    // and drop stale tiling/scrolling grants on contexts that left those modes.
+    if (auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine())) {
+        snap->syncFrozenFloats();
+    }
+    if (auto* const concreteAutotile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(tileEngine)) {
+        concreteAutotile->dropGrantsOutsideMode();
+    }
+    if (auto* const concreteScroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(sEngine)) {
+        concreteScroll->dropGrantsOutsideMode();
+    }
 
     // Push the per-screen RULES-VISIBLE active layout map to the effect so
     // window-domain (appearance/animation) rules can match PhosphorEngineRules::MatchField::ActiveLayout

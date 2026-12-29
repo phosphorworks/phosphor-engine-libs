@@ -516,6 +516,41 @@ void ScrollEngine::dropParked(const QString& windowId, const QString& physicalSc
     m_evacueePark->forgetUnowed(canonical);
 }
 
+void ScrollEngine::dropGrantsOutsideMode()
+{
+    if (!m_evacueePark || m_evacueePark->grants.isEmpty() || !m_scrollingModeResolver) {
+        return;
+    }
+    QStringList droppedWindows;
+    for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+        const PhosphorEngine::PlacementStateKey& key = it.key();
+        if (m_scrollingModeResolver(key.screenId, key.desktop, key.activity)) {
+            ++it;
+            continue;
+        }
+        if (key == currentKeyForScreen(key.screenId)) {
+            droppedWindows.append(it->keys());
+            it = m_evacueePark->grants.erase(it);
+            continue;
+        }
+        // Hidden non-scrolling context: drop floating grants so a stale scroll float
+        // cannot leak into snapping, while keeping tile grants so strip order survives
+        // a round trip back to scrolling.
+        for (auto winIt = it->begin(); winIt != it->end();) {
+            if (winIt.value() != ScrollEvacueePark::Seat::Tile) {
+                droppedWindows.append(winIt.key());
+                winIt = it->erase(winIt);
+            } else {
+                ++winIt;
+            }
+        }
+        it = it->isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+    }
+    for (const QString& windowId : std::as_const(droppedWindows)) {
+        m_evacueePark->forgetUnowed(windowId);
+    }
+}
+
 bool ScrollEngine::hasParked(const QString& windowId, const QString& physicalScreenId) const
 {
     if (!m_evacueePark || windowId.isEmpty()) {

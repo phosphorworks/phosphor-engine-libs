@@ -43,6 +43,7 @@
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include <PhosphorTiles/TilingState.h>
+#include <PhosphorWorkspaces/IActivityBackend.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
@@ -254,10 +255,57 @@ private:
     Snapshot m_snapshot;
 };
 
+class LateActivityBackend final : public PhosphorWorkspaces::IActivityBackend
+{
+    Q_OBJECT
+public:
+    void connectToSource() override
+    {
+    }
+    bool isRunning() const override
+    {
+        return !m_current.isEmpty();
+    }
+    QString currentActivity() const override
+    {
+        return m_current;
+    }
+    QStringList activities() const override
+    {
+        return m_activities;
+    }
+    QString activityName(const QString& id) const override
+    {
+        return id;
+    }
+    QString activityIcon(const QString&) const override
+    {
+        return {};
+    }
+    void enter(const QString& activity)
+    {
+        if (activity == m_current) {
+            return;
+        }
+        const bool starts = m_current.isEmpty();
+        m_current = activity;
+        if (starts) {
+            Q_EMIT runningChanged(true);
+        } else {
+            Q_EMIT currentActivityChanged(activity);
+        }
+    }
+
+private:
+    QString m_current;
+    QStringList m_activities{QStringLiteral("home"), QStringLiteral("work")};
+};
+
 struct World
 {
     FakePhysicalScreenSource* screenSource = nullptr;
     RemovableDesktopBackend* desktops = nullptr;
+    LateActivityBackend* activities = nullptr;
     std::unique_ptr<EngineRuntime> runtime;
     bool started = false;
 
@@ -271,7 +319,7 @@ struct World
         };
     }
 
-    explicit World(int screenCount = 2, int desktopCount = 2, bool isScreenAAway = false)
+    explicit World(int screenCount = 2, int desktopCount = 2, bool isScreenAAway = false, bool withActivities = false)
     {
         QVector<PhysicalScreen> screens;
         if (!isScreenAAway) {
@@ -295,6 +343,11 @@ struct World
         auto desk = std::make_unique<RemovableDesktopBackend>(desktopCount);
         desktops = desk.get();
         platform.desktops = std::move(desk);
+        if (withActivities) {
+            auto act = std::make_unique<LateActivityBackend>();
+            activities = act.get();
+            platform.activities = std::move(act);
+        }
         platform.useGeometrySensors = false;
         runtime = std::make_unique<EngineRuntime>(std::move(platform));
     }
@@ -8447,6 +8500,768 @@ private Q_SLOTS:
         engine->switchFocusBetweenFloatingAndTiling(kScreenA);
         QCOMPARE(activated.size(), 1);
         QCOMPARE(activated.constFirst().constFirst().toString(), tile);
+    }
+
+    // Desktop 1 snaps, desktop 2 has three tiles in autotile or scrolling, desktop 1 shows.
+    // The monitor goes away 1, 2 or 3 times and returns with desktop 2 in view on the last return.
+    // All three windows must be back in the layout in their original order.
+    void hiddenTilingDesktop_survivesMultipleAbsences_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<int>("absences");
+        for (const bool isScrolling : {false, true}) {
+            for (const int absences : {1, 2, 3}) {
+                QTest::addRow("%s, %d absence(s)", isScrolling ? "scrolling" : "autotile", absences)
+                    << isScrolling << absences;
+            }
+        }
+    }
+    void hiddenTilingDesktop_survivesMultipleAbsences()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(int, absences);
+        Session session;
+        session.mode = Session::Snapping;
+        QVERIFY(session.start(false));
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = isScrolling ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+        session.world->assignTiling(kScreenB, isScrolling);
+        QCoreApplication::processEvents();
+
+        auto* const tracker = session.tracker();
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three")}) {
+            const QString id = session.describe(inst, kScreenA, {2});
+            session.world->openAutotileWindow(id, kScreenA);
+            windows.append(id);
+        }
+        const PhosphorEngine::PlacementEngineBase* const engine = isScrolling
+            ? static_cast<const PhosphorEngine::PlacementEngineBase*>(session.world->runtime->scrollEngine())
+            : session.world->runtime->autotileEngine();
+        const auto* const before = engine->stateForContext(kScreenA, 2, QString());
+        QVERIFY(before);
+        QCOMPARE(before->windowCount(), 3);
+
+        // Switch to snapping desktop 1 before disconnecting.
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+
+        for (int i = 0; i < absences; ++i) {
+            session.removeScreenA(windows);
+            session.world->screenSource->addScreen(World::screenA());
+            const int returnDesktop = (i + 1 == absences) ? 2 : 1;
+            tracker->seedScreenDesktop(kScreenA, returnDesktop);
+            QCoreApplication::processEvents();
+            for (const QString& w : std::as_const(windows)) {
+                QCOMPARE(session.settle(w, true, /*isShown=*/returnDesktop == 2),
+                         static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            }
+        }
+
+        const auto* const after = engine->stateForContext(kScreenA, 2, QString());
+        QVERIFY(after);
+        QCOMPARE(after->windowCount(), 3);
+        for (const QString& w : std::as_const(windows)) {
+            QVERIFY(after->containsWindow(w));
+            QVERIFY(!after->isFloating(w));
+        }
+        if (!isScrolling) {
+            QCOMPARE(session.world->autotile()->managedWindowOrder(kScreenA), windows);
+        }
+    }
+
+    // Window on desktop 1 (snapping) and desktop 2 (autotile or scrolling):
+    // verifies float ownership on kScreenB across 1, 2 and 3 absences.
+    void twoDesktopFloatClassification_acrossAbsences_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<int>("absences");
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<bool>("expectedUserFloat");
+        for (const bool isScrolling : {false, true}) {
+            for (const int absences : {1, 2, 3}) {
+                const char* const eng = isScrolling ? "scrolling" : "autotile";
+                QTest::addRow("%s, %d absence(s), snap user float + tile", eng, absences)
+                    << isScrolling << absences << QStringLiteral("snapUserFloat") << true;
+                QTest::addRow("%s, %d absence(s), snap zone + tiling user float", eng, absences)
+                    << isScrolling << absences << QStringLiteral("tilingUserFloat") << true;
+                QTest::addRow("%s, %d absence(s), snap compositor float + tile", eng, absences)
+                    << isScrolling << absences << QStringLiteral("snapCompositorFloat") << false;
+            }
+        }
+    }
+    void twoDesktopFloatClassification_acrossAbsences()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(int, absences);
+        QFETCH(QString, kind);
+        QFETCH(bool, expectedUserFloat);
+
+        Session session;
+        session.mode = Session::Snapping;
+        QVERIFY(session.start(false));
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = isScrolling ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+        session.world->assignTiling(kScreenB, isScrolling);
+        QCoreApplication::processEvents();
+
+        auto* const tracker = session.tracker();
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+
+        // Set up desktop 1 (snapping).
+        if (kind == QLatin1String("snapUserFloat")) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 0), kScreenA);
+            QCoreApplication::processEvents();
+            tracker->setWindowFloating(window, true);
+        } else if (kind == QLatin1String("tilingUserFloat")) {
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 0), kScreenA);
+        } else {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        }
+        QCoreApplication::processEvents();
+
+        // Set up desktop 2 (autotile/scrolling).
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        session.world->openAutotileWindow(window, kScreenA);
+        if (kind == QLatin1String("tilingUserFloat")) {
+            tracker->setWindowFloating(window, true);
+            QCoreApplication::processEvents();
+        } else if (tracker->isWindowFloating(window)) {
+            tracker->setWindowFloating(window, false);
+            QCoreApplication::processEvents();
+        }
+
+        // Return to desktop 1 before disconnecting.
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+
+        const QString targetEngine = isScrolling ? QString(PhosphorEngine::WindowPlacement::scrollingEngineId())
+                                                 : QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+        for (int i = 0; i < absences; ++i) {
+            session.removeScreenA({window});
+            const auto rec = tracker->service()->placementStore().peekExact(window);
+            QVERIFY(rec);
+            QCOMPARE(rec->slotFor(targetEngine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+            QCOMPARE(rec->slotFor(targetEngine).isUserFloat(), expectedUserFloat);
+            if (i + 1 < absences) {
+                session.returnScreenA();
+                QCOMPARE(session.settle(window, true),
+                         static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            }
+        }
+    }
+
+    // Start without monitor A: a window on desktop 1 (snapping user float) and desktop 2
+    // (tiling tile, last in view) counts as a user float. A frozen snap float on a desktop
+    // that now tiles counts as an engine float.
+    void startWithoutMonitor_twoDesktopSnapUserFloat_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isFrozenOnSameDesktop");
+        for (const bool isScrolling : {false, true}) {
+            const char* const eng = isScrolling ? "scrolling" : "autotile";
+            QTest::addRow("%s, snap user float on D1 + tile on D2", eng) << isScrolling << false;
+            QTest::addRow("%s, frozen snap float on tiled D1", eng) << isScrolling << true;
+        }
+    }
+    void startWithoutMonitor_twoDesktopSnapUserFloat()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(bool, isFrozenOnSameDesktop);
+
+        Session session;
+        session.mode = Session::Snapping;
+        QVERIFY(session.start(false));
+        const QString layoutA = session.layouts.at(0);
+        const auto assignModes = [&](World& w) {
+            w.runtime->layoutManager()->assignLayoutById(kScreenA, 0, QString(), layoutA);
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode =
+                isScrolling ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            w.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, isFrozenOnSameDesktop ? 1 : 2, QString(),
+                                                                 entry);
+            w.assignTiling(kScreenB, isScrolling);
+            QCoreApplication::processEvents();
+        };
+
+        auto* const tracker = session.tracker();
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 0), kScreenA);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+
+        assignModes(*session.world);
+        if (!isFrozenOnSameDesktop) {
+            vdm->updateScreenDesktop(kScreenA, 2);
+            QCoreApplication::processEvents();
+        }
+        session.world->openAutotileWindow(window, kScreenA);
+        if (tracker->isWindowFloating(window)) {
+            tracker->setWindowFloating(window, false);
+            QCoreApplication::processEvents();
+        }
+        tracker->refreshOpenWindowPlacements();
+        QCoreApplication::processEvents();
+
+        // Restart without monitor A.
+        session.world.reset();
+        session.world = std::make_unique<World>(2, 2, /*isScreenAAway=*/true);
+        QVERIFY(session.world->start());
+        assignModes(*session.world);
+
+        const QString restarted = session.describe(QStringLiteral("one"), kScreenB, {1, 2});
+        QCOMPARE(restarted, window);
+        QCOMPARE(session.settle(window, false),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::EvacueeFloat));
+        const QString targetEngine = isScrolling ? QString(PhosphorEngine::WindowPlacement::scrollingEngineId())
+                                                 : QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+        const auto rec = session.tracker()->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        QCOMPARE(rec->slotFor(targetEngine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+        QCOMPARE(rec->slotFor(targetEngine).isUserFloat(), !isFrozenOnSameDesktop);
+    }
+
+    // Two tiling (or two scrolling) desktops: window is a tile on desktop 1 in view and
+    // a user float on hidden desktop 2. When monitor A leaves, it must count as a user float.
+    void twoTilingDesktops_hiddenUserFloatCountsAsUser_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addRow("autotile") << false;
+        QTest::addRow("scrolling") << true;
+    }
+    void twoTilingDesktops_hiddenUserFloatCountsAsUser()
+    {
+        QFETCH(bool, isScrolling);
+        Session session;
+        session.mode = isScrolling ? Session::Scrolling : Session::Autotile;
+        QVERIFY(session.start(false));
+        auto* const tracker = session.tracker();
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+
+        // Switch back to desktop 1 where the window is a tile.
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(!tracker->isWindowFloating(window));
+
+        session.removeScreenA({window});
+        const QString targetEngine = isScrolling ? QString(PhosphorEngine::WindowPlacement::scrollingEngineId())
+                                                 : QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        QCOMPARE(rec->slotFor(targetEngine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+        QVERIFY2(rec->slotFor(targetEngine).isUserFloat(), "hidden tiling desktop user float must count as user float");
+    }
+
+    // Granted place after a desktop changes to snapping before being viewed must not survive
+    // and corrupt float ownership on the next absence.
+    void grantedPlaceAfterChangeToSnapping_doesNotCorruptSnapFloat_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("wasFloatingGrant");
+        for (const bool isScrolling : {false, true}) {
+            const char* const eng = isScrolling ? "scrolling" : "autotile";
+            QTest::addRow("%s, tile grant then viewed and user-floated in snapping", eng) << isScrolling << false;
+            QTest::addRow("%s, float grant then hidden change to snapping", eng) << isScrolling << true;
+        }
+    }
+    void grantedPlaceAfterChangeToSnapping_doesNotCorruptSnapFloat()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(bool, wasFloatingGrant);
+
+        Session session;
+        session.mode = Session::Snapping;
+        QVERIFY(session.start(false));
+        PhosphorZones::AssignmentEntry tilingEntry;
+        tilingEntry.mode =
+            isScrolling ? PhosphorZones::AssignmentEntry::Scrolling : PhosphorZones::AssignmentEntry::Autotile;
+        tilingEntry.tilingAlgorithm = QStringLiteral("bsp");
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), tilingEntry);
+        session.world->assignTiling(kScreenB, isScrolling);
+        QCoreApplication::processEvents();
+
+        auto* const tracker = session.tracker();
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+        session.world->runtime->snapService()->windowSnapped(window, session.zone(0, 0), kScreenA);
+        QCoreApplication::processEvents();
+
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        session.world->openAutotileWindow(window, kScreenA);
+        if (wasFloatingGrant) {
+            tracker->setWindowFloating(window, true);
+            QCoreApplication::processEvents();
+        }
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+
+        // Absence 1 -> Return 1 (desktop 1 in view: desktop 2 has a granted place).
+        session.removeScreenA({window});
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        // Change desktop 2 to snapping before viewing it.
+        session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), session.layouts.at(0));
+        QCoreApplication::processEvents();
+
+        if (!wasFloatingGrant) {
+            // Switch to desktop 2 (now snapping) and float the window as the user.
+            vdm->updateScreenDesktop(kScreenA, 2);
+            QCoreApplication::processEvents();
+            tracker->setWindowFloating(window, true);
+            QCoreApplication::processEvents();
+        }
+
+        // Absence 2: check classification on kScreenB.
+        session.removeScreenA({window});
+        const QString targetEngine = isScrolling ? QString(PhosphorEngine::WindowPlacement::scrollingEngineId())
+                                                 : QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        QCOMPARE(rec->slotFor(targetEngine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+        QCOMPARE(rec->slotFor(targetEngine).isUserFloat(), !wasFloatingGrant);
+    }
+
+    // Floating a window in snapping before the activity is known and then giving it a zone
+    // after the activity becomes known must not leave a stale activity-less user float behind.
+    void floatBeforeActivityThenZone_doesNotCountAsUserFloat_data()
+    {
+        QTest::addColumn<bool>("isSticky");
+        QTest::addRow("regular window") << false;
+        QTest::addRow("sticky window") << true;
+    }
+    void floatBeforeActivityThenZone_doesNotCountAsUserFloat()
+    {
+        QFETCH(bool, isSticky);
+        World world(2, 2, /*isScreenAAway=*/false, /*withActivities=*/true);
+        QVERIFY(world.start());
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        world.assignTiling(kScreenB, false);
+        QCoreApplication::processEvents();
+
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("one");
+        const QString window = world.pushWindow(instance, app, QRect(100, 100, 800, 600));
+        if (isSticky) {
+            tracker->setWindowSticky(window, true);
+            world.showOnDesktops(instance, app, {1, 2});
+        } else {
+            world.showWindow(instance, app);
+        }
+        world.runtime->snapService()->windowSnapped(window, layout->zones().at(0)->id().toString(), kScreenA);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+        QVERIFY(world.snap()->isFloating(window));
+        QVERIFY(world.snap()->isUserFloat(window));
+
+        // Activity becomes known late, then the user snaps the window to a zone.
+        world.activities->enter(QStringLiteral("home"));
+        QCoreApplication::processEvents();
+        world.runtime->snapService()->windowSnapped(window, layout->zones().at(1)->id().toString(), kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.snap()->isFloating(window));
+
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = true;
+        QCOMPARE(tracker->reportOutputSettle({row}).size(), 1);
+        QCoreApplication::processEvents();
+
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        const auto slot = rec->slotFor(QString(PhosphorEngine::WindowPlacement::autotileEngineId()));
+        QCOMPARE(slot.state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+        QVERIFY2(!slot.isUserFloat(), "stale activity-less snap float must not count as user float after zoning");
+    }
+
+    // A mode rule that depends on the monitor (ScreenOrientation == "landscape") turns kScreenA to autotile
+    // after the user floated a window in snapping on desktop 1. The window is tiled on desktop 2
+    // and desktop 1 is never viewed again. When kScreenA disconnects (ending the rule), the old
+    // snap float on desktop 1 must not count as a user float.
+    void monitorRuleEndingWithMonitor_doesNotCountOldSnapFloat()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        world.assignTiling(kScreenB, false);
+        QCoreApplication::processEvents();
+
+        auto* const tracker = world.runtime->windowTracker();
+        auto* const vdm = world.runtime->virtualDesktopManager();
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("one");
+        const QString window = world.pushWindow(instance, app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(instance, app, {1, 2});
+        world.runtime->snapService()->windowSnapped(window, layout->zones().at(0)->id().toString(), kScreenA);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+
+        // Switch to desktop 2, then activate a ScreenOrientation rule that turns all desktops of kScreenA to autotile
+        // only while kScreenA is connected (once kScreenA disconnects, its orientation is unknown and the rule stops).
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        PhosphorRules::Rule modeRule;
+        modeRule.id = QUuid::createUuid();
+        modeRule.name = QStringLiteral("Landscape monitor autotile");
+        modeRule.enabled = true;
+        modeRule.priority = 1000000;
+        modeRule.match = PhosphorRules::MatchExpression::makeAll({
+            PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::ScreenId, PhosphorRules::Operator::Equals,
+                                                     kScreenA),
+            PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::ScreenOrientation,
+                                                     PhosphorRules::Operator::Equals, QStringLiteral("landscape")),
+        });
+        PhosphorRules::RuleAction modeAction;
+        modeAction.type = QString(PhosphorEngineRules::ActionType::SetEngineMode);
+        modeAction.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::Mode), QStringLiteral("autotile")}};
+        modeRule.actions.append(modeAction);
+        PhosphorRules::RuleAction algoAction;
+        algoAction.type = QString(PhosphorEngineRules::ActionType::SetTilingAlgorithm);
+        algoAction.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::Algorithm), QStringLiteral("bsp")}};
+        modeRule.actions.append(algoAction);
+        QVERIFY(world.runtime->ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(modeRule.toJson()).toJson(QJsonDocument::Compact))));
+        QTRY_COMPARE(world.runtime->layoutManager()->assignmentEntryForScreen(kScreenA, 1, QString()).mode,
+                     PhosphorZones::AssignmentEntry::Autotile);
+        QCOMPARE(world.runtime->layoutManager()->assignmentEntryForScreen(kScreenA, 2, QString()).mode,
+                 PhosphorZones::AssignmentEntry::Autotile);
+        QTRY_VERIFY(world.autotile()->isActiveOnScreen(kScreenA));
+
+        // Window gets a tile on desktop 2. Desktop 1 is never viewed again.
+        world.openAutotileWindow(window, kScreenA);
+        if (tracker->isWindowFloating(window)) {
+            tracker->setWindowFloating(window, false);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(world.autotile()->isWindowTracked(window));
+        QVERIFY(!world.autotile()->isWindowFloatingInAutotile(window));
+
+        // Monitor A disconnects, so the ScreenOrientation rule stops matching for kScreenA.
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.runtime->layoutManager()->assignmentEntryForScreen(kScreenA, 1, QString()).mode,
+                 PhosphorZones::AssignmentEntry::Snapping);
+        tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = true;
+        QCOMPARE(tracker->reportOutputSettle({row}).size(), 1);
+        QCoreApplication::processEvents();
+
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        const auto slot = rec->slotFor(QString(PhosphorEngine::WindowPlacement::autotileEngineId()));
+        QCOMPARE(slot.state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+        QVERIFY2(!slot.isUserFloat(), "frozen snap float under a rule ending with the monitor must not count as user");
+    }
+
+    // Desktop 2 changes from autotile to snapping between two absences and back to autotile
+    // after the second return: the window order must be preserved.
+    void autotileChangedToSnappingBetweenAbsences_preservesOrder()
+    {
+        Session session;
+        session.mode = Session::Snapping;
+        QVERIFY(session.start(false));
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), autotileEntry);
+        session.world->assignTiling(kScreenB, false);
+        QCoreApplication::processEvents();
+
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("first"), QStringLiteral("second"), QStringLiteral("third")}) {
+            const QString id = session.describe(inst, kScreenA, {2});
+            session.world->openAutotileWindow(id, kScreenA);
+            windows.append(id);
+        }
+        QCOMPARE(session.world->autotile()->managedWindowOrder(kScreenA), windows);
+
+        // Switch to snapping desktop 1, absence 1 -> return 1 (desktop 1 in view).
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        for (const QString& w : std::as_const(windows)) {
+            QCOMPARE(session.settle(w, true, /*isShown=*/false),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+
+        // Switch hidden desktop 2 to snapping between absences.
+        session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), session.layouts.at(0));
+        QCoreApplication::processEvents();
+
+        // Absence 2 -> return 2 (desktop 1 in view, desktop 2 still snapping).
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        for (const QString& w : std::as_const(windows)) {
+            session.settle(w, true, /*isShown=*/false);
+        }
+
+        // Switch desktop 2 back to autotile and open windows in reverse order: original order must hold.
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        for (qsizetype i = windows.size() - 1; i >= 0; --i) {
+            session.world->openAutotileWindow(windows.at(i), kScreenA);
+        }
+        QCOMPARE(session.world->autotile()->managedWindowOrder(kScreenA), windows);
+    }
+
+    // A snapping zone that a window also held on an autotile desktop must survive two absences
+    // and return when the desktop switches back to snapping.
+    void zoneOnTilingDesktop_survivesTwoAbsences()
+    {
+        Session session;
+        session.mode = Session::Snapping;
+        QVERIFY(session.start(false));
+        auto* const tracker = session.tracker();
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        session.world->assignTiling(kScreenB, false);
+        QCoreApplication::processEvents();
+
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        const QString window = session.announce(QStringLiteral("one"), kScreenA, {2});
+        const QString zoneId = session.zone(0, 1);
+        session.world->runtime->snapService()->windowSnapped(window, zoneId, kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(tracker->service()->zonesForWindow(window), QStringList{zoneId});
+
+        // Switch desktop 2 to autotile: zone stays as frozen memory.
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+        session.world->openAutotileWindow(window, kScreenA);
+
+        // Switch to desktop 1, go through two absences, and return with desktop 2 in view (autotile).
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+        session.removeScreenA({window});
+        session.returnScreenA();
+        QCOMPARE(session.settle(window, true, /*isShown=*/false),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        session.removeScreenA({window});
+        session.world->screenSource->addScreen(World::screenA());
+        tracker->seedScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(session.settle(window, true, /*isShown=*/true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QVERIFY(session.world->autotile()->isWindowTracked(window));
+
+        // Switch desktop 2 back to snapping: the preserved zone must return.
+        session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), session.layouts.at(0));
+        QCoreApplication::processEvents();
+        QCOMPARE(tracker->service()->zonesForWindow(window), QStringList{zoneId});
+    }
+
+    // A frozen snap float on a monitor that switched to autotile must not be promoted
+    // into a live m_globals float when that monitor disconnects, nor leak onto a second
+    // snapping monitor.
+    void frozenSnapFloatNotPromotedToGlobalOnMonitorRemoval()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        world.assignTwoZoneSnapping(kScreenB);
+        QCoreApplication::processEvents();
+
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("frozen");
+        const QString window = world.pushWindow(instance, app, QRect(100, 100, 800, 600));
+        world.showWindow(instance, app);
+        world.runtime->snapService()->windowSnapped(window, layout->zones().at(0)->id().toString(), kScreenA);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloating(window, true);
+        QCoreApplication::processEvents();
+        QVERIFY(world.snap()->isFloating(window));
+        QVERIFY(!world.snap()->isFrozenFloat(window));
+
+        // Switch kScreenA to autotile so the snap float becomes frozen memory.
+        world.assignTiling(kScreenA, false);
+        QCoreApplication::processEvents();
+        world.openAutotileWindow(window, kScreenA);
+        if (tracker->isWindowFloating(window)) {
+            tracker->setWindowFloating(window, false);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(world.autotile()->isWindowTracked(window));
+        QVERIFY(!world.autotile()->isWindowFloatingInAutotile(window));
+        QVERIFY(world.snap()->isFrozenFloat(window));
+
+        // Disconnect kScreenA: the frozen snap float must NOT be promoted into m_globals.
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.snap()->isFloating(window));
+
+        // Settle onto snapping kScreenB: window must not leak as a snapping user float.
+        tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = true;
+        QCOMPARE(tracker->reportOutputSettle({row}).size(), 1);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.snap()->isFloating(window));
+        QVERIFY(!world.snap()->isUserFloat(window));
+    }
+
+    // When SnapEngine::setCurrentActivity transitions from empty to a known activity,
+    // an existing explicit-activity placement must be preserved instead of clobbered
+    // by an activity-less entry.
+    void setCurrentActivityPreservesExistingExplicitActivityPlacement()
+    {
+        World world(2, 2, /*isScreenAAway=*/false, /*withActivities=*/true);
+        QVERIFY(world.start());
+        const auto* const layout = world.assignTwoZoneSnapping(kScreenA);
+        QCoreApplication::processEvents();
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("act");
+        const QString window = world.pushWindow(instance, app, QRect(100, 100, 800, 600));
+        world.showWindow(instance, app);
+
+        // While the activity is still unknown (empty), readopt an explicit-activity placement
+        // for "home" and also snap under the empty activity on the same screen and desktop.
+        const QString emptyActZone = layout->zones().at(0)->id().toString();
+        const QString homeZone = layout->zones().at(1)->id().toString();
+        world.snap()->restoreParked(
+            window, kScreenA,
+            {PhosphorEngine::WaitingPlace{kScreenA, {1, QStringLiteral("home")}, {false, {homeZone}, false}}});
+        QVERIFY(world.snap()->readoptParked(window, kScreenA, kScreenA));
+
+        world.runtime->snapService()->windowSnapped(window, emptyActZone, kScreenA);
+        QCoreApplication::processEvents();
+        const auto* const emptyBefore = world.snap()->stateForContext(kScreenA, 1, QString());
+        const auto* const homeBefore = world.snap()->stateForContext(kScreenA, 1, QStringLiteral("home"));
+        QVERIFY(emptyBefore && emptyBefore->containsWindow(window));
+        QVERIFY(homeBefore && homeBefore->containsWindow(window));
+
+        // Activity becomes known late: "home" must keep homeZone instead of being clobbered.
+        world.activities->enter(QStringLiteral("home"));
+        QCoreApplication::processEvents();
+        QCOMPARE(world.snap()->zoneForWindow(window), homeZone);
+        const auto* const emptyAfter = world.snap()->stateForContext(kScreenA, 1, QString());
+        QVERIFY(!emptyAfter || !emptyAfter->containsWindow(window));
+    }
+
+    // In placesOnMonitor, when no waiting place matches the active engine (classifiedFromPlaces
+    // is false) and heldBy != snapId, the fallback must NOT read the frozen snapSlot.
+    void startWithoutMonitor_tilingOwnerDoesNotFallBackToFrozenSnapSlot_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("targetSnapping");
+        for (const bool isScrolling : {false, true}) {
+            const char* const eng = isScrolling ? "scrolling" : "autotile";
+            QTest::addRow("%s on missing A, snapping on B", eng) << isScrolling << true;
+            QTest::addRow("%s on missing A, %s on B", eng, eng) << isScrolling << false;
+        }
+    }
+    void startWithoutMonitor_tilingOwnerDoesNotFallBackToFrozenSnapSlot()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(bool, targetSnapping);
+        World world(2, 2, /*isScreenAAway=*/true);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        if (targetSnapping) {
+            world.assignTwoZoneSnapping(kScreenB);
+        } else {
+            world.assignTiling(kScreenB, isScrolling);
+        }
+        QCoreApplication::processEvents();
+
+        auto* const tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("stale-snap");
+        const QString window = QStringLiteral("%1|%2").arg(app, instance);
+        const QString targetEngine = isScrolling ? QString(PhosphorEngine::WindowPlacement::scrollingEngineId())
+                                                 : QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+
+        // Persist a placement on missing kScreenA with only a frozen snap user-float slot
+        // and a released tiling slot so classifiedFromPlaces is false while heldBy != snapId.
+        PhosphorEngine::WindowPlacement stored;
+        stored.windowId = window;
+        stored.appId = app;
+        stored.screenId = kScreenA;
+        stored.virtualDesktop = 1;
+        PhosphorEngine::EngineSlot snapSlot;
+        snapSlot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        snapSlot.engineDecided = false;
+        snapSlot.placeByContext.insert({1, QString()}, {true, {}, false});
+        stored.engines.insert(QString(PhosphorEngine::WindowPlacement::snapEngineId()), snapSlot);
+        PhosphorEngine::EngineSlot tilingSlot;
+        tilingSlot.state = PhosphorEngine::WindowPlacement::stateReleased();
+        stored.engines.insert(targetEngine, tilingSlot);
+        tracker->service()->recordPlacement(stored);
+
+        // Announce the window on kScreenB and settle it (reportOutputSettle triggers takeWaitingPlaces).
+        const QString pushed = world.pushWindow(instance, app, QRect(2700, 100, 800, 600));
+        QCOMPARE(pushed, window);
+        world.showWindow(instance, app);
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = true;
+        QCOMPARE(tracker->reportOutputSettle({row}).size(), 1);
+        QCoreApplication::processEvents();
+
+        // Neither floatsInSnapping nor isFloatOfUser may have been inherited from snapSlot.
+        if (targetSnapping) {
+            QVERIFY(!world.snap()->isFloating(window));
+            QVERIFY(!world.snap()->isUserFloat(window));
+        } else {
+            const auto rec = tracker->service()->placementStore().peekExact(window);
+            QVERIFY(rec);
+            QCOMPARE(rec->slotFor(targetEngine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+            QVERIFY2(!rec->slotFor(targetEngine).isUserFloat(),
+                     "tiling owner must not fall back to frozen snapSlot user float");
+        }
     }
 };
 

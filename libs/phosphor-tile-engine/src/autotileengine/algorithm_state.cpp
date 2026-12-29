@@ -397,6 +397,10 @@ const PhosphorTiles::TuningSource* AutotileEngine::keptTuningSource(const Tiling
         return &it->second.tuning.source;
     }
     if (m_evacueePark) {
+        if (const auto grant = m_evacueePark->grants.constFind(key);
+            grant != m_evacueePark->grants.cend() && !grant->tuning.source.algorithmId.isEmpty()) {
+            return &grant->tuning.source;
+        }
         for (const QVector<ParkedTileContext>& contexts : std::as_const(m_evacueePark->byOutput)) {
             for (const ParkedTileContext& context : contexts) {
                 // A context from a record has no source.
@@ -415,6 +419,9 @@ void AutotileEngine::forEachKeptTuning(const std::function<void(KeptTuning&)>& c
         change(entry.tuning);
     }
     if (m_evacueePark) {
+        for (GrantedTileContext& grant : m_evacueePark->grants) {
+            change(grant.tuning);
+        }
         for (QVector<ParkedTileContext>& contexts : m_evacueePark->byOutput) {
             for (ParkedTileContext& context : contexts) {
                 change(context.tuning);
@@ -585,6 +592,12 @@ QSet<int> AutotileEngine::desktopsWithActiveState() const
                 out.insert(ctx.key.desktop);
             }
         }
+        for (auto it = m_evacueePark->grants.cbegin(); it != m_evacueePark->grants.cend(); ++it) {
+            out.insert(it.key().desktop);
+        }
+    }
+    for (auto it = m_stashedOrders.cbegin(); it != m_stashedOrders.cend(); ++it) {
+        out.insert(it.key().desktop);
     }
     // So do the per-context entries no state need hold, which
     // pruneStatesForDesktop drops as well: a tuned flag, a stashed bag or a
@@ -687,7 +700,13 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
             });
             outIt = contexts.isEmpty() ? m_evacueePark->byOutput.erase(outIt) : std::next(outIt);
         }
+        m_evacueePark->grants.removeIf([removedDesktop](const auto& entry) {
+            return entry.key().desktop == removedDesktop;
+        });
     }
+    m_stashedOrders.removeIf([removedDesktop](const auto& entry) {
+        return entry.key().desktop == removedDesktop;
+    });
     // Clear the sticky-pin override and the per-output virtual-desktop map (#648)
     // for entries referencing the removed desktop — a screen pinned to a
     // now-deleted desktop number must drop the entry; the effect re-reports the
@@ -829,6 +848,14 @@ void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId
     std::erase_if(m_scriptStateStash, [&](const auto& entry) {
         return matches(entry.first.screenId);
     });
+    if (m_evacueePark) {
+        m_evacueePark->grants.removeIf([&matches](const auto& entry) {
+            return matches(entry.key().screenId);
+        });
+    }
+    m_stashedOrders.removeIf([&matches](const auto& entry) {
+        return matches(entry.key().screenId);
+    });
     // Whole-screen reap: FORGET the resolver state for the physical id and
     // every virtual sub-screen (its overrides, the same treatment as the
     // orphaned-VS teardown). The
@@ -950,7 +977,13 @@ void AutotileEngine::pruneStatesForActivities(const QStringList& validActivities
             });
             outIt = contexts.isEmpty() ? m_evacueePark->byOutput.erase(outIt) : std::next(outIt);
         }
+        m_evacueePark->grants.removeIf([&valid](const auto& entry) {
+            return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
+        });
     }
+    m_stashedOrders.removeIf([&valid](const auto& entry) {
+        return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
+    });
     if (pruned > 0) {
         qCInfo(PhosphorTileEngine::lcTileEngine) << "Pruned" << pruned << "TilingStates for removed activities";
     }

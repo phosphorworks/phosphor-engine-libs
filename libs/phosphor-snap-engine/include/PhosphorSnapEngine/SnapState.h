@@ -199,6 +199,8 @@ public:
     /// Whether the user made the float with a key, a menu or a command. A window without a zone also floats.
     bool isUserFloat(const QString& windowId) const;
     bool setUserFloat(const QString& windowId, bool isUserFloat);
+    bool isFrozenFloat(const QString& windowId) const;
+    void setFrozenFloat(const QString& windowId, bool isFrozenFloat);
 
     /// Save zone assignment before floating for later restore.
     UnassignResult unsnapForFloat(const QString& windowId);

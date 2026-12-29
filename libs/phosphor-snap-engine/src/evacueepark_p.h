@@ -24,6 +24,7 @@ struct ParkedSnapContext
     bool floating = false;
     bool isUserFloat = false; ///< With floating: SnapState::isUserFloat()
     bool isMinimizeFloat = false; ///< With floating: SnapState::isMinimizeFloat()
+    bool isFrozenFloat = false; ///< With floating: SnapState::isFrozenFloat()
     QStringList preFloatZones;
     QString preFloatScreen;
     bool autoSnapped = false;

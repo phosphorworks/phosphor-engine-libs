@@ -641,6 +641,9 @@ void TilingService::dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowO
             if (engine->claimCrossScreenReopen(entry.windowId, entry.screenId, qMax(0, entry.minWidth),
                                                qMax(0, entry.minHeight))) {
                 removeUnclaimedOpen(entry.windowId);
+                if (m_windowTracker && m_windowTracker->snapEngine()) {
+                    m_windowTracker->snapEngine()->markFloatsOutsideSnapping(entry.windowId);
+                }
                 return;
             }
         }
@@ -661,6 +664,9 @@ void TilingService::dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowO
             // reported the crossing (an effect reload) is announced here and
             // nowhere else (F1000).
             if (m_windowTracker) {
+                if (m_windowTracker->snapEngine()) {
+                    m_windowTracker->snapEngine()->markFloatsOutsideSnapping(entry.windowId);
+                }
                 m_windowTracker->releaseLeftScreens(entry.windowId, entry.screenId, engine);
             }
             return;

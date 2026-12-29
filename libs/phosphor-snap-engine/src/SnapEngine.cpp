@@ -8,8 +8,10 @@
 #include <PhosphorSnapEngine/IZoneAdjacencyResolver.h>
 #include <PhosphorSnapEngine/ISnapSettings.h>
 #include <PhosphorEngine/PlacementModeRegistry.h>
+#include <PhosphorEngine/WindowPlacement.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorLayoutApi/ModeId.h>
+#include <PhosphorScreens/Manager.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -300,9 +302,111 @@ void SnapEngine::setCurrentDesktopForScreen(const QString& screenId, int desktop
 
 void SnapEngine::setCurrentActivity(const QString& activity)
 {
+    const QString previous = m_context.currentActivity();
     m_context.setCurrentActivity(activity);
     if (!activity.isEmpty()) {
         m_enteredActivities.insert(activity);
+    }
+    // When the activity first becomes known, move live contexts recorded before
+    // any activity was known onto that activity so no stale activity-less float
+    // or zone remains behind after later edits.
+    if (previous.isEmpty() && !activity.isEmpty()) {
+        struct ActivityMigration
+        {
+            QString windowId;
+            PhosphorEngine::PlacementStateKey oldKey;
+            PhosphorEngine::PlacementStateKey newKey;
+        };
+        QList<ActivityMigration> migrations;
+        for (const QString& windowId : m_states.trackedWindowIds()) {
+            for (const PhosphorEngine::PlacementStateKey& key : m_states.membershipsForWindow(windowId)) {
+                if (!key.screenId.isEmpty() && key.activity.isEmpty()) {
+                    migrations.append({windowId, key, {key.screenId, key.desktop, activity}});
+                }
+            }
+        }
+        for (const ActivityMigration& m : std::as_const(migrations)) {
+            SnapState* const oldState = m_states.stateForKey(m.oldKey);
+            if (!oldState) {
+                continue;
+            }
+            SnapState* const newState = ensureStateForKey(m.newKey);
+            if (!newState || newState == oldState) {
+                continue;
+            }
+            const bool hasNewMembership = m_states.hasMembership(m.windowId, m.newKey);
+            const bool newHasLiveData = hasNewMembership
+                && (newState->isWindowSnapped(m.windowId) || newState->isFloating(m.windowId)
+                    || !newState->screenForWindow(m.windowId).isEmpty());
+            if (newHasLiveData) {
+                oldState->removeWindowData(m.windowId);
+                m_states.removeMembership(m.windowId, m.oldKey);
+                continue;
+            }
+            if (!hasNewMembership) {
+                newState->removeWindowData(m.windowId);
+            }
+            oldState->migrateWindowTo(newState, m.windowId, m.newKey.screenId);
+            m_states.migrate(m.windowId, m.oldKey, m.newKey);
+        }
+    }
+}
+
+void SnapEngine::syncFrozenFloats()
+{
+    for (const QString& windowId : m_states.trackedWindowIds()) {
+        for (const PhosphorEngine::PlacementStateKey& key : m_states.membershipsForWindow(windowId)) {
+            if (key.screenId.isEmpty()) {
+                continue;
+            }
+            if (SnapState* const state = m_states.stateForKey(key); state && state->isFloating(windowId)) {
+                state->setFrozenFloat(windowId, !isContextModeSnapping(key.screenId, key.desktop, key.activity));
+            }
+        }
+    }
+    const QString activity = currentActivity();
+    for (const QString& windowId : m_globals->floatingWindows()) {
+        QString screen = m_globals->screenForWindow(windowId);
+        if (screen.isEmpty() && m_windowTracker) {
+            screen = m_windowTracker->screenForWindow(windowId);
+        }
+        if (screen.isEmpty() && m_navState && m_windowTracker && m_windowTracker->screenManager()) {
+            if (const QRect frame = m_navState->frameGeometry(windowId); frame.isValid()) {
+                screen = m_windowTracker->screenManager()->effectiveScreenAt(frame.center());
+            }
+        }
+        if (screen.isEmpty() && m_windowTracker) {
+            if (const auto rec = m_windowTracker->placementStore().peekExact(windowId);
+                rec && !rec->screenId.isEmpty()) {
+                auto* const mgr = m_windowTracker->screenManager();
+                if (!mgr || mgr->physicalScreenFor(rec->screenId).isValid()) {
+                    screen = rec->screenId;
+                }
+            }
+        }
+        if (!screen.isEmpty()) {
+            m_globals->setFrozenFloat(windowId,
+                                      !isContextModeSnapping(screen, currentVirtualDesktopForScreen(screen), activity));
+        }
+    }
+}
+
+void SnapEngine::markFloatsOutsideSnapping(const QString& rawWindowId)
+{
+    if (rawWindowId.isEmpty()) {
+        return;
+    }
+    const QString canonical = canonicalWindowId(rawWindowId);
+    for (const PhosphorEngine::PlacementStateKey& key : m_states.membershipsForWindow(canonical)) {
+        if (key.screenId.isEmpty() || isContextModeSnapping(key.screenId, key.desktop, key.activity)) {
+            continue;
+        }
+        if (SnapState* const state = m_states.stateForKey(key); state && state->isFloating(canonical)) {
+            state->setFrozenFloat(canonical, true);
+        }
+    }
+    if (m_globals->isFloating(canonical)) {
+        m_globals->setFrozenFloat(canonical, true);
     }
 }
 
@@ -395,6 +499,9 @@ void SnapEngine::setFloating(const QString& windowId, bool floating)
     SnapState* owner = stateForWindow(windowId);
     const bool isNew = floating && !owner->isFloating(windowId);
     owner->setFloating(windowId, floating);
+    if (floating) {
+        owner->setFrozenFloat(windowId, false);
+    }
     if (isNew) {
         const auto held = heldKeyForWindow(windowId);
         const QString screen = held ? held->screenId : owner->screenForWindow(windowId);
@@ -437,9 +544,11 @@ void SnapEngine::setFloatingWithResidence(const QString& windowId, const QString
     SnapState* owner = stateForWindow(windowId);
     if (screenId.isEmpty() || held.size() < 2 || !owner->screenForWindow(windowId).isEmpty()) {
         owner->setFloating(windowId, true);
+        owner->setFrozenFloat(windowId, false);
         return;
     }
     owner->setFloatingOnScreen(windowId, screenId, currentKeyForScreen(screenId).desktop);
+    owner->setFrozenFloat(windowId, false);
 }
 
 QStringList SnapEngine::floatingWindows() const
@@ -549,12 +658,16 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
             continue;
         }
         keys.append(it.key());
-        // Read before any membership below is released: isFloating answers
-        // from the window's primary store.
+        // Read before any membership below is released: keep only non-frozen
+        // floats parked with suppressFloatFalse, deriving user-float status from
+        // the non-frozen store rather than a potentially frozen primary store.
         if (const SnapState* state = it.value(); state && m_evacueePark) {
             for (const QString& windowId : state->floatingWindows()) {
-                if (m_evacueePark->suppressFloatFalse.contains(windowId) && isFloating(windowId)) {
-                    keptFloating.insert(windowId, isUserFloat(windowId));
+                if (state->isFrozenFloat(windowId) || !m_states.hasMembership(windowId, it.key())) {
+                    continue;
+                }
+                if (m_evacueePark->suppressFloatFalse.contains(windowId)) {
+                    keptFloating[windowId] = keptFloating.value(windowId, false) || state->isUserFloat(windowId);
                 }
             }
         }
@@ -568,6 +681,9 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
                 }
             }
             for (const QString& windowId : state->floatingWindows()) {
+                if (state->isFrozenFloat(windowId) || !m_states.hasMembership(windowId, key)) {
+                    continue;
+                }
                 if (!floatedSeen.contains(windowId)) {
                     floatedSeen.insert(windowId);
                     floated.append({windowId, key.screenId});
@@ -1347,6 +1463,11 @@ void SnapEngine::setMinimizeFloat(const QString& windowId, bool isMinimizeFloat)
 bool SnapEngine::isUserFloat(const QString& windowId) const
 {
     return stateForWindow(windowId)->isUserFloat(windowId);
+}
+
+bool SnapEngine::isFrozenFloat(const QString& windowId) const
+{
+    return stateForWindow(windowId)->isFrozenFloat(windowId);
 }
 
 void SnapEngine::setUserFloat(const QString& windowId, bool isUserFloat)

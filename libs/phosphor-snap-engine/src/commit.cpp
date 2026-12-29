@@ -164,6 +164,17 @@ void SnapEngine::commitSnapImpl(const QString& windowId, const QStringList& zone
     } else {
         m_windowTracker->assignWindowToZone(windowId, primaryZoneId, screenId, assignmentDesktop);
     }
+    // Clear any leftover activity-less store on the same screen and desktop once
+    // the window holds a zone under a known activity.
+    if (!targetKey.activity.isEmpty()) {
+        const PhosphorEngine::PlacementStateKey activityLess{targetKey.screenId, targetKey.desktop, QString()};
+        if (m_states.hasMembership(canonical, activityLess)) {
+            if (SnapState* const oldState = m_states.stateForKey(activityLess)) {
+                oldState->removeWindowData(canonical);
+            }
+            m_states.removeMembership(canonical, activityLess);
+        }
+    }
 
     // The last-used zone belongs to the desktop the screen shows: a commit
     // pinned to a desktop not in view (a membership carry, a background
