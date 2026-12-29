@@ -191,11 +191,11 @@ int LayoutRegistry::restoreAutotileAssignments()
 
     const int restored =
         flipAssignmentModes(updated, affected, AssignmentEntry::Autotile, [](const AssignmentEntry& entry) {
-            return entry.mode == AssignmentEntry::Snapping && !entry.tilingAlgorithm.isEmpty();
+            return entry.effectiveModeId() == PhosphorLayout::ModeId::Snapping && !entry.tilingAlgorithm.isEmpty();
         });
     const QSet<QPair<QString, int>> sessionRestored =
         flipSessionAssignmentModes(AssignmentEntry::Autotile, [](const AssignmentEntry& entry) {
-            return entry.mode == AssignmentEntry::Snapping && !entry.tilingAlgorithm.isEmpty();
+            return entry.effectiveModeId() == PhosphorLayout::ModeId::Snapping && !entry.tilingAlgorithm.isEmpty();
         });
 
     if (restored > 0) {

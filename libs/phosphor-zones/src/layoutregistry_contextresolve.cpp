@@ -282,13 +282,13 @@ AssignmentEntry LayoutRegistry::entryFromSlots(const RuleSlotResolution& slots, 
 
     // Per-slot layout winners override their field.
     if (slots.snappingLayout) {
-        entry.snappingLayout = *slots.snappingLayout;
+        entry.setPayload(QString(PhosphorLayout::ModeId::Snapping), *slots.snappingLayout);
     }
     if (slots.tilingAlgorithm) {
-        entry.tilingAlgorithm = *slots.tilingAlgorithm;
+        entry.setPayload(QString(PhosphorLayout::ModeId::Autotile), *slots.tilingAlgorithm);
     }
     if (slots.scrollingTemplate) {
-        entry.scrollingTemplateLayout = *slots.scrollingTemplate;
+        entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling), *slots.scrollingTemplate);
     }
     return entry;
 }
@@ -325,8 +325,8 @@ AssignmentEntry::Mode LayoutRegistry::modeAfterSaving(const AssignmentUpdate& up
         }
         // Snapping without a layout needs a rule of exactly this context, as in hasExplicitSnappingModePin().
         const qsizetype exact = exactContextIndex(saved, matched, update.virtualDesktop, activity, true);
-        const bool isPinned =
-            entry->mode == AssignmentEntry::Snapping && (hasSession || (exact >= 0 && saved.at(exact).enabled));
+        const bool isPinned = entry->effectiveModeId() == PhosphorLayout::ModeId::Snapping
+            && (hasSession || (exact >= 0 && saved.at(exact).enabled));
         if (isPinned || !entry->activeLayoutId().isEmpty()) {
             return entry->mode;
         }

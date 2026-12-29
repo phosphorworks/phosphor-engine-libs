@@ -293,20 +293,21 @@ bool assignContext(QList<PWR::Rule>& rules, const QString& screenId, int virtual
             index = std::distance(rules.cbegin(), cleared);
         }
     }
-    if (index >= 0 && !isCleared && rules.at(index).enabled
-        && storesEngineMode(rules, screenId, virtualDesktop, activity)
-        && storedEntry(rules, screenId, virtualDesktop, activity) == entry) {
-        return false;
-    }
     const bool keepsPriority = index >= 0 && hasEngineModeAction(rules.at(index));
     const int stored = index >= 0 ? rules.at(index).priority : 0;
     const int priority = keepsPriority ? stored : std::max(stored, nextAssignmentPriority(rules));
-    const QList<PWR::Rule> before = rules;
     // An empty name: the user interface makes a title from the match, with the
     // names of the screen and the activity.
     PWR::Rule rule =
-        CRB::makeAssignmentRule(QString(), screenId, virtualDesktop, activity, modeToWireString(entry.mode),
+        CRB::makeAssignmentRule(QString(), screenId, virtualDesktop, activity, entry.effectiveModeId(),
                                 entry.snappingLayout, entry.tilingAlgorithm, priority, entry.scrollingTemplateLayout);
+    const AssignmentEntry projected = entryFromRuleMatchActions(rule);
+    if (index >= 0 && !isCleared && rules.at(index).enabled
+        && storesEngineMode(rules, screenId, virtualDesktop, activity)
+        && storedEntry(rules, screenId, virtualDesktop, activity) == projected) {
+        return false;
+    }
+    const QList<PWR::Rule> before = rules;
     PWR::Rule others;
     if (index >= 0) {
         carryOverNonAssignmentActions(others, rules.at(index));
@@ -338,7 +339,7 @@ bool assignContext(QList<PWR::Rule>& rules, const QString& screenId, int virtual
     if (!keepsPriority) {
         liftNarrowerAssignmentsAbove(rules, rule);
     }
-    if (storedEntry(rules, screenId, virtualDesktop, activity) != entry) {
+    if (storedEntry(rules, screenId, virtualDesktop, activity) != projected) {
         for (PWR::Rule& other : rules) {
             if (other.enabled && other.id != rule.id
                 && matchIsExactContext(other.match, screenId, virtualDesktop, activity)) {
@@ -403,42 +404,32 @@ AssignmentEntry entryFromRuleMatchActions(const PWR::Rule& rule)
 {
     AssignmentEntry entry;
     // A rule with no SetEngineMode action leaves the mode at the Snapping
-    // default — make that explicit rather than relying on AssignmentEntry's
+    // default. Make that explicit rather than relying on AssignmentEntry's
     // default member initializer.
-    entry.mode = AssignmentEntry::Snapping;
+    entry.setModeId(QString(PhosphorLayout::ModeId::Snapping));
     for (const PWR::RuleAction& action : rule.actions) {
         if (action.type == QLatin1String(PhosphorEngineRules::ActionType::SetEngineMode)) {
-            // Decode through `modeFromWireString` so every token the
-            // ActionRegistry validator accepts round-trips end-to-end.
-            // The canonical vocabulary lives at `engineModeOptions()` in
-            // libs/phosphor-engine-rules/src/descriptors_p.h — today
-            // snapping / autotile / scrolling. The previous two-valued
-            // `== "autotile"` ternary silently coerced every non-Autotile
-            // token to Snapping — including the registered, picker-exposed
-            // "scrolling" wire string written by Settings via
-            // `modeToWireString(Scrolling)`. Unknown tokens
-            // (`modeFromWireString` returns nullopt) leave the entry on
-            // its prior value, which is the Snapping default initialized
-            // above — matching the bridge's open-vocabulary contract
-            // documented in ContextRuleBridge.h's makeAssignmentActions.
+            // Accept any valid canonical ModeId (built-in snapping / autotile /
+            // scrolling plus dynamically loaded placement modes). Invalid
+            // non-empty tokens leave the entry on its Snapping default and log
+            // a warning so a typo in a hand-edited rules.json is diagnosable.
             const QString modeToken = action.params.value(PhosphorEngineRules::ActionParam::Mode).toString();
-            if (const auto mode = modeFromWireString(modeToken)) {
-                entry.mode = *mode;
+            if (PhosphorLayout::ModeId::isValid(modeToken)) {
+                entry.setModeId(modeToken);
             } else if (!modeToken.isEmpty()) {
-                // A non-empty token the closed mode vocabulary doesn't recognize
-                // (a typo in a hand-edited rules.json, or a token from a newer
-                // schema). We keep the Snapping default rather than reject the
-                // rule, but log it so the silent degrade is diagnosable.
                 qCWarning(PhosphorZones::lcZonesLib)
-                    << "Assignment rule" << rule.id.toString() << "carries an unrecognized SetEngineMode token"
-                    << modeToken << "— keeping the Snapping default";
+                    << "Assignment rule" << rule.id.toString() << "carries an invalid SetEngineMode token" << modeToken
+                    << "(keeping the Snapping default)";
             }
         } else if (action.type == QLatin1String(PhosphorEngineRules::ActionType::SetSnappingLayout)) {
-            entry.snappingLayout = action.params.value(PhosphorEngineRules::ActionParam::LayoutId).toString();
+            entry.setPayload(QString(PhosphorLayout::ModeId::Snapping),
+                             action.params.value(PhosphorEngineRules::ActionParam::LayoutId).toString());
         } else if (action.type == QLatin1String(PhosphorEngineRules::ActionType::SetTilingAlgorithm)) {
-            entry.tilingAlgorithm = action.params.value(PhosphorEngineRules::ActionParam::Algorithm).toString();
+            entry.setPayload(QString(PhosphorLayout::ModeId::Autotile),
+                             action.params.value(PhosphorEngineRules::ActionParam::Algorithm).toString());
         } else if (action.type == QLatin1String(PhosphorEngineRules::ActionType::SetScrollingTemplate)) {
-            entry.scrollingTemplateLayout = action.params.value(PhosphorEngineRules::ActionParam::LayoutId).toString();
+            entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling),
+                             action.params.value(PhosphorEngineRules::ActionParam::LayoutId).toString());
         }
     }
     return entry;

@@ -144,8 +144,7 @@ void checkZone(const QJsonObject& appearance, const QStringList& path, QList<Wro
 
 bool isLayoutId(const QString& key)
 {
-    return PhosphorLayout::LayoutId::isAutotile(key) || PhosphorLayout::LayoutId::isScrollingFamily(key)
-        || !QUuid::fromString(key).isNull();
+    return PhosphorLayout::LayoutId::hasModePrefix(key) || !QUuid::fromString(key).isNull();
 }
 
 QJsonValue valueAt(const QJsonObject& root, const QStringList& path)
@@ -214,6 +213,26 @@ QList<WrongSetting> WrongSetting::inLayoutSettings(const QJsonObject& root)
 QList<WrongSetting> WrongSetting::inQuickLayouts(const QJsonObject& root)
 {
     QList<WrongSetting> wrong;
+    const auto checkModeSlots = [&wrong](const QString& mode, const QJsonObject& quickSlots) {
+        for (int number = 1; number <= LayoutRegistry::QuickSlotCount; ++number) {
+            const QString slot = QString::number(number);
+            const auto layout = quickSlots.constFind(slot);
+            if (layout == quickSlots.constEnd()) {
+                continue;
+            }
+            const QString id = layout->toString();
+            if (!layout->isString()) {
+                wrong.append({.path = {mode, slot}, .expected = Expected::Text});
+            } else if ((PhosphorLayout::LayoutId::isAutotile(id)
+                        && PhosphorLayout::LayoutId::extractAlgorithmId(id) == NoTilingAlgorithm)
+                       || (PhosphorLayout::LayoutId::hasModePrefix(id, mode)
+                           && PhosphorLayout::LayoutId::payloadOfView(id) == NoTilingAlgorithm)) {
+                // "No tiling" is the choice of a screen, and no layout.
+                wrong.append({.path = {mode, slot}, .expected = Expected::ValidValue});
+            }
+        }
+    };
+
     for (const QLatin1String mode : {LayoutRegistry::QuickSlotsSnappingKey, LayoutRegistry::QuickSlotsAutotileKey,
                                      LayoutRegistry::QuickSlotsScrollingKey}) {
         const auto found = root.constFind(mode);
@@ -224,22 +243,23 @@ QList<WrongSetting> WrongSetting::inQuickLayouts(const QJsonObject& root)
             wrong.append({.path = {QString(mode)}, .expected = Expected::Object});
             continue;
         }
-        const QJsonObject quickSlots = found->toObject();
-        for (int number = 1; number <= LayoutRegistry::QuickSlotCount; ++number) {
-            const QString slot = QString::number(number);
-            const auto layout = quickSlots.constFind(slot);
-            if (layout == quickSlots.constEnd()) {
-                continue;
-            }
-            const QString id = layout->toString();
-            if (!layout->isString()) {
-                wrong.append({.path = {QString(mode), slot}, .expected = Expected::Text});
-            } else if (PhosphorLayout::LayoutId::isAutotile(id)
-                       && PhosphorLayout::LayoutId::extractAlgorithmId(id) == NoTilingAlgorithm) {
-                // "No tiling" is the choice of a screen, and no layout.
-                wrong.append({.path = {QString(mode), slot}, .expected = Expected::ValidValue});
-            }
+        checkModeSlots(QString(mode), found->toObject());
+    }
+
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+        const QString& mode = it.key();
+        if (mode == LayoutRegistry::QuickSlotsSnappingKey || mode == LayoutRegistry::QuickSlotsAutotileKey
+            || mode == LayoutRegistry::QuickSlotsScrollingKey) {
+            continue;
         }
+        if (!PhosphorLayout::ModeId::isValid(mode)) {
+            continue;
+        }
+        if (!it.value().isObject()) {
+            wrong.append({.path = {mode}, .expected = Expected::Object});
+            continue;
+        }
+        checkModeSlots(mode, it.value().toObject());
     }
     return wrong;
 }

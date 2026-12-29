@@ -34,6 +34,8 @@ function(phosphorzones_add_test _name)
     set_tests_properties(${_name} PROPERTIES LABELS "phosphorzones")
 endfunction()
 
+phosphorzones_add_test(test_assignment_entry test_assignment_entry.cpp)
+target_link_libraries(test_assignment_entry PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
 phosphorzones_add_test(test_scrollingtemplatestore_location test_scrollingtemplatestore_location.cpp)
 phosphorzones_add_test(test_layoutregistry_refused_save test_layoutregistry_refused_save.cpp)
 target_link_libraries(test_layoutregistry_refused_save PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)

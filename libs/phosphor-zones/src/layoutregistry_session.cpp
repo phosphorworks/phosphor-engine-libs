@@ -346,15 +346,12 @@ std::optional<AssignmentEntry> LayoutRegistry::applySessionAssignment(const QStr
     // slot to the rules too.
     AssignmentEntry entry =
         rules ? *rules : resolveDefaultAssignmentEntryForContext(screenId, virtualDesktop, activity, shape);
-    entry.mode = session->mode;
-    if (!session->snappingLayout.isEmpty()) {
-        entry.snappingLayout = session->snappingLayout;
-    }
-    if (!session->tilingAlgorithm.isEmpty()) {
-        entry.tilingAlgorithm = session->tilingAlgorithm;
-    }
-    if (!session->scrollingTemplateLayout.isEmpty()) {
-        entry.scrollingTemplateLayout = session->scrollingTemplateLayout;
+    entry.setModeId(session->effectiveModeId());
+    const QHash<QString, QString> sessionPayloads = session->effectivePayloads();
+    for (auto it = sessionPayloads.constBegin(); it != sessionPayloads.constEnd(); ++it) {
+        if (!it.value().isEmpty()) {
+            entry.setPayload(it.key(), it.value());
+        }
     }
     return entry;
 }
@@ -527,7 +524,7 @@ LayoutRegistry::flipSessionAssignmentModes(AssignmentEntry::Mode target,
     QSet<QPair<QString, int>> affected;
     for (auto it = m_sessionAssignments.begin(); it != m_sessionAssignments.end(); ++it) {
         if (shouldFlip(it.value())) {
-            it.value().mode = target;
+            it.value().setModeId(modeToWireString(target));
             affected.insert(qMakePair(it.key().screenId, it.key().virtualDesktop));
         }
     }

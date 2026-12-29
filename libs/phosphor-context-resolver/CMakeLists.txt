@@ -18,9 +18,10 @@
 # to the higher-level GPL settings app and adaptors. It also does NOT
 # implement rule evaluation — that stays in PhosphorRules.
 #
-# Dependency surface: Qt6::Core only (NO Qt6::Gui) + PhosphorZones (PUBLIC
-# — AssignmentEntry::Mode leaks through the API). The library is LGPL so
-# GPL daemons / effects can link without inheriting GPL.
+# Dependency surface: Qt6::Core only (no Qt6::Gui), PhosphorLayoutApi
+# (PUBLIC, because ModeId helpers are used in public headers), and
+# PhosphorZones (PUBLIC, because AssignmentEntry::Mode leaks through the API).
+# The library is LGPL so GPL daemons / effects can link without inheriting GPL.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -55,6 +56,10 @@ include(GenerateExportHeader)
 # links Qt6::Gui) but should never force a transitively-Gui link on future
 # headless consumers (CLI tooling, daemon-side preview rendering).
 find_package(Qt6 ${PHOSPHORCONTEXTRESOLVER_QT_MIN} REQUIRED COMPONENTS Core)
+
+if(NOT TARGET PhosphorLayoutApi::PhosphorLayoutApi)
+    find_package(PhosphorLayoutApi CONFIG REQUIRED)
+endif()
 
 # PhosphorZones supplies AssignmentEntry::Mode which the resolver's public
 # headers surface (every gate query takes a Mode). PUBLIC because the type
@@ -114,6 +119,7 @@ target_compile_features(PhosphorContextResolver PUBLIC cxx_std_23)
 target_link_libraries(PhosphorContextResolver
     PUBLIC
         Qt6::Core
+        PhosphorLayoutApi::PhosphorLayoutApi
         # AssignmentEntry::Mode is a PUBLIC API parameter on every gate
         # query. Consumers including any IContextResolver method must see
         # the enum.

@@ -1364,6 +1364,184 @@ private Q_SLOTS:
         store.forgetUserFloatsOfOtherActivities({home});
         QCOMPARE(contextsIn(store), (QList<DesktopContext>{{1, home}}));
     }
+
+    void engineSlot_customDataAndManagedRoundTrip()
+    {
+        const QString app = QStringLiteral("app");
+        const QString window = QStringLiteral("app|custom-1");
+        const QString screen = QStringLiteral("DP-1");
+        const QString modeEngine = QStringLiteral("monocle");
+
+        WindowPlacement initial;
+        initial.windowId = window;
+        initial.appId = app;
+        initial.screenId = screen;
+        initial.virtualDesktop = 2;
+        EngineSlot slot;
+        slot.state = QStringLiteral("focused");
+        slot.managed = true;
+        slot.data = QJsonObject{
+            {QStringLiteral("stackIndex"), 3},
+            {QStringLiteral("pinned"), true},
+            {QStringLiteral("group"), QStringLiteral("editors")},
+        };
+        initial.engines.insert(modeEngine, slot);
+
+        QVERIFY(!slot.isEmpty());
+        QVERIFY(initial.hasPlacedContent());
+        QVERIFY(initial.hasRestorableContent());
+
+        WindowPlacementStore store;
+        QVERIFY(store.record(initial));
+        // Content-identical re-record must short-circuit.
+        QVERIFY(!store.record(initial));
+
+        // Updating ONLY slot.data must NOT be skipped by the fast-path identical check.
+        WindowPlacement updatedData = initial;
+        updatedData.engines[modeEngine].data.insert(QStringLiteral("stackIndex"), 4);
+        QVERIFY(store.record(updatedData));
+        QCOMPARE(store.peekExact(window)->slotFor(modeEngine).data.value(QStringLiteral("stackIndex")).toInt(), 4);
+
+        // Updating ONLY slot.managed must NOT be skipped either.
+        WindowPlacement updatedManaged = updatedData;
+        updatedManaged.engines[modeEngine].managed = false;
+        QVERIFY(store.record(updatedManaged));
+        QCOMPARE(store.peekExact(window)->slotFor(modeEngine).managed, false);
+
+        // Restore managed=true and verify full JSON serialize -> deserialize round-trip.
+        QVERIFY(store.record(updatedData));
+        const QJsonObject serialized = store.serialize();
+        WindowPlacementStore reloaded;
+        reloaded.deserialize(serialized);
+
+        const auto restored = reloaded.peekExact(window);
+        QVERIFY(restored.has_value());
+        const EngineSlot restoredSlot = restored->slotFor(modeEngine);
+        QCOMPARE(restoredSlot.state, QStringLiteral("focused"));
+        QCOMPARE(restoredSlot.managed, true);
+        QCOMPARE(restoredSlot.data, updatedData.engines[modeEngine].data);
+        QCOMPARE(restoredSlot, updatedData.engines[modeEngine]);
+
+        // Releasing the slot clears managed and data.
+        QVERIFY(reloaded.releaseEngineSlot(window, modeEngine));
+        const EngineSlot afterRelease = reloaded.peekExact(window)->slotFor(modeEngine);
+        QCOMPARE(afterRelease.state, QString(WindowPlacement::stateReleased()));
+        QCOMPARE(afterRelease.managed, false);
+        QVERIFY(afterRelease.data.isEmpty());
+
+        // Legacy slot with managed=false and empty data omits both JSON keys.
+        const WindowPlacement legacy = makeSnapped(app, QStringLiteral("legacy-1"), screen, QStringLiteral("zone-1"));
+        const QJsonObject legacyEngineJson = legacy.toJson()
+                                                 .value(QStringLiteral("engines"))
+                                                 .toObject()
+                                                 .value(WindowPlacement::snapEngineId())
+                                                 .toObject();
+        QVERIFY(!legacyEngineJson.contains(QStringLiteral("managed")));
+        QVERIFY(!legacyEngineJson.contains(QStringLiteral("data")));
+
+        // EngineSlot::isEmpty() and toJson()/fromJson() handle empty state with non-empty data or managed=true.
+        {
+            WindowPlacement dataOnly;
+            dataOnly.windowId = QStringLiteral("app|data-only");
+            dataOnly.appId = app;
+            dataOnly.screenId = screen;
+            EngineSlot dataSlot;
+            dataSlot.data = QJsonObject{{QStringLiteral("slot"), 2}};
+            QVERIFY(!dataSlot.isEmpty());
+            dataOnly.engines.insert(modeEngine, dataSlot);
+            const QJsonObject dataJson = dataOnly.toJson();
+            const QJsonObject dataSlotJson =
+                dataJson.value(QStringLiteral("engines")).toObject().value(modeEngine).toObject();
+            QVERIFY(!dataSlotJson.contains(QStringLiteral("state")));
+            QCOMPARE(dataSlotJson.value(QStringLiteral("data")).toObject(), dataSlot.data);
+            const WindowPlacement dataRead = WindowPlacement::fromJson(app, dataJson);
+            QCOMPARE(dataRead.slotFor(modeEngine), dataSlot);
+
+            WindowPlacement managedOnly;
+            managedOnly.windowId = QStringLiteral("app|managed-only");
+            managedOnly.appId = app;
+            managedOnly.screenId = screen;
+            EngineSlot managedSlot;
+            managedSlot.managed = true;
+            QVERIFY(!managedSlot.isEmpty());
+            managedOnly.engines.insert(modeEngine, managedSlot);
+            const QJsonObject managedJson = managedOnly.toJson();
+            const QJsonObject managedSlotJson =
+                managedJson.value(QStringLiteral("engines")).toObject().value(modeEngine).toObject();
+            QVERIFY(!managedSlotJson.contains(QStringLiteral("state")));
+            QCOMPARE(managedSlotJson.value(QStringLiteral("managed")).toBool(), true);
+            const WindowPlacement managedRead = WindowPlacement::fromJson(app, managedJson);
+            QCOMPARE(managedRead.slotFor(modeEngine), managedSlot);
+        }
+
+        // collapsePureFloatSiblings() preserves a custom managed=true record carrying freeGeometryByScreen.
+        {
+            WindowPlacementStore collapseStore;
+            WindowPlacement customManaged = initial;
+            customManaged.windowId = QStringLiteral("app|managed-sibling");
+            customManaged.freeGeometryByScreen.insert(screen, QRect(40, 40, 700, 500));
+            const WindowPlacement floatingKeeper =
+                makeFloating(app, QStringLiteral("keep"), screen, QStringLiteral("autotile"), QRect(10, 10, 500, 400));
+            QVERIFY(collapseStore.record(customManaged));
+            QVERIFY(collapseStore.record(floatingKeeper));
+            QVERIFY(!collapseStore.collapsePureFloatSiblings(app, floatingKeeper.windowId));
+            QVERIFY(collapseStore.peekExact(customManaged.windowId).has_value());
+            QVERIFY(collapseStore.peekExact(customManaged.windowId)->slotFor(modeEngine).managed);
+        }
+
+        // forgetUserFloatsOfOtherActivities() clears managed and data when a live window loses its last activity.
+        {
+            WindowPlacementStore actStore;
+            WindowPlacement liveCustom = initial;
+            liveCustom.windowId = QStringLiteral("app|live-act");
+            liveCustom.activity = QStringLiteral("gone-activity");
+            liveCustom.engines[modeEngine].placeByContext.insert({2, QStringLiteral("gone-activity")}, {false});
+            actStore.setLiveInstanceProbe([&liveCustom](const QString& id) {
+                return id == liveCustom.windowId;
+            });
+            QVERIFY(actStore.record(liveCustom));
+            QCOMPARE(actStore.forgetUserFloatsOfOtherActivities({QStringLiteral("kept-activity")}), 1);
+            const EngineSlot cleared = actStore.peekExact(liveCustom.windowId)->slotFor(modeEngine);
+            QCOMPARE(cleared.state, QString(WindowPlacement::stateReleased()));
+            QCOMPARE(cleared.managed, false);
+            QVERIFY(cleared.data.isEmpty());
+        }
+
+        // Malformed JSON types on managed and data degrade safely to false and empty object.
+        {
+            const QJsonObject malformedSlot1{
+                {QStringLiteral("state"), QStringLiteral("focused")},
+                {QStringLiteral("managed"), QStringLiteral("yes")},
+                {QStringLiteral("data"), QJsonArray{1, 2, 3}},
+            };
+            const QJsonObject malformedRecord1{
+                {QStringLiteral("windowId"), QStringLiteral("app|bad-1")},
+                {QStringLiteral("screen"), screen},
+                {QStringLiteral("desktop"), 1},
+                {QStringLiteral("engines"), QJsonObject{{modeEngine, malformedSlot1}}},
+            };
+            const EngineSlot parsed1 = WindowPlacement::fromJson(app, malformedRecord1).slotFor(modeEngine);
+            QCOMPARE(parsed1.state, QStringLiteral("focused"));
+            QCOMPARE(parsed1.managed, false);
+            QVERIFY(parsed1.data.isEmpty());
+
+            const QJsonObject malformedSlot2{
+                {QStringLiteral("state"), QStringLiteral("focused")},
+                {QStringLiteral("managed"), 1},
+                {QStringLiteral("data"), QStringLiteral("not-an-object")},
+            };
+            const QJsonObject malformedRecord2{
+                {QStringLiteral("windowId"), QStringLiteral("app|bad-2")},
+                {QStringLiteral("screen"), screen},
+                {QStringLiteral("desktop"), 1},
+                {QStringLiteral("engines"), QJsonObject{{modeEngine, malformedSlot2}}},
+            };
+            const EngineSlot parsed2 = WindowPlacement::fromJson(app, malformedRecord2).slotFor(modeEngine);
+            QCOMPARE(parsed2.state, QStringLiteral("focused"));
+            QCOMPARE(parsed2.managed, false);
+            QVERIFY(parsed2.data.isEmpty());
+        }
+    }
 };
 
 QTEST_APPLESS_MAIN(TestWindowPlacementStore)

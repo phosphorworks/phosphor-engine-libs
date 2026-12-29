@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorZones/AssignmentEntry.h>
 
 #include <QString>
@@ -35,7 +36,7 @@ namespace PhosphorContext {
  *
  * The struct is a value type — copy-able, no QObject, no signals — safe
  * to pass through Qt::QueuedConnection if a future caller wants to ferry
- * a snapshot across threads. (The two QString fields are implicitly
+ * a snapshot across threads. (The three QString fields are implicitly
  * shared and copy-thread-safe; the struct itself is not a C POD because
  * QString has a non-trivial copy ctor.) Construction is reserved for
  * IContextResolver implementations; callers should not hand-build a
@@ -57,10 +58,60 @@ struct ContextHandle
     /// (headless tests) or when no activity is currently active.
     QString activity;
 
-    /// The resolved mode for @ref screenId at snapshot time. Drives every
-    /// disable / lock check that takes a Mode parameter, so the consumer
-    /// does not re-look it up.
+    /// The resolved mode for @ref screenId at snapshot time. Drives legacy
+    /// disable / lock checks that take a Mode parameter.
     PhosphorZones::AssignmentEntry::Mode mode = PhosphorZones::AssignmentEntry::Snapping;
+
+    /// Canonical string ModeId for @ref screenId at snapshot time (e.g.
+    /// "snapping", "autotile", "scrolling", or a dynamically loaded mode such
+    /// as "monocle"). Empty means "derive from legacy `mode`". Use
+    /// @ref effectiveModeId() to read and @ref setModeId() to write so both
+    /// fields stay synchronized for built-in modes.
+    QString modeId = {};
+
+    /// Canonical active ModeId, honoring direct legacy mutations to @ref mode.
+    QString effectiveModeId() const
+    {
+        if (!PhosphorLayout::ModeId::isValid(modeId)) {
+            return PhosphorZones::modeToWireString(mode);
+        }
+        if (const auto known = PhosphorZones::modeFromWireString(modeId)) {
+            if (*known != mode) {
+                return PhosphorZones::modeToWireString(mode);
+            }
+            return modeId;
+        }
+        if (mode != PhosphorZones::AssignmentEntry::Snapping) {
+            return PhosphorZones::modeToWireString(mode);
+        }
+        return modeId;
+    }
+
+    /// Set the active mode by canonical ModeId, keeping legacy @ref mode in
+    /// sync for built-in modes (custom modes leave @ref mode at Snapping).
+    void setModeId(const QString& id)
+    {
+        if (id.isEmpty()) {
+            mode = PhosphorZones::AssignmentEntry::Snapping;
+            modeId = QString(PhosphorLayout::ModeId::Snapping);
+            return;
+        }
+        if (!PhosphorLayout::ModeId::isValid(id)) {
+            return;
+        }
+        modeId = id;
+        if (const auto known = PhosphorZones::modeFromWireString(id)) {
+            mode = *known;
+        } else {
+            mode = PhosphorZones::AssignmentEntry::Snapping;
+        }
+    }
+
+    bool operator==(const ContextHandle& other) const
+    {
+        return screenId == other.screenId && virtualDesktop == other.virtualDesktop && activity == other.activity
+            && effectiveModeId() == other.effectiveModeId();
+    }
 };
 
 } // namespace PhosphorContext
