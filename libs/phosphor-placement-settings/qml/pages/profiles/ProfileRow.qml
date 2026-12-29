@@ -58,7 +58,7 @@ ExpandableRowDelegate {
 
     // Deep-link anchor, so a profile hit in the global search scrolls to and
     // pulses this exact row rather than just opening the page. Mirrors how the
-    // rule and layout rows register theirs (ReorderableColumn's anchorPrefix).
+    // rule and layout rows register theirs (SettingsReorderList's anchorPrefix).
     // callLater because the row is not yet parented into the page when
     // Component.onCompleted runs, and pageFor walks the parent chain.
     // The key this row registered under, captured at registration time.

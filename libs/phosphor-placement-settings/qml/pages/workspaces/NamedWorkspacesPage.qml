@@ -54,7 +54,7 @@ SettingsFlickable {
     //
     // The list is keyed by the entry id (see _keyOf), never by index, and not
     // by name while an id exists, because `name` is mutable from inside the
-    // row. ReorderableColumn keys its published-height cache, its per-row
+    // row. SettingsReorderList keys its published-height cache, its per-row
     // expansion state and its focus restore by `idOf`, and a key that moved
     // on rename would strand all three.
     property var _entries: []
@@ -405,7 +405,7 @@ SettingsFlickable {
                     explanation: PlacementI18n.i18n("Named workspaces you add appear here.")
                 }
 
-                ReorderableColumn {
+                SettingsReorderList {
                     id: entryList
 
                     Layout.fillWidth: true
@@ -425,7 +425,7 @@ SettingsFlickable {
                     // the height cache, the expansion state and the focus
                     // restore.
                     //
-                    // Null-guarded like ReorderableColumn's own defaults:
+                    // Null-guarded like SettingsReorderList's own defaults:
                     // during a model reset the delegate's modelData detaches
                     // before its destruction handler runs, and both resolvers
                     // are called from bindings that re-evaluate in that window.

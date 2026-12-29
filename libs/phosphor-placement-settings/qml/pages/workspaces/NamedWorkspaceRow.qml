@@ -74,7 +74,7 @@ ExpandableRowDelegate {
     /// gains an id is a different list key, so the page rebuilds its row.
     readonly property string entryId: row._field(row._f.id, "")
 
-    /// The name ReorderableColumn announces for this row. Published here
+    /// The name SettingsReorderList announces for this row. Published here
     /// because a rename lands in place, where the column's own resolver,
     /// reading the unchanged `items` entry, would keep the old name.
     readonly property string accessibleRowName: row.headerName !== "" ? row.headerName : PlacementI18n.i18n("(unnamed)")
@@ -342,7 +342,7 @@ ExpandableRowDelegate {
             text: PlacementI18n.i18nc("@label shortcut that switches to the named workspace", "Focus shortcut")
         }
 
-        ShortcutCaptureField {
+        SettingsShortcutField {
             Layout.fillWidth: true
             accessibleName: PlacementI18n.i18n("Focus named workspace shortcut")
             placeholderText: PlacementI18n.i18nc("@info:placeholder no shortcut assigned", "None")
@@ -362,7 +362,7 @@ ExpandableRowDelegate {
             text: PlacementI18n.i18nc("@label shortcut that moves the active window to the named workspace", "Move window shortcut")
         }
 
-        ShortcutCaptureField {
+        SettingsShortcutField {
             Layout.fillWidth: true
             accessibleName: PlacementI18n.i18n("Move window to named workspace shortcut")
             placeholderText: PlacementI18n.i18nc("@info:placeholder no shortcut assigned", "None")

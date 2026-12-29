@@ -204,10 +204,8 @@ set(phosphorplacementsettings_SRCS
     src/search/searchproviders.cpp
     src/search/searchproviders.h
     # The C++ types of the QML module: the translation and settings
-    # singletons of the pages, the file URL helper, the expansion state for
-    # the accessibility of the expandable rows, and the shader preview items.
-    src/qml/accessibleexpansion.h
-    src/qml/accessibleexpansion.cpp
+    # singletons of the pages, the file URL helper, and the shader preview
+    # items.
     src/qml/fileurl.h
     src/qml/fileurl.cpp
     src/qml/placementcontext.h
@@ -369,9 +367,7 @@ set(phosphorplacementsettings_QML
     qml/components/MetadataChip.qml
     qml/components/ModifierAndMouseCheckBoxes.qml
     qml/components/ModifierComboBox.qml
-    qml/components/ReorderableColumn.qml
     qml/components/SectionHeaderPill.qml
-    qml/components/ShortcutCaptureField.qml
     qml/components/SmallText.qml
     qml/components/StayOpenMenuItem.qml
     qml/components/ThemeFallbackColorControl.qml

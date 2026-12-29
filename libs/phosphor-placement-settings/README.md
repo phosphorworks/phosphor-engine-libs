@@ -29,7 +29,7 @@ The library holds these parts now:
 | `src/shaderpreview/` | The live preview of a zone shader (`ShaderPreviewController`) and its feed from a shader registry. |
 | `src/config/` | `SettingsValueLabels`: the words for the stored values of the settings, for the profile diff and the pickers. The groups of a config document in its nested shape (`jsongrouppath.h`). |
 | `src/utils/` | Small helpers that several pages share: trigger lists, modifiers, screens, virtual screens and animation files. |
-| `src/qml/` | The C++ types of the QML module: `PlacementI18n`, `PlacementContext`, `FileUrl`, `AccessibleExpansion` and the shader preview items. |
+| `src/qml/` | The C++ types of the QML module: `PlacementI18n`, `PlacementContext`, `FileUrl` and the shader preview items. |
 | `qml/` | The QML of the pages, their cards and dialogs, and the widgets that only these pages use. |
 | `module/` | The module plugin `placement` (`PhosphorPlacementSettingsModule`): its metadata (`placement-module.json`), the composition that builds the objects of the module, their registration, and the chrome of the window. |
 
