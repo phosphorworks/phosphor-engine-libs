@@ -98,6 +98,13 @@ TextField {
         root.shortcuts.setBlocked(false);
     }
 
+    // A letter has two cases. The regular expressions of the QML engine do not
+    // know \p{L}.
+    function _isLetter(key) {
+        var text = key > 0 && key <= 0xffff ? String.fromCharCode(key) : "";
+        return text.toLowerCase() !== text.toUpperCase();
+    }
+
     // Whether Shift is a real modifier on this key, as KDE's recorder decides
     // it (KKeySequenceRecorder's isShiftAsModifierAllowed): letters, function
     // keys and keys that type nothing. On a key that types a symbol, Shift is
@@ -105,7 +112,7 @@ TextField {
     function _shiftIsModifier(key) {
         if (key >= Qt.Key_F1 && key <= Qt.Key_F35)
             return true;
-        if (key > 0 && key <= 0xffff && /\p{L}/u.test(String.fromCharCode(key)))
+        if (root._isLetter(key))
             return true;
         switch (key) {
         case Qt.Key_Return:
@@ -247,7 +254,13 @@ TextField {
     Layout.fillWidth: true
     text: capturing ? PlacementI18n.i18n("Press keys…") : (keySequence || "")
     placeholderText: PlacementI18n.i18nc("@info:placeholder example keyboard shortcut", "Ctrl+Shift+X")
-    readOnly: true
+    // A read-only text field does not give Keys the shortcut override, so the
+    // shortcuts of the window would take the chord. Keys accepts each key while
+    // the field records, so no text goes in. The hints keep an input method
+    // from the keys.
+    readOnly: !capturing
+    inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+    cursorDelegate: Item {}
     color: capturing ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
     rightPadding: clearButton.visible ? clearButton.width + Kirigami.Units.smallSpacing : leftPadding
     Keys.priority: Keys.BeforeItem
@@ -287,7 +300,9 @@ TextField {
         if (built.length === 0)
             return;
         var canonical = root.shortcuts.canonical(built);
-        var refusal = root._refusalFor(canonical, mods !== Qt.NoModifier);
+        // Shift with a letter types the capital letter.
+        var hasModifier = mods !== Qt.NoModifier && !(mods === Qt.ShiftModifier && root._isLetter(key));
+        var refusal = root._refusalFor(canonical, hasModifier);
         if (refusal !== "") {
             // Stay in capture mode so the next attempt needs no extra step.
             root.message = refusal;
@@ -330,7 +345,8 @@ TextField {
 
     MouseArea {
         anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
+        // The middle button would paste into the field while it records.
+        acceptedButtons: root.capturing ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
         cursorShape: Qt.PointingHandCursor
         onClicked: root._beginCapture()
     }
