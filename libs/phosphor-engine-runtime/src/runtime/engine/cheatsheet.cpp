@@ -37,22 +37,6 @@ namespace {
 // Escape consumer active by dismissing sibling modals around show.
 const QLatin1String kCheatsheetDismissId("cheatsheet_dismiss");
 
-// String form of the per-screen tiling mode as CheatsheetContent consumes
-// it. All three engines are live; the sheet filters each mode's group plus
-// the mode-independent ones.
-QString cheatsheetModeString(PhosphorZones::AssignmentEntry::Mode mode)
-{
-    switch (mode) {
-    case PhosphorZones::AssignmentEntry::Autotile:
-        return QStringLiteral("autotile");
-    case PhosphorZones::AssignmentEntry::Scrolling:
-        return QStringLiteral("scrolling");
-    case PhosphorZones::AssignmentEntry::Snapping:
-        break;
-    }
-    return QStringLiteral("snapping");
-}
-
 } // namespace
 
 void EngineRuntime::toggleCheatsheet()
@@ -210,29 +194,47 @@ void EngineRuntime::refreshCheatsheetIfVisible()
                                         push.layoutsAreTemplates);
 }
 
-bool EngineRuntime::modeEnabled(PhosphorZones::AssignmentEntry::Mode mode) const
+bool EngineRuntime::modeEnabledById(const QString& modeId) const
 {
-    // The master switches, keyed by mode. Same mapping the mode toggle's
-    // cycle uses to skip disabled modes (daemon/autotile_init.cpp); kept as
-    // a Daemon member because the cheatsheet needs the identical question
-    // and a second open-coded switch is one settings rename away from
-    // disagreeing with the toggle.
+    if (modeId.isEmpty()) {
+        return false;
+    }
+    if (const PhosphorEngine::PlacementEngineBase* eng = engine(modeId)) {
+        return eng->isMasterEnabled();
+    }
+    if (m_modeRegistry) {
+        return false;
+    }
     if (!m_settings) {
         return false;
     }
-    switch (mode) {
-    case PhosphorZones::AssignmentEntry::Snapping:
+    if (modeId == PhosphorLayout::ModeId::Snapping) {
         return m_settings->snappingEnabled();
-    case PhosphorZones::AssignmentEntry::Autotile:
+    }
+    if (modeId == PhosphorLayout::ModeId::Autotile) {
         return m_settings->autotileEnabled();
-    case PhosphorZones::AssignmentEntry::Scrolling:
+    }
+    if (modeId == PhosphorLayout::ModeId::Scrolling) {
         return m_settings->scrollingEnabled();
     }
     return false;
 }
 
+bool EngineRuntime::modeEnabled(PhosphorZones::AssignmentEntry::Mode mode) const
+{
+    return modeEnabledById(PhosphorZones::AssignmentEntry::wireStringForMode(mode));
+}
+
 bool EngineRuntime::anyModeEnabled() const
 {
+    if (m_modeRegistry) {
+        for (const PhosphorEngine::PlacementEngineBase* eng : registeredEngines()) {
+            if (eng->isMasterEnabled()) {
+                return true;
+            }
+        }
+        return false;
+    }
     return modeEnabled(PhosphorZones::AssignmentEntry::Snapping)
         || modeEnabled(PhosphorZones::AssignmentEntry::Autotile)
         || modeEnabled(PhosphorZones::AssignmentEntry::Scrolling);
@@ -250,66 +252,38 @@ void EngineRuntime::showModelessOsd(const QString& screenId)
 
 EngineRuntime::CheatsheetPushState EngineRuntime::cheatsheetPushStateFor(const QString& screenId) const
 {
-    // Single resolver for everything both cheatsheet push sites hand the
-    // overlay: show and refresh MUST agree (a divergence shows up as a sheet
-    // whose filter changes on refresh), so neither site open-codes the set.
     using Mode = PhosphorZones::AssignmentEntry::Mode;
 
-    // ScreenModeRouter answers placement ROUTING, not feature enablement: its
-    // catch-all is Snapping (screenmoderouter.cpp), returned even with
-    // snapping switched off, and the "autotile:none" sentinel pins a screen to
-    // Autotile regardless of the tiling switch. Taking that answer raw filtered
-    // the sheet by a mode the user had turned off, which listed that mode's
-    // dead keys and hid every other group. Resolve to an enabled mode, in the
-    // same cycle order the mode toggle skips disabled modes in
-    // (daemon/autotile_init.cpp). Callers gate on anyModeEnabled(), so the loop
-    // always finds one.
-    Mode mode = currentModeFor(screenId);
-    if (!modeEnabled(mode)) {
-        for (const Mode candidate : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
-            if (modeEnabled(candidate)) {
-                mode = candidate;
-                break;
+    QString modeId = currentModeIdFor(screenId);
+    if (!modeEnabledById(modeId)) {
+        if (m_modeRegistry) {
+            for (const QString& candidateId : m_modeRegistry->modeIds()) {
+                if (modeEnabledById(candidateId)) {
+                    modeId = candidateId;
+                    break;
+                }
+            }
+        } else {
+            for (const Mode candidate : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+                if (modeEnabled(candidate)) {
+                    modeId = PhosphorZones::AssignmentEntry::wireStringForMode(candidate);
+                    break;
+                }
             }
         }
     }
 
-    // Layout capability follows the mode the sheet is FILTERED by. On the
-    // fallback path that differs from the routed one, and reading the routed
-    // engine would tag scrolling's template rows with placement wording.
-    const LayoutSupport support = layoutSupportForCheatsheetMode(mode, screenId);
-    return {cheatsheetModeString(mode),
+    const PhosphorEngine::PlacementEngineBase* eng = engine(modeId);
+    const LayoutSupport support = eng ? eng->layoutSupport() : layoutSupportForScreen(screenId);
+    const QString scope = m_modeRegistry ? m_modeRegistry->shortcutScopeForMode(modeId) : QString();
+    const QString modeString =
+        !scope.isEmpty() ? scope : (!modeId.isEmpty() ? modeId : QString(PhosphorLayout::ModeId::Snapping));
+    return {modeString,
             modeEnabled(Mode::Snapping),
-            m_settings && m_settings->autotileEnabled(),
-            m_settings && m_settings->scrollingEnabled(),
+            modeEnabled(Mode::Autotile),
+            modeEnabled(Mode::Scrolling),
             support != LayoutSupport::None,
             support == LayoutSupport::Templates};
-}
-
-PhosphorEngine::IPlacementEngine::LayoutSupport
-EngineRuntime::layoutSupportForCheatsheetMode(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId) const
-{
-    // Routed mode: defer to the router-backed resolver so the common path
-    // keeps its exact behavior, shutdown-window fallback included.
-    if (mode == currentModeFor(screenId)) {
-        return layoutSupportForScreen(screenId);
-    }
-    const PhosphorEngine::PlacementEngineBase* engine = nullptr;
-    switch (mode) {
-    case PhosphorZones::AssignmentEntry::Autotile:
-        engine = m_autotileEngine.get();
-        break;
-    case PhosphorZones::AssignmentEntry::Snapping:
-        engine = m_snapEngine.get();
-        break;
-    case PhosphorZones::AssignmentEntry::Scrolling:
-        engine = m_scrollEngine.get();
-        break;
-    }
-    if (!engine) {
-        return layoutSupportForScreen(screenId);
-    }
-    return engine->layoutSupport();
 }
 
 void EngineRuntime::onCheatsheetDismissed()

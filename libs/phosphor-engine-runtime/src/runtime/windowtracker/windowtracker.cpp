@@ -574,14 +574,8 @@ void WindowTracker::reapplyWindowAppearance()
             }
         }
     }
-    if (m_snapEngine) {
-        m_snapEngine->reapplyManagedWindowAppearance();
-    }
-    if (m_autotileEngine) {
-        m_autotileEngine->reapplyManagedWindowAppearance();
-    }
-    if (m_scrollEngine) {
-        m_scrollEngine->reapplyManagedWindowAppearance();
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        engine->reapplyManagedWindowAppearance();
     }
 }
 

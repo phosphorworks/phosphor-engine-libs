@@ -118,8 +118,7 @@ SnapResult SnapEngine::calculateSnapToPlacementRule(const QString& windowId, con
     // with a tiled target, snapped the window into a zone there, and overwrote
     // the owning engine's slot through the store's mutual-exclusivity invariant.
     // (m_layoutManager is non-null here — the early guard above already returned.)
-    if (m_layoutManager->modeForScreen(placementScreen, placementDesktop, currentActivity())
-        != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+    if (!isContextModeSnapping(placementScreen, placementDesktop, currentActivity())) {
         qCDebug(PhosphorSnapEngine::lcSnapEngine)
             << "calculateSnapToPlacementRule: route target" << placementScreen << "desktop" << placementDesktop
             << "is not in snapping mode — declining snap route for" << windowId;

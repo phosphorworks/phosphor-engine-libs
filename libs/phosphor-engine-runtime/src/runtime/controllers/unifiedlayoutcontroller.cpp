@@ -8,7 +8,9 @@
 #include <PhosphorEngineRuntime/Utils.h>
 
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorLayoutApi/ILayoutSource.h>
+#include <PhosphorLayoutApi/ModeId.h>
 // Full definition required: the header stores a QPointer<ScreenManager> (only
 // forward-declared there), and QPointer construction/deref needs the complete
 // QObject-derived type. Previously satisfied transitively via the Unity build;
@@ -17,6 +19,8 @@
 #include <PhosphorTiles/ITileAlgorithmRegistry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
+
+#include <algorithm>
 
 namespace PhosphorEngineRuntime {
 
@@ -140,6 +144,39 @@ void UnifiedLayoutController::setAutotileLayoutSource(PhosphorLayout::ILayoutSou
     m_cacheValid = false;
 }
 
+void UnifiedLayoutController::setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry)
+{
+    if (m_modeRegistry.data() == registry) {
+        return;
+    }
+    QObject::disconnect(m_modeRegistryConnection);
+    m_modeRegistry = registry;
+    if (m_modeRegistry) {
+        m_modeRegistryConnection =
+            connect(m_modeRegistry.data(), &PhosphorEngine::PlacementModeRegistry::registryChanged, this, [this]() {
+                m_cacheValid = false;
+            });
+    }
+    m_cacheValid = false;
+}
+
+PhosphorEngine::PlacementEngineBase* UnifiedLayoutController::activeCustomModeEngine(const QString& screenId) const
+{
+    if (!m_modeRegistry || screenId.isEmpty()) {
+        return nullptr;
+    }
+    PhosphorEngine::PlacementEngineBase* engine = m_modeRegistry->activeEngineForScreen(screenId);
+    if (!engine) {
+        return nullptr;
+    }
+    const QString id = engine->modeId();
+    if (id == PhosphorLayout::ModeId::Snapping || id == PhosphorLayout::ModeId::Autotile
+        || id == PhosphorLayout::ModeId::Scrolling) {
+        return nullptr;
+    }
+    return engine;
+}
+
 void UnifiedLayoutController::ensureTemplateStoreSubscription() const
 {
     PhosphorZones::ScrollingTemplateStore* store =
@@ -182,6 +219,28 @@ void UnifiedLayoutController::ensureTemplateStoreSubscription() const
         });
 }
 
+QVector<PhosphorLayout::LayoutPreview> UnifiedLayoutController::buildBuiltInLayouts(int desktop) const
+{
+    return PhosphorZones::LayoutUtils::buildUnifiedLayoutList(
+        m_layoutManager, m_algorithmRegistry, m_currentScreenName, desktop, m_currentActivity, m_includeManualLayouts,
+        m_includeAutotileLayouts, Utils::screenAspectRatio(m_screenManager, m_currentScreenName),
+        m_settings && m_settings->filterLayoutsByAspectRatio(),
+        PhosphorZones::LayoutUtils::buildCustomOrder(m_settings, m_includeManualLayouts, m_includeAutotileLayouts,
+                                                     m_includeScrollingTemplates),
+        m_autotileLayoutSource, /*autotilePreviewCanvas=*/{}, m_includeScrollingTemplates,
+        m_layoutManager ? m_layoutManager->scrollingTemplateStore() : nullptr,
+        // The None row has to be in THIS list too, not just the popup's:
+        // applyLayoutById resolves the picked id against this cache, so a
+        // row the picker draws but this list omits would be refused as
+        // "layout not found" and the press would do nothing. Every picker
+        // list carries it now — template-flavored on a Templates screen,
+        // the generic no-layout row for snapping/autotile.
+        // No strip axis: this list resolves picked ids for apply and
+        // cycling, and nothing draws its template cards (the picker row
+        // is OverlayService's own, with its own axis provider; F330).
+        true, /*stripVerticalAxis=*/false);
+}
+
 QVector<PhosphorLayout::LayoutPreview> UnifiedLayoutController::layouts() const
 {
     // Template cards come from the registry's store, which has its own
@@ -189,34 +248,28 @@ QVector<PhosphorLayout::LayoutPreview> UnifiedLayoutController::layouts() const
     // renamed template until some other invalidator happened to fire.
     ensureTemplateStoreSubscription();
     if (!m_cacheValid) {
-        // Use filtered overload to respect visibility settings (hiddenFromSelector, allowed lists)
-        // and mode-based filtering (manual-only vs autotile-only).
-        // Registry comes directly from our injected pointer rather than the
-        // Law-of-Demeter reach-through engine->algorithmRegistry().
-        // Per-output virtual desktops (#648): resolve the current screen's own
-        // desktop, not the global active one.
-        // buildUnifiedLayoutList returns an empty list outright when the layout
-        // manager is null, so the fallback arm's value is never observable.
         const int desktop = m_layoutManager ? m_layoutManager->currentVirtualDesktopForScreen(m_currentScreenName) : 0;
-        m_cachedLayouts = PhosphorZones::LayoutUtils::buildUnifiedLayoutList(
-            m_layoutManager, m_algorithmRegistry, m_currentScreenName, desktop, m_currentActivity,
-            m_includeManualLayouts, m_includeAutotileLayouts,
-            Utils::screenAspectRatio(m_screenManager, m_currentScreenName),
-            m_settings && m_settings->filterLayoutsByAspectRatio(),
-            PhosphorZones::LayoutUtils::buildCustomOrder(m_settings, m_includeManualLayouts, m_includeAutotileLayouts,
-                                                         m_includeScrollingTemplates),
-            m_autotileLayoutSource, /*autotilePreviewCanvas=*/{}, m_includeScrollingTemplates,
-            m_layoutManager ? m_layoutManager->scrollingTemplateStore() : nullptr,
-            // The None row has to be in THIS list too, not just the popup's:
-            // applyLayoutById resolves the picked id against this cache, so a
-            // row the picker draws but this list omits would be refused as
-            // "layout not found" and the press would do nothing. Every picker
-            // list carries it now — template-flavored on a Templates screen,
-            // the generic no-layout row for snapping/autotile.
-            // No strip axis: this list resolves picked ids for apply and
-            // cycling, and nothing draws its template cards (the picker row
-            // is OverlayService's own, with its own axis provider; F330).
-            true, /*stripVerticalAxis=*/false);
+        if (PhosphorEngine::PlacementEngineBase* customEngine = activeCustomModeEngine(m_currentScreenName)) {
+            m_cachedLayouts.clear();
+            if (customEngine->layoutSupport() != PhosphorEngine::LayoutSupport::None) {
+                const QList<PhosphorEngine::PlacementModePreset> presets =
+                    customEngine->availablePresets(m_currentScreenName);
+                m_cachedLayouts.reserve(presets.size());
+                for (const PhosphorEngine::PlacementModePreset& preset : presets) {
+                    PhosphorLayout::LayoutPreview preview;
+                    preview.id = preset.id;
+                    preview.displayName = preset.name;
+                    preview.description = preset.description;
+                    preview.isScrollingTemplate =
+                        customEngine->layoutSupport() == PhosphorEngine::LayoutSupport::Templates;
+                    m_cachedLayouts.append(std::move(preview));
+                }
+            }
+            m_cachedScreenDesktop = desktop;
+            m_cacheValid = true;
+            return m_cachedLayouts;
+        }
+        m_cachedLayouts = buildBuiltInLayouts(desktop);
 
         m_cachedScreenDesktop = desktop;
         m_cacheValid = true;
@@ -233,6 +286,19 @@ bool UnifiedLayoutController::applyLayoutById(const QString& layoutId)
         return false;
     }
     return applyEntry(*preview);
+}
+
+bool UnifiedLayoutController::applyBuiltInLayoutById(const QString& layoutId)
+{
+    ensureTemplateStoreSubscription();
+    const int desktop = m_layoutManager ? m_layoutManager->currentVirtualDesktopForScreen(m_currentScreenName) : 0;
+    const auto list = buildBuiltInLayouts(desktop);
+    const PhosphorLayout::LayoutPreview* preview = PhosphorZones::LayoutUtils::findLayout(list, layoutId);
+    if (!preview) {
+        qCWarning(lcDaemon) << "applyBuiltInLayoutById: layout not found:" << layoutId;
+        return false;
+    }
+    return applyEntry(*preview, /*allowCustomMode=*/false);
 }
 
 bool UnifiedLayoutController::applyLayoutByIndex(int index)
@@ -448,8 +514,25 @@ void UnifiedLayoutController::setLayoutFilter(bool includeManual, bool includeAu
     m_cacheValid = false;
 }
 
-bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& preview)
+bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& preview, bool allowCustomMode)
 {
+    if (allowCustomMode) {
+        if (PhosphorEngine::PlacementEngineBase* customEngine = activeCustomModeEngine(m_currentScreenName)) {
+            if (customEngine->layoutSupport() == PhosphorEngine::LayoutSupport::None) {
+                return false;
+            }
+            const std::optional<QString> parsed = customEngine->parseLayoutId(preview.id);
+            const QString presetId = parsed.value_or(preview.id);
+            const bool sessionOnly = m_settings && m_settings->sessionOnlyLayoutSwitches();
+            if (customEngine->applyPreset(m_currentScreenName, presetId, sessionOnly)) {
+                setCurrentLayoutId(preview.id);
+                Q_EMIT modePresetApplied(customEngine->modeId(), preview.id, m_currentScreenName);
+                return true;
+            }
+            return false;
+        }
+    }
+
     // Handle autotile entries: assign autotile ID to the current screen.
     // The daemon's layoutAssigned handler calls updateEngineScreens() which
     // derives per-screen autotile state from assignments automatically.
@@ -464,7 +547,11 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
                                 << "on a Templates screen — algorithms are not templates";
             return false;
         }
-        if (m_autotileEngine && m_layoutManager) {
+        PhosphorEngine::PlacementEngineBase* autotileEngine = m_autotileEngine.data();
+        if (!autotileEngine && m_modeRegistry) {
+            autotileEngine = m_modeRegistry->engine(QString(PhosphorLayout::ModeId::Autotile));
+        }
+        if (autotileEngine && m_layoutManager) {
             QString algoId = PhosphorLayout::LayoutId::extractAlgorithmId(preview.id);
             // Assign layout FIRST so that layoutAssigned → updateEngineScreens()
             // updates per-screen overrides before setAlgorithm's deferred retile.
@@ -481,14 +568,14 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
                     return false;
                 }
             }
-            m_autotileEngine->setAlgorithm(algoId);
+            autotileEngine->setAlgorithm(algoId);
             setCurrentLayoutId(preview.id);
             qCInfo(lcDaemon) << "Applied autotile algorithm=" << preview.displayName;
             Q_EMIT autotileApplied(preview.displayName, 0);
             return true;
         }
         qCWarning(lcDaemon) << "applyEntry: cannot apply autotile entry" << preview.id << "- autotile engine is"
-                            << (m_autotileEngine ? "present" : "null") << "and layout manager is"
+                            << (autotileEngine ? "present" : "null") << "and layout manager is"
                             << (m_layoutManager ? "present" : "null");
         return false;
     }

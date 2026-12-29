@@ -51,14 +51,8 @@ void EngineRuntime::retireOutputPlacements(const QString& physicalScreenId)
     // activities) of the removed output would leak and resurface ghost tiles
     // on replug. Each engine matches every virtual sub-screen of the removed
     // physical id.
-    if (m_snapEngine) {
-        m_snapEngine->pruneStatesForRemovedScreen(physicalScreenId);
-    }
-    if (m_autotileEngine) {
-        m_autotileEngine->pruneStatesForRemovedScreen(physicalScreenId);
-    }
-    if (m_scrollEngine) {
-        m_scrollEngine->pruneStatesForRemovedScreen(physicalScreenId);
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        engine->pruneStatesForRemovedScreen(physicalScreenId);
     }
     // The tiling prunes captured each window's slot into its record on the
     // way out; for a parked window those slots name the output that went away.
@@ -119,14 +113,8 @@ void EngineRuntime::applyScreenDesktopSeed(const QString& screenId, int desktop)
     // shows, so the output's next report is a switch and gets its card
     // (takeFirstDesktopReport).
     m_desktopReportedScreens.insert(screenId);
-    if (m_autotileEngine) {
-        m_autotileEngine->setCurrentDesktopForScreen(screenId, desktop);
-    }
-    if (m_snapEngine) {
-        m_snapEngine->setCurrentDesktopForScreen(screenId, desktop);
-    }
-    if (m_scrollEngine) {
-        m_scrollEngine->setCurrentDesktopForScreen(screenId, desktop);
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        engine->setCurrentDesktopForScreen(screenId, desktop);
     }
     updateEngineScreens();
     if (m_screenManager) {
@@ -157,11 +145,8 @@ void EngineRuntime::reseedScreenDesktopsAfterRenumber()
     }
     for (const QString& output : std::as_const(outputs)) {
         const int desktop = m_virtualDesktopManager->currentDesktopForScreen(output);
-        for (PhosphorEngine::PlacementEngineBase* engine :
-             {m_autotileEngine.get(), m_snapEngine.get(), m_scrollEngine.get()}) {
-            if (engine) {
-                engine->setCurrentDesktopForScreen(output, desktop);
-            }
+        for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            engine->setCurrentDesktopForScreen(output, desktop);
         }
     }
     updateEngineScreens();

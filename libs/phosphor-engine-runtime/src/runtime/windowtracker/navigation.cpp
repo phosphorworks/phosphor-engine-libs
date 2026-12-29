@@ -41,11 +41,11 @@ QStringList WindowTracker::resolveSnapModeScreensForResnap(const QString& screen
 
     // Every caller is a system resnap: nothing with snapping switched off,
     // nothing in a context the user disabled (F469).
-    if (m_settings && !m_settings->snappingEnabled()) {
+    if (!m_snapEngine || (m_settings && !m_settings->snappingEnabled())) {
         return {};
     }
     if (m_screenModeRouter) {
-        candidates = m_screenModeRouter->partitionByMode(candidates).snap;
+        candidates = m_screenModeRouter->partitionByModeId(candidates).value(QString(PhosphorLayout::ModeId::Snapping));
     }
     const QString activity = m_layoutManager->currentActivity();
     candidates.removeIf([this, &activity](const QString& screenId) {

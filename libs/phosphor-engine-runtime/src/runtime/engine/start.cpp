@@ -650,32 +650,11 @@ void EngineRuntime::connectDesktopActivity()
                 // changing the desktop context, so currentKeyForScreen() still
                 // resolves existing TilingStates ("virtualdesktopsonlyonprimary").
                 // The RELEASE half runs in [SEQ C½], after the context moves.
-                applyStickyScreenPins(m_windowTracker, m_autotileEngine.get(), m_scrollEngine.get(),
-                                      PhosphorEngine::StickyPinPhase::Acquire);
-                // [SEQ C] Set THIS screen's engine desktop context (pure per-screen
-                // swap, no state migration) BEFORE updateEngineScreens() so the
-                // engine resolves TilingStates under the new (screen, desktop) key.
-                if (m_autotileEngine) {
-                    m_autotileEngine->setCurrentDesktopForScreen(screenId, desktop);
+                applyStickyScreenPins(m_windowTracker, nonFallbackEngines(), PhosphorEngine::StickyPinPhase::Acquire);
+                for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+                    engine->setCurrentDesktopForScreen(screenId, desktop);
                 }
-                // Feed the SAME per-output desktop into the snap engine so its
-                // per-(screen,desktop,activity) key tracker resolves the right store
-                // (symmetric with autotile; per-monitor keying is the #724 fix).
-                if (m_snapEngine) {
-                    m_snapEngine->setCurrentDesktopForScreen(screenId, desktop);
-                }
-                if (m_scrollEngine) {
-                    m_scrollEngine->setCurrentDesktopForScreen(screenId, desktop);
-                }
-                // [SEQ C½] Release the pins of screens that no longer hold an
-                // all-sticky window set, now that the context above has moved:
-                // a pinned key does not follow the switch, so the pinned state
-                // is still reachable, but the migration now lands on the
-                // desktop entered (the point of running it after [SEQ C]).
-                // Ahead of updateEngineScreens() so displaced-window releases
-                // are done before the managed set is recomputed and announced.
-                applyStickyScreenPins(m_windowTracker, m_autotileEngine.get(), m_scrollEngine.get(),
-                                      PhosphorEngine::StickyPinPhase::Release);
+                applyStickyScreenPins(m_windowTracker, nonFallbackEngines(), PhosphorEngine::StickyPinPhase::Release);
                 // [SEQ D] Per-screen layout/overlay resolution context needs no
                 // push anymore: the layout registry (and the overlay service
                 // through it) resolves per-output desktops via the injected
@@ -829,14 +808,8 @@ void EngineRuntime::connectDesktopActivity()
     // (DragResolver reads from PhosphorZones::LayoutRegistry directly via resolveLayoutForScreen())
     const int initialDesktop = currentDesktop();
     m_layoutManager->setCurrentVirtualDesktop(initialDesktop);
-    if (m_autotileEngine) {
-        m_autotileEngine->setCurrentDesktop(initialDesktop);
-    }
-    if (m_snapEngine) {
-        m_snapEngine->setCurrentDesktop(initialDesktop);
-    }
-    if (m_scrollEngine) {
-        m_scrollEngine->setCurrentDesktop(initialDesktop);
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        engine->setCurrentDesktop(initialDesktop);
     }
 
     // Initialize and start activity manager
@@ -863,127 +836,112 @@ void EngineRuntime::connectDesktopActivity()
         }
         m_layoutManager->setCurrentActivity(initialActivity);
         m_overlayService->setCurrentActivity(initialActivity);
-        if (m_autotileEngine) {
-            m_autotileEngine->setCurrentActivity(initialActivity);
-        }
-        if (m_snapEngine) {
-            m_snapEngine->setCurrentActivity(initialActivity);
-        }
-        if (m_scrollEngine) {
-            m_scrollEngine->setCurrentActivity(initialActivity);
+        for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            engine->setCurrentActivity(initialActivity);
         }
 
         // Connect activity changes: update all components
-        connect(m_activityManager.get(), &PhosphorWorkspaces::ActivityManager::currentActivityChanged, this,
-                [this](const QString& activityId) {
-                    // The first activity of the first session can come late. It
-                    // is no switch: the startup welcome OSD waits for it
-                    // (finalizeStartup) and shows in place of the switch OSD.
-                    const bool welcome = m_welcomeOsdAwaitsActivity;
-                    if (m_windowTracker) {
-                        m_windowTracker->setKnownActivity(activityId);
-                        m_windowTracker->recordFloatsInView(m_screenManager->effectiveScreenIds());
+        connect(
+            m_activityManager.get(), &PhosphorWorkspaces::ActivityManager::currentActivityChanged, this,
+            [this](const QString& activityId) {
+                // The first activity of the first session can come late. It
+                // is no switch: the startup welcome OSD waits for it
+                // (finalizeStartup) and shows in place of the switch OSD.
+                const bool welcome = m_welcomeOsdAwaitsActivity;
+                if (m_windowTracker) {
+                    m_windowTracker->setKnownActivity(activityId);
+                    m_windowTracker->recordFloatsInView(m_screenManager->effectiveScreenIds());
+                }
+                // Registry before overlay — see the initial-activity note
+                // above (the overlay's refresh resolves via the registry).
+                m_layoutManager->setCurrentActivity(activityId);
+                m_overlayService->setCurrentActivity(activityId);
+                if (m_unifiedLayoutController) {
+                    m_unifiedLayoutController->setCurrentActivity(activityId);
+                }
+                // Activity switch invalidates the placement-state context — cancel
+                // any active drag-insert preview before the engines' activity
+                // changes. Unconditional on purpose: an activity switch is
+                // global, unlike the per-output desktop switch above.
+                if (m_dragResolver) {
+                    m_dragResolver->cancelDragInsertPreviews();
+                }
+                // Pin sticky screens before changing activity context. The
+                // release half runs after the switch below: activity is
+                // the other half of the same context key, so an early
+                // release migrates onto the activity being left exactly
+                // as it would onto the desktop being left.
+                applyStickyScreenPins(m_windowTracker, nonFallbackEngines(), PhosphorEngine::StickyPinPhase::Acquire);
+                const QScopedValueRollback entersActivity(m_entersActivity, true);
+                // Snapping sends some windows to their places by itself, in the membership pass below.
+                QHash<QString, QRect> stated;
+                std::array<QMetaObject::Connection, 2> watches;
+                if (auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine())) {
+                    watches = {connect(snap, &PhosphorSnapEngine::SnapEngine::restatementGeometryRequested, this,
+                                       [&stated](const QString& windowId, int x, int y, int width, int height) {
+                                           stated.insert(windowId, QRect(x, y, width, height));
+                                       }),
+                               connect(snap, &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested, this,
+                                       [&stated](const QString& batch) {
+                                           for (const PhosphorEngine::ZoneAssignmentEntry& entry :
+                                                PhosphorEngine::GeometryUtils::deserializeZoneAssignments(batch)) {
+                                               stated.insert(entry.windowId, entry.targetGeometry);
+                                           }
+                                       })};
+                }
+                // Update all fallback-eligible engines BEFORE releasing entered tiles.
+                const QList<PhosphorEngine::PlacementEngineBase*> nonFallback = nonFallbackEngines();
+                for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+                    if (engine && !nonFallback.contains(engine)) {
+                        engine->setCurrentActivity(activityId);
                     }
-                    // Registry before overlay — see the initial-activity note
-                    // above (the overlay's refresh resolves via the registry).
-                    m_layoutManager->setCurrentActivity(activityId);
-                    m_overlayService->setCurrentActivity(activityId);
-                    if (m_unifiedLayoutController) {
-                        m_unifiedLayoutController->setCurrentActivity(activityId);
-                    }
-                    // Activity switch invalidates the placement-state context — cancel
-                    // any active drag-insert preview before the engines' activity
-                    // changes. Unconditional on purpose: an activity switch is
-                    // global, unlike the per-output desktop switch above.
-                    if (m_dragResolver) {
-                        m_dragResolver->cancelDragInsertPreviews();
-                    }
-                    // Pin sticky screens before changing activity context. The
-                    // release half runs after the switch below: activity is
-                    // the other half of the same context key, so an early
-                    // release migrates onto the activity being left exactly
-                    // as it would onto the desktop being left.
-                    applyStickyScreenPins(m_windowTracker, m_autotileEngine.get(), m_scrollEngine.get(),
-                                          PhosphorEngine::StickyPinPhase::Acquire);
-                    const QScopedValueRollback entersActivity(m_entersActivity, true);
-                    // Snapping sends some windows to their places by itself, in the membership pass below.
-                    QHash<QString, QRect> stated;
-                    std::array<QMetaObject::Connection, 2> watches;
-                    if (auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get())) {
-                        watches = {connect(snap, &PhosphorSnapEngine::SnapEngine::restatementGeometryRequested, this,
-                                           [&stated](const QString& windowId, int x, int y, int width, int height) {
-                                               stated.insert(windowId, QRect(x, y, width, height));
-                                           }),
-                                   connect(snap, &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested, this,
-                                           [&stated](const QString& batch) {
-                                               for (const PhosphorEngine::ZoneAssignmentEntry& entry :
-                                                    PhosphorEngine::GeometryUtils::deserializeZoneAssignments(batch)) {
-                                                   stated.insert(entry.windowId, entry.targetGeometry);
-                                               }
-                                           })};
-                    }
-                    // Set engine's activity context BEFORE updateEngineScreens()
-                    if (m_snapEngine) {
-                        m_snapEngine->setCurrentActivity(activityId);
-                    }
-                    // The desktop that comes into view can have got another mode
-                    // while its activity was out of view. A tiling engine that
-                    // does not run the screen now lets go of the desktop only
-                    // before it shows it. Snapping is there already, because
-                    // it gets the floats of the windows.
-                    const EnteredTiles entered = releaseTilesOfEnteredActivity();
-                    if (m_autotileEngine) {
-                        m_autotileEngine->setCurrentActivity(activityId);
-                    }
-                    if (m_scrollEngine) {
-                        m_scrollEngine->setCurrentActivity(activityId);
-                    }
-                    // Release half, now that the activity context has moved,
-                    // so a migration targets the activity being entered. Same
-                    // placement as the desktop path's [SEQ C½].
-                    applyStickyScreenPins(m_windowTracker, m_autotileEngine.get(), m_scrollEngine.get(),
-                                          PhosphorEngine::StickyPinPhase::Release);
-                    // Per-activity assignments may differ — recompute autotile screens
-                    updateEngineScreens();
-                    // Activity moves every screen's context at once; same ordering as [SEQ E¼].
-                    reconcileMembershipsForScreens(m_tilingService, m_screenManager->effectiveScreenIds());
-                    for (const QMetaObject::Connection& watch : watches) {
-                        disconnect(watch);
-                    }
-                    layOutEnteredActivity(entered, stated);
-                    if (m_windowTracker) {
-                        m_windowTracker->suspendMinimizedInView(m_screenManager->effectiveScreenIds());
-                    }
-                    placeFloatsBehindAnnounce(m_tilingService, m_windowTracker, m_screenManager->effectiveScreenIds());
-                    // Same reason as the per-screen desktop switch above: this
-                    // path has no other consumer for the preserved snap-ZONE
-                    // half, so what is left of it goes out here.
-                    flushPendingSnapZoneRestores();
-                    noteContextsOff();
-                    const QStringList shown = m_screenManager->effectiveScreenIds();
-                    layOutZonesOfAnotherLayout({shown.cbegin(), shown.cend()});
-                    // Sync mode, layout filter, and controller state from per-activity assignments.
-                    syncModeFromAssignments();
-                    if (m_overlayService->isVisible()) {
-                        m_overlayService->updateGeometries();
-                    }
+                }
+                const EnteredTiles entered = releaseTilesOfEnteredActivity();
+                for (PhosphorEngine::PlacementEngineBase* engine : nonFallback) {
+                    engine->setCurrentActivity(activityId);
+                }
+                applyStickyScreenPins(m_windowTracker, nonFallbackEngines(), PhosphorEngine::StickyPinPhase::Release);
+                // Per-activity assignments may differ — recompute autotile screens
+                updateEngineScreens();
+                // Activity moves every screen's context at once; same ordering as [SEQ E¼].
+                reconcileMembershipsForScreens(m_tilingService, m_screenManager->effectiveScreenIds());
+                for (const QMetaObject::Connection& watch : watches) {
+                    disconnect(watch);
+                }
+                layOutEnteredActivity(entered, stated);
+                if (m_windowTracker) {
+                    m_windowTracker->suspendMinimizedInView(m_screenManager->effectiveScreenIds());
+                }
+                placeFloatsBehindAnnounce(m_tilingService, m_windowTracker, m_screenManager->effectiveScreenIds());
+                // Same reason as the per-screen desktop switch above: this
+                // path has no other consumer for the preserved snap-ZONE
+                // half, so what is left of it goes out here.
+                flushPendingSnapZoneRestores();
+                noteContextsOff();
+                const QStringList shown = m_screenManager->effectiveScreenIds();
+                layOutZonesOfAnotherLayout({shown.cbegin(), shown.cend()});
+                // Sync mode, layout filter, and controller state from per-activity assignments.
+                syncModeFromAssignments();
+                if (m_overlayService->isVisible()) {
+                    m_overlayService->updateGeometries();
+                }
 
-                    if (welcome) {
-                        m_welcomeOsdAwaitsActivity = false;
-                        showOsdForAllScreens(activityId);
-                    } else {
-                        showDesktopSwitchOsd(activityId);
-                    }
-                    // Refresh the active-assignment snapshot for the new activity
-                    // context (no apply — the switch handles its own windows) so a
-                    // later rule edit doesn't falsely re-resnap. Mirrors the
-                    // per-screen desktop-switch handler above, the dropped
-                    // reshape records included, for every screen at once.
-                    m_reshapeTracker.clearRecords();
-                    diffActiveAssignments();
-                    // The desktops out of view of an activity keep their tiles until the activity is in view.
-                    scheduleReconcileActiveAssignments();
-                });
+                if (welcome) {
+                    m_welcomeOsdAwaitsActivity = false;
+                    showOsdForAllScreens(activityId);
+                } else {
+                    showDesktopSwitchOsd(activityId);
+                }
+                // Refresh the active-assignment snapshot for the new activity
+                // context (no apply — the switch handles its own windows) so a
+                // later rule edit doesn't falsely re-resnap. Mirrors the
+                // per-screen desktop-switch handler above, the dropped
+                // reshape records included, for every screen at once.
+                m_reshapeTracker.clearRecords();
+                diffActiveAssignments();
+                // The desktops out of view of an activity keep their tiles until the activity is in view.
+                scheduleReconcileActiveAssignments();
+            });
     }
 
     // What changed while the daemon was down, now that the handlers above are connected.
@@ -1044,16 +1002,18 @@ void EngineRuntime::handleCycleLayout(const QString& screenId, bool forward)
     // its rows must still cycle. Same gate shape and same store-keyed OSD
     // split as the picker so the two shortcuts never disagree.
     if (m_overlayService) {
+        const QString modeId = currentModeIdFor(screenId);
+        const bool isBuiltInMode = PhosphorZones::AssignmentEntry::modeForWireString(modeId).has_value();
         const int visibleCount = m_overlayService->visibleLayoutCount(screenId);
-        const bool templateStoreEmpty = m_overlayService->screenResolvesToTemplates(screenId)
+        const bool templateStoreEmpty = modeId == PhosphorLayout::ModeId::Scrolling
+            && m_overlayService->screenResolvesToTemplates(screenId)
             && (!m_scrollingTemplateStore || m_scrollingTemplateStore->count() == 0);
-        // <= 1, not == 0: the synthetic None row is store-independent and
-        // keeps the count at >= 1 for every family (the same reason the
-        // Templates arm asks the store directly), so a manual/autotile
-        // vocabulary that is actually empty counts exactly 1 — the lone None
-        // card, which cycling among is a silent no-op. The picker gate in
-        // shortcuts_wiring.cpp uses the same threshold; the two must agree.
-        if (templateStoreEmpty || visibleCount <= 1) {
+        // Built-in families include a synthetic None row, so an empty built-in
+        // vocabulary has visibleCount == 1. Custom modes supply presets without
+        // a synthetic None row, so an empty custom vocabulary has visibleCount == 0.
+        // The picker gate in shortcuts_wiring.cpp uses the same threshold.
+        const bool emptyList = isBuiltInMode ? (visibleCount <= 1) : (visibleCount == 0);
+        if (templateStoreEmpty || emptyList) {
             if (templateStoreEmpty) {
                 qCDebug(lcDaemon) << "Layout cycle: no templates in the store for screen" << screenId;
                 if (navigationOsdAllowed(screenId)) {
@@ -1406,8 +1366,8 @@ void EngineRuntime::onVirtualScreenRegionsChanged(const QString& physicalScreenI
     // geometry. updateScrollingScreens' per-pass push plus its identical-set
     // retile covers both needs in one call, keeping this handler's
     // single-retile property.
-    if (m_scrollEngine && !m_scrollEngine->activeScreens().isEmpty()) {
-        updateScrollingScreens(m_scrollEngine->activeScreens());
+    if (auto* const sEngine = scrollEngine(); sEngine && !sEngine->activeScreens().isEmpty()) {
+        updateScrollingScreens(sEngine->activeScreens());
     }
 }
 

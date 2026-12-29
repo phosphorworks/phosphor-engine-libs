@@ -18,6 +18,7 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
@@ -41,21 +42,34 @@ namespace PhosphorEngineRuntime {
 // This method only wires cross-engine references and the shared OSD path.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
-                               PhosphorEngine::PlacementEngineBase* autotileEngine,
-                               PhosphorEngine::PlacementEngineBase* scrollEngine)
+void WindowTracker::disconnectEngines()
 {
     // Disconnect previous autotile engine nav feedback (its other seven
     // signals get their own targeted disconnect blocks below)
     if (m_autotileEngine) {
         disconnect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::navigationFeedback, this, nullptr);
     }
-    // The scroll engine gets the same generic base-signal wiring as the
-    // other two below; drop the SAME eight signals, targeted — a blanket
-    // disconnect(engine, nullptr, this, nullptr) would also sever
-    // connections OTHER classes made with this adaptor as receiver context
-    // (concretely the composition root's placementChanged→markDirty
-    // save-scheduling lambda).
+    // Disconnect every previously wired custom engine using m_wiredCustomEngines
+    // so teardown does not depend on m_modeRegistry still being non-null.
+    for (const QPointer<PhosphorEngine::PlacementEngineBase>& engine : std::as_const(m_wiredCustomEngines)) {
+        if (!engine) {
+            continue;
+        }
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::windowDesktopMoveRequested, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::windowOutputMoveExpected, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::crossModeMoveRequested, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::crossModeSwapRequested, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::crossModeFocusRequested, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::overflowMoveRequested, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::geometryRestoreRequested, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateMoved, this, nullptr);
+        disconnect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateCopied, this, nullptr);
+        engine->setRuleRoutedPredicate({});
+        engine->setTargetExcludedPredicate({});
+    }
+    m_wiredCustomEngines.clear();
+
     if (m_scrollEngine) {
         disconnect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::navigationFeedback, this, nullptr);
         disconnect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::windowDesktopMoveRequested, this, nullptr);
@@ -138,12 +152,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         m_cachedSnapEngine->setFloatPredicate({});
         m_cachedSnapEngine->setUnfloatFallbackPredicate({});
         m_cachedSnapEngine->setPlacementZonesResolver({});
-        // The two cross-engine borrows the live-SnapEngine branch below installs
-        // (this adaptor as adjacency resolver, the outgoing AutotileEngine).
-        // Cleared on the same outgoing pointer so a rewire cannot leave the
-        // previous snap engine holding either borrow.
         m_cachedSnapEngine->setZoneAdjacencyResolver(nullptr);
-        m_cachedSnapEngine->setAutotileEngine(nullptr);
     }
     if (m_cachedAutotileEngine) {
         m_cachedAutotileEngine->setRestorePositionPredicate({});
@@ -163,9 +172,40 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
             disconnect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateCopied, this, nullptr);
         }
     }
+
+    clearEvacueeTouches();
+    m_snapEngine = nullptr;
+    m_autotileEngine = nullptr;
+    m_scrollEngine = nullptr;
+    m_cachedSnapEngine = nullptr;
+    m_cachedAutotileEngine = nullptr;
+    m_cachedScrollEngine = nullptr;
+}
+
+void WindowTracker::clearEngines()
+{
+    disconnectEngines();
+    m_modeRegistry = nullptr;
+    if (m_service) {
+        m_service->setManagedFramePredicate({});
+    }
+}
+
+void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
+                               PhosphorEngine::PlacementEngineBase* autotileEngine,
+                               PhosphorEngine::PlacementEngineBase* scrollEngine)
+{
+    disconnectEngines();
+
     m_snapEngine = snapEngine;
     m_autotileEngine = autotileEngine;
     m_scrollEngine = scrollEngine;
+    if (!m_snapEngine && !m_autotileEngine && !m_scrollEngine && !m_modeRegistry) {
+        if (m_service) {
+            m_service->setManagedFramePredicate({});
+        }
+        return;
+    }
     for (PhosphorEngine::PlacementEngineBase* const engine : {autotileEngine, scrollEngine}) {
         if (engine) {
             connect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateMoved, this,
@@ -193,9 +233,12 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     if (m_service) {
         m_service->setManagedFramePredicate([this](const QString& windowId, const QRect& frame) {
             const QString shadowId = shadowWindowId(windowId);
-            return (m_autotileEngine && m_autotileEngine->lastManagedRect(windowId) == frame)
-                || (m_scrollEngine && m_scrollEngine->lastManagedRect(windowId) == frame)
-                || m_lastManagedFrame.value(shadowId) == frame || m_outputFrames.value(shadowId).frame == frame
+            for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+                if (engine && engine != m_snapEngine.data() && engine->lastManagedRect(windowId) == frame) {
+                    return true;
+                }
+            }
+            return m_lastManagedFrame.value(shadowId) == frame || m_outputFrames.value(shadowId).frame == frame
                 || m_awaitedRects.value(shadowId).unanswered.contains(frame);
         });
     }
@@ -209,9 +252,6 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     // ═══════════════════════════════════════════════════════════════════════════
     if (auto* snap = m_cachedSnapEngine.data()) {
         snap->setZoneAdjacencyResolver(m_zoneAdjacencyResolver);
-        if (auto* autotile = m_cachedAutotileEngine.data()) {
-            snap->setAutotileEngine(autotile);
-        }
 
         // Disabled-context gate for snap auto-restore (discussion #461 item 7).
         // A placement record saved before the user toggled the disable (or
@@ -593,6 +633,57 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     // Tile-request / floating / screens relays live on TilingService,
     // which the scroll engine shares.
     // ═══════════════════════════════════════════════════════════════════════════
+    // Wire base-class signals for custom plugin engines registered in m_modeRegistry.
+    if (m_modeRegistry) {
+        for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            if (!engine || engine == m_snapEngine.data() || engine == m_autotileEngine.data()
+                || engine == m_scrollEngine.data()) {
+                continue;
+            }
+            const QString id = engine->modeId();
+            if (id == PhosphorLayout::ModeId::Snapping || id == PhosphorLayout::ModeId::Autotile
+                || id == PhosphorLayout::ModeId::Scrolling) {
+                continue;
+            }
+            connect(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback, this,
+                    &WindowTracker::navigationFeedback);
+            connect(engine, &PhosphorEngine::PlacementEngineBase::windowDesktopMoveRequested, this,
+                    &WindowTracker::requestDesktopMove);
+            connect(engine, &PhosphorEngine::PlacementEngineBase::windowOutputMoveExpected, this,
+                    [this, eng = QPointer(engine)](const QString& windowId, const QString& targetScreenId) {
+                        announceOutputMove(windowId, targetScreenId, QString(), eng.data());
+                    });
+            connect(engine, &PhosphorEngine::PlacementEngineBase::crossModeMoveRequested, this,
+                    &WindowTracker::handleCrossModeMove, Qt::DirectConnection);
+            connect(engine, &PhosphorEngine::PlacementEngineBase::crossModeSwapRequested, this,
+                    &WindowTracker::handleCrossModeSwap, Qt::DirectConnection);
+            connect(engine, &PhosphorEngine::PlacementEngineBase::crossModeFocusRequested, this,
+                    &WindowTracker::handleCrossModeFocus, Qt::DirectConnection);
+            connect(engine, &PhosphorEngine::PlacementEngineBase::overflowMoveRequested, this,
+                    &WindowTracker::handleOverflowMove, Qt::DirectConnection);
+            connect(engine, &PhosphorEngine::PlacementEngineBase::geometryRestoreRequested, this, floatRestoreRelay);
+            connect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateMoved, this,
+                    [this, engine](const PhosphorEngine::PlacementStateKey& oldKey,
+                                   const PhosphorEngine::PlacementStateKey& newKey) {
+                        moveSuspendedPlaces(engine, oldKey, newKey);
+                    });
+            connect(engine, &PhosphorEngine::PlacementEngineBase::pinnedStateCopied, this,
+                    [this, engine](const PhosphorEngine::PlacementStateKey& key,
+                                   const PhosphorEngine::PlacementStateKey& newKey) {
+                        copySuspendedPlaces(engine, key, newKey);
+                    });
+            engine->setRuleRoutedPredicate([this](const QString& windowId, const QString& screenId) -> bool {
+                return isWindowRuleRouted(windowId, screenId);
+            });
+            engine->setTargetExcludedPredicate(
+                [this](const QString& windowId, const QString& screenId, int desktop, const QString& activity) -> bool {
+                    return isPersistedContextDisabled(screenId, desktop, activity)
+                        || isWindowExcludedAt(windowId, screenId, desktop, activity);
+                });
+            m_wiredCustomEngines.append(engine);
+        }
+    }
+
     if (m_scrollEngine) {
         connect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::navigationFeedback, this,
                 &WindowTracker::navigationFeedback);

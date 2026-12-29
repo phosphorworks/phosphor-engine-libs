@@ -7,6 +7,7 @@
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorEngineRuntime/Utils.h>
 
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
 #include <PhosphorWorkspaces/ActivityManager.h>
@@ -65,6 +66,11 @@ PhosphorZones::AssignmentEntry::Mode DaemonScreenModeAdapter::modeFor(const QStr
     // pattern every migrated site used). The router itself is allowed to
     // return Snapping for an unknown screenId — we don't second-guess.
     return m_router ? m_router->modeFor(screenId) : PhosphorZones::AssignmentEntry::Snapping;
+}
+
+QString DaemonScreenModeAdapter::modeIdFor(const QString& screenId) const
+{
+    return m_router ? m_router->modeIdFor(screenId) : QString(PhosphorLayout::ModeId::Snapping);
 }
 
 // ── DaemonSettingsGateAdapter ───────────────────────────────────────────
@@ -126,6 +132,18 @@ bool DaemonSettingsGateAdapter::isContextLocked(PhosphorZones::AssignmentEntry::
     // the Mode axis stays implicit on the wire format — changing that
     // is a schema migration, not an adapter concern.
     return m_settings->isContextLocked(Utils::contextLockKey(static_cast<int>(mode), screenId), desktop, activity);
+}
+
+bool DaemonSettingsGateAdapter::isContextLockedForMode(const QString& modeId, const QString& screenId, int desktop,
+                                                       const QString& activity) const
+{
+    if (m_layoutRegistry && m_layoutRegistry->resolveContextLocked(screenId, desktop, activity)) {
+        return true;
+    }
+    if (!m_settings) {
+        return false;
+    }
+    return m_settings->isContextLocked(Utils::contextLockKeyForModeId(modeId, screenId), desktop, activity);
 }
 
 } // namespace PhosphorEngineRuntime

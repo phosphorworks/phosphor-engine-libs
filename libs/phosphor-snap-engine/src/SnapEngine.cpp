@@ -7,7 +7,10 @@
 #include <PhosphorSnapEngine/INavigationStateProvider.h>
 #include <PhosphorSnapEngine/IZoneAdjacencyResolver.h>
 #include <PhosphorSnapEngine/ISnapSettings.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorLayoutApi/ModeId.h>
+#include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/AssignmentEntry.h>
@@ -15,6 +18,7 @@
 #include "pendingcarries_p.h"
 #include "snapenginelogging.h"
 
+#include <QUuid>
 #include <QVarLengthArray>
 
 namespace PhosphorSnapEngine {
@@ -697,46 +701,55 @@ int SnapEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
     return pruned;
 }
 
-void SnapEngine::setAutotileEngine(PhosphorEngine::IPlacementEngine* engine)
+void SnapEngine::setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry)
 {
-    auto* obj = dynamic_cast<QObject*>(engine);
-    Q_ASSERT(!engine || obj);
-    if (m_autotileEngineObj) {
-        // Same caveat setZoneAdjacencyResolver and setNavigationStateProvider
-        // carry: this severs EVERY destroyed-guard this engine holds on that
-        // sender, not just the one installed below. Correct only while no
-        // other member connects to the same object's destroyed signal — if one
-        // ever does, all three sites must move to context/handle-based
-        // disconnects together.
-        disconnect(m_autotileEngineObj, &QObject::destroyed, this, nullptr);
+    m_modeRegistry = registry;
+}
+
+bool SnapEngine::isLiveModeSnapping(const QString& screenId) const
+{
+    if (m_liveModeIdResolver) {
+        return m_liveModeIdResolver(screenId) == PhosphorLayout::ModeId::Snapping;
     }
-    if (engine && !obj) {
-        // The destroyed guard needs a QObject; without one the typed pointer
-        // could dangle unnoticed, so the release build refuses it as the
-        // assert does (F502).
-        qCWarning(PhosphorSnapEngine::lcSnapEngine) << "setAutotileEngine: engine is not a QObject, ignored";
-        m_autotileEngineObj = nullptr;
-        m_autotileEngineTyped = nullptr;
-        return;
+    if (m_liveModeResolver) {
+        return m_liveModeResolver(screenId) == PhosphorZones::AssignmentEntry::Mode::Snapping;
     }
-    m_autotileEngineObj = obj;
-    m_autotileEngineTyped = engine;
-    if (obj) {
-        connect(obj, &QObject::destroyed, this, [this]() {
-            m_autotileEngineTyped = nullptr;
-        });
+    if (m_modeRegistry) {
+        for (const PhosphorEngine::PlacementEngineBase* other : m_modeRegistry->nonFallbackEngines()) {
+            if (other && other != this && other->isActiveOnScreen(screenId)) {
+                return false;
+            }
+        }
     }
+    return !m_layoutManager
+        || m_layoutManager
+               ->assignmentEntryForScreen(screenId, currentVirtualDesktopForScreen(screenId), currentActivity())
+               .effectiveModeId()
+        == PhosphorLayout::ModeId::Snapping;
+}
+
+bool SnapEngine::isContextModeSnapping(const QString& screenId, int desktop, const QString& activity) const
+{
+    if (m_contextModeIdResolver) {
+        return m_contextModeIdResolver(screenId, desktop, activity) == PhosphorLayout::ModeId::Snapping;
+    }
+    if (m_contextModeResolver) {
+        return m_contextModeResolver(screenId, desktop, activity) == PhosphorZones::AssignmentEntry::Mode::Snapping;
+    }
+    return !m_layoutManager
+        || m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity).effectiveModeId()
+        == PhosphorLayout::ModeId::Snapping;
 }
 
 void SnapEngine::setZoneAdjacencyResolver(IZoneAdjacencyResolver* resolver)
 {
     // Drop the previous resolver's destroyed guard first: left connected, its
-    // eventual destruction would null the LIVE replacement below. Mirrors
-    // setAutotileEngine. NOTE: this severs EVERY destroyed-guard this engine
-    // holds on that sender, which is safe only while each guarded role
-    // (autotile engine / adjacency resolver / nav-state provider) lives on a
-    // distinct QObject — true for all production implementors today. A future
-    // combined adaptor implementing two roles must split this per-role.
+    // eventual destruction would null the LIVE replacement below. NOTE: this
+    // severs EVERY destroyed-guard this engine holds on that sender, which is
+    // safe only while each guarded role (adjacency resolver / nav-state
+    // provider) lives on a distinct QObject, which is true for all production
+    // implementors today. A future combined adaptor implementing two roles
+    // must split this per-role.
     if (m_zoneAdjacencyResolverObj) {
         disconnect(m_zoneAdjacencyResolverObj, &QObject::destroyed, this, nullptr);
     }
@@ -859,20 +872,240 @@ void SnapEngine::setNavigationStateProvider(INavigationStateProvider* provider)
 
 bool SnapEngine::isActiveOnScreen(const QString& screenId) const
 {
-    // Router-backed live resolver first: with THREE engines, "not autotile"
-    // no longer implies snapping — a scrolling screen must not be claimed.
-    // The resolver carries the router's downgrade semantics (an unclaimed
-    // tiling mode resolves to Snapping), which is exactly the live truth.
+    if (m_liveModeIdResolver) {
+        return m_liveModeIdResolver(screenId) == PhosphorLayout::ModeId::Snapping;
+    }
     if (m_liveModeResolver) {
         return m_liveModeResolver(screenId) == PhosphorZones::AssignmentEntry::Mode::Snapping;
     }
-    // Legacy cross-wire fallback (resolver not injected, e.g. unit tests):
-    // active wherever AutotileEngine is not. Guard via QPointer: if the
-    // QObject was destroyed, m_autotileEngineTyped is stale.
-    if (m_autotileEngineObj && m_autotileEngineTyped) {
-        return !m_autotileEngineTyped->isActiveOnScreen(screenId);
+    if (m_modeRegistry) {
+        for (const PhosphorEngine::PlacementEngineBase* other : m_modeRegistry->nonFallbackEngines()) {
+            if (other && other != this && other->isActiveOnScreen(screenId)) {
+                return false;
+            }
+        }
     }
-    return true; // No autotile engine → all screens use snapping
+    return true;
+}
+
+QString SnapEngine::modeId() const
+{
+    return QString(PhosphorLayout::ModeId::Snapping);
+}
+
+bool SnapEngine::isMasterEnabled() const
+{
+    return isEnabled();
+}
+
+bool SnapEngine::shouldClaimContext(const PhosphorEngine::ContextClaimQuery& query) const
+{
+    return isMasterEnabled() && !query.contextDisabled && query.assignedModeId == PhosphorLayout::ModeId::Snapping;
+}
+
+QString SnapEngine::formatActiveLayoutId(const QString& payload) const
+{
+    return payload;
+}
+
+std::optional<QString> SnapEngine::parseLayoutId(const QString& id) const
+{
+    if (id.isEmpty()) {
+        return std::nullopt;
+    }
+    const QString prefix = QString(PhosphorLayout::ModeId::Snapping) + QLatin1Char(':');
+    const QString unwrapped = id.startsWith(prefix) ? id.mid(prefix.size()) : id;
+    if (unwrapped == PhosphorZones::NoSnappingLayout) {
+        return unwrapped;
+    }
+    if (const QUuid uuid = QUuid::fromString(unwrapped); !uuid.isNull()) {
+        return uuid.toString();
+    }
+    return std::nullopt;
+}
+
+QList<PhosphorEngine::PlacementModePreset> SnapEngine::availablePresets(const QString& screenId) const
+{
+    Q_UNUSED(screenId)
+    QList<PhosphorEngine::PlacementModePreset> presets;
+    if (!m_layoutManager) {
+        return presets;
+    }
+    const auto layouts = m_layoutManager->layouts();
+    presets.reserve(layouts.size() + 1);
+    for (const PhosphorZones::Layout* layout : layouts) {
+        if (!layout) {
+            continue;
+        }
+        presets.append(PhosphorEngine::PlacementModePreset{
+            .id = layout->id().toString(),
+            .name = layout->name(),
+            .description = layout->description(),
+            .icon = QStringLiteral("view-grid-symbolic"),
+            .isNone = false,
+            .metadata = {},
+        });
+    }
+    presets.append(PhosphorEngine::PlacementModePreset{
+        .id = QString(PhosphorZones::NoSnappingLayout),
+        .name = QStringLiteral("None"),
+        .description = {},
+        .icon = {},
+        .isNone = true,
+        .metadata = {},
+    });
+    return presets;
+}
+
+bool SnapEngine::applyPreset(const QString& screenId, const QString& presetId, bool sessionOnly)
+{
+    if (!m_layoutManager || screenId.isEmpty()) {
+        return false;
+    }
+    const std::optional<QString> parsed = parseLayoutId(presetId);
+    if (!parsed) {
+        return false;
+    }
+    if (*parsed != PhosphorZones::NoSnappingLayout && !m_layoutManager->layoutById(QUuid::fromString(*parsed))) {
+        return false;
+    }
+    const int desktop = currentVirtualDesktopForScreen(screenId);
+    const QString activity = currentActivity();
+    if (sessionOnly) {
+        PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+        update.screenId = screenId;
+        update.virtualDesktop = desktop;
+        update.activity = activity;
+        update.entry = m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity);
+        update.entry.setModeId(QString(PhosphorLayout::ModeId::Snapping));
+        update.entry.setPayload(QString(PhosphorLayout::ModeId::Snapping), *parsed);
+        m_layoutManager->setSessionAssignmentEntries({update});
+        return true;
+    }
+    return m_layoutManager->assignLayoutById(screenId, desktop, activity, *parsed);
+}
+
+PhosphorEngine::PlacementModeDragModel SnapEngine::dragPolicyForScreen(const QString& screenId) const
+{
+    return isActiveOnScreen(screenId) ? PhosphorEngine::PlacementModeDragModel::ZoneOverlay
+                                      : PhosphorEngine::PlacementModeDragModel::Passthrough;
+}
+
+QVariantMap SnapEngine::overlayVisualModel(const QString& screenId, const QString& role,
+                                           const QVariantMap& params) const
+{
+    Q_UNUSED(params)
+    QVariantMap result;
+    result.insert(QStringLiteral("modeId"), modeId());
+    result.insert(QStringLiteral("role"), role);
+    if (!m_layoutManager || screenId.isEmpty()) {
+        return result;
+    }
+    const auto* layout =
+        m_layoutManager->layoutForScreen(screenId, currentVirtualDesktopForScreen(screenId), currentActivity());
+    if (layout) {
+        result.insert(QStringLiteral("layoutId"), layout->id().toString());
+        result.insert(QStringLiteral("layoutName"), layout->name());
+        result.insert(QStringLiteral("zoneCount"), layout->zoneCount());
+    }
+    return result;
+}
+
+QVariantMap SnapEngine::describeContextOsd(const QString& screenId, const QString& payload) const
+{
+    QVariantMap desc;
+    desc.insert(QStringLiteral("modeId"), modeId());
+    desc.insert(QStringLiteral("screenId"), screenId);
+    desc.insert(QStringLiteral("kind"), QStringLiteral("layout"));
+    if (m_layoutManager && payload != PhosphorZones::NoSnappingLayout) {
+        const QUuid uuid = QUuid::fromString(payload);
+        const PhosphorZones::Layout* layout = !uuid.isNull()
+            ? m_layoutManager->layoutById(uuid)
+            : m_layoutManager->layoutForScreen(screenId, currentVirtualDesktopForScreen(screenId), currentActivity());
+        if (layout) {
+            desc.insert(QStringLiteral("id"), layout->id().toString());
+            desc.insert(QStringLiteral("title"), layout->name());
+            return desc;
+        }
+    }
+    desc.insert(QStringLiteral("id"), payload);
+    desc.insert(QStringLiteral("title"), QStringLiteral("Snapping"));
+    return desc;
+}
+
+bool SnapEngine::isMaximizedToEdges(const QString& windowId) const
+{
+    Q_UNUSED(windowId)
+    return false;
+}
+
+QVariantMap SnapEngine::handoffMetadata(const QString& windowId) const
+{
+    return {
+        {QStringLiteral("modeId"), modeId()},
+        {QStringLiteral("engineId"), engineId()},
+        {QStringLiteral("screenId"), screenForTrackedWindow(windowId)},
+        {QStringLiteral("tracked"), isWindowTracked(windowId)},
+        {QStringLiteral("floating"), isFloating(windowId)},
+        {QStringLiteral("maximizedToEdges"), false},
+        {QStringLiteral("sourceZoneIds"), handoffSourceZones(windowId)},
+    };
+}
+
+QVariantMap SnapEngine::invokeModeAction(const QString& actionId, const QVariantMap& params)
+{
+    const QString screenId = params.value(QStringLiteral("screenId")).toString();
+    PhosphorEngine::NavigationContext ctx;
+    ctx.screenId = screenId;
+    if (actionId == QLatin1String("reapplyLayout")) {
+        reapplyLayout(ctx);
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("snapAllWindows")) {
+        snapAllWindows(ctx);
+        return {{QStringLiteral("handled"), true}};
+    }
+    return {{QStringLiteral("handled"), false}};
+}
+
+QVariantMap SnapEngine::queryModeState(const QString& screenId) const
+{
+    QVariantMap state = IPlacementEngine::queryModeState(screenId);
+    if (m_layoutManager && !screenId.isEmpty()) {
+        const auto* layout =
+            m_layoutManager->layoutForScreen(screenId, currentVirtualDesktopForScreen(screenId), currentActivity());
+        if (layout) {
+            state.insert(QStringLiteral("activeLayoutId"), layout->id().toString());
+            state.insert(QStringLiteral("activeLayoutName"), layout->name());
+        }
+    }
+    if (const auto* s = stateForScreen(screenId)) {
+        state.insert(QStringLiteral("floatingWindowCount"), s->floatingWindows().size());
+    }
+    return state;
+}
+
+bool SnapEngine::isWindowFloating(const QString& windowId) const
+{
+    return isFloating(windowId);
+}
+
+QString SnapEngine::entryWindowForCrossing(const QString& screenId, const QString& direction) const
+{
+    const QString entryZone = entryZoneForCrossing(direction, screenId);
+    return entryZone.isEmpty() ? QString() : windowInZoneOnScreen(entryZone, screenId);
+}
+
+QStringList SnapEngine::handoffSourceZones(const QString& windowId) const
+{
+    const QString zone = zoneForWindow(windowId);
+    return zone.isEmpty() ? QStringList{} : QStringList{zone};
+}
+
+QStringList SnapEngine::handoffEntryZones(const QString& screenId, const QString& direction) const
+{
+    const QString entryZone = entryZoneForCrossing(direction, screenId);
+    return entryZone.isEmpty() ? QStringList{} : QStringList{entryZone};
 }
 
 // windowOpened is implemented in src/lifecycle.cpp

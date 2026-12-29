@@ -60,39 +60,25 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
     if (!releasingEngine) {
         return;
     }
-    const bool releasedFromScroll =
-        (releasingEngine == static_cast<PhosphorEngine::IPlacementEngine*>(m_scrollEngine.get()));
-    const PhosphorZones::AssignmentEntry::Mode otherTilingMode =
-        releasedFromScroll ? PhosphorZones::AssignmentEntry::Autotile : PhosphorZones::AssignmentEntry::Scrolling;
+    const QString releasingModeId = releasingEngine->modeId();
+    const QString fallbackModeId = m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString();
 
-    // NOTE: the batch is cleared ONCE per recompute at the top of
-    // updateEngineScreens — both engines can release synchronously in the
-    // same pass and this handler runs once per engine, so clearing here
-    // would wipe the first engine's entries. Consumers still clear after
-    // use, which covers staleness across recomputes.
     if (m_windowTracker && m_windowTracker->service()) {
         PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
-        // 0: the desktop that the screen shows.
         const int releasedDesktop = m_releasedContext ? m_releasedContext->desktop : 0;
-        // Not so for the desktop that comes into view with its activity.
         const bool outOfView =
             m_releasedContext && releasedDesktop != currentDesktopForScreen(m_releasedContext->screenId);
-        // The floats that the engine still holds, all in other contexts.
-        const QStringList floatsLeft = releasedFromScroll ? scrollFloats(*m_scrollEngine)
-            : m_autotileEngine                            ? tileFloats(*m_autotileEngine)
-                                                          : QStringList();
-        // A split, or the end of one, replaces the screens of the monitor. The new screen where the window is takes it.
-        // A column can be out of view, and then a new screen that tiles takes it.
+        const QStringList floatsLeft = engineFloats(*releasingEngine);
         const QStringList screensNow = m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList();
         const auto goesToANewScreenThatTiles = [&](const QString& windowId, const QString& releasedOn) {
             if (releasedOn.isEmpty() || screensNow.contains(releasedOn)) {
                 return false;
             }
-            // Autotile releases the parts of an old split before the recompute, so its sets do not know the new screen.
             const auto tiles = [&](const QString& screenId) {
-                return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, releasedOn)
-                    && runningModeForContext(screenId, currentDesktopForScreen(screenId), currentActivity())
-                    != PhosphorZones::AssignmentEntry::Snapping;
+                const QString nextMode =
+                    runningModeIdForContext(screenId, currentDesktopForScreen(screenId), currentActivity());
+                return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, releasedOn) && !nextMode.isEmpty()
+                    && nextMode != fallbackModeId;
             };
             const QRect frame = m_windowTracker->frameGeometry(windowId);
             const QString under = frame.isValid() ? m_screenManager->effectiveScreenAt(frame.center()) : QString();
@@ -144,49 +130,49 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                                   << "(not in released set)";
                 continue;
             }
-            if (!m_snapEngine)
+            if (!snapEngine())
                 continue;
-            // A screen flipping autotile→SCROLLING releases its windows
-            // here BEFORE updateScrollingScreens adopts them (the two
-            // setActiveScreens calls run in one synchronous pass). Those
-            // windows return to the scroll engine, not to snapping —
-            // queuing snap-float/zone restores for them would corrupt the
-            // next genuine toggle's restore batch. Gate on the OTHER
-            // engine's DERIVED live claim, not the raw cascade: a
-            // context-disabled scrolling target is excluded from the
-            // derived set even though the cascade says Scrolling, and its
-            // windows DO return to snapping and need the restore.
-            // Outside the recompute (prunes fire this handler too) the
-            // derived snapshots are LAST-pass values, so prefer the live
-            // claim there; mid-pass (latch held) the derived sets are the
-            // fresh side and the live sets are the stale one.
-            // Snapping gives no screen for a window that opened as a tile, so the record tells it.
             const auto known = wts->placementStore().peekExact(windowId);
             const QString releasedOn = windowScreen.isEmpty() && known ? known->screenId : windowScreen;
-            const bool otherEngineClaims = m_updateEngineScreensInProgress
-                ? ((otherTilingMode == PhosphorZones::AssignmentEntry::Scrolling
-                    && m_derivedScrollingScreens.contains(releasedOn))
-                   || (otherTilingMode == PhosphorZones::AssignmentEntry::Autotile
-                       && m_derivedAutotileScreens.contains(releasedOn)))
-                : ((otherTilingMode == PhosphorZones::AssignmentEntry::Scrolling && m_scrollEngine
-                    && m_scrollEngine->isActiveOnScreen(releasedOn))
-                   || (otherTilingMode == PhosphorZones::AssignmentEntry::Autotile && m_autotileEngine
-                       && m_autotileEngine->isActiveOnScreen(releasedOn)));
-            // The claims are those of the desktop in view, so a context that is released by itself answers with its own
-            // mode.
-            const bool headedToOtherEngine = m_releasedContext
-                ? runningModeForContext(m_releasedContext->screenId, releasedDesktop, currentActivity())
-                    == otherTilingMode
-                : !releasedOn.isEmpty() && otherEngineClaims;
+            bool otherEngineClaims = false;
+            if (!releasedOn.isEmpty()) {
+                if (m_updateEngineScreensInProgress) {
+                    for (auto it = m_derivedScreensByModeId.constBegin(); it != m_derivedScreensByModeId.constEnd();
+                         ++it) {
+                        if (it.key() != releasingModeId && it.value().contains(releasedOn)) {
+                            otherEngineClaims = true;
+                            break;
+                        }
+                    }
+                } else {
+                    for (const PhosphorEngine::PlacementEngineBase* eng : nonFallbackEngines()) {
+                        if (eng != releasingEngine && eng->isActiveOnScreen(releasedOn)) {
+                            otherEngineClaims = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            const bool headedToOtherEngine = [&]() {
+                if (m_releasedContext) {
+                    const QString nextMode =
+                        runningModeIdForContext(m_releasedContext->screenId, releasedDesktop, currentActivity());
+                    return !nextMode.isEmpty() && nextMode != fallbackModeId && nextMode != releasingModeId;
+                }
+                return !releasedOn.isEmpty() && otherEngineClaims;
+            }();
             const bool isOfASplit = goesToANewScreenThatTiles(windowId, releasedOn);
             if (headedToOtherEngine || isOfASplit) {
                 const bool endsFloat = isOfASplit && !outOfView && releasingEngine->isModeSpecificFloated(windowId);
                 clearFloatMarker(*releasingEngine, floatsLeft, windowId);
-                // An engine tells only of a float when it takes a window. The other engine can have it already.
-                const PhosphorEngine::IPlacementEngine* const other = releasedFromScroll
-                    ? static_cast<const PhosphorEngine::IPlacementEngine*>(m_autotileEngine.get())
-                    : m_scrollEngine.get();
-                if (endsFloat && !(other && other->isModeSpecificFloated(windowId))) {
+                bool floatedByOther = false;
+                for (const PhosphorEngine::PlacementEngineBase* other : nonFallbackEngines()) {
+                    if (other != releasingEngine && other->isModeSpecificFloated(windowId)) {
+                        floatedByOther = true;
+                        break;
+                    }
+                }
+                if (endsFloat && !floatedByOther) {
                     m_windowTracker->relayWindowFloatingChanged(windowId, false, releasedOn);
                 }
                 qCDebug(lcDaemon) << "windowsReleased: skipping" << windowId
@@ -211,7 +197,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                         == PhosphorEngine::WindowPlacement::stateFloating();
             }
             // Snapping can hold the window on other desktops only. A write that names no desktop goes to one of those.
-            auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+            auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
             const PhosphorEngine::DesktopContext restored{
                 releasedDesktop > 0 ? releasedDesktop : currentDesktopForScreen(releasedOn), currentActivity()};
             const PhosphorEngine::PlacementStateKey restoredKey{releasedOn, restored.desktop, restored.activity};
@@ -265,7 +251,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // drain below holds every restore an opt-out screen would get. It
             // goes back to the pre-scroll free spot a free or floating window
             // had, as on a return to snapping, else onto the screen at its size.
-            if (optOut && releasedFromScroll) {
+            if (optOut && releasingModeId == PhosphorLayout::ModeId::Scrolling) {
                 const bool hadFreeSpot = rec && snapSlot.state != PhosphorEngine::WindowPlacement::stateSnapped();
                 WindowTrackingInternal::placeReleasedOnOptOut(*m_windowTracker, windowId, releasedOn,
                                                               hadFreeSpot ? rec->freeGeometryFor(releasedOn) : QRect());
@@ -436,8 +422,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     qCWarning(lcDaemon) << "windowsReleased: snap-zone restore for" << windowId
                                         << "failed — zone geometry unresolved for" << snapSlot.zoneIds;
                 }
-            } else if (!optOut && (releasedFromScroll || m_releasedContext || isPlacedAsNew || isModeChange) && rec
-                       && snapSlot.state != PhosphorEngine::WindowPlacement::stateSnapped()) {
+            } else if (!optOut
+                       && (releasingModeId == PhosphorLayout::ModeId::Scrolling || m_releasedContext || isPlacedAsNew
+                           || isModeChange)
+                       && rec && snapSlot.state != PhosphorEngine::WindowPlacement::stateSnapped()) {
                 // A tile or a column with NO snap state to return to: it was
                 // free (never zone-snapped, never explicitly floated) when the
                 // screen entered tiling, or snapping never had it. So neither
@@ -514,23 +502,19 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseOldTiles(TilesOf 
     const QScopedValueRollback holdRecompute(m_updateEngineScreensInProgress, true);
     const QString activity = currentActivity();
     const QStringList screenIds = m_screenManager->effectiveScreenIds();
-    const std::array<PhosphorEngine::IPlacementEngine*, 2> engines{m_autotileEngine.get(), m_scrollEngine.get()};
-    const auto modeOf = [this](const PhosphorEngine::IPlacementEngine* engine) {
-        return engine == m_scrollEngine.get() ? PhosphorZones::AssignmentEntry::Scrolling
-                                              : PhosphorZones::AssignmentEntry::Autotile;
-    };
-    for (PhosphorEngine::IPlacementEngine* const engine : engines) {
+    const QList<PhosphorEngine::PlacementEngineBase*> engines = nonFallbackEngines();
+    for (PhosphorEngine::PlacementEngineBase* const engine : engines) {
         if (!engine) {
             continue;
         }
+        const QString ownModeId = engine->modeId();
         const QSet<int> desktops = engine->desktopsWithActiveState();
         for (const QString& screenId : screenIds) {
             for (const int desktop : desktops) {
                 const bool shown = desktop == currentDesktopForScreen(screenId);
-                // An engine that runs the screen lets go of the desktop in view by itself.
                 if (shown != (which == TilesOf::EnteredActivity) || (shown && engine->isActiveOnScreen(screenId))
                     || !engine->stateForContext(screenId, desktop, activity)
-                    || runningModeForContext(screenId, desktop, activity) == modeOf(engine)) {
+                    || runningModeIdForContext(screenId, desktop, activity) == ownModeId) {
                     continue;
                 }
                 const PhosphorEngine::PlacementStateKey key{screenId, desktop, activity};
@@ -548,12 +532,11 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseOldTiles(TilesOf 
                     if (!counted) {
                         m_releasedTiledCounts.remove(key);
                     }
-                    continue; // A sticky pin shows the desktop, so the engine kept it.
+                    continue;
                 }
-                // For tiling that comes back, an empty order too, as when the desktop in view leaves tiling.
-                // Two engines can hold one context when its mode changed out of view. The newer order is that of the
-                // mode that the desktop has now. An engine can also keep a desktop with no windows, which has no order.
-                const bool runsHere = m_layoutManager->modeForScreen(screenId, desktop, activity) == modeOf(engine);
+                const bool runsHere =
+                    m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity).effectiveModeId()
+                    == ownModeId;
                 if (!released.contains(key)
                     || (!order.isEmpty() && (runsHere || m_lastEngineOrders.value(key).isEmpty()))) {
                     m_lastEngineOrders.insert(key, order);
@@ -610,7 +593,7 @@ void EngineRuntime::layOutHiddenAssignmentChanges()
     if (!m_windowTracker || !m_snapService) {
         return;
     }
-    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
     if (!snap) {
         return;
     }
@@ -629,7 +612,7 @@ void EngineRuntime::layOutHiddenAssignmentChanges()
 
 void EngineRuntime::noteContextsOff()
 {
-    const auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    const auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
     if (!snap || !m_screenManager) {
         return;
     }
@@ -657,7 +640,7 @@ QSet<QString> EngineRuntime::takeScreensOnAgain()
 
 void EngineRuntime::layOutZonesOfAnotherLayout(QSet<QString> screens)
 {
-    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
     if (!snap || !m_windowTracker || screens.isEmpty()) {
         return;
     }
@@ -681,16 +664,15 @@ EngineRuntime::EnteredTiles EngineRuntime::releaseTilesOfEnteredActivity()
     if (!m_screenManager) {
         return entered;
     }
-    using Mode = PhosphorZones::AssignmentEntry::Mode;
     const QString activity = currentActivity();
     for (const QString& screenId : m_screenManager->effectiveScreenIds()) {
         const int desktop = currentDesktopForScreen(screenId);
-        const Mode mode = runningModeForContext(screenId, desktop, activity);
-        const auto isLeft = [&](const PhosphorEngine::IPlacementEngine* engine, Mode ownMode) {
-            return engine && mode != ownMode && engine->stateForContext(screenId, desktop, activity);
-        };
-        if (isLeft(m_autotileEngine.get(), Mode::Autotile) || isLeft(m_scrollEngine.get(), Mode::Scrolling)) {
-            entered.screens.insert(screenId);
+        const QString modeId = runningModeIdForContext(screenId, desktop, activity);
+        for (const PhosphorEngine::PlacementEngineBase* eng : nonFallbackEngines()) {
+            if (modeId != eng->modeId() && eng->stateForContext(screenId, desktop, activity)) {
+                entered.screens.insert(screenId);
+                break;
+            }
         }
     }
     const QVector<ZoneAssignmentEntry> before = std::exchange(m_pendingSnapFloatRestores, {});
@@ -706,7 +688,7 @@ void EngineRuntime::layOutEnteredActivity(EnteredTiles entered, const QHash<QStr
     const auto forgetCounts = qScopeGuard([this] {
         m_releasedTiledCounts.clear();
     });
-    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
     if (!snap || entered.screens.isEmpty()) {
         return;
     }

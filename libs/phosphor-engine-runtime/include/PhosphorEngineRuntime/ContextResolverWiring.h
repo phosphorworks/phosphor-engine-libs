@@ -90,6 +90,7 @@ public:
     ~DaemonScreenModeAdapter() override = default;
 
     PhosphorZones::AssignmentEntry::Mode modeFor(const QString& screenId) const override;
+    QString modeIdFor(const QString& screenId) const override;
 
 private:
     ScreenModeRouter* m_router; ///< Non-owning; outlives this adapter.
@@ -126,6 +127,8 @@ public:
                             const QString& activity) const override;
     bool isContextLocked(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId, int desktop,
                          const QString& activity) const override;
+    bool isContextLockedForMode(const QString& modeId, const QString& screenId, int desktop,
+                                const QString& activity) const override;
 
 private:
     ISettings* m_settings; ///< Non-owning; outlives this adapter.

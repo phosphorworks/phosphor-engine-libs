@@ -83,8 +83,8 @@ void EngineRuntime::connectScrollingShortcuts()
     // context-disable gate, then the concrete engine.
     const auto engineFor = [this](QString* outScreenId) -> PhosphorScrollEngine::ScrollEngine* {
         QString screenId;
-        auto* scroll = scrollTargetFor(m_screenManager.get(), m_windowTracker, m_screenModeRouter.get(),
-                                       m_scrollEngine.get(), &screenId);
+        auto* scroll = scrollTargetFor(m_screenManager.get(), m_windowTracker, m_screenModeRouter.get(), scrollEngine(),
+                                       &screenId);
         if (!scroll) {
             return nullptr;
         }

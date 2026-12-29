@@ -4,6 +4,7 @@
 #pragma once
 
 #include "phosphorengineruntime_export.h"
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngineRuntime/DropProxy.h>
 #include <PhosphorProtocol/DragTypes.h>
 #include <PhosphorProtocol/ZoneTypes.h>
@@ -44,7 +45,6 @@ class LayoutRegistry;
 
 namespace PhosphorEngine {
 class DesktopRemap;
-class IPlacementEngine;
 }
 
 namespace PhosphorEngineRuntime {
@@ -109,6 +109,13 @@ public:
     void setScrollEngine(PhosphorEngine::IPlacementEngine* engine)
     {
         m_scrollEngine = engine;
+    }
+
+    /// Set the placement mode registry for registry-driven drag routing across
+    /// all registered placement modes. Pass nullptr during shutdown.
+    void setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry)
+    {
+        m_modeRegistry = registry;
     }
 
     /**
@@ -609,6 +616,13 @@ public:
                                                           const PhosphorContext::IContextResolver* resolver,
                                                           bool reorderMode, bool activeLayoutSuppressed);
 
+    /// Registry-driven drag policy decision over all registered placement modes.
+    static PhosphorProtocol::DragPolicy computeDragPolicy(const ISettings* settings,
+                                                          const PhosphorEngine::PlacementModeRegistry* modeRegistry,
+                                                          const QString& windowId, const QString& screenId,
+                                                          const PhosphorContext::IContextResolver* resolver,
+                                                          bool reorderMode, bool activeLayoutSuppressed);
+
     /**
      * @brief Whether reorder (drag-to-swap) mode is effective for @p screenId
      *
@@ -631,10 +645,22 @@ private:
     /// resolveReorderMode bound to this adaptor's registry and settings.
     bool effectiveReorderMode(const QString& screenId) const;
 
-    /// The engine that owns drag-insert on @p screenId: autotile when the
-    /// screen is autotile-active, else the scroll engine when scrolling-
-    /// active, else nullptr. Every drag-insert dispatch site resolves
-    /// through this instead of hard-typing m_autotileEngine.
+    /// Non-fallback engines currently available to DragResolver (from
+    /// m_modeRegistry when wired, else the legacy autotile/scroll pointers).
+    QList<PhosphorEngine::IPlacementEngine*> managedEngines() const;
+    /// Every engine currently available to DragResolver (from m_modeRegistry
+    /// when wired, else legacy scroll/autotile/snap pointers).
+    QList<PhosphorEngine::IPlacementEngine*> allEngines() const;
+    /// Active non-fallback engine owning @p screenId, or nullptr.
+    PhosphorEngine::IPlacementEngine* activeManagedEngineFor(const QString& screenId) const;
+    /// True when an active non-fallback engine on @p screenId suppresses the snap zone overlay.
+    bool suppressesOverlayFor(const QString& screenId) const;
+    /// True when the snapping engine is available (unregistered registry defaults to available).
+    bool hasSnappingEngine() const;
+    /// Active engine on @p screenId that provides a drag-insert selector, or nullptr.
+    PhosphorEngine::IPlacementEngine* dragInsertSelectorEngineFor(const QString& screenId) const;
+
+    /// The engine that owns drag-insert on @p screenId, or nullptr.
     PhosphorEngine::IPlacementEngine* dragInsertEngineFor(const QString& screenId) const;
 
     /// The engine currently holding a live drag-insert preview (at most one
@@ -750,6 +776,7 @@ private:
     /// The preview of a tiling or scrolling engine, at the position of the release
     void aimPreviewAtRelease(PhosphorEngine::IPlacementEngine* engine, const QString& screenId, const QPoint& release);
     [[nodiscard]] bool isLastTickAt(const QPoint& release) const;
+    [[nodiscard]] bool isWindowExcludedFromSelector(const QString& windowId) const;
     void dismissZoneSelector();
     // The owner of each proxy is stored by the registry itself, in the same
     // slot as the proxy, so a retirement cannot disagree about which output
@@ -770,6 +797,7 @@ private:
     WindowTracker* m_windowTracking;
     PhosphorEngine::IPlacementEngine* m_autotileEngine = nullptr; // Optional: per-screen autotile check
     PhosphorEngine::IPlacementEngine* m_scrollEngine = nullptr; // Optional: per-screen scrolling check
+    QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
     PhosphorContext::IContextResolver* m_contextResolver =
         nullptr; // Non-owning; set via setContextResolver after Daemon builds it.
     PhosphorShortcutsIntegration::IAdhocRegistrar* m_shortcutRegistrar =

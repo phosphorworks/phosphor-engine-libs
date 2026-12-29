@@ -105,110 +105,92 @@ bool EngineRuntime::intersectsAnyLiveScreen(const QRect& geometry) const
     return false;
 }
 
+QString EngineRuntime::runningModeIdForContext(const QString& screenId, int desktop, const QString& activity,
+                                               QString* algorithmId, bool* routerOptOut) const
+{
+    if (routerOptOut) {
+        *routerOptOut = false;
+    }
+    const QString fallbackModeId = m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString();
+    if (!m_layoutManager || !m_modeRegistry) {
+        return fallbackModeId;
+    }
+
+    const PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity);
+    const QString assignedModeId = entry.effectiveModeId();
+    const QString assignmentId = m_layoutManager->assignmentIdForScreen(screenId, desktop, activity);
+    if (routerOptOut) {
+        *routerOptOut = (assignedModeId == PhosphorLayout::ModeId::Autotile
+                         && entry.tilingAlgorithm == PhosphorZones::NoTilingAlgorithm);
+    }
+
+    if (assignedModeId.isEmpty() || assignedModeId == fallbackModeId) {
+        return fallbackModeId;
+    }
+
+    const PhosphorEngine::PlacementEngineBase* targetEngine = m_modeRegistry->engine(assignedModeId);
+    if (!targetEngine) {
+        return fallbackModeId;
+    }
+
+    PhosphorEngine::ContextClaimQuery query;
+    query.screenId = screenId;
+    query.desktop = desktop;
+    query.activity = activity;
+    query.assignedModeId = assignedModeId;
+    if (const auto parsed = targetEngine->parseLayoutId(assignmentId)) {
+        query.assignedPayload = *parsed;
+    }
+    query.defaultSuppressed = m_layoutManager->isDefaultAssignmentSuppressedForContext(screenId, desktop, activity);
+    if (m_contextResolver) {
+        PhosphorContext::ContextHandle handle;
+        handle.screenId = screenId;
+        handle.virtualDesktop = desktop;
+        handle.activity = activity;
+        handle.setModeId(assignedModeId);
+        query.contextDisabled = m_contextResolver->isDisabled(handle);
+    }
+
+    if (!targetEngine->shouldClaimContext(query)) {
+        return fallbackModeId;
+    }
+
+    if (algorithmId && assignedModeId == PhosphorLayout::ModeId::Autotile) {
+        *algorithmId = PhosphorLayout::LayoutId::extractAlgorithmId(assignmentId);
+    }
+    return targetEngine->modeId();
+}
+
+QString EngineRuntime::routedModeIdForContext(const QString& screenId, int desktop, const QString& activity) const
+{
+    bool optOut = false;
+    const QString running = runningModeIdForContext(screenId, desktop, activity, nullptr, &optOut);
+    if (optOut && engine(PhosphorLayout::ModeId::Autotile)) {
+        return PhosphorLayout::ModeId::Autotile;
+    }
+    return running;
+}
+
 PhosphorZones::AssignmentEntry::Mode EngineRuntime::runningModeForContext(const QString& screenId, int desktop,
                                                                           const QString& activity, QString* algorithmId,
                                                                           bool* routerOptOut) const
 {
-    using Mode = PhosphorZones::AssignmentEntry::Mode;
-    if (routerOptOut) {
-        *routerOptOut = false;
-    }
-    if (!m_layoutManager) {
-        return Mode::Snapping;
-    }
-    // One cascade resolve serves the scrolling test below and the opt-out routedModeForContext asks for (F1159);
-    // modeForScreen is this entry's mode. Skipped when neither reads it.
-    const bool scrollingOn = m_settings && m_settings->scrollingEnabled();
-    std::optional<PhosphorZones::AssignmentEntry> entry;
-    if (scrollingOn || routerOptOut) {
-        entry = m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity);
-    }
-    if (routerOptOut) {
-        *routerOptOut = entry->mode == Mode::Autotile && entry->tilingAlgorithm == PhosphorZones::NoTilingAlgorithm;
-    }
-    // The disable cascade for the context named in the mode asked about, not the screen's current desktop and
-    // routing: a hidden desktop has entries of its own (F1122). No resolver entry point takes all four axes, and each
-    // comes from the caller here, so the handle is built directly; one from handleForPersisted would pay a router
-    // resolve for a mode thrown away (F1136).
-    const auto disabledFor = [&](Mode mode) {
-        return m_contextResolver
-            && m_contextResolver->isDisabled(PhosphorContext::ContextHandle{screenId, desktop, activity, mode});
-    };
-    // Scrolling-mode assignment is resolved from the same cascade; it has no layout id of its own, so the mode is the
-    // discriminator. The master switch gates here (the peer of the snapping/autotile feature flags): with scrolling
-    // disabled the "scrolling:" assignment falls through as a non-autotile id, and the context runs snapping — the
-    // same downgrade the router applies for an unclaimed scrolling cascade.
-    if (scrollingOn && entry->mode == Mode::Scrolling) {
-        return disabledFor(Mode::Scrolling) ? Mode::Snapping : Mode::Scrolling;
-    }
-    if (disabledFor(Mode::Autotile)) {
-        return Mode::Snapping;
-    }
-    const QString assignmentId = m_layoutManager->assignmentIdForScreen(screenId, desktop, activity);
-    // The master switch gates here, the exact peer of the scrolling one above. It is NOT the toggle-off path:
-    // switching the feature off fires handleAutotileDisabled, which flips every Autotile assignment's MODE to Snapping
-    // (keeping tilingAlgorithm dormant for restoreAutotileAssignments), so no autotile id is left to gate. This covers
-    // the switch being off WITHOUT that transition: a config that starts with tiling disabled and an autotile
-    // assignment stored, and a user assigning Tiling on the Monitors page while it is off, which that page
-    // deliberately still allows. A null settings pointer (the teardown window) disables it, as for the scrolling peer.
-    if (!m_settings || !m_settings->autotileEnabled() || !PhosphorLayout::LayoutId::isAutotile(assignmentId)) {
-        return Mode::Snapping;
-    }
-    const QString algoId = PhosphorLayout::LayoutId::extractAlgorithmId(assignmentId);
-    // Explicit per-context opt-out ("autotile:none"): the context is IN autotile mode but nothing tiles there, by the
-    // user's own choice. The engine must never see the word (its setAlgorithm coerces unknown ids to the registry
-    // default, the opposite of an opt-out), so the screen is left out of the autotile set.
-    if (algoId == PhosphorZones::NoTilingAlgorithm) {
-        return Mode::Snapping;
-    }
-    // Bare autotile (mode set, no concrete algorithm — e.g. a mode-only rule or a plain mode swap) draws its algorithm
-    // from the global default, so it must not tile when that default is SUPPRESSED (globally or by a per-context
-    // rule) or IS the no-algorithm word (the user cleared it). Without the second test the bare shape escaped:
-    // extractAlgorithmId answers EMPTY (not the sentinel) for a bare "autotile:" id, so the opt-out arm above misses
-    // it, and the screen tiled with the stale global id the engine still held
-    // (AutotileEngine::refreshConfigFromSettings deliberately declines to update it for the reserved word). A concrete
-    // algorithm always tiles.
-    if (algoId.isEmpty()
-        && (m_layoutManager->isDefaultAssignmentSuppressedForContext(screenId, desktop, activity)
-            || m_settings->defaultAutotileAlgorithm() == PhosphorZones::NoTilingAlgorithm)) {
-        return Mode::Snapping;
-    }
-    if (algorithmId) {
-        *algorithmId = algoId;
-    }
-    return Mode::Autotile;
+    const QString id = runningModeIdForContext(screenId, desktop, activity, algorithmId, routerOptOut);
+    return PhosphorZones::AssignmentEntry::modeForWireString(id).value_or(PhosphorZones::AssignmentEntry::Snapping);
 }
 
 PhosphorZones::AssignmentEntry::Mode EngineRuntime::routedModeForContext(const QString& screenId, int desktop,
                                                                          const QString& activity) const
 {
-    // The opt-out is the one context the router answers Autotile for while no
-    // engine claims it (ScreenModeRouter::modeFor), and a reader that must
-    // agree with the router in view answers it the same out of view.
-    bool optOut = false;
-    const PhosphorZones::AssignmentEntry::Mode running =
-        runningModeForContext(screenId, desktop, activity, nullptr, &optOut);
-    return optOut ? PhosphorZones::AssignmentEntry::Autotile : running;
+    const QString id = routedModeIdForContext(screenId, desktop, activity);
+    return PhosphorZones::AssignmentEntry::modeForWireString(id).value_or(PhosphorZones::AssignmentEntry::Snapping);
 }
 
 void EngineRuntime::updateEngineScreens()
 {
-    // Pre-init calls bail here; after initEnginesAndWiring the factory
-    // contract guarantees BOTH engines exist (asserted there), so this
-    // early return can never freeze the scrolling half on its own.
-    // m_algorithmRegistry joins the preamble: the per-screen override loop
-    // below derefs it for the algorithm-default MaxWindows injection, and a
-    // guard only on its siblings left that deref as the odd one out.
-    if (!m_autotileEngine || !m_layoutManager || !m_screenManager || !m_algorithmRegistry) {
+    if (!m_modeRegistry || !m_layoutManager || !m_screenManager) {
         return;
     }
-    // Re-entrancy latch: the autotile engine's setActiveScreens emits
-    // placementChanged SYNCHRONOUSLY from its tail (context.cpp; the
-    // RETILE-driven emissions are queued — scheduleRetileForScreen
-    // coalesces onto a later turn and cannot re-enter this pass), and the
-    // tiled-count gates recompute through here — running the
-    // capture/seed/apply phases against partially-applied state. Defer the
-    // nested request to a queued re-run instead.
     if (m_updateEngineScreensInProgress) {
         if (!m_updateEngineScreensQueued) {
             m_updateEngineScreensQueued = true;
@@ -217,10 +199,6 @@ void EngineRuntime::updateEngineScreens()
                 [this]() {
                     m_updateEngineScreensQueued = false;
                     updateEngineScreens();
-                    // The re-run is a pass of its own, with no caller to
-                    // consume the snap-zone half of the windows it releases
-                    // (the nested caller's flush stood down for the outer
-                    // pass's consumer), so it consumes it here.
                     flushPendingSnapZoneRestores();
                 },
                 Qt::QueuedConnection);
@@ -231,18 +209,10 @@ void EngineRuntime::updateEngineScreens()
     const auto latchReset = qScopeGuard([this]() {
         m_updateEngineScreensInProgress = false;
     });
-    // Every entry path into this function is wired in init() or later
-    // (settingsChanged, layoutAssigned, virtual-screen reconfigure), so
-    // the resolver is always live by the time we run. The earlier guard
-    // here had a settings-cascade fallback — that path was unreachable
-    // and let isContextDisabled stay alive in the daemon as dead code.
     if (!m_contextResolver) {
         return;
     }
 
-    // A screen can leave tiling here while the reconcile of an outside edit
-    // waits, for example when the edit ends a session layout switch of another
-    // screen. The reconcile then puts its windows back on their zones.
     const QSet<QString> tiledBefore = m_reshapeTracker.isEmpty() ? QSet<QString>() : tilingScreens();
     const auto noteLeftTiling = qScopeGuard([this, &tiledBefore]() {
         if (!tiledBefore.isEmpty()) {
@@ -251,23 +221,30 @@ void EngineRuntime::updateEngineScreens()
     });
 
     const QString activity = currentActivity();
+    const QString fallbackModeId = m_modeRegistry->fallbackModeId();
+    auto* const tileEngine = autotileEngine();
+    auto* const sEngine = scrollEngine();
+    const QList<PhosphorEngine::PlacementEngineBase*> managedEngines = nonFallbackEngines();
 
-    // ONE restore batch per recompute: both engines' windowsReleased fire
-    // synchronously inside this pass (autotile's setActiveScreens below,
-    // then updateScrollingScreens'), and each release APPENDS to
-    // m_pendingSnapFloatRestores. Clearing at handler entry instead would
-    // wipe the first engine's entries when both release in one flip.
     m_pendingSnapFloatRestores.clear();
 
-    QSet<QString> autotileScreens;
-    QSet<QString> scrollingScreens;
+    QHash<QString, QSet<QString>> screensByModeId;
     QHash<QString, QString> screenAlgorithms;
     const QStringList effectiveIds = m_screenManager->effectiveScreenIds();
     const auto contextsBefore = std::exchange(m_contextsInView, {});
     m_screensWithSameContext.clear();
     m_floatsBeforeRelease.clear();
+
+    const auto anyNonFallbackActiveOn = [&managedEngines](const QString& screenId) {
+        for (const PhosphorEngine::PlacementEngineBase* eng : managedEngines) {
+            if (eng->isActiveOnScreen(screenId)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     for (const QString& screenId : effectiveIds) {
-        // Per-output virtual desktops (#648): each screen resolves its own desktop.
         const int desktop = currentDesktopForScreen(screenId);
         const PhosphorEngine::DesktopContext shown{desktop, activity};
         m_contextsInView.insert(screenId, shown);
@@ -276,174 +253,92 @@ void EngineRuntime::updateEngineScreens()
             m_screensWithSameContext.insert(screenId);
         }
         QString algoId;
-        const PhosphorZones::AssignmentEntry::Mode running =
-            runningModeForContext(screenId, desktop, activity, &algoId);
-        if (running == PhosphorZones::AssignmentEntry::Scrolling) {
-            scrollingScreens.insert(screenId);
-            // Pre-save snap floats for a screen entering scrolling FROM
-            // SNAPPING, using the PRE-FLIP engine state as the
-            // discriminator (neither engine's live set holds it). This
-            // must run before any setActiveScreens: once the cascade
-            // answer is applied, snap's capturePlacement refuses the
-            // no-longer-Snapping screen and the presave writes nothing.
-            if (m_scrollEngine && !m_scrollEngine->isActiveOnScreen(screenId)
-                && !m_autotileEngine->isActiveOnScreen(screenId)) {
+        const QString runningModeId = runningModeIdForContext(screenId, desktop, activity, &algoId);
+        if (!runningModeId.isEmpty() && runningModeId != fallbackModeId) {
+            screensByModeId[runningModeId].insert(screenId);
+            if (!anyNonFallbackActiveOn(screenId)) {
                 presaveSnapFloats(screenId);
             }
-        } else if (running == PhosphorZones::AssignmentEntry::Autotile) {
-            autotileScreens.insert(screenId);
-            // Pre-save snap floats for a screen entering autotile FROM
-            // SNAPPING — the exact twin of the scrolling branch above, and
-            // for the same reason: after the flip snap's capturePlacement
-            // refuses the no-longer-Snapping screen. Without this, only the
-            // mode-toggle shortcut and the global feature enable presaved,
-            // so a cascade-driven flip (KCM apply, rule, layout picker)
-            // silently dropped every window's snap-mode float bit.
-            if (!m_autotileEngine->isActiveOnScreen(screenId)
-                && !(m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId))) {
-                presaveSnapFloats(screenId);
-            }
-            if (!algoId.isEmpty()) {
+            if (runningModeId == PhosphorLayout::ModeId::Autotile && !algoId.isEmpty()) {
                 screenAlgorithms[screenId] = algoId;
             }
         }
     }
 
-    // Snapshot the derived sets BEFORE any engine set is applied: the
-    // windowsReleased handler fires synchronously inside the applies below
-    // and must know where each released screen is HEADED (the other
-    // engine's live set still lags at that moment, and the raw cascade
-    // cannot see context-disable exclusions).
-    m_derivedAutotileScreens = autotileScreens;
-    m_derivedScrollingScreens = scrollingScreens;
+    const QSet<QString> autotileScreens = screensByModeId.value(PhosphorLayout::ModeId::Autotile);
+    const QSet<QString> scrollingScreens = screensByModeId.value(PhosphorLayout::ModeId::Scrolling);
+    m_derivedScreensByModeId = screensByModeId;
 
-    // Capture window order for screens LEAVING autotile before PhosphorTiles::TilingState is destroyed.
-    // This preserves the tiling arrangement so re-entering autotile (e.g. cycling back)
-    // restores the same window positions. Without this, only the settingsChanged path
-    // (handleAutotileDisabled) captured orders — layout cycling lost them.
-    // Focus seed for THIS pass only, so it never needs the pruning and
-    // persistence m_lastEngineOrders carries. That is not just a shortcut:
-    // the order cache is deliberately long-lived (a screen re-entering an
-    // engine months later still replays its positions), and replaying a
-    // focus captured that long ago would re-anchor a view the user has since
-    // moved. A focus is only meaningful for the transition that captured it,
-    // and capture→seed→apply all run inside this one call.
     m_transitionFocusSeed.clear();
 
-    const QSet<QString> currentAutotileScreens = m_autotileEngine->activeScreens();
-    const QSet<QString> removedScreens = currentAutotileScreens - autotileScreens;
-    // A window that the user holds over the tiles can float one of them for that time. The engine takes this back
-    // before it gives up the screen, so it has to be done before the floats and the order are noted.
-    if (m_autotileEngine->hasDragInsertPreview()
-        && (removedScreens.contains(m_autotileEngine->dragInsertPreviewScreenId())
-            || removedScreens.contains(m_autotileEngine->dragInsertPreviewPriorScreenId()))) {
-        m_autotileEngine->cancelDragInsertPreview();
-    }
-    for (const QString& screenId : removedScreens) {
-        // Capture ONLY when the engine is about to destroy a state for this
-        // screen's current key. stateForScreen is non-creating and keyed on the
-        // engine's own currentKeyForScreen — the very key its teardown predicate
-        // matches on (removeStatesIf, autotileengine/context.cpp) — so a null
-        // here means nothing is being torn down and there is nothing to save.
-        //
-        // This is what keeps the read context and the write key in agreement,
-        // which the unconditional store below depends on. Without it the
-        // per-output desktop-switch path corrupted saved orders: that path sets
-        // the engine's desktop for the screen BEFORE calling us, so
-        // capturedWindowOrder resolved through the NEW desktop's key (usually
-        // empty) and the store filed it under the new desktop, wiping whatever
-        // that desktop had saved from an earlier toggle. The capture was never
-        // needed there in the first place — a desktop switch is a pure context
-        // swap that PRESERVES the departed desktop's TilingState (the engine's
-        // setCurrentDesktopForScreen says so, and its prune only removes states
-        // whose desktop is the current one), so the departed order is still live
-        // in the engine and reappears when the screen returns to that desktop.
-        // A genuine toggle-off does destroy the current key's state, and there
-        // this lookup is non-null and the capture runs exactly as before.
-        const auto* const leaving = std::as_const(*m_autotileEngine).stateForScreen(screenId);
-        if (!leaving) {
-            continue;
+    // Capture phase for autotile.
+    QSet<QString> currentAutotileScreens;
+    if (tileEngine) {
+        currentAutotileScreens = tileEngine->activeScreens();
+        const QSet<QString> removedScreens = currentAutotileScreens - autotileScreens;
+        if (tileEngine->hasDragInsertPreview()
+            && (removedScreens.contains(tileEngine->dragInsertPreviewScreenId())
+                || removedScreens.contains(tileEngine->dragInsertPreviewPriorScreenId()))) {
+            tileEngine->cancelDragInsertPreview();
         }
-        const QStringList floats = leaving->floatingWindows();
-        for (const QString& window : floats) {
-            // A tile that floats only because it was minimized here is no float, also shortly after its restore.
-            const auto key = m_autotileEngine->heldKeyForWindow(window);
-            if (!key || !m_windowTracker
-                || !m_windowTracker->isSuspendedPlace(window, m_autotileEngine->engineId(), *key)) {
-                m_floatsBeforeRelease.insert(window);
+        for (const QString& screenId : removedScreens) {
+            const auto* const leaving = std::as_const(*tileEngine).stateForScreen(screenId);
+            if (!leaving) {
+                continue;
             }
+            const QStringList floats = leaving->floatingWindows();
+            for (const QString& window : floats) {
+                const auto key = tileEngine->heldKeyForWindow(window);
+                if (!key || !m_windowTracker
+                    || !m_windowTracker->isSuspendedPlace(window, tileEngine->engineId(), *key)) {
+                    m_floatsBeforeRelease.insert(window);
+                }
+            }
+            const int desktop = currentDesktopForScreen(screenId);
+            if (const int pinned = tileEngine->stickyPinnedDesktopForScreen(screenId);
+                pinned != 0 && pinned != desktop) {
+                m_lastEngineOrders[TilingStateKey{screenId, pinned, activity}] =
+                    tileEngine->managedWindowOrder(screenId);
+                continue;
+            }
+            m_lastEngineOrders[TilingStateKey{screenId, desktop, activity}] = tileEngine->managedWindowOrder(screenId);
+            m_transitionFocusSeed.insert(screenId, tileEngine->managedFocusedWindow(screenId));
         }
-        // Per-output virtual desktops (#648): each screen resolves its own desktop.
-        const int desktop = currentDesktopForScreen(screenId);
-        // Stored unconditionally, INCLUDING an empty order: the capture is the
-        // authoritative "what was tiled at toggle-off", and an empty one must
-        // overwrite a stale non-empty entry from an earlier toggle so re-entry
-        // does not resurrect windows that have since closed or left the
-        // screen (seedAutotileOrderForScreen falls back to the zone-ordered
-        // list when the saved order is empty).
-        // Unconditional is safe BECAUSE of the state-existence gate above: it
-        // guarantees this key is the one being torn down, so an empty order here
-        // genuinely means "nothing was tiled at toggle-off" rather than "we asked
-        // the wrong context".
-        // A screen whose members are all sticky carries an engine-side PIN that
-        // outranks the compositor's per-output desktop inside the engine's own
-        // lookup, and currentDesktopForScreen has no pin term. Filing the
-        // pinned desktop's order under the live desktop's key records a pairing
-        // that never existed — the same corruption shape the state-existence
-        // gate above guards against, which misses this one because the state it
-        // finds IS the pinned one.
-        //
-        // Compares the PIN, not the engine's resolved desktop. The two views can
-        // also differ merely by labeling — a virtual sub-screen resolves
-        // through its parent for the daemon and not for the tracker — and that
-        // is harmless, because each side is self-consistent: the daemon writes
-        // and reads this map with its own key throughout. Gating on the resolved
-        // desktop would skip those captures for no reason.
-        //
-        // The order goes to the pinned desktop, which looks for it when it is
-        // shown again. No focus is captured.
-        if (const int pinned = m_autotileEngine->stickyPinnedDesktopForScreen(screenId);
-            pinned != 0 && pinned != desktop) {
-            m_lastEngineOrders[TilingStateKey{screenId, pinned, activity}] =
-                m_autotileEngine->managedWindowOrder(screenId);
-            continue;
-        }
-        QStringList order = m_autotileEngine->managedWindowOrder(screenId);
-        m_lastEngineOrders[TilingStateKey{screenId, desktop, activity}] = order;
-        // Focus travels with the order, under the same state-existence gate
-        // that guarantees both describe the state being torn down.
-        m_transitionFocusSeed.insert(screenId, m_autotileEngine->managedFocusedWindow(screenId));
     }
 
-    // Capture the SCROLLING engine's leaving orders in the same phase, before
-    // EITHER engine seeds: a screen flipping scrolling→autotile in this very
-    // pass must find its fresh column order in m_lastEngineOrders when
-    // seedAutotileOrderForScreen runs below (and the reverse flip finds the
-    // tiled order when updateScrollingScreens seeds). Capture-all →
-    // seed-all → apply-all; the map is shared between the engines by design.
+    // Capture phase for scrolling.
     captureScrollingOrders(scrollingScreens);
 
-    // Third capture arm: screens entering scrolling from SNAPPING. The arms
-    // above capture from a departing ENGINE, so such a screen would enter the
-    // strip with no focus seed and anchor on whichever column it adopted
-    // first, the symptom the seed exists to prevent. SnapEngine keeps no focus
-    // memory, but the daemon tracks compositor focus in the adaptor member
-    // that fills HandoffContext::heldFocus. Guarded three ways: only screens
-    // neither engine claims, only when the pass has not seeded that screen (the
-    // arms above win), and only when the focused window is ON this screen (the
-    // member is session-wide). screensMatch equates a connector name and an
-    // EDID id of one output, never a virtual-screen id with its physical
-    // output. A wrong or stale id degrades harmlessly: the engine drops a seed
-    // naming a window its strip does not contain, and drains it either way.
-    if (m_windowTracker && m_scrollEngine) {
+    // Capture phase for custom non-fallback engines.
+    for (PhosphorEngine::PlacementEngineBase* eng : managedEngines) {
+        if (eng == tileEngine || eng == sEngine) {
+            continue;
+        }
+        const QSet<QString> targetScreens = screensByModeId.value(eng->modeId());
+        const QSet<QString> removedScreens = eng->activeScreens() - targetScreens;
+        if (eng->hasDragInsertPreview()
+            && (removedScreens.contains(eng->dragInsertPreviewScreenId())
+                || removedScreens.contains(eng->dragInsertPreviewPriorScreenId()))) {
+            eng->cancelDragInsertPreview();
+        }
+        for (const QString& screenId : removedScreens) {
+            const auto* const leaving = std::as_const(*eng).stateForScreen(screenId);
+            if (!leaving) {
+                continue;
+            }
+            const int desktop = currentDesktopForScreen(screenId);
+            m_lastEngineOrders[TilingStateKey{screenId, desktop, activity}] = eng->managedWindowOrder(screenId);
+            m_transitionFocusSeed.insert(screenId, eng->managedFocusedWindow(screenId));
+        }
+    }
+
+    // Focus seed for screens entering scrolling from fallback mode.
+    if (m_windowTracker && sEngine) {
         const QString focusedId = m_windowTracker->lastActiveWindowId();
         if (!focusedId.isEmpty()) {
             const QString focusedScreen = m_windowTracker->lastActiveScreenName();
-            const QSet<QString> autotileActive = m_autotileEngine->activeScreens();
-            const QSet<QString> scrollActive = m_scrollEngine->activeScreens();
             for (const QString& screenId : scrollingScreens) {
-                if (autotileActive.contains(screenId) || scrollActive.contains(screenId)
-                    || m_transitionFocusSeed.contains(screenId)) {
+                if (anyNonFallbackActiveOn(screenId) || m_transitionFocusSeed.contains(screenId)) {
                     continue;
                 }
                 if (!focusedScreen.isEmpty()
@@ -454,250 +349,148 @@ void EngineRuntime::updateEngineScreens()
         }
     }
 
-    // Seed window order for screens ENTERING autotile from saved state.
-    // Must happen before setActiveScreens() which retiles added screens.
-    const QSet<QString> addedScreens = autotileScreens - currentAutotileScreens;
-    for (const QString& screenId : addedScreens) {
-        seedAutotileOrderForScreen(screenId);
-        // The focus of the compositor, when it is on this screen. A strip that the
-        // screen leaves names a column only, and the focus can be on a floating
-        // window. Without either, the empty id clears the seed of an earlier change.
-        const QString captured = m_transitionFocusSeed.take(screenId);
-        const QString focusedScreen = m_windowTracker ? m_windowTracker->lastActiveScreenName() : QString();
-        const bool focusIsHere =
-            !focusedScreen.isEmpty() && PhosphorScreens::ScreenIdentity::screensMatch(focusedScreen, screenId);
-        const QString focusedId = focusIsHere ? m_windowTracker->lastActiveWindowId() : QString();
-        m_autotileEngine->setInitialFocusedWindow(screenId, focusedId.isEmpty() ? captured : focusedId);
-    }
-    // The same for a desktop that was released out of view and comes into view
-    // on a screen that tiles already. The engine has no state for it.
-    for (const QString& screenId : autotileScreens& currentAutotileScreens) {
-        const TilingStateKey key{screenId, currentDesktopForScreen(screenId), activity};
-        if (!m_autotileEngine->stateForScreen(screenId) && !m_lastEngineOrders.value(key).isEmpty()) {
+    // Seed and apply autotile screens when the autotile engine is registered.
+    if (tileEngine) {
+        const QSet<QString> addedScreens = autotileScreens - currentAutotileScreens;
+        for (const QString& screenId : addedScreens) {
             seedAutotileOrderForScreen(screenId);
+            const QString captured = m_transitionFocusSeed.take(screenId);
+            const QString focusedScreen = m_windowTracker ? m_windowTracker->lastActiveScreenName() : QString();
+            const bool focusIsHere =
+                !focusedScreen.isEmpty() && PhosphorScreens::ScreenIdentity::screensMatch(focusedScreen, screenId);
+            const QString focusedId = focusIsHere ? m_windowTracker->lastActiveWindowId() : QString();
+            tileEngine->setInitialFocusedWindow(screenId, focusedId.isEmpty() ? captured : focusedId);
         }
-    }
-
-    // Apply per-screen overrides BEFORE setActiveScreens so that newly added
-    // screens are retiled with the correct per-screen algorithm (not the global
-    // fallback).
-    {
-        // The loop is NOT gated on m_settings: the algorithm injection and
-        // the rule-parameter layering derive from the layout assignment and
-        // the rule resolver, so a null settings service (defensive-only in
-        // practice) must not silently drop them. Only the config-derived
-        // reads below guard on m_settings individually.
-        for (const QString& screenId : effectiveIds) {
-            if (!autotileScreens.contains(screenId))
-                continue;
-            // Virtual->physical fallback: a per-screen autotile override stored on
-            // a physical monitor must still apply when this screenId is one of its
-            // virtual sub-screens.
-            QVariantMap overrides = m_settings ? m_settings->getPerScreenAutotileSettings(screenId) : QVariantMap();
-            if (overrides.isEmpty() && m_settings && PhosphorIdentity::VirtualScreenId::isVirtual(screenId)) {
-                overrides = m_settings->getPerScreenAutotileSettings(
-                    PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId));
+        for (const QString& screenId : autotileScreens& currentAutotileScreens) {
+            const TilingStateKey key{screenId, currentDesktopForScreen(screenId), activity};
+            if (!tileEngine->stateForScreen(screenId) && !m_lastEngineOrders.value(key).isEmpty()) {
+                seedAutotileOrderForScreen(screenId);
             }
-            // Resolve per-context tiling-parameter RULES up front — the effective
-            // overflow behavior gates the algorithm-default MaxWindows injection
-            // below (an Unlimited context must not receive a finite injected cap).
-            // Same context sources as the disable/assignment checks in the first
-            // loop (VirtualDesktopManager + ActivityManager, not the registry's
-            // push-updated mirror): mixing sources inside one pass would let a
-            // mirror lag resolve a SetMaxWindows/SetSplitRatio rule against a
-            // different context than the assignment it layers onto.
-            const int ctxDesktop = currentDesktopForScreen(screenId);
-            const QString& ctxActivity = activity;
-            const PhosphorZones::ContextTilingParams tilingParams =
-                m_layoutManager->resolveContextTilingParams(screenId, ctxDesktop, ctxActivity);
-            // Effective overflow mirrors effectiveOverflowBehavior's cascade: a
-            // SetOverflowBehavior rule wins, else a per-screen config override, else
-            // global config. Out-of-range ints fall back to Float just as
-            // PerScreenConfigResolver::effectiveOverflowBehavior does.
-            const int rawOverflow = tilingParams.overflowBehavior.value_or(
-                overrides.contains(PerScreenKeys::OverflowBehavior)
-                    ? overrides.value(PerScreenKeys::OverflowBehavior).toInt()
-                    : (m_settings ? m_settings->autotileOverflowBehaviorInt()
-                                  : PhosphorTiles::AutotileDefaults::MinOverflowBehavior));
-            const int effectiveOverflow = (rawOverflow >= PhosphorTiles::AutotileDefaults::MinOverflowBehavior
-                                           && rawOverflow <= PhosphorTiles::AutotileDefaults::MaxOverflowBehavior)
-                ? rawOverflow
-                : static_cast<int>(PhosphorTiles::AutotileOverflowBehavior::Float);
-            const bool contextUnlimited =
-                effectiveOverflow == static_cast<int>(PhosphorTiles::AutotileOverflowBehavior::Unlimited);
-            // Inject algorithm from layout assignment (authoritative source)
-            if (screenAlgorithms.contains(screenId)) {
-                const QString screenAlgo = screenAlgorithms.value(screenId);
-                overrides[PerScreenKeys::Algorithm] = screenAlgo;
+        }
 
-                // When the per-screen algorithm differs from the engine's
-                // current global algorithm and there's no explicit MaxWindows
-                // override, inject that algorithm's cap: the user's saved
-                // per-algorithm slot when one exists, else the algorithm's own
-                // default — the default only if the global maxWindows is still
-                // at the global algorithm's default (a customized global is
-                // respected).
-                //
-                // Use the engine's runtime algorithm (m_autotileEngine->algorithm())
-                // instead of m_settings->defaultAutotileAlgorithm(). During layout cycling,
-                // the settings algorithm retains the initial KCM value while the
-                // engine's algorithm changes with each cycle. Using the stale settings
-                // value caused incorrect MaxWindows injection and unpredictable
-                // per-screen overrides.
-                //
-                // Note: in applyEntry(), this runs BEFORE setAlgorithm() updates
-                // the global ID, so globalAlgo is the OLD algorithm. This is safe:
-                // effectiveMaxWindows() has identical fallback logic (its step 3
-                // mirrors this cascade) that dynamically derives the correct
-                // MaxWindows at retile time even without a per-screen override.
-                // The override here is an optimization.
-                //
-                // Skip the injection entirely when the context is Unlimited: the
-                // injected finite default would sit at effectiveMaxWindows step 1,
-                // ahead of the Unlimited sentinel at step 2, silently defeating the
-                // SetOverflowBehavior=Unlimited request. The injection is only an
-                // optimization for the mixed-algorithm case (step 3), which never
-                // applies under Unlimited (step 2 returns first). A user's explicit
-                // per-screen-config or rule MaxWindows still caps even under Unlimited
-                // — those land in `overrides` directly and are untouched here.
-                const QString globalAlgo = m_autotileEngine->algorithmId();
-                if (screenAlgo != globalAlgo && !overrides.contains(PerScreenKeys::MaxWindows) && !contextUnlimited) {
-                    // The user's saved per-algorithm tuning is more specific
-                    // than either the global maxWindows or the screen
-                    // algorithm's built-in default — mirror effectiveMaxWindows
-                    // step 3, which consults the saved slot first. Without
-                    // this, the injected built-in default sat at step 1 of
-                    // effectiveMaxWindows and pinned the cap over the user's
-                    // saved value for the screen's algorithm.
-                    if (const auto saved = m_autotileEngine->savedMaxWindowsForAlgorithm(screenAlgo)) {
-                        overrides[PerScreenKeys::MaxWindows] = *saved;
-                    } else if (auto* screenAlgoPtr = m_algorithmRegistry->algorithm(screenAlgo)) {
-                        auto* globalAlgoPtr = m_algorithmRegistry->algorithm(globalAlgo);
-                        if (!globalAlgoPtr) {
-                            qCDebug(lcDaemon) << "updateEngineScreens: global algorithm" << globalAlgo
-                                              << "not found - injecting per-screen default MaxWindows";
+        if (m_algorithmRegistry) {
+            for (const QString& screenId : effectiveIds) {
+                if (!autotileScreens.contains(screenId))
+                    continue;
+                QVariantMap overrides = m_settings ? m_settings->getPerScreenAutotileSettings(screenId) : QVariantMap();
+                if (overrides.isEmpty() && m_settings && PhosphorIdentity::VirtualScreenId::isVirtual(screenId)) {
+                    overrides = m_settings->getPerScreenAutotileSettings(
+                        PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId));
+                }
+                const int ctxDesktop = currentDesktopForScreen(screenId);
+                const QString& ctxActivity = activity;
+                const PhosphorZones::ContextTilingParams tilingParams =
+                    m_layoutManager->resolveContextTilingParams(screenId, ctxDesktop, ctxActivity);
+                const int rawOverflow = tilingParams.overflowBehavior.value_or(
+                    overrides.contains(PerScreenKeys::OverflowBehavior)
+                        ? overrides.value(PerScreenKeys::OverflowBehavior).toInt()
+                        : (m_settings ? m_settings->autotileOverflowBehaviorInt()
+                                      : PhosphorTiles::AutotileDefaults::MinOverflowBehavior));
+                const int effectiveOverflow = (rawOverflow >= PhosphorTiles::AutotileDefaults::MinOverflowBehavior
+                                               && rawOverflow <= PhosphorTiles::AutotileDefaults::MaxOverflowBehavior)
+                    ? rawOverflow
+                    : static_cast<int>(PhosphorTiles::AutotileOverflowBehavior::Float);
+                const bool contextUnlimited =
+                    effectiveOverflow == static_cast<int>(PhosphorTiles::AutotileOverflowBehavior::Unlimited);
+                if (screenAlgorithms.contains(screenId)) {
+                    const QString screenAlgo = screenAlgorithms.value(screenId);
+                    overrides[PerScreenKeys::Algorithm] = screenAlgo;
+                    const QString globalAlgo = tileEngine->algorithmId();
+                    if (screenAlgo != globalAlgo && !overrides.contains(PerScreenKeys::MaxWindows)
+                        && !contextUnlimited) {
+                        if (const auto saved = tileEngine->savedMaxWindowsForAlgorithm(screenAlgo)) {
+                            overrides[PerScreenKeys::MaxWindows] = *saved;
+                        } else if (auto* screenAlgoPtr = m_algorithmRegistry->algorithm(screenAlgo)) {
+                            auto* globalAlgoPtr = m_algorithmRegistry->algorithm(globalAlgo);
+                            if (!globalAlgoPtr) {
+                                qCDebug(lcDaemon) << "updateEngineScreens: global algorithm" << globalAlgo
+                                                  << "not found - injecting per-screen default MaxWindows";
+                            }
+                            const int runtimeMaxWindows = tileEngine->runtimeMaxWindows();
+                            if (!globalAlgoPtr || runtimeMaxWindows == globalAlgoPtr->defaultMaxWindows()) {
+                                overrides[PerScreenKeys::MaxWindows] = screenAlgoPtr->defaultMaxWindows();
+                            }
+                        } else {
+                            qCWarning(lcDaemon) << "updateEngineScreens: unknown per-screen algorithm" << screenAlgo
+                                                << "for screen" << screenId;
                         }
-                        // Use the engine's runtime maxWindows (not m_settings->
-                        // autotileMaxWindows()) — during cycling, settings may
-                        // be stale if updateEngineScreens runs before
-                        // setAlgorithm syncs settings via QSignalBlocker.
-                        const int runtimeMaxWindows = m_autotileEngine->runtimeMaxWindows();
-                        if (!globalAlgoPtr || runtimeMaxWindows == globalAlgoPtr->defaultMaxWindows()) {
-                            overrides[PerScreenKeys::MaxWindows] = screenAlgoPtr->defaultMaxWindows();
-                        }
+                    }
+                }
+                if (tilingParams.maxWindows) {
+                    overrides[PerScreenKeys::MaxWindows] = *tilingParams.maxWindows;
+                }
+                if (tilingParams.splitRatio) {
+                    overrides[PerScreenKeys::SplitRatio] = *tilingParams.splitRatio;
+                }
+                if (tilingParams.masterCount) {
+                    overrides[PerScreenKeys::MasterCount] = *tilingParams.masterCount;
+                }
+                if (tilingParams.insertPosition) {
+                    overrides[PerScreenKeys::InsertPosition] = *tilingParams.insertPosition;
+                }
+                if (tilingParams.overflowBehavior) {
+                    overrides[PerScreenKeys::OverflowBehavior] = *tilingParams.overflowBehavior;
+                }
+                const QString effectiveAlgo = screenAlgorithms.value(screenId, tileEngine->algorithmId());
+                if (!tilingParams.algorithmParamTarget.isEmpty()
+                    && tilingParams.algorithmParamTarget == effectiveAlgo) {
+                    overrides[PerScreenKeys::CustomParams] = tilingParams.algorithmParams;
+                }
+
+                QVariantMap current = tileEngine->perScreenOverrides(screenId);
+                if (overrides != current) {
+                    if (!overrides.isEmpty()) {
+                        tileEngine->applyPerScreenConfig(screenId, overrides);
                     } else {
-                        qCWarning(lcDaemon) << "updateEngineScreens: unknown per-screen algorithm" << screenAlgo
-                                            << "for screen" << screenId;
+                        tileEngine->clearPerScreenConfig(screenId);
                     }
                 }
             }
-            // Layer per-context tiling-parameter RULES on top of the config-derived
-            // override map (config stays the base; a matched SetMaxWindows /
-            // SetSplitRatio / SetMasterCount rule wins, and also overrides the
-            // algorithm-default MaxWindows injected above). Resolved above (the
-            // overflow result gated the MaxWindows injection).
-            if (tilingParams.maxWindows) {
-                overrides[PerScreenKeys::MaxWindows] = *tilingParams.maxWindows;
-            }
-            if (tilingParams.splitRatio) {
-                overrides[PerScreenKeys::SplitRatio] = *tilingParams.splitRatio;
-            }
-            if (tilingParams.masterCount) {
-                overrides[PerScreenKeys::MasterCount] = *tilingParams.masterCount;
-            }
-            if (tilingParams.insertPosition) {
-                overrides[PerScreenKeys::InsertPosition] = *tilingParams.insertPosition;
-            }
-            if (tilingParams.overflowBehavior) {
-                overrides[PerScreenKeys::OverflowBehavior] = *tilingParams.overflowBehavior;
-            }
-            // Custom-parameter override applies only when the rule's target
-            // algorithm is this screen's effective algorithm — the daemon knows
-            // both, so the algorithm guard lives here. The engine's hasCustomParam
-            // filter is a second guard for the current algo's declared params.
-            //
-            // A bare-autotile screen (mode on, no concrete assigned algorithm) is
-            // absent from screenAlgorithms yet still runs the global-default
-            // algorithm (m_autotileEngine->algorithmId(), the value the engine's
-            // effectiveAlgorithm resolves at steady state), so fall back to it rather
-            // than gating on contains() — otherwise a rule targeting the default
-            // algorithm is silently dropped on those screens. During a mid-cycle
-            // applyEntry this runs before setAlgorithm() updates the global id, so a
-            // bare screen may see the prior algorithm for one pass. Unlike the
-            // MaxWindows staleness above (which the engine re-derives at retile time
-            // via effectiveMaxWindows), the engine has no retile-time re-resolution
-            // for custom params, so a dropped CustomParams override persists until the
-            // next updateEngineScreens (window open, desktop switch, cycle) rather
-            // than healing at the next retile.
-            const QString effectiveAlgo = screenAlgorithms.value(screenId, m_autotileEngine->algorithmId());
-            if (!tilingParams.algorithmParamTarget.isEmpty() && tilingParams.algorithmParamTarget == effectiveAlgo) {
-                overrides[PerScreenKeys::CustomParams] = tilingParams.algorithmParams;
-            }
+        }
 
-            // Compare against currently applied overrides to avoid redundant retiles
-            QVariantMap current = m_autotileEngine->perScreenOverrides(screenId);
-            if (overrides != current) {
-                if (!overrides.isEmpty()) {
-                    m_autotileEngine->applyPerScreenConfig(screenId, overrides);
-                } else {
-                    m_autotileEngine->clearPerScreenConfig(screenId);
-                }
+        tileEngine->setActiveScreens(autotileScreens);
+
+        for (const QString& screenId : autotileScreens) {
+            if (!addedScreens.contains(screenId)) {
+                tileEngine->scheduleRetileForScreen(screenId);
             }
         }
     }
 
-    // setActiveScreens creates TilingStates for newly added screens and
-    // retiles them.
-    // Because per-screen overrides are set first, retileAfterOperation inside
-    // setActiveScreens uses effectiveAlgorithm() with the correct per-screen algo.
-    m_autotileEngine->setActiveScreens(autotileScreens);
-
-    // setActiveScreens only retiles screens that were newly ADDED to the set; a
-    // screen that was already active gets no retile from it. Force a retile for
-    // every ALREADY-ACTIVE screen so (1) a mode-swap toggle with a stable set takes
-    // effect, and (2) a rule edit that changes tiling GEOMETRY without changing the
-    // per-screen overrides map is still applied live. Case (2) is load-bearing for
-    // GAP rules (SetInnerGap / SetOuterGap*): they resolve through the context-gap
-    // PROVIDER at retile time, not the overrides map, so `overrides != current` above
-    // never sees them — only a retile pulls the fresh gaps (via the provider's
-    // authoritative "tiling"-mode context). Skipping the added screens avoids
-    // retiling them twice (setActiveScreens already did). Diffing gaps here to skip
-    // the retile on truly-unrelated edits (appearance/lock/exclude) would have to
-    // replicate that exact provider context and risk silently dropping gap
-    // application; the blanket retile is the simple correct choice. Cost is
-    // bounded by the two clauses that actually hold on every caller (this
-    // runs on every updateEngineScreens entry — desktop/activity switches,
-    // startup, layoutAssigned, settingsChanged, the re-entrancy replay —
-    // not only on a user rule save): the retile is deferred + coalesced,
-    // and it produces identical geometry (no window movement) when nothing
-    // changed.
-    for (const QString& screenId : autotileScreens) {
-        if (!addedScreens.contains(screenId)) {
-            m_autotileEngine->scheduleRetileForScreen(screenId);
-        }
-    }
-
-    // Retile for existing screens whose overrides changed is handled by the deferred retile scheduled inside
-    // applyPerScreenConfig()/clearPerScreenConfig(). This coalesces with deferred retiles from setAlgorithm() (called
-    // by applyEntry() after updateEngineScreens), producing a SINGLE retile pass with fully consistent state. An
-    // immediate retile() here would fire BEFORE setAlgorithm() updates the global algorithm/splitRatio, causing a
-    // second windowsTiled D-Bus signal whose stagger generation increment invalidates the first signal's pending
-    // stagger timers — leaving windows at old positions and producing the left-overlapping-right bug.
-
-    // The scrolling twin runs from the same recompute points so the two
-    // engines' screen sets flip atomically per context switch; its body —
-    // set derivation details, order seeding, context-param push — lives in
-    // scrolling.cpp.
+    // Apply scrolling screens when scrolling engine is registered.
     updateScrollingScreens(scrollingScreens);
 
-    // Propagate to overlay service so initializeOverlay() skips
-    // engine-managed screens (autotile and scrolling both run without the
-    // drag overlay).
-    if (m_overlayService) {
-        m_overlayService->setExcludedScreens(autotileScreens + scrollingScreens);
+    // Apply active screens for custom non-fallback engines.
+    for (PhosphorEngine::PlacementEngineBase* eng : managedEngines) {
+        if (eng == tileEngine || eng == sEngine) {
+            continue;
+        }
+        const QSet<QString> beforeScreens = eng->activeScreens();
+        const QSet<QString> targetScreens = screensByModeId.value(eng->modeId());
+        for (const QString& screenId : targetScreens - beforeScreens) {
+            const TilingStateKey key{screenId, currentDesktopForScreen(screenId), activity};
+            const QStringList order = m_lastEngineOrders.value(key);
+            if (!order.isEmpty()) {
+                eng->setInitialWindowOrder(screenId, order);
+            }
+            eng->setInitialFocusedWindow(screenId, m_transitionFocusSeed.take(screenId));
+        }
+        eng->setActiveScreens(targetScreens);
+        if (targetScreens != beforeScreens && m_tilingService) {
+            m_tilingService->notifyEngineScreensChanged(/*isDesktopSwitch=*/false);
+        }
     }
 
-    qCDebug(lcDaemon) << "Updated autotile screens=" << autotileScreens << "scrolling screens=" << scrollingScreens;
+    // Exclude every non-fallback engine's screens from the manual drag overlay.
+    if (m_overlayService) {
+        QSet<QString> allManagedScreens;
+        for (auto it = screensByModeId.constBegin(); it != screensByModeId.constEnd(); ++it) {
+            allManagedScreens.unite(it.value());
+        }
+        m_overlayService->setExcludedScreens(allManagedScreens);
+    }
+
+    qCDebug(lcDaemon) << "Updated engine screens=" << screensByModeId;
 
     // Drain the FLOAT half of the restore batch at the tail, for every caller — the leak class was "some caller has
     // no downstream consumer, and the stale batch teleports windows when the NEXT consumer runs". Floats are excluded
@@ -824,9 +617,15 @@ QSet<QString> EngineRuntime::tilingScreens() const
     if (!m_screenModeRouter || !m_screenManager) {
         return {};
     }
-    const auto parts = m_screenModeRouter->partitionByMode(m_screenManager->effectiveScreenIds());
-    return QSet<QString>(parts.autotile.begin(), parts.autotile.end())
-        + QSet<QString>(parts.scrolling.begin(), parts.scrolling.end());
+    const QString fallbackModeId = m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString();
+    const auto byMode = m_screenModeRouter->partitionByModeId(m_screenManager->effectiveScreenIds());
+    QSet<QString> result;
+    for (auto it = byMode.constBegin(); it != byMode.constEnd(); ++it) {
+        if (!it.key().isEmpty() && it.key() != fallbackModeId) {
+            result.unite(QSet<QString>(it.value().begin(), it.value().end()));
+        }
+    }
+    return result;
 }
 
 void EngineRuntime::putBackOnZones(const QSet<QString>& screenIds)
@@ -1033,24 +832,11 @@ QSet<QString> EngineRuntime::diffSurvivingAssignments(const QSet<QString>& known
 
 std::optional<int> EngineRuntime::tiledWindowCountForScreen(const QString& screenId) const
 {
-    // const overloads throughout, as intent: a non-creating lookup that
-    // returns nullptr when the screen has no tiling state, so a
-    // TiledWindowCount predicate stays inert there instead of matching on a
-    // reported 0. (Both overloads are non-creating today — see
-    // AutotileEngine::stateForScreen in autotileengine/facade.cpp — so the
-    // as_const is a statement of intent, not the thing preventing a
-    // create-on-read.) Both tiling-family engines are consulted so a
-    // TiledWindowCount rule works on scrolling screens too. Picked by LIVE
-    // claim, not fixed order: a lingering state on an engine the screen has
-    // since left would shadow the owning engine's count with a stale one.
-    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId)) {
-        if (const PhosphorEngine::IPlacementState* state = std::as_const(*m_autotileEngine).stateForScreen(screenId)) {
-            return state->tiledWindowCount();
-        }
-    }
-    if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId)) {
-        if (const PhosphorEngine::IPlacementState* state = std::as_const(*m_scrollEngine).stateForScreen(screenId)) {
-            return state->tiledWindowCount();
+    for (const PhosphorEngine::PlacementEngineBase* eng : nonFallbackEngines()) {
+        if (eng->isActiveOnScreen(screenId)) {
+            if (const PhosphorEngine::IPlacementState* state = std::as_const(*eng).stateForScreen(screenId)) {
+                return state->tiledWindowCount();
+            }
         }
     }
     return std::nullopt;
@@ -1070,43 +856,45 @@ std::optional<int> EngineRuntime::tiledWindowCountForContext(const QString& scre
         released != m_releasedTiledCounts.constEnd()) {
         return *released;
     }
-    // The states come first, because most screens that do not tile have none and
-    // the registry asks on every pointer motion of a drag.
-    const auto stateOf = [&](const PhosphorEngine::PlacementEngineBase* engine) {
-        return engine ? engine->stateForContext(screenId, contextDesktop, contextActivity) : nullptr;
-    };
-    const PhosphorEngine::IPlacementState* const autotile = stateOf(m_autotileEngine.get());
-    const PhosphorEngine::IPlacementState* const scroll = stateOf(m_scrollEngine.get());
-    if (!autotile && !scroll) {
+
+    const QList<PhosphorEngine::PlacementEngineBase*> managed = nonFallbackEngines();
+    QHash<QString, const PhosphorEngine::IPlacementState*> statesByMode;
+    const PhosphorEngine::IPlacementState* anyState = nullptr;
+    for (const PhosphorEngine::PlacementEngineBase* eng : managed) {
+        if (const auto* state = eng->stateForContext(screenId, contextDesktop, contextActivity)) {
+            statesByMode.insert(eng->modeId(), state);
+            if (!anyState) {
+                anyState = state;
+            }
+        }
+    }
+    if (!anyState) {
         return std::nullopt;
     }
-    // The context in view: the engine that claims the screen knows best.
+
     if (contextDesktop == shownDesktop && contextActivity == shownActivity) {
-        if (autotile && m_autotileEngine->isActiveOnScreen(screenId)) {
-            return autotile->tiledWindowCount();
-        }
-        if (scroll && m_scrollEngine->isActiveOnScreen(screenId)) {
-            return scroll->tiledWindowCount();
+        for (const PhosphorEngine::PlacementEngineBase* eng : managed) {
+            if (eng->isActiveOnScreen(screenId)) {
+                if (const auto* state = statesByMode.value(eng->modeId())) {
+                    return state->tiledWindowCount();
+                }
+            }
         }
     }
-    // A hidden context, or one that comes into view and that its engine does not
-    // claim yet. An engine can still hold a state from before the context changed
-    // its mode, so the mode decides. It resolves without the count, because the count is
-    // what we look for.
-    using Mode = PhosphorZones::AssignmentEntry::Mode;
-    Mode mode = Mode::Snapping;
+
+    QString modeId;
     {
         const QScopedValueRollback<bool> guard(m_resolvingTiledCountMode, true);
-        mode = runningModeForContext(screenId, contextDesktop, contextActivity);
+        modeId = runningModeIdForContext(screenId, contextDesktop, contextActivity);
     }
-    if (mode == Mode::Snapping) {
+    const QString fallbackModeId = m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString();
+    if (modeId.isEmpty() || modeId == fallbackModeId) {
         return std::nullopt;
     }
-    // The state of the other engine comes second: a rule on the count can choose
-    // the mode itself, and then the resolve above names the mode without that rule.
-    const PhosphorEngine::IPlacementState* const first = mode == Mode::Scrolling ? scroll : autotile;
-    const PhosphorEngine::IPlacementState* const second = mode == Mode::Scrolling ? autotile : scroll;
-    return (first ? first : second)->tiledWindowCount();
+    if (const auto* state = statesByMode.value(modeId)) {
+        return state->tiledWindowCount();
+    }
+    return anyState->tiledWindowCount();
 }
 
 void EngineRuntime::scheduleReconcileActiveAssignments()
@@ -1305,16 +1093,13 @@ void EngineRuntime::handleSnappingToAutotile()
     for (const QString& screenId : effectiveIds) {
         // Per-output virtual desktops (#648): each screen resolves its own desktop.
         const int desktop = currentDesktopForScreen(screenId);
+        const PhosphorZones::AssignmentEntry existingEntry =
+            m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity);
         const QString existing = m_layoutManager->assignmentIdForScreen(screenId, desktop, activity);
-        // Skip Scrolling screens too: a global autotile ENABLE must not
-        // clobber an explicit scrolling assignment (its id is the
-        // "scrolling:" sentinel, which is not an autotile id). The explicit
-        // snapping opt-out (the bare reserved word) gets the same protection:
-        // converting it would take the stored no-layout choice out of force
-        // (it survives only as dormant data on an Autotile entry), so an
-        // opted-out screen stays opted out across a global autotile enable —
-        // the same contract the scrolling exemption gives explicit assignments.
-        if (PhosphorLayout::LayoutId::isAutotile(existing) || PhosphorLayout::LayoutId::isScrolling(existing)
+        // Skip non-snapping screens (autotile, scrolling, or custom modes) and
+        // explicit snapping opt-outs so a global autotile enable does not
+        // clobber them.
+        if (existingEntry.effectiveModeId() != PhosphorLayout::ModeId::Snapping
             || existing == PhosphorZones::NoSnappingLayout) {
             continue;
         }
@@ -1377,8 +1162,9 @@ void EngineRuntime::handleSnappingToAutotile()
     // the coercion also drops per-screen tuning). A "none" default still
     // flows into the per-screen assignment writes below, where
     // updateEngineScreens leaves those screens out of the engine set.
-    if (m_autotileEngine && !screensToConvert.isEmpty() && defaultAlgoId != PhosphorZones::NoTilingAlgorithm) {
-        m_autotileEngine->setAlgorithm(defaultAlgoId);
+    if (auto* const tileEngine = autotileEngine();
+        tileEngine && !screensToConvert.isEmpty() && defaultAlgoId != PhosphorZones::NoTilingAlgorithm) {
+        tileEngine->setAlgorithm(defaultAlgoId);
     }
 
     // Pre-seed autotile engine with zone-ordered windows BEFORE layout switch
@@ -1454,34 +1240,17 @@ void EngineRuntime::handleSnappingToAutotile()
 QHash<TilingStateKey, QStringList> EngineRuntime::captureAutotileOrders() const
 {
     QHash<TilingStateKey, QStringList> orders;
-    if (!m_autotileEngine) {
+    const auto* const tileEngine = autotileEngine();
+    if (!tileEngine) {
         return orders;
     }
     const QString activity = currentActivity();
-    for (const QString& screenId : m_autotileEngine->activeScreens()) {
-        // Per-output virtual desktops (#648): each screen resolves its own desktop.
+    for (const QString& screenId : tileEngine->activeScreens()) {
         const int desktop = currentDesktopForScreen(screenId);
-        // An empty order is stored — but ONLY for a screen the engine actually
-        // holds state for. Both halves matter and they pull in opposite
-        // directions.
-        //
-        // Storing empty at all: an empty order has to OVERWRITE a stale
-        // non-empty entry, or re-entry resurrects windows that have since
-        // closed. The feature-disable caller merges without pre-clearing, so
-        // skipping empties left that stale entry standing.
-        //
-        // Only when state exists: the mode-toggle caller's pre-clear is
-        // deliberately gated on stateForScreen() for the case its own comment
-        // describes — a screen whose live state is gone while its saved order
-        // is still the re-entry seed. Writing an empty entry for such a screen
-        // would erase exactly what that gate declined to remove, from the other
-        // direction. capturedWindowOrder returns empty both for a missing state
-        // and for a state holding only floats, so the state check is what
-        // separates "nothing tiled here" from "nothing known here".
-        if (!m_autotileEngine->stateForScreen(screenId)) {
+        if (!tileEngine->stateForScreen(screenId)) {
             continue;
         }
-        orders[TilingStateKey{screenId, desktop, activity}] = m_autotileEngine->managedWindowOrder(screenId);
+        orders[TilingStateKey{screenId, desktop, activity}] = tileEngine->managedWindowOrder(screenId);
     }
     return orders;
 }
@@ -1574,26 +1343,21 @@ void EngineRuntime::presaveSnapFloats(const QString& screenId)
     // Reachable from `Settings::settingsChanged` (init_services.cpp) before the
     // engines exist — any synchronous re-entry into settingsChanged during the
     // D-Bus retry loop in init() would hit this path with null engine pointers.
-    if (!m_windowTracker || !m_windowTracker->service() || !m_autotileEngine || !m_snapEngine) {
+    if (!m_windowTracker || !m_windowTracker->service() || !snapEngine()) {
         return;
     }
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
-    // EVERY open window, not only the explicitly-floated set. A free window in
-    // snapping mode (never snapped, never floated) has no live state anywhere,
-    // and its CURRENT frame at the flip instant is the only correct restore
-    // target for the return trip — the periodic save-time sweep is dirty-gated,
-    // so a plain user move/resize between saves would otherwise never reach the
-    // record and the return restored a stale rect. captureWindowPlacement's
-    // slot-state gate keeps this safe for the rest of the sweep: snapped and
-    // engine-tiled windows refresh their slots without any geometry write, and
-    // minimized windows take its preserve path.
     const QStringList allIds = m_windowTracker->knownWindowIds();
+    const QList<PhosphorEngine::PlacementEngineBase*> managed = nonFallbackEngines();
     for (const QString& fid : allIds) {
-        // A window floated BY a tiling mode (either engine) is that mode's
-        // own float, not a snap float: capturing it here would poison the
-        // snap slot with a tiling-mode frame.
-        if (m_autotileEngine->isModeSpecificFloated(fid)
-            || (m_scrollEngine && m_scrollEngine->isModeSpecificFloated(fid))) {
+        bool modeFloated = false;
+        for (const PhosphorEngine::PlacementEngineBase* eng : managed) {
+            if (eng->isModeSpecificFloated(fid)) {
+                modeFloated = true;
+                break;
+            }
+        }
+        if (modeFloated) {
             continue;
         }
         // When scoped to a screen, only snapshot windows on that screen.
@@ -1615,22 +1379,15 @@ void EngineRuntime::presaveSnapFloats(const QString& screenId)
 
 void EngineRuntime::seedAutotileOrderForScreen(const QString& screenId)
 {
-    if (!m_autotileEngine || !m_windowTracker) {
+    auto* const tileEngine = autotileEngine();
+    if (!tileEngine || !m_windowTracker) {
         return;
     }
 
-    // Prefer saved autotile order from last mode toggle (deterministic re-entry).
-    // Falls back to zone-ordered window list when no saved order exists (first
-    // activation, or windows changed between toggles).
     TilingStateKey orderKey{screenId, currentDesktopForScreen(screenId), currentActivity()};
     QStringList order = m_lastEngineOrders.value(orderKey);
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
     if (!wts) {
-        // Fail CLOSED: without the WTS the seed filter cannot drop live user
-        // floats or durable snap-slot floats, and seeding a saved order
-        // UNFILTERED would violate the contract in seedorderfilter.h.
-        // Unreachable under the "service() is never null once the adaptor
-        // exists" invariant, but the contract must not depend on it silently.
         qCWarning(lcDaemon) << "seedAutotileOrderForScreen: no WindowTrackingService — refusing unfiltered seed for"
                             << screenId;
         return;
@@ -1641,26 +1398,15 @@ void EngineRuntime::seedAutotileOrderForScreen(const QString& screenId)
     if (!order.isEmpty()) {
         const PhosphorEngine::WindowRegistry* registry = wts->windowRegistry();
         if (!registry) {
-            // Without the registry every minimized window reads as
-            // not-minimized here AND the engine's own strict-seed deferral
-            // loses its second line of defense — the fail-open that seeds a
-            // hidden window into a tile. Loud, because in production the
-            // registry is always wired.
             qCWarning(lcDaemon) << "seedAutotileOrderForScreen: no window registry —"
                                 << "minimized windows cannot be filtered for" << screenId;
         }
-        // Float is per mode, minimized entries stay as placeholders (except
-        // user-floated-then-minimized ones), and a window now on another
-        // screen or desktop is dropped. See filterEngineSeedOrder's doc.
         filterEngineSeedOrder(order, wts, registry, PhosphorEngine::WindowPlacement::autotileEngineId(),
                               seedScopeFor(screenId, orderKey.desktop));
     }
 
     if (!order.isEmpty()) {
-        // A window's re-snap intent is already captured in its record (snap slot =
-        // snapped) by the snap-commit path, so no saved-floating set needs clearing
-        // here — the record is the single source of truth.
-        m_autotileEngine->setInitialWindowOrder(screenId, order);
+        tileEngine->setInitialWindowOrder(screenId, order);
     }
 }
 
@@ -1785,35 +1531,23 @@ void EngineRuntime::processPendingGeometryUpdates()
     // compute-barrier early return), but it is a deferred, coalesced extra
     // pass — this push stays the documented mechanism: it is what
     // re-resolves the override map, not just the geometry.
-    if (m_scrollEngine && !m_scrollEngine->activeScreens().isEmpty()) {
-        updateScrollingScreens(m_scrollEngine->activeScreens());
+    if (auto* const sEngine = scrollEngine(); sEngine && !sEngine->activeScreens().isEmpty()) {
+        updateScrollingScreens(sEngine->activeScreens());
     }
 
-    // The panel-settle requery and the tiling-family retiles run BEFORE the
-    // empty-barrier early return below: a geometry pass in which no screen
-    // produced a compute request (all screens in a tiling mode, say) still
-    // changed the work areas, so the settled-panel follow-up pass must still
-    // arm and both engines must still pick up the new geometry. They are
-    // independent of the compute barrier — the barrier watches the layout
-    // compute service, the retiles drive the engines directly.
-    //
-    // Re-query panel geometry once after a delay to pick up settled state
-    // (e.g. panel editor close). That completion emits
-    // availableGeometryChanged → debounce → processPendingGeometryUpdates →
-    // reapply.
     m_screenManager->scheduleDelayedPanelRequery(DELAYED_PANEL_REQUERY_MS);
 
-    // Retile BOTH tiling-family engines to adapt to new screen geometry
-    // (panels added/removed, resolution changes, etc.). The scroll engine
-    // reads the available geometry only at relayout time and subscribes to
-    // no ScreenManager signal of its own, so without this its columns keep
-    // stale widths/offsets until an unrelated event happens to retile.
-    if (m_autotileEngine && m_autotileEngine->isEnabled()) {
-        m_autotileEngine->retile();
-    }
-    if (m_scrollEngine && m_scrollEngine->isEnabled()) {
-        for (const QString& screenId : m_scrollEngine->activeScreens()) {
-            m_scrollEngine->scheduleRetileForScreen(screenId);
+    auto* const tileEngine = autotileEngine();
+    for (PhosphorEngine::PlacementEngineBase* eng : nonFallbackEngines()) {
+        if (!eng->isEnabled()) {
+            continue;
+        }
+        if (eng == tileEngine) {
+            eng->retile();
+        } else {
+            for (const QString& screenId : eng->activeScreens()) {
+                eng->scheduleRetileForScreen(screenId);
+            }
         }
     }
 

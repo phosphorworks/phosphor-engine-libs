@@ -24,6 +24,7 @@
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorEngineRuntime/Constants.h>
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 
 namespace PhosphorEngineRuntime {
@@ -117,10 +118,7 @@ void DragResolver::dragStarted(const QString& windowId, double x, double y, doub
     // Selector suppression for rule-excluded windows, evaluated at the
     // begin and again here when a pending drag promotes (see the member's
     // comment).
-    {
-        auto* snapEngine = m_windowTracking ? m_windowTracking->snapEngine() : nullptr;
-        m_dragWindowExcludedFromSelector = snapEngine && snapEngine->isWindowExcludedByRule(windowId);
-    }
+    m_dragWindowExcludedFromSelector = isWindowExcludedFromSelector(windowId);
 
     // Check if window started inside a zone (for restoreOriginalSizeOnUnsnap feature)
     // Primary method: Check if window is tracked as snapped in WindowTracker
@@ -197,7 +195,7 @@ PhosphorZones::Layout* DragResolver::prepareHandlerContext(int x, int y, QScreen
     // with snapping disabled lit the zone overlay and ran zone detection for
     // the whole drag. Nothing could snap (endDrag no-ops), so it was wasted
     // work and a wrong picture rather than a wrong placement.
-    if (m_settings && !m_settings->snappingEnabled()) {
+    if (!hasSnappingEngine() || (m_settings && !m_settings->snappingEnabled())) {
         if (m_overlayShown && m_overlayService) {
             m_overlayService->hide();
             m_overlayShown = false;
@@ -228,8 +226,7 @@ PhosphorZones::Layout* DragResolver::prepareHandlerContext(int x, int y, QScreen
     // AND scrolling — both own placement; running the per-tick snap
     // resolve/zone-detect/overlay machinery there is pure waste even though
     // the excluded-screens set suppresses the visuals).
-    if ((m_autotileEngine && m_autotileEngine->isActiveOnScreen(outScreenId))
-        || (m_scrollEngine && m_scrollEngine->isActiveOnScreen(outScreenId))) {
+    if (suppressesOverlayFor(outScreenId)) {
         if (m_overlayShown && m_overlayService) {
             m_overlayService->hide();
             m_overlayShown = false;
@@ -507,7 +504,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
     // One cursor-screen resolve per tick, shared by the drag-insert block
     // and the overlay un-idle gate below (each used to re-resolve).
     const QString cursorScreenId = effectiveScreenIdAt(cursorX, cursorY);
-    if (m_settings && (m_autotileEngine || m_scrollEngine)) {
+    if (m_settings && !managedEngines().isEmpty()) {
         const QString& insertScreenId = cursorScreenId;
         PhosphorEngine::IPlacementEngine* insertEngine = dragInsertEngineFor(insertScreenId);
         // The daemon's engine-set derivation already leaves a context-DISABLED
@@ -524,7 +521,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
         if (insertEngine) {
             m_dragInsertEngineTicked = true;
         }
-        const bool onScrollingScreen = insertEngine && insertEngine == m_scrollEngine;
+        const bool onScrollingScreen = insertEngine && insertEngine->modeId() == PhosphorLayout::ModeId::Scrolling;
         const QVector<ParsedTrigger>& insertTriggers =
             onScrollingScreen ? m_cachedScrollingDragInsertTriggers : m_cachedAutotileDragInsertTriggers;
 
@@ -980,8 +977,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
     // compare on the hot path.
     bool overSnappingDropProxy = false;
     if (!activationActive && m_dropProxies.count() > 0 && !cursorScreenId.isEmpty()
-        && !(m_autotileEngine && m_autotileEngine->isActiveOnScreen(cursorScreenId))
-        && !(m_scrollEngine && m_scrollEngine->isActiveOnScreen(cursorScreenId))) {
+        && !suppressesOverlayFor(cursorScreenId)) {
         const ScreenResolution proxyRes = resolveScreenAt(QPointF(cursorX, cursorY));
         overSnappingDropProxy = resolveDropProxyAt(proxyRes.qscreen, cursorScreenId, cursorX, cursorY).hit
             != DropProxyRegistry::Hit::Outside;
@@ -1107,6 +1103,13 @@ void DragResolver::selectorScrollWheel(int angleDeltaY)
     if (m_zoneSelectorShown && m_overlayService) {
         m_overlayService->scrollZoneSelector(angleDeltaY);
     }
+}
+
+bool DragResolver::isWindowExcludedFromSelector(const QString& windowId) const
+{
+    auto* snapEngine = m_windowTracking ? m_windowTracking->snapEngine() : nullptr;
+    return snapEngine ? snapEngine->isWindowExcludedByRule(windowId)
+                      : (m_windowTracking && m_windowTracking->isWindowExcluded(windowId));
 }
 
 } // namespace PhosphorEngineRuntime

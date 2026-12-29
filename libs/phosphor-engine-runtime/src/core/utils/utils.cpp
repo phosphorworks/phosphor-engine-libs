@@ -8,6 +8,7 @@
 
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorIdentity/ScreenId.h>
+#include <PhosphorZones/AssignmentEntry.h>
 
 #include <QGuiApplication>
 #include <QHash>
@@ -114,6 +115,14 @@ qreal screenAspectRatio(PhosphorScreens::ScreenManager* mgr, const QString& scre
 
     // Fallback: physical QScreen lookup
     return screenAspectRatio(PhosphorScreens::ScreenIdentity::findByIdOrName(screenNameOrId));
+}
+
+QString contextLockKeyForModeId(const QString& modeId, const QString& screenId)
+{
+    if (const auto mode = PhosphorZones::AssignmentEntry::modeForWireString(modeId)) {
+        return contextLockKey(static_cast<int>(*mode), screenId);
+    }
+    return modeId + QLatin1Char(':') + screenId;
 }
 
 } // namespace Utils

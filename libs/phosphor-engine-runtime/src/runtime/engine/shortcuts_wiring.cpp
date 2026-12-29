@@ -98,12 +98,18 @@ void EngineRuntime::connectShortcutSignals()
             showLayoutsUnavailableOsd(screenId);
             return;
         }
-        const PhosphorZones::AssignmentEntry::Mode mode = currentModeFor(screenId);
-        const QString slotId = m_layoutManager->quickLayoutSlots(mode).value(number);
+        const QString modeId = currentModeIdFor(screenId);
+        const std::optional<PhosphorZones::AssignmentEntry::Mode> builtInMode =
+            PhosphorZones::AssignmentEntry::modeForWireString(modeId);
+        if (!builtInMode) {
+            qCDebug(lcDaemon) << "QuickLayout shortcut: mode" << modeId << "has no built-in quick slots";
+            return;
+        }
+        const QString slotId = m_layoutManager->quickLayoutSlots(*builtInMode).value(number);
         if (slotId.isEmpty()) {
             // Explicitly-unbound slot for this mode — a deliberate no-op,
             // never a fallback to priority order.
-            qCDebug(lcDaemon) << "QuickLayout shortcut: slot" << number << "unset for mode" << mode;
+            qCDebug(lcDaemon) << "QuickLayout shortcut: slot" << number << "unset for mode" << modeId;
             return;
         }
         m_unifiedLayoutController->setCurrentScreenName(screenId);
@@ -115,18 +121,11 @@ void EngineRuntime::connectShortcutSignals()
         }
         // Filter the controller's layout list to the SAME mode we resolved the
         // slot from, so the bound slot ID (manual UUID in snapping, autotile
-        // algorithm in autotile) is always in scope for applyLayoutById. Deriving
-        // the filter from `mode` here — rather than re-resolving the screen's mode
-        // via updateLayoutFilterForScreen, which reads the assignment cascade —
-        // keeps the slot lookup and the filter on one source of truth
-        // (currentModeFor). The two can otherwise disagree when the live engine is
-        // autotile-active via a per-screen override the cascade doesn't carry,
-        // which would leave applyLayoutById unable to find the autotile slot.
-        // applyLayoutById routes through applyEntry, which handles both manual
-        // assignment and autotile algorithm switching.
-        const bool autotile = (mode == PhosphorZones::AssignmentEntry::Autotile);
-        const bool scrolling = (mode == PhosphorZones::AssignmentEntry::Scrolling);
-        m_unifiedLayoutController->setLayoutFilter(!autotile && !scrolling, autotile, scrolling);
+        // algorithm in autotile) is always in scope for applyLayoutById.
+        const bool autotile = (modeId == PhosphorLayout::ModeId::Autotile);
+        const bool scrolling = (modeId == PhosphorLayout::ModeId::Scrolling);
+        const bool manual = (modeId == PhosphorLayout::ModeId::Snapping && snapEngine() != nullptr);
+        m_unifiedLayoutController->setLayoutFilter(manual, autotile, scrolling);
         // A quick slot is a layout switch: the registry keeps it for the
         // session only when the user chose that.
         const PhosphorZones::LayoutRegistry::LayoutSwitchScope layoutSwitch(m_layoutManager.get());
@@ -318,16 +317,16 @@ void EngineRuntime::connectShortcutSignals()
         // a manual assignment resolves to the manual family — and those rows
         // must still open the picker. (Post-stop() the resolver is cleared
         // and that arm fails open to templates; unreachable from here.)
+        const QString modeId = currentModeIdFor(screenId);
+        const bool isBuiltInMode = PhosphorZones::AssignmentEntry::modeForWireString(modeId).has_value();
         const int visibleCount = m_overlayService->visibleLayoutCount(screenId);
-        const bool templateStoreEmpty = m_overlayService->screenResolvesToTemplates(screenId)
+        const bool templateStoreEmpty = modeId == PhosphorLayout::ModeId::Scrolling
+            && m_overlayService->screenResolvesToTemplates(screenId)
             && (!m_scrollingTemplateStore || m_scrollingTemplateStore->count() == 0);
-        // <= 1, not == 0: the synthetic None row keeps every family's count
-        // at >= 1, so an empty manual/autotile vocabulary counts exactly 1
-        // (the lone None card) — a picker offering only the opt-out on a
-        // screen with nothing to opt out OF is the empty-list case, and the
-        // cycle gate in start.cpp uses the same threshold; the two must
-        // agree.
-        if (templateStoreEmpty || visibleCount <= 1) {
+        // Built-in families include a synthetic None row, so <= 1 means empty.
+        // Custom modes return only their own presets, so == 0 means empty.
+        const bool emptyList = isBuiltInMode ? (visibleCount <= 1) : (visibleCount == 0);
+        if (templateStoreEmpty || emptyList) {
             // An empty template store (fresh install, or every template
             // deleted) is something the user can act on. The generic "engine
             // provides no layouts" card would misdescribe it, so this goes out
@@ -521,8 +520,8 @@ void EngineRuntime::connectShortcutSignals()
         // mutation path, so the cast-and-compose stays — but the mode it
         // derives from is the resolver's authoritative value.
         const auto handle = m_contextResolver->handleFor(screenId);
-        const int mode = static_cast<int>(handle.mode);
-        QString key = Utils::contextLockKey(mode, screenId);
+        const QString modeId = handle.effectiveModeId();
+        const QString key = Utils::contextLockKeyForModeId(modeId, screenId);
         // Lock at screen-level (desktop=0, activity="") so it applies to all desktops/activities
         // and matches the KCM's screen-level lock button
         // Adopt any external write first, outside the blocker below: the
@@ -556,7 +555,22 @@ void EngineRuntime::connectShortcutSignals()
             // deliberate keypress with nothing at all, while the lock
             // direction still drew a card (showLockedPreviewOsd carries the
             // same fallback internally).
-            if (mode == static_cast<int>(PhosphorZones::AssignmentEntry::Scrolling)) {
+            const std::optional<PhosphorZones::AssignmentEntry::Mode> builtInMode =
+                PhosphorZones::AssignmentEntry::modeForWireString(modeId);
+            if (!builtInMode) {
+                const PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentEntryForScreen(
+                    screenId, currentDesktopForScreen(screenId), currentActivity());
+                const PhosphorEngine::PlacementEngineBase* eng = engine(modeId);
+                const QVariantMap desc =
+                    eng ? eng->describeContextOsd(screenId, entry.payloadFor(modeId)) : QVariantMap{};
+                if (!desc.isEmpty() && m_overlayService) {
+                    if (!shouldSuppressOsd(screenId)) {
+                        m_overlayService->showModeOsd(desc, screenId);
+                    }
+                } else {
+                    showUnlockedOsd(screenId);
+                }
+            } else if (*builtInMode == PhosphorZones::AssignmentEntry::Scrolling) {
                 const PhosphorZones::ScrollingTemplate templ = m_layoutManager->scrollingTemplateForContext(
                     screenId, currentDesktopForScreen(screenId), currentActivity());
                 if (templ.isValid()) {
@@ -573,7 +587,7 @@ void EngineRuntime::connectShortcutSignals()
             showLockedPreviewOsd(screenId);
         }
         qCInfo(lcDaemon) << "Toggle layout lock:" << (wasLocked ? "unlocked" : "locked") << "screen=" << screenId
-                         << "mode=" << mode;
+                         << "mode=" << modeId;
     });
 }
 

@@ -25,6 +25,7 @@
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorZones/Layout.h>
@@ -49,8 +50,7 @@ using PhosphorEngineRuntime::WindowTracker;
 
 namespace {
 
-constexpr std::initializer_list<ScreenMode> kEachMode{ScreenMode::Snapping, ScreenMode::Autotile,
-                                                      ScreenMode::Scrolling};
+constexpr std::initializer_list<ScreenMode> kAnyMode{};
 
 std::unexpected<Refusal> refuse(QLatin1StringView code, const QString& message, const QString& reason = {})
 {
@@ -85,7 +85,8 @@ int desktopOf(const EngineRuntime& engine, const QString& windowId, const QStrin
 PhosphorZones::Zone* findZone(const EngineRuntime& engine, const QString& windowId, const QString& screen,
                               const QString& zone)
 {
-    if (engine.screenModeRouter()->modeFor(screen) != ScreenMode::Snapping) {
+    const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
+    if (!router || router->modeIdFor(screen) != PhosphorLayout::ModeId::Snapping) {
         return nullptr;
     }
     PhosphorZones::LayoutRegistry* const layouts = engine.layoutManager();
@@ -103,7 +104,9 @@ PhosphorZones::Zone* findZone(const EngineRuntime& engine, const QString& window
 /// them can show the same layout, so the zone alone does not tell the place.
 std::pair<QString, int> snapPlaceOf(const EngineRuntime& engine, const QString& screen, const QString& windowId)
 {
-    const auto key = engine.screenModeRouter()->engineFor(screen)->heldKeyForWindow(windowId);
+    const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
+    IPlacementEngine* const placement = router ? router->engineFor(screen) : nullptr;
+    const auto key = placement ? placement->heldKeyForWindow(windowId) : std::nullopt;
     return key ? std::pair(key->screenId, key->desktop) : std::pair(QString(), 0);
 }
 
@@ -123,6 +126,9 @@ Outcome<void> checkZones(const EngineRuntime& engine, const QString& screen)
 QStringList tileOrder(const EngineRuntime& engine, const QString& windowId)
 {
     const PhosphorEngine::PlacementEngineBase* const tiling = engine.autotileEngine();
+    if (!tiling) {
+        return {};
+    }
     const auto key = tiling->heldKeyForWindow(windowId);
     QStringList order = key ? tiling->managedWindowOrder(*key) : QStringList();
     order.removeIf([tiling](const QString& id) {
@@ -175,22 +181,32 @@ Outcome<void> checkScreen(const EngineRuntime& engine, const QString& screen, st
                           bool placesWindows)
 {
     const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
-    const ScreenMode mode = router->modeFor(screen);
-    if (std::find(modes.begin(), modes.end(), mode) == modes.end()) {
-        return refuse(Error::WrongMode,
-                      QStringLiteral("the mode of the screen '%1' is %2").arg(screen, modeName(mode)));
+    const QString modeId = router ? router->modeIdFor(screen) : QString();
+    if (modeId.isEmpty()) {
+        return refused(QStringLiteral("no placement mode is loaded for the screen '%1'").arg(screen),
+                       QStringLiteral("mode_unavailable"));
+    }
+    const std::optional<ScreenMode> knownMode = PhosphorZones::AssignmentEntry::modeForWireString(modeId);
+    const QString modeLabel = knownMode ? modeName(*knownMode) : modeId;
+    if (modes.size() > 0 && (!knownMode || std::find(modes.begin(), modes.end(), *knownMode) == modes.end())) {
+        return refuse(Error::WrongMode, QStringLiteral("the mode of the screen '%1' is %2").arg(screen, modeLabel));
+    }
+    IPlacementEngine* const placement = router->engineFor(screen);
+    if (!placement) {
+        return refused(QStringLiteral("the placement mode '%1' is not loaded").arg(modeId),
+                       QStringLiteral("mode_unavailable"));
     }
     // A screen that tiles can have no algorithm. No engine has it then, and the tiling
     // engine is not enabled when it has no screen.
-    if (!router->engineFor(screen)->isActiveOnScreen(screen)) {
+    if (!placement->isActiveOnScreen(screen)) {
         return refused(QStringLiteral("the user turned the layout of the screen '%1' off").arg(screen),
                        QStringLiteral("no_layout"));
     }
-    if (!router->engineFor(screen)->isEnabled()) {
-        return refuse(Error::WrongMode, QStringLiteral("the user turned %1 off").arg(modeName(mode)));
+    if (!placement->isEnabled()) {
+        return refuse(Error::WrongMode, QStringLiteral("the user turned %1 off").arg(modeLabel));
     }
     const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
-    if (placesWindows && contexts->isDisabled(contexts->handleFor(screen))) {
+    if (placesWindows && contexts && contexts->isDisabled(contexts->handleFor(screen))) {
         return refused(QStringLiteral("the user turned placement off for the desktop on '%1'").arg(screen),
                        QStringLiteral("context_disabled"));
     }
@@ -212,7 +228,7 @@ Outcome<QString> checkWindow(const EngineRuntime& engine, const QString& windowI
 Outcome<void> setFloating(const EngineRuntime& engine, const QString& windowId, bool floating)
 {
     WindowTracker* const tracker = engine.windowTracker();
-    if (const auto screen = checkWindow(engine, windowId, kEachMode); !screen) {
+    if (const auto screen = checkWindow(engine, windowId, kAnyMode); !screen) {
         return std::unexpected(screen.error());
     }
     if (tracker->isWindowFloating(windowId) == floating) {
@@ -257,6 +273,9 @@ Outcome<void> moveToZone(const EngineRuntime& engine, const QString& windowId, c
         return refuse(Error::NoZone, QStringLiteral("no zone '%1' on the screen '%2'").arg(zone, target));
     }
     const QString id = found->id().toString();
+    if (!engine.snapService()) {
+        return refused(QStringLiteral("snapping mode is not loaded"), QStringLiteral("mode_unavailable"));
+    }
     const ActionWatch watch(engine);
     engine.snapService()->moveWindowToZoneOnScreen(windowId, id, target);
     if (engine.windowTracker()->getMultiZoneForWindow(windowId) != QStringList{id}
@@ -281,6 +300,9 @@ Outcome<void> swapWindows(const EngineRuntime& engine, const QString& windowId, 
                        QStringLiteral("not_swapped"));
     };
     if (mode == ScreenMode::Autotile) {
+        if (!engine.autotileService()) {
+            return notSwapped();
+        }
         QStringList expected = tileOrder(engine, windowId);
         const qsizetype from = expected.indexOf(windowId);
         const qsizetype to = expected.indexOf(otherWindowId);
@@ -301,6 +323,9 @@ Outcome<void> swapWindows(const EngineRuntime& engine, const QString& windowId, 
     const QStringList otherZones = tracker->getMultiZoneForWindow(otherWindowId);
     const auto place = snapPlaceOf(engine, *screen, windowId);
     const auto otherPlace = snapPlaceOf(engine, *screen, otherWindowId);
+    if (!engine.snapService()) {
+        return notSwapped();
+    }
     engine.snapService()->swapWindowsById(windowId, otherWindowId);
     if (zones.isEmpty() || otherZones.isEmpty() || tracker->getMultiZoneForWindow(windowId) != otherZones
         || tracker->getMultiZoneForWindow(otherWindowId) != zones
@@ -317,14 +342,20 @@ Outcome<void> restoreFocusedSize(const EngineRuntime& engine)
     if (!window) {
         return std::unexpected(window.error());
     }
-    const auto screen = checkWindow(engine, *window, kEachMode);
+    const auto screen = checkWindow(engine, *window, kAnyMode);
     if (!screen) {
         return std::unexpected(screen.error());
     }
     WindowTracker* const tracker = engine.windowTracker();
     const bool wasFloating = tracker->isWindowFloating(*window);
+    const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
+    IPlacementEngine* const placement = router ? router->engineFor(*screen) : nullptr;
+    if (!placement) {
+        return refused(QStringLiteral("no placement mode is loaded for the screen '%1'").arg(*screen),
+                       QStringLiteral("mode_unavailable"));
+    }
     const ActionWatch watch(engine);
-    engine.screenModeRouter()->engineFor(*screen)->restoreFocusedWindow({.windowId = *window, .screenId = *screen});
+    placement->restoreFocusedWindow({.windowId = *window, .screenId = *screen});
     if (watch.isFailed() || tracker->isWindowFloating(*window) == wasFloating) {
         return refused(QStringLiteral("the window '%1' has no size to go back to").arg(*window), watch.reason());
     }
@@ -336,6 +367,9 @@ Outcome<void> promoteWindow(const EngineRuntime& engine, const QString& windowId
     if (const auto screen = checkWindow(engine, windowId, {ScreenMode::Autotile}); !screen) {
         return std::unexpected(screen.error());
     }
+    if (!engine.autotileService()) {
+        return refused(QStringLiteral("autotile mode is not loaded"), QStringLiteral("mode_unavailable"));
+    }
     engine.autotileService()->promoteToMaster(windowId);
     if (tileOrder(engine, windowId).value(0) != windowId) {
         return refused(QStringLiteral("the window '%1' is not a tile").arg(windowId), QStringLiteral("not_tiled"));
@@ -345,11 +379,16 @@ Outcome<void> promoteWindow(const EngineRuntime& engine, const QString& windowId
 
 Outcome<QString> focusInDirection(const EngineRuntime& engine, const QString& direction, const QString& screen)
 {
-    if (const auto allowed = checkScreen(engine, screen, kEachMode, false); !allowed) {
+    if (const auto allowed = checkScreen(engine, screen, kAnyMode, false); !allowed) {
         return std::unexpected(allowed.error());
     }
     WindowTracker* const tracker = engine.windowTracker();
-    IPlacementEngine* const placement = engine.screenModeRouter()->engineFor(screen);
+    const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
+    IPlacementEngine* const placement = router ? router->engineFor(screen) : nullptr;
+    if (!placement) {
+        return refused(QStringLiteral("no placement mode is loaded for the screen '%1'").arg(screen),
+                       QStringLiteral("mode_unavailable"));
+    }
     const auto active = findWindow(engine, QStringLiteral("active"));
     const auto noTarget = [&](const QString& reason) {
         return refuse(Error::NoTarget, QStringLiteral("no window '%1' on the screen '%2'").arg(direction, screen),
@@ -383,7 +422,7 @@ Outcome<QString> focusInDirection(const EngineRuntime& engine, const QString& di
 Outcome<void> resizeStep(const EngineRuntime& engine, const QString& windowId, PhosphorEngine::ResizeEdges edges,
                          const QPoint& delta)
 {
-    const auto screen = checkWindow(engine, windowId, kEachMode);
+    const auto screen = checkWindow(engine, windowId, kAnyMode);
     if (!screen) {
         return std::unexpected(screen.error());
     }
@@ -402,6 +441,9 @@ Outcome<void> snapAllWindows(const EngineRuntime& engine, const QString& screen)
     if (!allowed) {
         return allowed;
     }
+    if (!engine.snapService()) {
+        return refused(QStringLiteral("snapping mode is not loaded"), QStringLiteral("mode_unavailable"));
+    }
     const ActionWatch watch(engine);
     engine.snapService()->snapAllWindows(screen);
     if (watch.isFailed() && watch.reason() != QLatin1StringView("no_unsnapped_windows")) {
@@ -417,26 +459,54 @@ Outcome<void> resnapWindows(const EngineRuntime& engine, const QString& screen)
         .and_then([&] {
             return checkZones(engine, screen);
         })
-        .transform([&] {
+        .and_then([&]() -> Outcome<void> {
+            if (!engine.snapService()) {
+                return refused(QStringLiteral("snapping mode is not loaded"), QStringLiteral("mode_unavailable"));
+            }
             engine.snapService()->resnapCurrentAssignments(screen);
+            return {};
         });
 }
 
 Outcome<void> retileWindows(const EngineRuntime& engine, const QString& screen)
 {
-    return checkScreen(engine, screen, {ScreenMode::Autotile, ScreenMode::Scrolling}).transform([&] {
-        engine.tilingService()->retile(screen);
-    });
+    const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
+    const QString modeId = router ? router->modeIdFor(screen) : QString();
+    if (modeId.isEmpty()) {
+        return refused(QStringLiteral("no placement mode is loaded for the screen '%1'").arg(screen),
+                       QStringLiteral("mode_unavailable"));
+    }
+    if (modeId == PhosphorLayout::ModeId::Snapping) {
+        return refuse(Error::WrongMode,
+                      QStringLiteral("the mode of the screen '%1' is %2").arg(screen, modeName(ScreenMode::Snapping)));
+    }
+    IPlacementEngine* const placement = router->engineFor(screen);
+    if (!placement) {
+        return refused(QStringLiteral("the placement mode '%1' is not loaded").arg(modeId),
+                       QStringLiteral("mode_unavailable"));
+    }
+    if (!placement->isActiveOnScreen(screen)) {
+        return refused(QStringLiteral("the user turned the layout of the screen '%1' off").arg(screen),
+                       QStringLiteral("no_layout"));
+    }
+    if (!placement->isEnabled()) {
+        const std::optional<ScreenMode> knownMode = PhosphorZones::AssignmentEntry::modeForWireString(modeId);
+        const QString label = knownMode ? modeName(*knownMode) : modeId;
+        return refuse(Error::WrongMode, QStringLiteral("the user turned %1 off").arg(label));
+    }
+    const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
+    if (contexts && contexts->isDisabled(contexts->handleFor(screen))) {
+        return refused(QStringLiteral("the user turned placement off for the desktop on '%1'").arg(screen),
+                       QStringLiteral("context_disabled"));
+    }
+    engine.tilingService()->retile(screen);
+    return {};
 }
 
 bool isModeOn(const EngineRuntime& engine, const QString& screen, ScreenMode mode)
 {
-    const PhosphorEngineRuntime::Settings* const settings = engine.settings();
-    const bool isOn = mode == ScreenMode::Autotile ? settings->autotileEnabled()
-        : mode == ScreenMode::Scrolling            ? settings->scrollingEnabled()
-                                                   : settings->snappingEnabled();
     const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
-    return isOn && !contexts->isDisabled(contexts->handleForMode(screen, mode));
+    return engine.modeEnabled(mode) && (!contexts || !contexts->isDisabled(contexts->handleForMode(screen, mode)));
 }
 
 Refusal refusalOf(const EngineRuntime& engine, PhosphorEngineRuntime::LayoutService::ModeChoiceFault fault,
@@ -453,8 +523,16 @@ Outcome<ScreenMode> toggleTiling(const EngineRuntime& engine, const QString& scr
 {
     using PhosphorEngineRuntime::LayoutService;
     const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
-    const ScreenMode target =
-        router->modeFor(screen) == ScreenMode::Autotile ? ScreenMode::Snapping : ScreenMode::Autotile;
+    const QString modeId = router ? router->modeIdFor(screen) : QString();
+    if (modeId.isEmpty()) {
+        return refused(QStringLiteral("no placement mode is loaded for the screen '%1'").arg(screen),
+                       QStringLiteral("mode_unavailable"));
+    }
+    const std::optional<ScreenMode> knownMode = PhosphorZones::AssignmentEntry::modeForWireString(modeId);
+    if (!knownMode) {
+        return refuse(Error::WrongMode, QStringLiteral("the mode of the screen '%1' is %2").arg(screen, modeId));
+    }
+    const ScreenMode target = *knownMode == ScreenMode::Autotile ? ScreenMode::Snapping : ScreenMode::Autotile;
     const auto toggled = engine.controlService()->toggleAutotileForScreen(screen);
     if (toggled && router->modeFor(screen) == target) {
         return target;
@@ -505,6 +583,9 @@ Outcome<void> changeColumn(const EngineRuntime& engine, const QString& windowId,
     if (!screen) {
         return std::unexpected(screen.error());
     }
+    if (!engine.scrollingService()) {
+        return refused(QStringLiteral("scrolling mode is not loaded"), QStringLiteral("mode_unavailable"));
+    }
     if (!action(*screen)) {
         return refused(QStringLiteral("the strip does not do that with the column of the window '%1'").arg(windowId),
                        QStringLiteral("not_changed"));
@@ -517,6 +598,9 @@ Outcome<void> moveView(const EngineRuntime& engine, const QString& screen, Actio
 {
     if (const auto allowed = checkScreen(engine, screen, {ScreenMode::Scrolling}); !allowed) {
         return allowed;
+    }
+    if (!engine.scrollingService()) {
+        return refused(QStringLiteral("scrolling mode is not loaded"), QStringLiteral("mode_unavailable"));
     }
     const int before = stripOf(engine, screen).viewOffsetPx;
     const ActionWatch watch(engine);
@@ -545,6 +629,9 @@ Outcome<void> focusColumn(const EngineRuntime& engine, int column, const QString
             return {};
         }
     }
+    if (!engine.scrollingService()) {
+        return refused(QStringLiteral("scrolling mode is not loaded"), QStringLiteral("mode_unavailable"));
+    }
     const ActionWatch watch(engine);
     engine.scrollingService()->focusColumnAt(screen, column);
     if (watch.isFailed() || stripOf(engine, screen).activeColumn != column) {
@@ -559,6 +646,9 @@ Outcome<StripPlace> focusNextColumn(const EngineRuntime& engine, int delta, cons
         return std::unexpected(allowed.error());
     }
     const int before = stripOf(engine, screen).activeColumn;
+    if (!engine.scrollingService()) {
+        return refused(QStringLiteral("scrolling mode is not loaded"), QStringLiteral("mode_unavailable"));
+    }
     const ActionWatch watch(engine);
     engine.scrollingService()->focusColumn(screen, delta);
     if (const int now = stripOf(engine, screen).activeColumn; now != before) {
@@ -570,7 +660,8 @@ Outcome<StripPlace> focusNextColumn(const EngineRuntime& engine, int delta, cons
         return refuse(Error::NoTarget, QStringLiteral("no other column there on the screen '%1'").arg(screen),
                       watch.reason());
     }
-    const bool isStrip = engine.screenModeRouter()->modeFor(other) == ScreenMode::Scrolling;
+    const bool isStrip =
+        engine.screenModeRouter() && engine.screenModeRouter()->modeIdFor(other) == PhosphorLayout::ModeId::Scrolling;
     return StripPlace{other, isStrip ? stripOf(engine, other).activeColumn : -1};
 }
 
@@ -583,6 +674,9 @@ Outcome<void> moveColumn(const EngineRuntime& engine, int from, int to, const QS
     }
     if (from == to) {
         return {};
+    }
+    if (!engine.scrollingService()) {
+        return refused(QStringLiteral("scrolling mode is not loaded"), QStringLiteral("mode_unavailable"));
     }
     const ActionWatch watch(engine);
     engine.scrollingService()->moveColumnTo(screen, from, to);
@@ -600,7 +694,8 @@ Outcome<void> moveToTab(const EngineRuntime& engine, const QString& windowId, in
     }
     return checkColumn(engine, column, *screen).and_then([&] {
         return changeColumn(engine, windowId, [&](const QString& id) {
-            return engine.scrollingService()->moveWindowToColumnAsTab(id, windowId, column);
+            return engine.scrollingService()
+                && engine.scrollingService()->moveWindowToColumnAsTab(id, windowId, column);
         });
     });
 }
@@ -608,42 +703,46 @@ Outcome<void> moveToTab(const EngineRuntime& engine, const QString& windowId, in
 Outcome<void> scrollStrip(const EngineRuntime& engine, int delta, const QString& screen)
 {
     return moveView(engine, screen, [&] {
-        engine.scrollingService()->scrollView(screen, delta);
+        if (engine.scrollingService()) {
+            engine.scrollingService()->scrollView(screen, delta);
+        }
     });
 }
 
 Outcome<void> scrollStripBy(const EngineRuntime& engine, int pixels, const QString& screen)
 {
     return moveView(engine, screen, [&] {
-        engine.scrollingService()->scrollViewByPx(screen, pixels);
+        if (engine.scrollingService()) {
+            engine.scrollingService()->scrollViewByPx(screen, pixels);
+        }
     });
 }
 
 Outcome<void> toggleMaximizeToEdges(const EngineRuntime& engine, const QString& windowId)
 {
     return changeColumn(engine, windowId, [&](const QString& screen) {
-        return engine.scrollingService()->toggleMaximizeToEdges(screen, windowId);
+        return engine.scrollingService() && engine.scrollingService()->toggleMaximizeToEdges(screen, windowId);
     });
 }
 
 Outcome<void> toggleMaximizeColumn(const EngineRuntime& engine, const QString& windowId)
 {
     return changeColumn(engine, windowId, [&](const QString& screen) {
-        return engine.scrollingService()->toggleMaximizeColumn(screen, windowId);
+        return engine.scrollingService() && engine.scrollingService()->toggleMaximizeColumn(screen, windowId);
     });
 }
 
 Outcome<void> linkColumn(const EngineRuntime& engine, const QString& windowId, int delta)
 {
     return changeColumn(engine, windowId, [&](const QString&) {
-        return engine.scrollingService()->linkColumn(windowId, delta);
+        return engine.scrollingService() && engine.scrollingService()->linkColumn(windowId, delta);
     });
 }
 
 Outcome<void> unlinkColumn(const EngineRuntime& engine, const QString& windowId)
 {
     return changeColumn(engine, windowId, [&](const QString&) {
-        return engine.scrollingService()->unlinkColumn(windowId);
+        return engine.scrollingService() && engine.scrollingService()->unlinkColumn(windowId);
     });
 }
 

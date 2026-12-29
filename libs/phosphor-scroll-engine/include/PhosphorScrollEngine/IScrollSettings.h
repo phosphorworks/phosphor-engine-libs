@@ -220,6 +220,12 @@ public:
     virtual qreal scrollingTabIndicatorLengthProportion() const = 0;
     /// Which column edge the indicator runs along (TabIndicatorPosition).
     virtual int scrollingTabIndicatorPosition() const = 0;
+
+    /// Global scrolling master toggle. Defaults to true for stubs without a toggle.
+    virtual bool scrollingEnabled() const
+    {
+        return true;
+    }
 };
 
 } // namespace PhosphorEngine

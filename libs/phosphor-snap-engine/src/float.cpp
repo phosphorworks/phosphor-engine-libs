@@ -765,9 +765,8 @@ void SnapEngine::handoffReceive(const HandoffContext& ctx)
     // arrival key, the context the float would be filed under: the desktop
     // manager's answer can be unknown (0) where the engine's own key is not.
     // Unwired, an arrival floats wherever it is handed.
-    const bool snapsThere = !m_contextModeResolver
-        || m_contextModeResolver(arrivalKey.screenId, arrivalKey.desktop, arrivalKey.activity)
-            == PhosphorZones::AssignmentEntry::Mode::Snapping;
+    const bool snapsThere = (!m_contextModeIdResolver && !m_contextModeResolver)
+        || isContextModeSnapping(arrivalKey.screenId, arrivalKey.desktop, arrivalKey.activity);
     // Re-homing already happened at the top of the function (it must cover the
     // zone-resolved branches too). A home that names another monitor is
     // refused by any later unfloat (resolveUnfloatGeometry).
@@ -862,9 +861,9 @@ void SnapEngine::handoffRelease(const QString& windowId)
     QList<PhosphorEngine::PlacementStateKey> kept;
     for (const PhosphorEngine::PlacementStateKey& key : m_states.membershipsForWindow(canonical)) {
         const bool handedOff = (key == currentKeyForScreen(key.screenId));
-        const bool stillSnapping = m_layoutManager && !key.screenId.isEmpty()
-            && m_layoutManager->modeForScreen(key.screenId, key.desktop, key.activity)
-                == PhosphorZones::AssignmentEntry::Mode::Snapping;
+        const bool stillSnapping = !key.screenId.isEmpty()
+            && (m_layoutManager || m_contextModeIdResolver || m_contextModeResolver)
+            && isContextModeSnapping(key.screenId, key.desktop, key.activity);
         if (!handedOff && stillSnapping) {
             kept.append(key);
             continue;

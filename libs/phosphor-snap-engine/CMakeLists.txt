@@ -51,6 +51,11 @@ if(NOT TARGET PhosphorIdentity::PhosphorIdentity)
     find_package(PhosphorIdentity CONFIG REQUIRED)
 endif()
 
+# canonical ModeId and LayoutId helpers
+if(NOT TARGET PhosphorLayoutApi::PhosphorLayoutApi)
+    find_package(PhosphorLayoutApi CONFIG REQUIRED)
+endif()
+
 # the rule store and evaluator
 if(NOT TARGET PhosphorRules::PhosphorRules)
     find_package(PhosphorRules CONFIG REQUIRED)
@@ -80,6 +85,7 @@ if(NOT COMMAND phosphor_install_targets)
 endif()
 add_library(PhosphorSnapEngine SHARED
     include/PhosphorSnapEngine/SnapEngine.h
+    include/PhosphorSnapEngine/SnapModePlugin.h
     include/PhosphorSnapEngine/PlacementDirective.h
     include/PhosphorSnapEngine/SnapState.h
     include/PhosphorSnapEngine/SnapStateTable.h
@@ -90,6 +96,7 @@ add_library(PhosphorSnapEngine SHARED
     src/INavigationStateProvider.cpp
     src/IZoneAdjacencyResolver.cpp
     src/SnapEngine.cpp
+    src/SnapModePlugin.cpp
     src/membership.cpp
     src/SnapState.cpp
     src/SnapStateTable.cpp
@@ -153,6 +160,7 @@ target_link_libraries(PhosphorSnapEngine
         # it only built because the daemon links PhosphorRules itself).
         PhosphorRules::PhosphorRules
     PRIVATE
+        PhosphorLayoutApi::PhosphorLayoutApi
         PhosphorScreens::Runtime  # SnapEngine queries screen geometry via ScreenManager
         PhosphorIdentity::PhosphorIdentity
 )

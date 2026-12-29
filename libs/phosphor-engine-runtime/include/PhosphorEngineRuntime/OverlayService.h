@@ -29,6 +29,7 @@
 #include <PhosphorLayer/Role.h>
 #include <PhosphorOverlay/ShellState.h>
 
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngineRuntime/Interfaces.h>
 
 #include <PhosphorEngineRuntime/ISurfacePresentationHost.h>
@@ -213,6 +214,21 @@ public:
     /// service and clears the borrow before resolver teardown.
     void setContextResolver(PhosphorContext::IContextResolver* resolver);
 
+    /// Inject the placement mode registry for mode-agnostic overlay queries,
+    /// visual models, and OSD descriptions. Pass nullptr during shutdown.
+    void setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry);
+
+    /// Query the active placement engine's overlayVisualModel() on @p screenId.
+    [[nodiscard]] QVariantMap overlayVisualModelForScreen(const QString& screenId, const QString& role,
+                                                          const QVariantMap& params = {}) const;
+
+    /// Query the active placement engine's describeContextOsd() on @p screenId.
+    [[nodiscard]] QVariantMap describeContextOsdForScreen(const QString& screenId,
+                                                          const QString& payload = QString()) const;
+
+    /// Present a mode-described OSD payload returned by describeContextOsd().
+    void showModeOsd(const QVariantMap& description, const QString& screenId = QString());
+
     /// Inject the daemon-owned tile-algorithm registry. Required when
     /// autotile entries should appear in @ref visibleLayoutCount /
     /// @ref buildLayoutsList output. Borrowed - caller owns it and
@@ -374,6 +390,8 @@ public:
     // Filtered layout count (layout/template vocabulary — the shortcut gates'
     // emptiness test; never strip cards)
     int visibleLayoutCount(const QString& screenId) const override;
+    /// Build the popup / picker layouts list for @p screenId.
+    QVariantList buildLayoutsList(const QString& screenId = QString(), QSize autotilePreviewCanvas = {}) const;
     bool screenResolvesToTemplates(const QString& screenId) const override;
     // Popup cell count for trigger edge computation (strip cards on strip
     // screens, layouts elsewhere)
@@ -859,27 +877,6 @@ private:
                                       PhosphorZones::Layout* screenLayout, const QString& screenId);
     QVariantList buildZonesList(QScreen* screen) const;
     QVariantList buildZonesList(const QString& screenId, QScreen* physScreen) const;
-    /// Build the popup / picker layouts list for @p screenId.
-    ///
-    /// @p autotilePreviewCanvas - when non-empty, autotile algorithm
-    ///   previews are computed against this rect rather than the default
-    ///   square canvas. Pass the target screen's available geometry size
-    ///   when the consumer is per-screen (layout picker, OSD) so
-    ///   aspect-sensitive algorithms (BSP, fibonacci, …) preview along
-    ///   the same split axis the live tiler will render. Empty (default)
-    ///   keeps the legacy square-canvas behavior for screen-agnostic
-    ///   consumers.
-    ///
-    /// PRECONDITION shared with @ref visibleLayoutCount: the algorithm registry
-    /// must be wired before either is called. The two enumerate autotile rows
-    /// through DIFFERENT paths — a non-empty canvas walks the registry
-    /// directly, an empty one (which visibleLayoutCount always passes) walks
-    /// the layout source — so with a null registry and a wired source this one
-    /// contributes no autotile rows while the count still does, and the
-    /// keep-visible bar gets sized for a row set the popup does not render. The
-    /// daemon wires it in initServices (setAlgorithmRegistry), before any popup
-    /// can open, so this holds for every live caller.
-    QVariantList buildLayoutsList(const QString& screenId = QString(), QSize autotilePreviewCanvas = {}) const;
 
     /// Strip-mode popup model: the serialized strip card list for
     /// @p screenId via the injected provider, excluding the live drag
@@ -1689,6 +1686,7 @@ private:
 
     // Screens excluded from overlay display (autotile-managed screens)
     QSet<QString> m_excludedScreens;
+    QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
 };
 
 } // namespace PhosphorEngineRuntime

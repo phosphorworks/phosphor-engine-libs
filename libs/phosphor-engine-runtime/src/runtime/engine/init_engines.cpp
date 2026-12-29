@@ -8,6 +8,7 @@
 // exists to keep adjacent.
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include "helpers.h"
 #include <PhosphorEngineRuntime/EngineRouting.h>
 #include <PhosphorEngineRuntime/StripZones.h>
 #include <PhosphorEngineRuntime/StripCardSerialize.h>
@@ -34,7 +35,10 @@
 #include <PhosphorEngineRuntime/RuleService.h>
 
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorLayoutApi/LayoutId.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/LayoutComputeService.h>
 #include <PhosphorZones/ZoneDetector.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
@@ -105,185 +109,221 @@ QList<PhosphorRules::Rule> tabColorRuleSliceOf(const PhosphorRules::RuleSet& sou
 
 void EngineRuntime::initEnginesAndWiring()
 {
-    // Create the snap, autotile and scroll engines and the mode router via the factory.
-    // The factory returns concrete types; we grab raw pointers for adaptor
-    // wiring before moving into the base-class unique_ptr members.
+    // Clear any prior init-origin borrows and reset resolver, router, registry,
+    // and cross-surface resolver in reverse dependency order before rebuilding.
+    if (m_overlayService) {
+        m_overlayService->setContextResolver(nullptr);
+        m_overlayService->setModeRegistry(nullptr);
+    }
+    if (m_dragResolver) {
+        m_dragResolver->setContextResolver(nullptr);
+        m_dragResolver->setModeRegistry(nullptr);
+        m_dragResolver->setAutotileEngine(nullptr);
+        m_dragResolver->setScrollEngine(nullptr);
+    }
+    if (m_windowTracker) {
+        m_windowTracker->setContextResolver(nullptr);
+        m_windowTracker->clearEngines();
+    }
+    if (m_unifiedLayoutController) {
+        m_unifiedLayoutController->setModeRegistry(nullptr);
+    }
+    if (m_shortcutManager) {
+        m_shortcutManager->setModeRegistry(nullptr);
+        m_shortcutManager->setModeActionScreenResolver({});
+    }
+    m_contextResolver.reset();
+    m_settingsGateAdapter.reset();
+    m_screenModeAdapter.reset();
+    m_workspaceStateAdapter.reset();
+    m_screenModeRouter.reset();
+    m_modeRegistry.reset();
+    m_crossSurfaceResolver.reset();
+
     auto engines = createEngines(m_layoutManager.get(), m_windowTracker->service(), m_screenManager.get(),
                                  m_algorithmRegistry.get(), m_zoneDetector.get(), m_settings.get(),
-                                 m_virtualDesktopManager.get(), m_windowRegistry.get());
-    auto* autotileEngine = engines.autotile.get();
-    auto* snapEngine = engines.snap.get();
-    auto* scrollEngine = engines.scroll.get();
-    // Factory contract: createEngines always constructs all three engines
-    // and the router. Fail loudly once here in every build; the code below
-    // dereferences the raw pointers unconditionally, so a sometimes-null
-    // contract would need guards on EVERY use, not just some.
-    if (!autotileEngine || !snapEngine || !scrollEngine || !engines.router) {
-        qFatal("EngineRuntime::initEnginesAndWiring: createEngines violated its all-engines contract");
+                                 m_virtualDesktopManager.get(), m_windowRegistry.get(), m_modePluginsOverride);
+    if (!engines.modeRegistry || !engines.router) {
+        qFatal("EngineRuntime::initEnginesAndWiring: createEngines returned null registry or router");
     }
-    autotileEngine->setLiveMinSizeReports(m_liveMinSizeReports);
-    // The engines borrow the cross-surface resolver. It outlives them through
-    // daemon.h's declaration order and stop()'s explicit resets, not through
-    // the order of these moves.
+
     m_crossSurfaceResolver = std::move(engines.crossSurfaceResolver);
-    m_autotileEngine = std::move(engines.autotile);
-    m_snapEngine = std::move(engines.snap);
-    m_scrollEngine = std::move(engines.scroll);
+    m_modeRegistry = std::move(engines.modeRegistry);
     m_screenModeRouter = std::move(engines.router);
 
-    // Per-context (window-rule) gap overrides. Snapping resolves these as
-    // the highest-priority gap layer (GeometryUtils::getEffective*); the
-    // tiling-family engines get them through these providers — without
-    // them a context gap rule was silently ignored on tiled windows. The autotile closure resolves the
-    // screen's CURRENT context; the scroll closure resolves the context its caller names (0 meaning the
-    // one in view). Both keep the engine library settings-agnostic and adapt ContextGapOverride into
-    // the PerScreenKeys-shaped map the resolver already consumes.
-    //
-    // Scrolling provider: resolves against the "scrolling" placement mode
-    // so a `Mode Equals "scrolling"` gap rule applies to the strip and
-    // stays inert elsewhere.
-    scrollEngine->setContextGapProvider(
-        [this](const QString& screenId, int desktop, const QString& activity) -> QVariantMap {
-            if (!m_layoutManager || screenId.isEmpty()) {
-                return {};
-            }
-            // A desktop of 0 means "the context this screen is showing", which is
-            // what a current-context caller passes; a named desktop comes from a
-            // caller mutating a BACKGROUND state, and its gap rules are the ones
-            // that state was laid out against.
-            const int resolvedDesktop = desktop > 0 ? desktop : currentDesktopForScreen(screenId);
-            const QString resolvedActivity = desktop > 0 ? activity : currentActivity();
-            return GeometryUtils::mergeConfigPerScreenGaps(
-                GeometryUtils::contextGapOverrideMap(m_layoutManager->resolveContextGaps(
-                    screenId, resolvedDesktop, resolvedActivity, QStringLiteral("scrolling"))),
-                m_settings.get(), screenId);
+    m_prevSnappingEnabled = modeEnabled(PhosphorZones::AssignmentEntry::Snapping);
+    m_prevAutotileEnabled = modeEnabled(PhosphorZones::AssignmentEntry::Autotile);
+    m_prevScrollingEnabled = modeEnabled(PhosphorZones::AssignmentEntry::Scrolling);
+
+    auto& actionRegistry = PhosphorRules::ActionRegistry::instance();
+    const quint64 actionRevisionBefore = actionRegistry.revision();
+    m_modeRegistry->registerAllRuleActions(actionRegistry);
+    if (m_ruleStore && actionRegistry.revision() != actionRevisionBefore) {
+        loadRules();
+    }
+
+    if (m_shortcutManager) {
+        m_shortcutManager->setModeRegistry(m_modeRegistry.get());
+        m_shortcutManager->setModeActionScreenResolver([this]() {
+            return resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
+        });
+    }
+
+    auto* autotileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(this->autotileEngine());
+    auto* snapEngine = qobject_cast<PhosphorSnapEngine::SnapEngine*>(this->snapEngine());
+    auto* scrollEngine = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(this->scrollEngine());
+
+    if (autotileEngine) {
+        autotileEngine->setLiveMinSizeReports(m_liveMinSizeReports);
+    }
+
+    if (scrollEngine) {
+        scrollEngine->setContextGapProvider(
+            [this](const QString& screenId, int desktop, const QString& activity) -> QVariantMap {
+                if (!m_layoutManager || screenId.isEmpty()) {
+                    return {};
+                }
+                const int resolvedDesktop = desktop > 0 ? desktop : currentDesktopForScreen(screenId);
+                const QString resolvedActivity = desktop > 0 ? activity : currentActivity();
+                return GeometryUtils::mergeConfigPerScreenGaps(
+                    GeometryUtils::contextGapOverrideMap(m_layoutManager->resolveContextGaps(
+                        screenId, resolvedDesktop, resolvedActivity, QStringLiteral("scrolling"))),
+                    m_settings.get(), screenId);
+            });
+
+        scrollEngine->setScrollingModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
+            return routedModeIdForContext(screenId, desktop, activity) == PhosphorLayout::ModeId::Scrolling;
         });
 
-    // Own-mode resolver for the scroll engine: does a context still run Scrolling (routedModeForContext: the master
-    // switch and the disabled check included, F1137)? The reopen claim (claimCrossScreenReopen) asks it for the
-    // RECORDED context, the same-mode half of the reopen contract (a FIFO record on another virtual screen of the
-    // opening output); readoptParked asks it for an out-of-view parked context before seating or granting it (F1102).
-    scrollEngine->setScrollingModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
-        return routedModeForContext(screenId, desktop, activity) == PhosphorZones::AssignmentEntry::Mode::Scrolling;
-    });
+        scrollEngine->setPresetHandlers(
+            [this](const QString&) -> QList<PhosphorEngine::PlacementModePreset> {
+                QList<PhosphorEngine::PlacementModePreset> presets;
+                if (!m_layoutManager || !m_layoutManager->scrollingTemplateStore()) {
+                    return presets;
+                }
+                const auto templates = m_layoutManager->scrollingTemplateStore()->templates();
+                presets.reserve(templates.size() + 1);
+                for (const PhosphorZones::ScrollingTemplate& templ : templates) {
+                    presets.append(PhosphorEngine::PlacementModePreset{
+                        .id = templ.id.toString(),
+                        .name = templ.name,
+                        .description = templ.description,
+                        .icon = QStringLiteral("view-column"),
+                        .isNone = false,
+                        .metadata = {},
+                    });
+                }
+                presets.append(PhosphorEngine::PlacementModePreset{
+                    .id = QString(PhosphorZones::NoScrollingTemplate),
+                    .name = QStringLiteral("None"),
+                    .description = {},
+                    .icon = {},
+                    .isNone = true,
+                    .metadata = {},
+                });
+                return presets;
+            },
+            [this, scrollEnginePtr = QPointer(scrollEngine)](const QString& screenId, const QString& presetId,
+                                                             bool sessionOnly) -> bool {
+                if (!m_layoutManager || screenId.isEmpty()) {
+                    return false;
+                }
+                QString templateId = presetId;
+                if (PhosphorLayout::LayoutId::hasModePrefix(presetId)) {
+                    if (!scrollEnginePtr) {
+                        return false;
+                    }
+                    const std::optional<QString> parsed = scrollEnginePtr->parseLayoutId(presetId);
+                    if (!parsed) {
+                        return false;
+                    }
+                    templateId = *parsed;
+                }
+                if (!templateId.isEmpty() && templateId != PhosphorZones::NoScrollingTemplate) {
+                    const QUuid parsed = QUuid::fromString(templateId);
+                    const PhosphorZones::ScrollingTemplateStore* store = m_layoutManager->scrollingTemplateStore();
+                    if (parsed.isNull() || (store && !store->contains(parsed))) {
+                        return false;
+                    }
+                    templateId = parsed.toString();
+                }
+                const int desktop = m_layoutManager->currentVirtualDesktopForScreen(screenId);
+                const QString activity = currentActivity();
+                if (sessionOnly) {
+                    PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+                    update.screenId = screenId;
+                    update.virtualDesktop = desktop;
+                    update.activity = activity;
+                    update.entry = m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity);
+                    update.entry.setModeId(QString(PhosphorLayout::ModeId::Scrolling));
+                    update.entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling), templateId);
+                    m_layoutManager->setSessionAssignmentEntries({update});
+                    return true;
+                }
+                return m_layoutManager->assignScrollingTemplate(screenId, desktop, activity, templateId);
+            });
+    }
 
-    // Scroll "zone numbers" for the navigation OSD: a strip window's zone number is its 1-based VISIBLE tile slot,
-    // the sequential strip-order number the previews label and the Snap-to-Zone digits drive through
-    // moveFocusedToPosition. A window with no visible tile (off-screen columns, hidden tabs of a tabbed column,
-    // parked columns, a tile whose work-area intersection is empty) gets no entry, and the OSD falls back to
-    // direction-only copy. Each entry also carries the column, the column count, the first column of its linked
-    // group and the tile's place in its column. Focus and a move along the strip hand the OSD the landed window,
-    // and the OSD says "Column N of M". Focus inside a stacked column names the window too. A column swap hands
-    // the OSD the moved window and the window it traded places with. The OSD says "Column A ↔ Column B", with A
-    // the first column of the moved group. When the traded window is out of view, the OSD names the column of the
-    // moved window only. Cycle and digit-success keep the zone copy. A move or a swap across the strip, inside a
-    // stacked column, names no target and renders direction copy.
-    //
-    // The number comes off the TILE (VisibleTile::zoneNumber, which ScrollEngine::visibleTiles stamps on
-    // the walk the digits use), not a loop index, so this list, the strip preview card (osd.cpp's
-    // zoneMapsForTiles) and the Snap-to-Zone digits cannot disagree.
-    //
-    // m_overlayService is constructed in the Daemon constructor and never reset, so it is non-null for the daemon's
-    // whole lifetime. Stated once here for this file: that is why this deref and the later ones in
-    // initEnginesAndWiring carry no null guard.
+    m_overlayService->setModeRegistry(m_modeRegistry.get());
     m_overlayService->setScrollZonesProvider([this](const QString& screenId) -> QVariantList {
-        const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
-        if (!scroll || !scroll->isActiveOnScreen(screenId)) {
+        const PhosphorEngine::PlacementEngineBase* eng =
+            m_modeRegistry ? m_modeRegistry->activeEngineForScreen(screenId) : nullptr;
+        if (!eng) {
             return {};
         }
-        return StripZones::numberMapsForTiles(scroll->visibleTiles(screenId), scroll->columnCount(screenId));
+        return eng->overlayVisualModel(screenId, QStringLiteral("navZones"), {})
+            .value(QStringLiteral("zones"))
+            .toList();
     });
 
-    // Engine layout-capability resolver for the layout picker / drag popup:
-    // routes through the router so the answer tracks the LIVE owning engine
-    // (a disabled scrolling assignment downgrades to snapping and keeps its
-    // layouts). Cleared alongside the scroll-zones provider in stop().
     m_overlayService->setLayoutSupportResolver([this](const QString& screenId) {
-        // The LIVE capability as an int code (OverlayService::LayoutSupport*
-        // constants): None empties the layout list, Placement keeps the
-        // classic entries, Templates swaps in the native template cards and
-        // drives the overlay's template-aware arms (activeLayoutIdForScreen,
-        // isSnappingContextInactive).
         return static_cast<int>(layoutSupportForScreen(screenId));
     });
 
-    // Live autotile ownership, the twin of the capability resolver above and
-    // separate from it because both Placement engines answer Placement: only
-    // the router can say WHICH one owns the screen. isSnappingContextInactive, activeLayoutIdForScreen
-    // and the layout-list flags consult it on an "autotile:<algo>" id, so a tiling
-    // assignment the router has downgraded (master switch off, Autotile axis
-    // context-disabled) keeps the snapping surfaces its live path uses.
-    // Cleared alongside the others in stop().
     m_overlayService->setAutotileActiveResolver([this](const QString& screenId) {
         return isAutotileScreen(screenId);
     });
 
-    // Drag-insert selector capability resolver: same router-based liveness
-    // rule as the layout-support resolver above (a disabled scrolling
-    // assignment downgrades and the popup reverts to zone layouts). Cleared
-    // alongside it in stop().
     m_overlayService->setDragInsertSelectorResolver([this](const QString& screenId) {
         return dragInsertSelectorForScreen(screenId);
     });
 
-    // Strip cards for the strip-mode selector popup, serialized at the seam
-    // (OverlayService stays engine-header-free). Cleared alongside the
-    // other providers in stop().
     m_overlayService->setStripCardsProvider(
         [this](const QString& screenId, const QString& excludeWindowId) -> QVariantList {
-            const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
-            if (!scroll || !scroll->isActiveOnScreen(screenId)) {
+            const PhosphorEngine::PlacementEngineBase* eng =
+                m_modeRegistry ? m_modeRegistry->activeEngineForScreen(screenId) : nullptr;
+            if (!eng || !eng->providesDragInsertSelector()) {
                 return {};
             }
-            return stripColumnsToVariantList(scroll->stripSnapshot(screenId, excludeWindowId));
+            return eng
+                ->overlayVisualModel(screenId, QStringLiteral("stripCards"),
+                                     {{QStringLiteral("excludeWindowId"), excludeWindowId}})
+                .value(QStringLiteral("cards"))
+                .toList();
         });
-    // The popup mirrors the strip, so it needs the same axis the engine
-    // resolved. Taken from stripAxisForScreen rather than re-derived from the
-    // screen's aspect: two derivations can disagree on a near-square monitor,
-    // and here that would draw a miniature the drop targets do not match.
-    // Liveness-gated like the cards provider directly above, and for the same
-    // reason: stripIsVertical is public on the overlay service, so a screen
-    // this engine does not own must answer "no vertical strip" rather than the
-    // axis the engine WOULD resolve from that screen's shape. Every screen the
-    // popup draws a strip for is in this set (the mode push that adds it is
-    // what turns the strip selector on), so the gate cannot suppress a real
-    // answer. Cleared alongside the other providers in stop().
     m_overlayService->setStripAxisProvider([this](const QString& screenId) -> bool {
-        const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
-        return scroll && scroll->isActiveOnScreen(screenId) && scroll->stripAxisForScreen(screenId).isVertical();
-    });
-
-    // Autotile provider. setContextGapProvider is derived-only
-    // (AutotileEngine); m_autotileEngine is held as the base
-    // PlacementEngineBase, so use the derived `autotileEngine` pointer
-    // captured above — the std::move into m_autotileEngine transferred
-    // ownership but not the pointee, so it still points at the live engine.
-    // CONTRACT: createEngines() above always constructs every engine and
-    // initCoreAdaptors() ran first, so the engine pointers and the
-    // adaptor members are non-null throughout this method — no per-use guards.
-    autotileEngine->setContextGapProvider([this](const QString& screenId) -> QVariantMap {
-        if (!m_layoutManager || screenId.isEmpty()) {
-            return {};
+        const PhosphorEngine::PlacementEngineBase* eng =
+            m_modeRegistry ? m_modeRegistry->activeEngineForScreen(screenId) : nullptr;
+        if (!eng) {
+            return false;
         }
-        // This is the autotile gap path, so resolve against the "tiling"
-        // placement mode — a per-mode `Mode Equals "tiling"` gap rule then
-        // applies here and a "snapping" one stays inert. The scroll closure above and snapping's
-        // DaemonGeometryResolver::contextGapOverrideFor use the same GeometryUtils::contextGapOverrideMap
-        // shaping (PerScreenKeys form, with the per-side toggle gating the per-side entries). The config per-
-        // monitor gap is merged UNDER the rule override so a user gap rule
-        // still wins per slot.
-        return GeometryUtils::mergeConfigPerScreenGaps(
-            GeometryUtils::contextGapOverrideMap(m_layoutManager->resolveContextGaps(
-                screenId, currentDesktopForScreen(screenId), currentActivity(), QStringLiteral("tiling"))),
-            m_settings.get(), screenId);
+        return eng->overlayVisualModel(screenId, QStringLiteral("stripAxis"), {})
+            .value(QStringLiteral("vertical"))
+            .toBool();
     });
 
-    // Build the PhosphorContext::ContextResolver wiring NOW — after the
-    // workspace managers, settings, and router exist; before any D-Bus
-    // adaptor or OverlayService method that consumes it runs. Three
-    // narrow adapters one-line forward to the existing services; the
-    // resolver borrows them. Declaration order in daemon.h guarantees
-    // reverse-tear-down: resolver first, then adapters, then services.
+    if (autotileEngine) {
+        autotileEngine->setContextGapProvider([this](const QString& screenId) -> QVariantMap {
+            if (!m_layoutManager || screenId.isEmpty()) {
+                return {};
+            }
+            return GeometryUtils::mergeConfigPerScreenGaps(
+                GeometryUtils::contextGapOverrideMap(m_layoutManager->resolveContextGaps(
+                    screenId, currentDesktopForScreen(screenId), currentActivity(), QStringLiteral("tiling"))),
+                m_settings.get(), screenId);
+        });
+    }
+
     m_workspaceStateAdapter =
         std::make_unique<DaemonWorkspaceStateAdapter>(m_virtualDesktopManager.get(), m_activityManager.get());
     m_screenModeAdapter = std::make_unique<DaemonScreenModeAdapter>(m_screenModeRouter.get());
@@ -292,129 +332,50 @@ void EngineRuntime::initEnginesAndWiring()
         m_workspaceStateAdapter.get(), m_screenModeAdapter.get(), m_settingsGateAdapter.get());
     m_overlayService->setContextResolver(m_contextResolver.get());
 
-    // Late-bind the resolver into consumers that gate their
-    // handlers on the disable/lock cascade. Each adaptor was constructed
-    // earlier, before m_screenModeRouter and the context resolver existed; the
-    // resolver only exists now. The setters mirror setAutotileEngine /
-    // setShortcutRegistrar / setScreenModeRouter — same late-binding
-    // pattern the daemon already uses for cross-cutting deps.
     m_dragResolver->setContextResolver(m_contextResolver.get());
     m_windowTracker->setContextResolver(m_contextResolver.get());
-    // m_snapService is constructed below at the engine-adaptor block; its
-    // contextResolver wire lives there.
 
-    connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::settingsPersistRequested, this, [this]() {
-        m_settings->save();
-    });
-    // Wired for symmetry, not because it fires today: the only producer of
-    // settingsPersistRequested is AutotileEngine's write-back guard timer, and
-    // the scroll engine emits it nowhere. Kept so a scroll-side write-back
-    // lands with its persistence already connected rather than silently
-    // dropping, which is the failure this signal exists to prevent.
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::settingsPersistRequested, this, [this]() {
-        m_settings->save();
-    });
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (!engine) {
+            continue;
+        }
+        connect(engine, &PhosphorEngine::PlacementEngineBase::settingsPersistRequested, this, [this]() {
+            m_settings->save();
+        });
+        engine->refreshConfigFromSettings();
+    }
 
-    autotileEngine->refreshConfigFromSettings();
-    scrollEngine->refreshConfigFromSettings();
+    m_dragResolver->setModeRegistry(m_modeRegistry.get());
+    m_dragResolver->setAutotileEngine(autotileEngine);
+    m_dragResolver->setScrollEngine(scrollEngine);
 
-    // The drag adaptor borrows both tiling engines through IPlacementEngine: isActiveOnScreen,
-    // screenForTrackedWindow, the drag-insert preview and selector, the interactive-drag mark
-    // and the scroll engine's min-size relay.
-    m_dragResolver->setAutotileEngine(m_autotileEngine.get());
-    m_dragResolver->setScrollEngine(m_scrollEngine.get());
-
-    // SnapEngine owns its per-(screen,desktop,activity) snap stores (symmetric with
-    // AutotileEngine/TilingState). Wire the WTS facade through the engine's resolver
-    // seam so each windowId-keyed query reaches the store that owns the window and
-    // each screen-carrying write reaches — and registers — the store for that screen.
-    m_windowTracker->service()->setSnapStateResolver(PhosphorPlacement::snapStateResolverFor(snapEngine));
-    m_windowTracker->service()->setSnapEngine(snapEngine);
-    // Inject the shared window registry so each SnapState canonicalizes its
-    // windowId-keyed stores to the stable first-seen composite (instanceId →
-    // first observed appId|instanceId). This makes snap float/zone/screen state
-    // immune to the effect-restart-after-WM_CLASS-mutation re-identification
-    // skew, mirroring how AutotileEngine canonicalizes tiling state (issue #628).
-    snapEngine->setWindowRegistry(m_windowRegistry.get());
-
-    // Filter the unified rule store down to its placement-exclusion slice
-    // (Exclude ∪ ExcludePlacement) and hand the address to SnapEngine for
-    // its exclusion resolves. The
-    // filtered slice is held as a stable Daemon member (m_excludeRuleSet)
-    // and refreshed in-place via setRules so the bound RuleEvaluator's
-    // per-revision sort index and resolve cache actually invalidate on
-    // each rules-changed edit (a copy-assigned fresh RuleSet would
-    // re-import revision=1 every cycle, freezing the cache on the next
-    // resolveCached-bearing migration of the call sites). Rebuilt
-    // whenever the unified store emits rulesChanged, so a settings-app
-    // rule edit propagates without a manual refresh.
-    //
-    // Initial wiring happens once below, outside the rulesChanged lambda:
-    //   - `setExcludeRuleSet(&m_excludeRuleSet)` hands SnapEngine the
-    //     stable address. The pointer never changes after this; the
-    //     evaluator picks up subsequent in-place edits through the
-    //     revision counter, so subsequent re-fences would be no-ops.
-    //   - The first `setRules` + `pruneExcludedPlacements` priming
-    //     pair seeds the filter and drops the placement records of excluded
-    //     apps that WTA::loadState loaded above.
-    // m_ruleStore is ctor-owned and non-null for the daemon's lifetime (same
-    // one-comment contract as m_overlayService above), so this function
-    // derefs it unguarded; the refilter lambda's null check below exists
-    // only for a future refactor that moves store ownership.
-    snapEngine->setExcludeRuleSet(&m_excludeRuleSet);
+    if (snapEngine) {
+        m_windowTracker->service()->setSnapStateResolver(PhosphorPlacement::snapStateResolverFor(snapEngine));
+        m_windowTracker->service()->setSnapEngine(snapEngine);
+        snapEngine->setWindowRegistry(m_windowRegistry.get());
+        snapEngine->setExcludeRuleSet(&m_excludeRuleSet);
+    } else {
+        m_windowTracker->service()->setSnapStateResolver({});
+        m_windowTracker->service()->setSnapEngine(nullptr);
+    }
     m_excludeRuleSet.setRules(
         PhosphorEngineRules::ExclusionRules::excludePlacementRulesFrom(m_ruleStore->ruleSet()).rules());
     m_windowTracker->pruneExcludedPlacements(
         PhosphorEngineRules::ExclusionRules::applicationExcludePatternsFrom(m_excludeRuleSet));
 
     auto refilterExcludeRules = [this, snapEnginePtr = QPointer(snapEngine)] {
-        // QPointer null-checks defend the rulesChanged subscription
-        // against the shutdown window where m_snapEngine.reset() has
-        // already fired but the subscription has not yet auto-
-        // disconnected via ~EngineRuntime (the connection's `this`-context only
-        // breaks on Daemon destruction, not on a member reset). Mirrors
-        // the QPointer pattern used by the persistence-delegate and
-        // signal-relay lambdas below.
-        if (!snapEnginePtr) {
-            // Deliberate coupling: a null engine also freezes the slice and
-            // skips the prune. Correct today — the engine is only null after
-            // stop(), where the WTA is being torn down too, and the next
-            // init() re-primes both unconditionally.
-            return;
-        }
-        // Symmetric guard for the rule store. `m_ruleStore` is a
-        // unique_ptr owned by Daemon, so it currently shares Daemon's
-        // lifetime; the guard exists so a future refactor that drops
-        // and re-creates the store on the fly (or moves ownership
-        // out) can't UAF this lambda.
         if (!m_ruleStore) {
             return;
         }
-        // Equality-guard against no-op edits: every rulesChanged emission
-        // (rename, priority change, non-placement-exclusion action edit, …) fires
-        // this lambda, but only changes that affect the placement-exclusion
-        // slice (Exclude ∪ ExcludePlacement) should bump the evaluator's
-        // revision and walk the (potentially long) placement store.
-        // The guard below compares the two `QList<Rule>` slices element-wise
-        // (the same semantics as `RuleSet::operator==`, which delegates to
-        // this list compare) — exactly the rules-list-only comparison we want.
+        if (m_modeRegistry && m_modeRegistry->contains(QString(PhosphorLayout::ModeId::Snapping)) && !snapEnginePtr) {
+            return;
+        }
         const QList<PhosphorRules::Rule> newSlice =
             PhosphorEngineRules::ExclusionRules::excludePlacementRulesFrom(m_ruleStore->ruleSet()).rules();
         if (newSlice == m_excludeRuleSet.rules()) {
             return;
         }
-        // Cache invalidation for matched windows happens through the
-        // `setRules` revision bump; the evaluator inside SnapEngine
-        // reads `m_excludeRuleSet`'s revision and drops its per-revision
-        // index / cache automatically. No `setExcludeRuleSet` re-fence
-        // — the pointer was wired once at init above.
         m_excludeRuleSet.setRules(newSlice);
-        // Drop the placement records of apps now covered by an Exclude or
-        // ExcludePlacement rule. Snap-engine's resolveWindowRestore already
-        // refuses them at runtime, but stale records spam logs and bloat the
-        // saved state. One store holds every engine's records (WTA::loadState
-        // loads them all), so the priming call above and this refilter are the
-        // daemon's only pruneExcludedPlacements calls.
         m_windowTracker->pruneExcludedPlacements(
             PhosphorEngineRules::ExclusionRules::applicationExcludePatternsFrom(m_excludeRuleSet));
     };
@@ -595,36 +556,42 @@ void EngineRuntime::initEnginesAndWiring()
     m_reshapeTracker.clearRecords();
     diffActiveAssignments();
 
-    // SnapEngine saves and loads through the WTA's session store. The QPointer is a belt: stop()
-    // clears the delegate while the WTA is alive, and only an init() re-run deletes the WTA first.
-    snapEngine->setPersistenceDelegate(
-        [wta = QPointer(m_windowTracker)]() {
-            if (wta)
-                wta->saveState();
-        },
-        [wta = QPointer(m_windowTracker)]() {
-            if (wta)
-                wta->loadState();
-        });
+    // Wire persistence delegates for built-in engines through WTA.
+    if (snapEngine) {
+        snapEngine->setPersistenceDelegate(
+            [wta = QPointer(m_windowTracker)]() {
+                if (wta)
+                    wta->saveState();
+            },
+            [wta = QPointer(m_windowTracker)]() {
+                if (wta)
+                    wta->loadState();
+            });
+    }
+    if (autotileEngine) {
+        autotileEngine->setPersistenceDelegate(
+            [wta = QPointer(m_windowTracker)]() {
+                if (wta)
+                    wta->saveState();
+            },
+            [wta = QPointer(m_windowTracker)]() {
+                if (wta)
+                    wta->loadState();
+            });
+    }
 
-    // Wire engine cross-references (SnapEngine ↔ AutotileEngine, zone detection).
+    // Wire mode registry and compatibility engine pointers onto WTA.
+    m_windowTracker->setModeRegistry(m_modeRegistry.get());
     m_windowTracker->setEngines(snapEngine, autotileEngine, scrollEngine);
 
-    // ───────────────────────────────────────────────────────────────────────────
-    // Per-engine float state. A window floated in one mode is not floating in
-    // another, and each engine keeps its own float store. WTS is engine-agnostic
-    // (LGPL boundary), so the daemon injects a reader and writer that route to
-    // the engine owning the window, as EngineRouting::windowEngineMode decides
-    // (enginerouting.cpp). The autotile-mode predicate and the synthesized-slot
-    // engine id go through it too: "which engine owns this window" has one answer.
+    // Per-engine float state and mode ownership routing through PlacementModeRegistry.
     {
-        EngineRouting::Inputs routing;
+        EngineRouting::ModeRoutingInputs routing;
         routing.trackedScreen = [this](const QString& windowId) {
             return m_windowTracker && m_windowTracker->service() ? m_windowTracker->service()->screenForWindow(windowId)
                                                                  : QString();
         };
         routing.placeOnScreen = [this](const QString& windowId, const QString& screenId) {
-            // The span and sticky policy is WindowContext's; this supplies the screen-current fallbacks.
             const int screenCurrent = currentDesktopForScreen(screenId);
             const QString activityNow = currentActivity();
             EngineRouting::WindowPlace place{screenCurrent, activityNow};
@@ -640,35 +607,30 @@ void EngineRuntime::initEnginesAndWiring()
             place.inView = place.desktop == screenCurrent && place.activity == activityNow;
             return place;
         };
-        // Out of view, the mode the context runs as the router would answer it
-        // in view: a desktop assigned tiling that snaps holds its floats in
-        // snap (F1134).
-        routing.configuredMode = [this](const QString& screenId, int desktop, const QString& activity) {
-            return routedModeForContext(screenId, desktop, activity);
+        routing.configuredModeId = [this](const QString& screenId, int desktop, const QString& activity) {
+            return routedModeIdForContext(screenId, desktop, activity);
         };
-        routing.liveMode = [this](const QString& screenId) {
-            return m_screenModeRouter ? m_screenModeRouter->modeFor(screenId)
-                                      : PhosphorZones::AssignmentEntry::Snapping;
+        routing.liveModeId = [this](const QString& screenId) {
+            return m_screenModeRouter ? m_screenModeRouter->modeIdFor(screenId) : QString();
         };
-        routing.autotileHeldScreen = [autotilePtr = QPointer(autotileEngine)](const QString& windowId) {
-            return autotilePtr ? autotilePtr->heldScreenForWindow(windowId) : QString();
+        routing.heldModeId = [this](const QString& windowId) -> QString {
+            for (const PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
+                if (engine && !engine->heldScreenForWindow(windowId).isEmpty()) {
+                    return engine->modeId();
+                }
+            }
+            return {};
         };
-        routing.scrollHeldScreen = [scrollPtr = QPointer(scrollEngine)](const QString& windowId) {
-            return scrollPtr ? scrollPtr->heldScreenForWindow(windowId) : QString();
-        };
-        auto screenModeForWindow = [routing](const QString& windowId) -> PhosphorZones::AssignmentEntry::Mode {
-            return EngineRouting::windowEngineMode(routing, windowId);
+        routing.fallbackModeId = m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString();
+
+        auto screenModeIdForWindow = [routing](const QString& windowId) -> QString {
+            return EngineRouting::windowEngineModeId(routing, windowId);
         };
 
-        // Owning-engine-id resolver for synthesized slots (recordFloatingClose,
-        // the minimize preserve): the same resolution, keyed on an EXPLICIT
-        // screen. Those call sites hold the authoritative close screen, and
-        // the window's tracked screen may already be stale or gone. A
-        // scrolling slot for a window on a screen whose scrolling is off is
-        // the F112 shape the live mode keeps out.
         m_windowTracker->service()->setModeEngineIdResolver(
-            [routing](const QString& windowId, const QString& screenId) -> QString {
-                return EngineRouting::engineIdForMode(EngineRouting::windowEngineMode(routing, windowId, screenId));
+            [this, routing](const QString& windowId, const QString& screenId) -> QString {
+                return EngineRouting::engineIdForModeId(EngineRouting::windowEngineModeId(routing, windowId, screenId),
+                                                        m_modeRegistry.get());
             });
 
         m_windowTracker->service()->setSuspendedPlaceResolver(
@@ -678,45 +640,24 @@ void EngineRuntime::initEnginesAndWiring()
             });
 
         m_windowTracker->service()->setEngineFloatResolver(
-            [screenModeForWindow, snapEnginePtr = QPointer(snapEngine), autotilePtr = QPointer(autotileEngine),
-             scrollPtr = QPointer(scrollEngine)](const QString& windowId) -> bool {
-                switch (screenModeForWindow(windowId)) {
-                case PhosphorZones::AssignmentEntry::Autotile:
-                    return autotilePtr && autotilePtr->isWindowFloatingInAutotile(windowId);
-                case PhosphorZones::AssignmentEntry::Scrolling:
-                    return scrollPtr && scrollPtr->isWindowFloatingInScroll(windowId);
-                case PhosphorZones::AssignmentEntry::Snapping:
-                    break;
-                }
-                return snapEnginePtr && snapEnginePtr->isFloating(windowId);
+            [this, screenModeIdForWindow](const QString& windowId) -> bool {
+                const QString modeId = screenModeIdForWindow(windowId);
+                const PhosphorEngine::PlacementEngineBase* engine = this->engine(modeId);
+                return engine && engine->isWindowFloating(windowId);
             });
 
         m_windowTracker->service()->setContextFloatResolver(
-            [this, snapEnginePtr = QPointer(snapEngine), autotilePtr = QPointer(autotileEngine),
-             scrollPtr = QPointer(scrollEngine)](const QString& windowId,
-                                                 const PhosphorEngine::PlacementStateKey& key) -> bool {
-                const PhosphorEngine::PlacementEngineBase* engine = snapEnginePtr;
-                switch (routedModeForContext(key.screenId, key.desktop, key.activity)) {
-                case PhosphorZones::AssignmentEntry::Autotile:
-                    engine = autotilePtr;
-                    break;
-                case PhosphorZones::AssignmentEntry::Scrolling:
-                    engine = scrollPtr;
-                    break;
-                case PhosphorZones::AssignmentEntry::Snapping:
-                    break;
-                }
+            [this](const QString& windowId, const PhosphorEngine::PlacementStateKey& key) -> bool {
+                const QString modeId = routedModeIdForContext(key.screenId, key.desktop, key.activity);
+                const PhosphorEngine::PlacementEngineBase* engine = this->engine(modeId);
                 const auto* const state =
                     engine ? engine->stateForContext(key.screenId, key.desktop, key.activity) : nullptr;
                 return state && state->isFloating(windowId);
             });
 
         m_windowTracker->service()->setEngineFloatWriter(
-            [screenModeForWindow, snapEnginePtr = QPointer(snapEngine)](const QString& windowId, bool floating) {
-                // Only snap's store, only for snap-owned windows: the tiling
-                // engines set their own float bit before any daemon sync
-                // reaches WTS, and re-driving it would re-toggle and retile.
-                if (screenModeForWindow(windowId) != PhosphorZones::AssignmentEntry::Snapping) {
+            [screenModeIdForWindow, snapEnginePtr = QPointer(snapEngine)](const QString& windowId, bool floating) {
+                if (screenModeIdForWindow(windowId) != PhosphorLayout::ModeId::Snapping) {
                     return;
                 }
                 if (snapEnginePtr) {
@@ -724,22 +665,10 @@ void EngineRuntime::initEnginesAndWiring()
                 }
             });
 
-        // The floating windows, each once and only where its OWNING engine
-        // floats it: a background store's float bit (another desktop, or a
-        // frozen snap float of a window that moved onto a tiling screen) would
-        // otherwise seed the effect's float cache as a user float (F309).
-        m_windowTracker->service()->setEngineFloatLister([this, snapEnginePtr = QPointer(snapEngine),
-                                                          autotilePtr = QPointer(autotileEngine),
-                                                          scrollPtr = QPointer(scrollEngine)]() -> QStringList {
+        m_windowTracker->service()->setEngineFloatLister([this]() -> QStringList {
             QStringList candidates;
-            if (snapEnginePtr) {
-                candidates += snapEnginePtr->floatingWindows();
-            }
-            if (autotilePtr) {
-                candidates += autotilePtr->allFloatingWindows();
-            }
-            if (scrollPtr) {
-                candidates += scrollPtr->allFloatingWindows();
+            for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+                candidates += engine->floatingWindows();
             }
             const PhosphorPlacement::WindowTrackingService* wts =
                 m_windowTracker ? m_windowTracker->service() : nullptr;
@@ -748,499 +677,312 @@ void EngineRuntime::initEnginesAndWiring()
             });
         });
 
-        // Owning-engine predicate: WTS answers isWindowInAutotileMode with this
-        // (read by the adaptor's capture funnel only), using the same
-        // screen→mode resolution as the float resolver above. Float-back geometry itself is single-sourced from the
-        // unified WindowPlacementStore, so no per-engine geometry wiring is needed.
-        m_windowTracker->service()->setAutotileModePredicate([screenModeForWindow](const QString& windowId) -> bool {
-            return screenModeForWindow(windowId) == PhosphorZones::AssignmentEntry::Autotile;
+        m_windowTracker->service()->setAutotileModePredicate([screenModeIdForWindow](const QString& windowId) -> bool {
+            return screenModeIdForWindow(windowId) == PhosphorLayout::ModeId::Autotile;
         });
 
-        // Tiled predicate (distinct from the MODE predicate above): live
-        // engine state, "is this window actively tiled right now". Guards
-        // recordFreeGeometry against recording a tile rect as a float-back —
-        // the engine-backed answer survives effect reloads, which the
-        // effect-side capture guard cannot. Covers BOTH tiling-family
-        // engines: a scroll column rect recorded as float-back is the same
-        // poison class the guard exists for. Tiled IN VIEW only: a
-        // multi-desktop window tiled on a background desktop and floated by
-        // snap here would otherwise have every float-back write refused (F382).
-        m_windowTracker->service()->setEngineTiledPredicate(
-            [autotilePtr = QPointer(autotileEngine),
-             scrollPtr = QPointer(scrollEngine)](const QString& windowId) -> bool {
-                return (autotilePtr && autotilePtr->isWindowTiled(windowId)
-                        && !autotilePtr->heldScreenForWindow(windowId).isEmpty())
-                    || (scrollPtr && scrollPtr->isWindowTiled(windowId)
-                        && !scrollPtr->heldScreenForWindow(windowId).isEmpty());
-            });
+        m_windowTracker->service()->setEngineTiledPredicate([this](const QString& windowId) -> bool {
+            for (const PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
+                if (engine && engine->isWindowTiled(windowId) && !engine->heldScreenForWindow(windowId).isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
+        });
     }
 
-    // SnapEngine reads the compositor-layer shadows through the adaptor (INavigationStateProvider:
-    // the cursor screen, the last active screen and window, the live frame). Moving them onto
-    // SnapEngine or WindowTrackingService would retire the back-reference.
-    snapEngine->setNavigationStateProvider(m_windowTracker);
+    if (snapEngine) {
+        snapEngine->setModeRegistry(m_modeRegistry.get());
+        snapEngine->setNavigationStateProvider(m_windowTracker);
 
-    // A SNAPPED window's tiling memory elsewhere is stale: the float marker (a
-    // later mode change on the tiling VS would treat the window as its own),
-    // its last tile on another screen, and a hold on any other screen (a
-    // background-desktop tile of a multi-desktop window, which would pull it
-    // back across monitors on that desktop's return). An unsnap says nothing
-    // about other engines. Wired here because engines must not know about
-    // each other.
-    connect(snapEngine, &PhosphorSnapEngine::SnapEngine::windowSnapStateChanged, this,
-            [this](const QString& windowId, const PhosphorProtocol::WindowStateEntry& entry) {
-                if (entry.changeType != QLatin1String("snapped")) {
-                    return;
-                }
-                for (PhosphorEngine::PlacementEngineBase* engine : {m_autotileEngine.get(), m_scrollEngine.get()}) {
-                    if (engine) {
+        connect(snapEngine, &PhosphorSnapEngine::SnapEngine::windowSnapStateChanged, this,
+                [this](const QString& windowId, const PhosphorProtocol::WindowStateEntry& entry) {
+                    if (entry.changeType != QLatin1String("snapped")) {
+                        return;
+                    }
+                    for (PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
                         engine->clearModeSpecificFloatMarker(windowId);
                         engine->releaseWindowOffScreen(windowId, entry.screenId);
                     }
-                }
-                if (m_tilingService) {
-                    m_tilingService->forgetTileOffScreen(windowId, entry.screenId);
-                }
-            });
-    // Snapping can take a window without a zone (SnapEngine::handoffReceive). No engine holds a tile of it then.
-    connect(snapEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
-            [this](const QString& windowId, bool floating, const QString& screenId) {
-                if (floating || !m_tilingService) {
-                    return;
-                }
-                for (const PhosphorEngine::PlacementEngineBase* engine :
-                     {m_autotileEngine.get(), m_scrollEngine.get()}) {
-                    if (engine && engine->isWindowTracked(windowId)) {
+                    if (m_tilingService) {
+                        m_tilingService->forgetTileOffScreen(windowId, entry.screenId);
+                    }
+                });
+        connect(snapEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
+                [this](const QString& windowId, bool floating, const QString& screenId) {
+                    if (floating || !m_tilingService) {
                         return;
                     }
-                }
-                m_tilingService->forgetTileOffScreen(windowId, screenId);
-            });
+                    for (const PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
+                        if (engine->isWindowTracked(windowId)) {
+                            return;
+                        }
+                    }
+                    m_tilingService->forgetTileOffScreen(windowId, screenId);
+                });
+
+        snapEngine->setLiveModeIdResolver([this](const QString& screenId) {
+            return m_screenModeRouter ? m_screenModeRouter->modeIdFor(screenId) : QString();
+        });
+        snapEngine->setLiveModeResolver([this](const QString& screenId) {
+            return m_screenModeRouter ? m_screenModeRouter->modeFor(screenId)
+                                      : PhosphorZones::AssignmentEntry::Snapping;
+        });
+        snapEngine->setDesktopNumbersPredicate([this]() {
+            return !m_lateStartupRenumberUpTo
+                && !(m_virtualDesktopManager && m_virtualDesktopManager->isDesktopListChanging());
+        });
+        snapEngine->setContextModeIdResolver([this](const QString& screenId, int desktop, const QString& activity) {
+            return routedModeIdForContext(screenId, desktop, activity);
+        });
+        snapEngine->setContextModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
+            return routedModeForContext(screenId, desktop, activity);
+        });
+    }
 
     // ScreenModeRouter was created by createEngines() above; wire it to WTA.
     m_windowTracker->setScreenModeRouter(m_screenModeRouter.get());
 
-    // m_virtualScreenStore is constructed in the initializer list (it's a
-    // Config arg for m_screenManager). The swapper is constructed here
-    // because navigation handlers don't run before init() returns anyway.
     m_virtualScreenSwapper = std::make_unique<PhosphorScreens::VirtualScreenSwapper>(m_virtualScreenStore.get());
 
-    // Autotile persistence through WTA's layer, as for snap: engine->saveState() runs a full
-    // WTA save. Nothing in the daemon calls an engine's loadState (the adaptor's constructor
-    // loads the session once, F479); the load delegates exist for the IPlacementEngine
-    // interface. The QPointer covers an init() re-run only (stop() clears the delegates first).
-    autotileEngine->setPersistenceDelegate(
-        [wta = QPointer(m_windowTracker)]() {
-            if (wta)
-                wta->saveState();
-        },
-        [wta = QPointer(m_windowTracker)]() {
-            if (wta)
-                wta->loadState();
-        });
-    // Autotile restore persistence (window orders + pending restores) is now
-    // subsumed by the unified WindowPlacementStore — an autotiled window's position
-    // is one WindowPlacement record, captured by the common save-time snapshot and
-    // close hook and restored on reopen by AutotileEngine::insertWindow. Like snap,
-    // there is no engine-specific serialize delegate.
-
-    // Trigger a placement save when the autotile layout changes (window added /
-    // removed / reordered / floated). markDirty(DirtyWindowPlacements) emits
-    // stateChanged → scheduleSaveState (wired in the adaptor ctor), and saveState's
-    // refreshOpenWindowPlacements re-captures every window the effect has reported a frame for
-    // (including autotiled positions) into the unified store before writing. This
-    // placementChanged bridge is autotile-specific: snap captures directly on
-    // windowSnapStateChanged → captureWindowPlacement, whereas autotile has no
-    // per-window signal, so its per-screen placementChanged schedules the save and
-    // the save-time snapshot does the per-window capture.
-    connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_windowTracker, [this]() {
-        if (m_windowTracker && m_windowTracker->service()) {
-            m_windowTracker->service()->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
-        }
-    });
-    // Scroll strips have the same no-per-window-signal shape as autotile:
-    // per-screen placementChanged schedules the save, and the save-time
-    // snapshot captures each window's strip slot into the unified store.
-    // DirtyScrollStrips rides along: every structural strip change (insert,
-    // consume/expel, tab toggle, resize) ends in a relayout that emits
-    // placementChanged, so this one mark keeps the durable strip snapshot
-    // (serializeStripState via the provider below) in step with the store.
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_windowTracker, [this]() {
-        if (m_windowTracker && m_windowTracker->service()) {
-            m_windowTracker->service()->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements
-                                                  | PhosphorPlacement::WindowTrackingService::DirtyScrollStrips);
-        }
-    });
-    // Strip-structure persistence: the adaptor pulls the snapshot at write
-    // time; the engine re-stages the loaded blob into its arrival-restore
-    // stash. The adaptor's ctor loadState already ran (engines did not exist
-    // yet), so hand that blob over NOW — before the effect's re-announce
-    // batch delivers the first windowOpened — and keep the delegate's load
-    // path handing it again after any later reload (restoreStripState is
-    // additive and skips adopted contexts, so the second call is safe).
-    // Only the cross-session RESTORE is gated on
-    // scrollingRestoreStripsOnLogin, read live at each firing. The snapshot
-    // WRITE always runs: WTA's saveState reads an empty live provider as
-    // "this session has no strips" and deleteKey's the stored blob, so a
-    // gated provider would destroy the on-disk snapshot on the first save
-    // after the user flips the switch off — turning it back on would then
-    // have nothing to restore. Keeping the write means the switch decides
-    // whether a snapshot is USED, not whether one exists. (Aging the
-    // per-tile unclaimedSessions lease is not a reason to keep writing:
-    // the lease only ages for tiles restoreStripState staged, and with the
-    // read gated nothing is staged.) In-session mode round-trips
-    // (stashStripStructure) are deliberately NOT gated either — this switch
-    // is about logins, and the stash path never goes through these lambdas.
-    m_windowTracker->setScrollStripStateProvider([engine = QPointer(scrollEngine)]() {
-        return engine ? engine->serializeStripState() : QJsonObject();
-    });
-    if (m_settings->scrollingRestoreStripsOnLogin()) {
-        scrollEngine->restoreStripState(m_windowTracker->loadedScrollStripState());
-    }
-    scrollEngine->setPersistenceDelegate(
-        [wta = QPointer(m_windowTracker)]() {
-            if (wta)
-                wta->saveState();
-        },
-        [this, wta = QPointer(m_windowTracker), engine = QPointer(scrollEngine)]() {
-            if (wta)
-                wta->loadState();
-            if (wta && engine && m_settings->scrollingRestoreStripsOnLogin())
-                engine->restoreStripState(wta->loadedScrollStripState());
-        });
-
-    // Re-resolve the per-screen tiling algorithm when a screen's tiled-window
-    // count changes, so a PhosphorEngineRules::MatchField::TiledWindowCount rule (e.g. a centered
-    // single-window layout that gives way once a second window opens) takes
-    // effect as windows open and close. Gated on an ACTUAL count change so the
-    // per-retile placementChanged stream (drags, resizes) does not re-walk the
-    // cascade. A re-resolve that lands on the same count returns the same answer
-    // and updateEngineScreens() diffs each screen's overrides before
-    // re-applying, so a plain count-keyed switch settles in one step. (A
-    // pathological rule whose chosen algorithm caps MaxWindows below the live
-    // count would float the excess, drop the count, and could oscillate — that
-    // is a self-contradictory config, not a normal one.)
-    //
-    // ONE gate for both engines, parameterized on which member holds the
-    // engine: the two arms were byte-identical apart from that pointer, and
-    // the scrolling one only existed so a TiledWindowCount rule keys on
-    // scrolling screens too (the provider in init_services consults both).
-    const auto onTiledCountChanged = [this](const std::unique_ptr<PhosphorEngine::PlacementEngineBase>& engine,
-                                            const QString& screenId) {
+    // Re-resolve per-screen tiling rules when any non-fallback engine's tiled count changes.
+    const auto onTiledCountChanged = [this](PhosphorEngine::PlacementEngineBase* engine, const QString& screenId) {
         if (!engine) {
             return;
         }
-        // const overload: non-creating, returns nullptr (→ count 0) when
-        // the screen has no tiling state, so this gate never allocates a
-        // phantom state while observing the count.
         const PhosphorEngine::IPlacementState* state = std::as_const(*engine).stateForScreen(screenId);
         const int count = state ? state->tiledWindowCount() : 0;
-        // Owner-tagged: a cache entry the OTHER engine wrote never
-        // suppresses this engine's first post-flip resolve.
-        const auto owned = qMakePair(static_cast<const void*>(engine.get()), count);
+        const auto owned = qMakePair(static_cast<const void*>(engine), count);
         const auto it = m_lastTiledCountByScreen.constFind(screenId);
-        // The other engine runs the screen, and the change is on a desktop out
-        // of view. To take the entry over would recompute here and again at the
-        // next signal of the other engine.
         if (it != m_lastTiledCountByScreen.constEnd() && it.value().first != owned.first
             && !engine->isActiveOnScreen(screenId)) {
             return;
         }
         if (it != m_lastTiledCountByScreen.constEnd() && it.value() == owned) {
-            return; // count unchanged — nothing a count rule could key on moved
+            return;
         }
         m_lastTiledCountByScreen.insert(screenId, owned);
-        // getScreenStates publishes the count, and a count that moves no
-        // assignment reaches no diff (diffActiveAssignments queues the check
-        // for every other field). Not once stop() has begun, which cancels a
-        // queued one.
         if (m_layoutService && !m_shuttingDown) {
             m_layoutService->scheduleScreenStatesCheck();
         }
         updateEngineScreens();
-        // A count rule that swaps the screen out of tiling releases its
-        // windows in that recompute, and this gate has no resnap of its
-        // own to consume the preserved snap-ZONE half.
         flushPendingSnapZoneRestores();
     };
-    connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, this,
-            [this, onTiledCountChanged](const QString& screenId) {
-                onTiledCountChanged(m_autotileEngine, screenId);
-            });
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, this,
-            [this, onTiledCountChanged](const QString& screenId) {
-                onTiledCountChanged(m_scrollEngine, screenId);
-            });
-    // Strip-popup invalidation on structural strip change. Deliberately a
-    // SIBLING connect, not a call inside onTiledCountChanged: that lambda
-    // early-returns when the (engine, tiledWindowCount) pair is unchanged,
-    // which is exactly the column-move case (structure changes, count does
-    // not). Every structural strip change (insert, consume/expel, tab toggle,
-    // resize, window close) ends in a relayout that emits placementChanged,
-    // so a popup rendered from the pre-change card list re-pushes its model
-    // and drops its (renumbered, now-stale) selection. The converse does NOT
-    // hold — the engine also emits placementChanged on non-structural
-    // changes (a pure view-anchor move in applyLayout, two early-exit
-    // emits), and those fires drop a live popup pick spuriously; that is
-    // accepted as self-healing — the next cursor tick re-selects under the
-    // unchanged list — rather than taught to the engine (distinguishing the
-    // anchor-only emit would need a new signal contract).
-    // During a live drag-insert preview the strip is frozen (detach-once), so
-    // this cannot fight the preview. Without it, a window closing on the
-    // strip mid-popup left the cards stale and the popup-only drop arm
-    // committed indices against a renumbered strip.
-    connect(
-        scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, this,
-        [this, scrollEngine](const QString& screenId) {
-            // The edge auto-scroll emits this on EVERY moving tick, up to
-            // ~60 Hz for the length of an edge hold, and a refresh clears
-            // the popup's stored pick plus re-pushes the whole card model.
-            // The self-healing assumption above does not survive that: it
-            // relies on a following cursor tick re-selecting, and the
-            // gesture this fires for is a PARKED cursor, which delivers
-            // none. Skipping is safe for the same reason the comment gives
-            // — the strip is frozen under a preview, so an anchor-only
-            // move has nothing for the cards to catch up with.
-            // Screen-matched, because dragAutoScrollActive() is a property
-            // of the single live preview and carries no screen: skipping
-            // on the flag alone would also swallow a genuine structural
-            // change on a DIFFERENT monitor, which is the stale-cards bug
-            // this connect exists to fix. Only the preview's own screen is
-            // frozen, so only its refresh is safe to drop.
-            if (scrollEngine->dragAutoScrollActive()
-                && PhosphorScreens::ScreenIdentity::screensMatch(scrollEngine->dragInsertPreviewScreenId(), screenId)) {
-                return;
+
+    // Wire generic persistence dirtiness and tiled-count tracking for all non-fallback engines.
+    for (PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
+        const bool isScroll = engine == scrollEngine;
+        connect(engine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_windowTracker, [this, isScroll]() {
+            if (m_windowTracker && m_windowTracker->service()) {
+                if (isScroll) {
+                    m_windowTracker->service()->markDirty(
+                        PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements
+                        | PhosphorPlacement::WindowTrackingService::DirtyScrollStrips);
+                } else {
+                    m_windowTracker->service()->markDirty(
+                        PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
+                }
             }
-            m_overlayService->refreshStripSelector(screenId);
         });
+        connect(engine, &PhosphorEngine::PlacementEngineBase::placementChanged, this,
+                [enginePtr = QPointer(engine), onTiledCountChanged](const QString& screenId) {
+                    onTiledCountChanged(enginePtr.data(), screenId);
+                });
+        connect(
+            engine, &PhosphorEngine::PlacementEngineBase::windowsReleased, this,
+            [this, enginePtr = QPointer(engine)](const QStringList& windowIds, const QSet<QString>& releasedScreenIds) {
+                if (enginePtr) {
+                    handleEngineWindowsReleased(enginePtr.data(), windowIds, releasedScreenIds);
+                }
+            });
+    }
 
-    // Live-mode resolver for snap (isActiveOnScreen, isSnapModeScreen, the capture gate and
-    // isTilingOutput): the router's live-set-first answer, which also lets a presave capture a
-    // screen the cascade already flipped to a tiling mode but no engine claims yet. Cleared
-    // in stop() before the router is destroyed.
-    snapEngine->setLiveModeResolver([this](const QString& screenId) {
-        return m_screenModeRouter ? m_screenModeRouter->modeFor(screenId) : PhosphorZones::AssignmentEntry::Snapping;
-    });
-    // The windows have the new desktop numbers before the records do, until the change of the list ends.
-    snapEngine->setDesktopNumbersPredicate([this]() {
-        return !m_lateStartupRenumberUpTo
-            && !(m_virtualDesktopManager && m_virtualDesktopManager->isDesktopListChanging());
-    });
-    // Mode gates, hidden contexts included (F1137): snap re-seats a parked zone and takes a floating handoff only where
-    // the router would answer Snapping (an opt-out context is not one); autotile re-seats a parked tile where it runs.
-    snapEngine->setContextModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
-        return routedModeForContext(screenId, desktop, activity);
-    });
-    autotileEngine->setContextModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
-        return runningModeForContext(screenId, desktop, activity) == PhosphorZones::AssignmentEntry::Autotile;
-    });
+    if (scrollEngine) {
+        m_windowTracker->setScrollStripStateProvider([engine = QPointer(scrollEngine)]() {
+            return engine ? engine->serializeStripState() : QJsonObject();
+        });
+        if (m_settings->scrollingRestoreStripsOnLogin()) {
+            scrollEngine->restoreStripState(m_windowTracker->loadedScrollStripState());
+        }
+        scrollEngine->setPersistenceDelegate(
+            [wta = QPointer(m_windowTracker)]() {
+                if (wta)
+                    wta->saveState();
+            },
+            [this, wta = QPointer(m_windowTracker), engine = QPointer(scrollEngine)]() {
+                if (wta)
+                    wta->loadState();
+                if (wta && engine && m_settings->scrollingRestoreStripsOnLogin())
+                    engine->restoreStripState(wta->loadedScrollStripState());
+            });
 
-    // Create the engine services. SnapService and the Autotile and Scrolling
-    // services take their engine and connect its relays in their constructors; TilingService takes
-    // none, and its engine relays are connected here.
-    // stop() → init() re-entry: the previous cycle's WHOLE service set
-    // (engine and core) is deleted in one dependency-ordered preamble at the
-    // top of initCoreAdaptors(), which init() always runs immediately before
-    // this function — so these members are null here on a re-cycle.
-    m_snapService = new SnapService(snapEngine, m_windowTracker, m_settings.get(), this);
-    m_snapService->setContextResolver(m_contextResolver.get());
-    // (No cross-screen tiling reclaim hangs off the snap channel any more: under
-    // the reopen contract a window arriving on a snap screen is restored only
-    // from a record on that output, so no engine pulls it to another one.)
-    // TilingService is the engine-NEUTRAL surface shared by the
-    // whole tiling family (the effect keeps one engine-managed screen set
-    // and one tile pipeline; the service routes per screen through
-    // IPlacementEngine and never sees a concrete engine type). Each
-    // engine's SPECIFIC surface lives on its own sibling service
-    // (AutotileService / ScrollingService), and its
-    // engine-typed connections are made HERE, at the composition root.
+        connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, this,
+                [this, scrollEngine](const QString& screenId) {
+                    if (scrollEngine->dragAutoScrollActive()
+                        && PhosphorScreens::ScreenIdentity::screensMatch(scrollEngine->dragInsertPreviewScreenId(),
+                                                                         screenId)) {
+                        return;
+                    }
+                    m_overlayService->refreshStripSelector(screenId);
+                });
+    }
+
+    if (autotileEngine) {
+        autotileEngine->setContextModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
+            return runningModeIdForContext(screenId, desktop, activity) == PhosphorLayout::ModeId::Autotile;
+        });
+    }
+
+    // Create the engine services. Services for omitted built-in modes stay null.
+    if (snapEngine) {
+        m_snapService = new SnapService(snapEngine, m_windowTracker, m_settings.get(), this);
+        m_snapService->setContextResolver(m_contextResolver.get());
+    }
     m_tilingService = new TilingService(m_screenManager.get(), this);
-    // Every zone batch the snap adaptor emits, not only the snap engine's own
-    // (the settings reflows, the bus resnaps and the virtual-screen resnap
-    // too), and every re-statement of one window, trail a queued screens
-    // announce (#1151). See SnapService::setAnnounceSequencer.
-    m_snapService->setAnnounceSequencer(
-        [tiling = QPointer<TilingService>(m_tilingService)](std::function<void()> work) {
-            if (tiling) {
-                tiling->runBehindScreensAnnounce(std::move(work));
-            } else {
-                work();
-            }
-        });
-    // Wire the WTA so the tiling open path can resolve RouteToScreen /
-    // RouteToDesktop rules (the rule store + evaluator live on the WTA).
+    if (m_snapService) {
+        m_snapService->setAnnounceSequencer(
+            [tiling = QPointer<TilingService>(m_tilingService)](std::function<void()> work) {
+                if (tiling) {
+                    tiling->runBehindScreensAnnounce(std::move(work));
+                } else {
+                    work();
+                }
+            });
+    }
     m_tilingService->setWindowTrackingAdaptor(m_windowTracker);
-    m_tilingService->setLifecycleEngines({autotileEngine, scrollEngine});
-    // Snapping reconciles desktop membership but stays OUT of the lifecycle
-    // pipeline (no dispatch, replay cache or relay); its stake is zone occupancy.
-    m_tilingService->setMembershipEngines({snapEngine});
-    // Desktop-membership reconcile: the registry's per-window desktop set is
-    // the authority, so a window that leaves a desktop is released here
-    // (TilingService::setWindowRegistry; the effect relays a genuine move).
+
+    QList<PhosphorEngine::IPlacementEngine*> lifecycleEngines;
+    const auto managed = nonFallbackEngines();
+    lifecycleEngines.reserve(managed.size());
+    for (PhosphorEngine::PlacementEngineBase* engine : managed) {
+        lifecycleEngines.append(engine);
+    }
+    m_tilingService->setLifecycleEngines(lifecycleEngines);
+
+    QList<PhosphorEngine::IPlacementEngine*> membershipEngines;
+    if (snapEngine) {
+        membershipEngines.append(snapEngine);
+    }
+    m_tilingService->setMembershipEngines(membershipEngines);
     m_tilingService->setWindowRegistry(m_windowRegistry.get());
-    m_autotileService = new AutotileService(autotileEngine, m_algorithmRegistry.get(), this);
-    m_scrollingService = new ScrollingService(scrollEngine, this);
-    // The wheel's view step, from ShortcutManager (ctor-owned, never reset).
-    m_scrollingService->setViewScrollStepProvider([this]() {
-        return m_shortcutManager->scrollViewScrollStepPercent();
-    });
-    // The per-context disable gate the keyboard scroll verbs pass through
-    // (scrolling_init.cpp's engineFor). Installed unconditionally: the adaptor
-    // fails closed without it, and it reads the resolver live.
-    m_scrollingService->setContextGateProvider([this](const QString& screenId) {
-        return isFocusedContextGatedForMode(screenId, PhosphorZones::AssignmentEntry::Scrolling);
-    });
-    // Which screens leaving the scrolling set run autotile now. updateEngineScreens
-    // sets autotile's screens before the scrolling ones, so the answer is final.
-    m_scrollingService->setAutotileScreenResolver(
-        [engine = QPointer<PhosphorTileEngine::AutotileEngine>(autotileEngine)](const QString& screenId) {
-            return engine && engine->isActiveOnScreen(screenId);
+
+    if (autotileEngine) {
+        m_autotileService = new AutotileService(autotileEngine, m_algorithmRegistry.get(), this);
+    }
+    if (scrollEngine) {
+        m_scrollingService = new ScrollingService(scrollEngine, this);
+        m_scrollingService->setViewScrollStepProvider([this]() {
+            return m_shortcutManager->scrollViewScrollStepPercent();
         });
-    connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::windowsTiled, m_tilingService,
-            &TilingService::relayTileRequestsJson);
-    connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::hiddenWindowsTiled, m_tilingService,
-            &TilingService::relayHiddenTileRequestsJson);
-    connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested, m_tilingService,
-            &TilingService::focusWindowRequested);
-    connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_tilingService,
-            &TilingService::tilingChanged);
-    connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, m_tilingService,
-            &TilingService::relayWindowFloatingChanged);
-    connect(autotileEngine, &PhosphorEngine::PlacementEngineBase::windowsReleased, m_tilingService,
-            [adaptor = m_tilingService](const QStringList& windowIds, const QSet<QString>&) {
-                adaptor->relayWindowsReleased(windowIds);
+        m_scrollingService->setContextGateProvider([this](const QString& screenId) {
+            return isFocusedContextGatedForMode(screenId, PhosphorZones::AssignmentEntry::Scrolling);
+        });
+        m_scrollingService->setAutotileScreenResolver(
+            [engine = QPointer<PhosphorTileEngine::AutotileEngine>(autotileEngine)](const QString& screenId) {
+                return engine && engine->isActiveOnScreen(screenId);
             });
-    // LOAD-BEARING (with its scrolling twin below): these two connects are the engine-driven drivers
-    // of the coalesced managedScreensChanged announce and its parked-open retry (the other driver is
-    // start.cpp's per-output desktop-report handler) — no unit test pins their existence (that
-    // needs a daemon fixture), so dropping either silently disables the
-    // whole mid-flip recovery path in production.
-    connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::autotileScreensChanged, m_tilingService,
-            [adaptor = m_tilingService](const QStringList&, bool isDesktopSwitch) {
-                adaptor->notifyEngineScreensChanged(isDesktopSwitch);
-            });
-    // No direct enabledChanged → relayEnabledChanged connect for either
-    // engine. Every enabledChanged emit is accompanied by that engine's
-    // screens-changed signal from the same call, so the coalesced announce
-    // above already relays the flip — and it relays the UNION after both
-    // engines have settled. A direct connect instead announced autotile's
-    // emptying half first, so on a single-screen tiling→scrolling flip the
-    // effect saw enabledChanged(false) a full event-loop pass before the new
-    // union and canceled in-flight unfloat continuations mid-flip (the
-    // hazard notifyEngineScreensChanged's doc in tilingadaptor.h documents).
-    // Anything that ever does
-    // need a direct relay must route through notifyEngineScreensChanged.
-    // Note for whoever wires one: ScrollEngine::enabledChanged carries no
-    // wasDesktopSwitch suppression, which is harmless only while it stays
-    // unconnected.
-    connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::windowsTiled, m_tilingService,
-            &TilingService::relayTileRequestsJson);
-    connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::hiddenWindowsTiled, m_tilingService,
-            &TilingService::relayHiddenTileRequestsJson);
+    }
+
     connect(m_tilingService, &TilingService::windowsTileRequested, m_windowTracker, &WindowTracker::noteTileRequests);
     connect(m_tilingService, &TilingService::hiddenWindowsTileRequested, m_windowTracker,
             &WindowTracker::noteTileRequests);
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested, m_tilingService,
-            &TilingService::focusWindowRequested);
-    // Gated, not a direct signal->signal forward: the edge auto-scroll emits
-    // placementChanged on every moving tick (~60 Hz for the length of an edge
-    // hold), and tilingChanged is an ungated session-bus broadcast whose subscribers
-    // (TilingService::refreshFocusedWindow and the shell placement map) would run on every
-    // tick. Same screen-matched skip as the
-    // strip-selector refresh above; the drop is lossless for external
-    // listeners because the commit or cancel that ends the hold emits a
-    // final placementChanged with the auto-scroll no longer owning.
-    connect(
-        scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_tilingService,
-        [this, scrollEngine](const QString& screenId) {
-            if (scrollEngine->dragAutoScrollActive()
-                && PhosphorScreens::ScreenIdentity::screensMatch(scrollEngine->dragInsertPreviewScreenId(), screenId)) {
-                return;
-            }
-            Q_EMIT m_tilingService->tilingChanged(screenId);
-        });
-    // Which windows the focus-follows-mouse scroll cap refuses is a fact about
-    // the strip's layout and where the view sits, so it is re-derived here
-    // rather than only when settings or rules change. When no screen caps at
-    // all, which is the shipped default, the handler's own first line returns
-    // and a tick costs a hash-emptiness test. On a CAPPED screen it is not
-    // cheap, so it takes the same gated shape as the tilingChanged relay
-    // above: the edge auto-scroll moves the view every tick, which moves the
-    // answer every tick, so an ungated relay would walk the strip and push a
-    // bus broadcast at ~60 Hz for the length of an edge hold, and flicker
-    // what focus-follows-mouse refuses while the user is still holding. The
-    // drop is lossless for the same reason it is there: the commit or cancel
-    // that ends the hold emits a final placementChanged with the auto-scroll
-    // no longer owning, and that one republishes.
-    connect(
-        scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, this,
-        [this, scrollEngine](const QString& screenId) {
-            if (scrollEngine->dragAutoScrollActive()
-                && PhosphorScreens::ScreenIdentity::screensMatch(scrollEngine->dragInsertPreviewScreenId(), screenId)) {
-                return;
-            }
-            publishScrollFocusScrollBlocks();
-        });
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, m_tilingService,
-            &TilingService::relayWindowFloatingChanged);
-    // The ACTIVE arm: the user float verbs (Meta+F, move to floating, move to
-    // tiling). Only the daemon restores the float-back geometry; the engine just
-    // pulls the window out of the strip. Every other transition (the open-time
-    // rule and record floats, migrations, adoptions, and the tracking adaptor's
-    // setWindowFloat for minimize, a drag float and the shell map) goes out as
-    // windowFloatingStateSynced to the passive arm below and moves nothing
-    // (discussion #271, F557). Through the adaptor's float writer like the
-    // autotile arm, so its last-broadcast memory sees the edge (F558).
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
-            [this](const QString& windowId, bool floating, const QString& screenId) {
-                if (!m_windowTracker) {
-                    return;
-                }
-                m_windowTracker->syncWindowFloating(windowId, floating);
-                if (floating) {
-                    // As in syncAutotileFloatState: this screen's hidden
-                    // desktops and activities keep their snap homes.
-                    m_windowTracker->service()->clearPreFloatZoneExceptHiddenContexts(windowId, screenId);
-                    m_windowTracker->applyGeometryForFloat(windowId, screenId);
-                }
-                if (navigationOsdAllowed(screenId)) {
-                    const QString reason = floating ? QStringLiteral("floated") : QStringLiteral("tiled");
-                    m_overlayService->showNavigationOsd(true, QStringLiteral("float"), reason, QString(), QString(),
-                                                        screenId);
-                }
-            });
-    // Passive arm: engine-initiated float transitions, which must not restore
-    // geometry or raise an OSD. It drops what the other engines hold of the
-    // window off the screen it is on; holds on that screen's other desktops
-    // stay, since a float toggle moves no ownership (F579).
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingStateSynced, this,
-            &EngineRuntime::syncScrollFloatStatePassive);
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowsReleased, m_tilingService,
-            [adaptor = m_tilingService](const QStringList& windowIds, const QSet<QString>&) {
-                adaptor->relayWindowsReleased(windowIds);
-            });
-    // Snap restore on scrolling→snapping flips: the same handler the
-    // autotile release path uses (autotile_init.cpp) — without it a screen
-    // leaving scrolling kept its column rects and lost its snap float bits.
-    connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowsReleased, this,
-            [this](const QStringList& windowIds, const QSet<QString>& releasedScreenIds) {
-                handleEngineWindowsReleased(m_scrollEngine.get(), windowIds, releasedScreenIds);
-            });
-    connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::scrollingScreensChanged, m_tilingService,
-            [adaptor = m_tilingService](const QStringList&, bool isDesktopSwitch) {
-                adaptor->notifyEngineScreensChanged(isDesktopSwitch);
-            });
 
-    // Tab-strip indicators for tabbed scrolling columns, relayed to the KWin
-    // effect. The engine emits the structural model (the indicator rect it
-    // resolved for each tabbed column, plus that column's window ids and
-    // which of them is active) after every strip relayout; the effect paints
-    // the pills itself and resolves titles and colors through its own
-    // queries, so it takes the engine's payload verbatim.
-    connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::tabStripsChanged, m_tilingService,
-            [adaptor = m_tilingService](const QString& screenId, const QString& stripsJson) {
-                adaptor->relayScrollTabStrips(screenId, stripsJson);
-            });
+    // Generic relays for all non-fallback placement engines (built-in and plugin modes).
+    for (PhosphorEngine::PlacementEngineBase* engine : managed) {
+        connect(engine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested, m_tilingService,
+                &TilingService::focusWindowRequested);
+        connect(engine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, m_tilingService,
+                &TilingService::relayWindowFloatingChanged);
+        connect(engine, &PhosphorEngine::PlacementEngineBase::windowsReleased, m_tilingService,
+                [adaptor = m_tilingService](const QStringList& windowIds, const QSet<QString>&) {
+                    adaptor->relayWindowsReleased(windowIds);
+                });
+        if (engine != scrollEngine) {
+            connect(engine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_tilingService,
+                    &TilingService::tilingChanged);
+        }
+        if (engine != autotileEngine && engine != scrollEngine) {
+            connect(engine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
+                    [this](const QString& windowId, bool floating, const QString& screenId) {
+                        if (!m_windowTracker) {
+                            return;
+                        }
+                        m_windowTracker->syncWindowFloating(windowId, floating);
+                        if (floating) {
+                            m_windowTracker->service()->clearPreFloatZoneExceptHiddenContexts(windowId, screenId);
+                            m_windowTracker->applyGeometryForFloat(windowId, screenId);
+                        }
+                    });
+            connect(engine, &PhosphorEngine::PlacementEngineBase::windowFloatingStateSynced, this,
+                    [this](const QString& windowId, bool floating) {
+                        if (m_windowTracker) {
+                            m_windowTracker->syncWindowFloating(windowId, floating);
+                        }
+                    });
+        }
+    }
+
+    if (autotileEngine) {
+        connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::windowsTiled, m_tilingService,
+                &TilingService::relayTileRequestsJson);
+        connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::hiddenWindowsTiled, m_tilingService,
+                &TilingService::relayHiddenTileRequestsJson);
+        connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::autotileScreensChanged, m_tilingService,
+                [adaptor = m_tilingService](const QStringList&, bool isDesktopSwitch) {
+                    adaptor->notifyEngineScreensChanged(isDesktopSwitch);
+                });
+    }
+
+    if (scrollEngine) {
+        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::windowsTiled, m_tilingService,
+                &TilingService::relayTileRequestsJson);
+        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::hiddenWindowsTiled, m_tilingService,
+                &TilingService::relayHiddenTileRequestsJson);
+        connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_tilingService,
+                [this, scrollEngine](const QString& screenId) {
+                    if (scrollEngine->dragAutoScrollActive()
+                        && PhosphorScreens::ScreenIdentity::screensMatch(scrollEngine->dragInsertPreviewScreenId(),
+                                                                         screenId)) {
+                        return;
+                    }
+                    Q_EMIT m_tilingService->tilingChanged(screenId);
+                });
+        connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, this,
+                [this, scrollEngine](const QString& screenId) {
+                    if (scrollEngine->dragAutoScrollActive()
+                        && PhosphorScreens::ScreenIdentity::screensMatch(scrollEngine->dragInsertPreviewScreenId(),
+                                                                         screenId)) {
+                        return;
+                    }
+                    publishScrollFocusScrollBlocks();
+                });
+        connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
+                [this](const QString& windowId, bool floating, const QString& screenId) {
+                    if (!m_windowTracker) {
+                        return;
+                    }
+                    m_windowTracker->syncWindowFloating(windowId, floating);
+                    if (floating) {
+                        m_windowTracker->service()->clearPreFloatZoneExceptHiddenContexts(windowId, screenId);
+                        m_windowTracker->applyGeometryForFloat(windowId, screenId);
+                    }
+                    if (navigationOsdAllowed(screenId)) {
+                        const QString reason = floating ? QStringLiteral("floated") : QStringLiteral("tiled");
+                        m_overlayService->showNavigationOsd(true, QStringLiteral("float"), reason, QString(), QString(),
+                                                            screenId);
+                    }
+                });
+        connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingStateSynced, this,
+                &EngineRuntime::syncScrollFloatStatePassive);
+        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::scrollingScreensChanged, m_tilingService,
+                [adaptor = m_tilingService](const QStringList&, bool isDesktopSwitch) {
+                    adaptor->notifyEngineScreensChanged(isDesktopSwitch);
+                });
+        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::tabStripsChanged, m_tilingService,
+                [adaptor = m_tilingService](const QString& screenId, const QString& stripsJson) {
+                    adaptor->relayScrollTabStrips(screenId, stripsJson);
+                });
+    }
 
     // A rules save changes what the per-window TabColor* actions resolve to.
     //

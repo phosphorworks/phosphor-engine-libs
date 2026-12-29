@@ -5,7 +5,10 @@
 
 #include "phosphorengineruntime_export.h"
 
+#include <QList>
+
 #include <memory>
+#include <optional>
 
 class QObject;
 
@@ -22,21 +25,11 @@ namespace PhosphorTiles {
 class ITileAlgorithmRegistry;
 }
 
-namespace PhosphorTileEngine {
-class AutotileEngine;
-}
-
-namespace PhosphorSnapEngine {
-class SnapEngine;
-}
-
-namespace PhosphorScrollEngine {
-class ScrollEngine;
-}
-
 namespace PhosphorEngine {
+class IPlacementModePlugin;
+class PlacementModeRegistry;
 class WindowRegistry;
-}
+} // namespace PhosphorEngine
 
 namespace PhosphorPlacement {
 class WindowTrackingService;
@@ -55,45 +48,28 @@ class CrossSurfaceResolver;
 struct EngineSet
 {
     /// Shared neighbor-output / neighbor-desktop resolver injected into the
-    /// engines. Declared FIRST so it is destroyed LAST (members destruct in
-    /// reverse declaration order) — it must outlive the engines that borrow it.
+    /// engines. Declared first so it is destroyed last, outliving every engine
+    /// that borrows it.
     std::unique_ptr<CrossSurfaceResolver> crossSurfaceResolver;
-    std::unique_ptr<PhosphorTileEngine::AutotileEngine> autotile;
-    std::unique_ptr<PhosphorSnapEngine::SnapEngine> snap;
-    std::unique_ptr<PhosphorScrollEngine::ScrollEngine> scroll;
+    /// Registry owning all registered placement mode plugins and their
+    /// instantiated engines. Declared before router so the router is destroyed
+    /// while the registry and engines remain alive.
+    std::unique_ptr<PhosphorEngine::PlacementModeRegistry> modeRegistry;
     std::unique_ptr<ScreenModeRouter> router;
 };
 
-/**
- * @brief Create all three placement engines and the mode router.
- *
- * Concrete engine headers are included in the .cpp — the factory header
- * only forward-declares them. The caller (Daemon) must wire persistence
- * delegates, signal connections, and adaptor setup after receiving the
- * returned EngineSet.
- *
- * Pointer-type guide (for the daemon and its consumers):
- * - PlacementEngineBase* — when you need QObject signal connections
- *   (e.g. UnifiedLayoutController, WindowTracker).
- * - IPlacementEngine* — when you only call interface methods, no
- *   signals (e.g. ControlAdaptor, DragResolver, SupportReport).
- *
- * @param layoutManager   Layout registry (borrowed, must outlive engines)
- * @param windowTracker   Window tracking service (borrowed)
- * @param screenManager   Screen manager (borrowed)
- * @param algorithmRegistry Tile-algorithm registry (borrowed)
- * @param zoneDetector    Zone detector for snap mode (borrowed)
- * @param settings        Settings instance (borrowed)
- * @param vdm             Virtual desktop manager (borrowed)
- * @param windowRegistry  Window registry for class lookups (borrowed)
- * @return EngineSet with all engines and the resolver constructed
- */
-PHOSPHORENGINERUNTIME_EXPORT EngineSet createEngines(PhosphorZones::LayoutRegistry* layoutManager,
-                                                     PhosphorPlacement::WindowTrackingService* windowTracker,
-                                                     PhosphorScreens::ScreenManager* screenManager,
-                                                     PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry,
-                                                     PhosphorZones::IZoneDetector* zoneDetector, ISettings* settings,
-                                                     PhosphorWorkspaces::VirtualDesktopManager* vdm,
-                                                     PhosphorEngine::WindowRegistry* windowRegistry);
+/// Build the default list of built-in placement mode plugins
+/// (snapping, autotile, scrolling).
+PHOSPHORENGINERUNTIME_EXPORT QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> defaultBuiltInModePlugins();
+
+/// Construct a PlacementModeRegistry populated with @p modePlugins (or the
+/// built-in modes when std::nullopt), instantiate each registered mode's
+/// engine through PlacementModeServices, and build the ScreenModeRouter.
+PHOSPHORENGINERUNTIME_EXPORT EngineSet
+createEngines(PhosphorZones::LayoutRegistry* layoutManager, PhosphorPlacement::WindowTrackingService* windowTracker,
+              PhosphorScreens::ScreenManager* screenManager, PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry,
+              PhosphorZones::IZoneDetector* zoneDetector, ISettings* settings,
+              PhosphorWorkspaces::VirtualDesktopManager* vdm, PhosphorEngine::WindowRegistry* windowRegistry,
+              std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> modePlugins = std::nullopt);
 
 } // namespace PhosphorEngineRuntime

@@ -109,18 +109,7 @@ QString SnapEngine::windowInZoneOnScreen(const QString& zoneId, const QString& s
 
 bool SnapEngine::isTilingOutput(const QString& screenId) const
 {
-    // Live resolver first, registry cascade as fallback. The live resolver
-    // carries the unclaimed-tiling downgrade to Snapping, so mid mode-toggle the
-    // two disagree and the live answer is the one the screen runs. Read on the
-    // screen's own current desktop; tryCrossDesktopMove keeps the cascade, since
-    // the live resolver is keyed on the screen alone and cannot answer for
-    // another desktop.
-    if (m_liveModeResolver) {
-        return m_liveModeResolver(screenId) != PhosphorZones::AssignmentEntry::Snapping;
-    }
-    return m_layoutManager
-        && m_layoutManager->modeForScreen(screenId, currentVirtualDesktopForScreen(screenId), currentActivity())
-        != PhosphorZones::AssignmentEntry::Snapping;
+    return !isLiveModeSnapping(screenId);
 }
 
 bool SnapEngine::tryCrossModeFocus(const QString& direction, const QString& screenId)

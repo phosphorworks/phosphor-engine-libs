@@ -31,10 +31,9 @@ namespace PhosphorEngineRuntime {
 /// the context being LEFT, dropping the pinned state on that context's live
 /// one and force-releasing every window it held. See
 /// PhosphorEngine::StickyPinPhase.
-inline void applyStickyScreenPins(WindowTracker* adaptor, PhosphorEngine::IPlacementEngine* autotileEngine,
-                                  PhosphorEngine::IPlacementEngine* scrollEngine, PhosphorEngine::StickyPinPhase phase)
+inline void applyStickyScreenPins(WindowTracker* adaptor, const QList<PhosphorEngine::PlacementEngineBase*>& engines,
+                                  PhosphorEngine::StickyPinPhase phase)
 {
-    // Null-guarded service, matching every other daemon ->service() consumer.
     auto* service = adaptor ? adaptor->service() : nullptr;
     if (!service) {
         return;
@@ -42,8 +41,23 @@ inline void applyStickyScreenPins(WindowTracker* adaptor, PhosphorEngine::IPlace
     const auto sticky = [service](const QString& windowId) {
         return service->isWindowSticky(windowId);
     };
-    // Only the tiling-family engines keep pins; the snap engine has no pin
-    // concept and inherits the interface's no-op.
+    for (PhosphorEngine::PlacementEngineBase* engine : engines) {
+        if (engine) {
+            engine->updateStickyScreenPins(sticky, phase);
+        }
+    }
+}
+
+inline void applyStickyScreenPins(WindowTracker* adaptor, PhosphorEngine::IPlacementEngine* autotileEngine,
+                                  PhosphorEngine::IPlacementEngine* scrollEngine, PhosphorEngine::StickyPinPhase phase)
+{
+    auto* service = adaptor ? adaptor->service() : nullptr;
+    if (!service) {
+        return;
+    }
+    const auto sticky = [service](const QString& windowId) {
+        return service->isWindowSticky(windowId);
+    };
     if (autotileEngine) {
         autotileEngine->updateStickyScreenPins(sticky, phase);
     }

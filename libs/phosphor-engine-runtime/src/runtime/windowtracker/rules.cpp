@@ -72,6 +72,20 @@ bool isHexColorString(const QString& s)
 /// action vocabulary, which spells the middle one "autotile". The one spelling
 /// site in this file: every resolver that stamps Mode goes through here, so a
 /// token cannot drift between the stampers and the scrolling open path.
+QString modeMatchTokenForId(const QString& modeId)
+{
+    if (modeId == PhosphorLayout::ModeId::Autotile) {
+        return QStringLiteral("tiling");
+    }
+    if (modeId == PhosphorLayout::ModeId::Scrolling) {
+        return QStringLiteral("scrolling");
+    }
+    if (modeId.isEmpty() || modeId == PhosphorLayout::ModeId::Snapping) {
+        return QStringLiteral("snapping");
+    }
+    return modeId;
+}
+
 QString modeMatchToken(PhosphorZones::AssignmentEntry::Mode mode)
 {
     switch (mode) {
@@ -157,14 +171,11 @@ QString WindowTracker::resolveScreenForWindow(const QString& windowId) const
             return tracked;
         }
     }
-    if (m_autotileEngine) {
-        const QString tracked = m_autotileEngine->screenForTrackedWindow(windowId);
-        if (!tracked.isEmpty()) {
-            return tracked;
+    for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (!engine || engine == m_snapEngine.data()) {
+            continue;
         }
-    }
-    if (m_scrollEngine) {
-        const QString tracked = m_scrollEngine->screenForTrackedWindow(windowId);
+        const QString tracked = engine->screenForTrackedWindow(windowId);
         if (!tracked.isEmpty()) {
             return tracked;
         }
@@ -487,8 +498,9 @@ void WindowTracker::stampScreenAndMode(PhosphorRules::WindowQuery& query, const 
             activity = ctx->effectiveActivity(activity);
         }
     }
-    query.registeredValues.insert(PhosphorEngineRules::MatchField::Mode,
-                                  modeMatchToken(m_layoutManager->modeForScreen(screenId, desktop, activity)));
+    query.registeredValues.insert(
+        PhosphorEngineRules::MatchField::Mode,
+        modeMatchTokenForId(m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity).effectiveModeId()));
 }
 
 void WindowTracker::stampScreenAndModeAt(PhosphorRules::WindowQuery& query, const QString& screenId, int desktop,
@@ -504,7 +516,7 @@ void WindowTracker::stampScreenAndModeAt(PhosphorRules::WindowQuery& query, cons
         PhosphorEngineRules::MatchField::ActiveLayout,
         m_layoutManager->assignmentIdForScreen(screenId, effectiveDesktop, effectiveActivity));
     query.registeredValues.insert(PhosphorEngineRules::MatchField::Mode,
-                                  modeMatchToken(runningModeFor(screenId, effectiveDesktop, effectiveActivity)));
+                                  modeMatchTokenForId(runningModeIdFor(screenId, effectiveDesktop, effectiveActivity)));
 }
 
 bool WindowTracker::shouldFloatByRule(const QString& windowId, const QString& screenId)

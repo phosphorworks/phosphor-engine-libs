@@ -193,6 +193,9 @@ void EngineRuntime::initCoreAdaptors()
     m_windowTracker->setContextModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
         return runningModeForContext(screenId, desktop, activity);
     });
+    m_windowTracker->setContextModeIdResolver([this](const QString& screenId, int desktop, const QString& activity) {
+        return runningModeIdForContext(screenId, desktop, activity);
+    });
     // Each monitor's size as last accepted from the compositor, from the
     // session state the adaptor just loaded, stands in for the report until
     // this session's is accepted (onCompositorPixelSizeChanged). Here, before start()

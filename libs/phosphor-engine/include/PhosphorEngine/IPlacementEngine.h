@@ -9,6 +9,7 @@
 #include <PhosphorEngine/IPlacementState.h>
 #include <PhosphorEngine/InteractiveResize.h>
 #include <PhosphorEngine/NavigationContext.h>
+#include <PhosphorEngine/PlacementModeDescriptor.h>
 #include <PhosphorEngine/WindowPlacement.h>
 
 #include <QPoint>
@@ -1021,30 +1022,9 @@ public:
     // OPTIONAL: Layout capability (UI-facing; distinct from algorithm identity)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /// How this engine relates to user-selectable layouts — the entries the
-    /// layout picker, drag layout popup, quick-layout slots and layout cycle
-    /// operate on. The daemon consults this per screen (via the router's
-    /// engineFor) to decide what layout-selection UI and shortcuts mean
-    /// there.
-    enum class LayoutSupport {
-        /// No layout concept at all: the daemon suppresses the picker/popup
-        /// and answers the layout shortcuts with a "not available" OSD
-        /// instead of falling back to snap-layout semantics.
-        None,
-        /// Layouts drive window placement (snap zone layouts, autotile
-        /// algorithm cards): the classic picker semantics.
-        Placement,
-        /// The engine consumes a first-class TEMPLATE object rather than a
-        /// placement layout. For the scrolling engine that object is a native
-        /// ScrollingTemplate: a seed blueprint of column widths and displays,
-        /// the default-width trio for columns beyond it, and the preset width
-        /// and height vocabularies the size shortcuts cycle through. Picking an
-        /// entry sets the screen's template, it does not place windows. The
-        /// daemon routes such applies to the assignment's template slot and
-        /// makes the native template cards the candidate set (no zone layouts,
-        /// no autotile cards).
-        Templates
-    };
+    /// How this engine relates to user-selectable layouts. Aliases
+    /// PhosphorEngine::LayoutSupport so descriptors and engines share one type.
+    using LayoutSupport = PhosphorEngine::LayoutSupport;
 
     /// Default None: an engine must opt in to being a layout consumer.
     virtual LayoutSupport layoutSupport() const
@@ -1497,6 +1477,199 @@ public:
     virtual void focusReported(const QString& windowId)
     {
         Q_UNUSED(windowId)
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // OPTIONAL: Modular placement mode hooks
+    //
+    // Safe defaults let existing test stubs and minimal engines compile without
+    // overriding every hook.
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    /// Canonical ModeId string for this engine (e.g. "snapping", "autotile",
+    /// "scrolling", or a custom plugin ModeId). Defaults to engineId().
+    virtual QString modeId() const
+    {
+        return engineId();
+    }
+
+    /// Whether this mode's global master switch is enabled in settings.
+    virtual bool isMasterEnabled() const
+    {
+        return true;
+    }
+
+    /// Whether this engine claims the screen context described by @p query.
+    virtual bool shouldClaimContext(const ContextClaimQuery& query) const
+    {
+        return isMasterEnabled() && !query.contextDisabled && !modeId().isEmpty() && query.assignedModeId == modeId();
+    }
+
+    /// Format a mode-specific payload into the wire active layout id string.
+    virtual QString formatActiveLayoutId(const QString& payload) const
+    {
+        const QString ownMode = modeId();
+        if (ownMode.isEmpty()) {
+            return payload;
+        }
+        return ownMode + QLatin1Char(':') + payload;
+    }
+
+    /// Parse a wire layout id belonging to this mode into its payload, or
+    /// std::nullopt when @p id does not belong to this mode.
+    virtual std::optional<QString> parseLayoutId(const QString& id) const
+    {
+        const QString ownMode = modeId();
+        if (ownMode.isEmpty()) {
+            return std::nullopt;
+        }
+        const QString prefix = ownMode + QLatin1Char(':');
+        if (id.startsWith(prefix)) {
+            return id.mid(prefix.size());
+        }
+        return std::nullopt;
+    }
+
+    /// User-selectable presets exposed by this mode for @p screenId.
+    virtual QList<PlacementModePreset> availablePresets(const QString& screenId) const
+    {
+        Q_UNUSED(screenId)
+        return {};
+    }
+
+    /// Apply @p presetId on @p screenId. Returns true when applied.
+    virtual bool applyPreset(const QString& screenId, const QString& presetId, bool sessionOnly)
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(presetId)
+        Q_UNUSED(sessionOnly)
+        return false;
+    }
+
+    /// Drag interception model for interactive moves on @p screenId.
+    virtual PlacementModeDragModel dragPolicyForScreen(const QString& screenId) const
+    {
+        return isActiveOnScreen(screenId) ? PlacementModeDragModel::EngineBypass : PlacementModeDragModel::Passthrough;
+    }
+
+    /// Mode-specific visual model data for overlay surfaces on @p screenId.
+    virtual QVariantMap overlayVisualModel(const QString& screenId, const QString& role,
+                                           const QVariantMap& params) const
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(role)
+        Q_UNUSED(params)
+        return {};
+    }
+
+    /// Mode-specific OSD description for @p screenId and @p payload.
+    virtual QVariantMap describeContextOsd(const QString& screenId, const QString& payload) const
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(payload)
+        return {};
+    }
+
+    /// Whether @p windowId is maximized to screen edges inside this engine.
+    virtual bool isMaximizedToEdges(const QString& windowId) const
+    {
+        Q_UNUSED(windowId)
+        return false;
+    }
+
+    /// Mode-specific metadata captured before a cross-mode window handoff.
+    virtual QVariantMap handoffMetadata(const QString& windowId) const
+    {
+        Q_UNUSED(windowId)
+        return {};
+    }
+
+    /// Invoke a named mode-specific action with @p params.
+    virtual QVariantMap invokeModeAction(const QString& actionId, const QVariantMap& params)
+    {
+        Q_UNUSED(actionId)
+        Q_UNUSED(params)
+        return {{QStringLiteral("handled"), false}};
+    }
+
+    /// Query structured runtime state for @p screenId.
+    virtual QVariantMap queryModeState(const QString& screenId) const
+    {
+        return {
+            {QStringLiteral("modeId"), modeId()},
+            {QStringLiteral("engineId"), engineId()},
+            {QStringLiteral("active"), isActiveOnScreen(screenId)},
+            {QStringLiteral("masterEnabled"), isMasterEnabled()},
+        };
+    }
+
+    /// Whether @p windowId is floating in this engine's own float state.
+    virtual bool isWindowFloating(const QString& windowId) const
+    {
+        Q_UNUSED(windowId)
+        return false;
+    }
+
+    /// All window ids currently floating in this engine across all contexts.
+    virtual QStringList floatingWindows() const
+    {
+        return {};
+    }
+
+    /// Mark @p windowId to maximize to edges upon arrival in this engine.
+    virtual void maximizeToEdgesOnArrival(const QString& windowId)
+    {
+        Q_UNUSED(windowId)
+    }
+
+    /// Cancel any pending maximize-on-arrival mark for @p windowId.
+    virtual void dropMaximizeOnArrival(const QString& windowId)
+    {
+        Q_UNUSED(windowId)
+    }
+
+    /// Entry-edge window facing the neighbor screen for a cross-mode swap.
+    virtual QString entryWindowForCrossing(const QString& screenId, const QString& direction) const
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(direction)
+        return {};
+    }
+
+    /// Entry-edge window facing the neighbor screen for a cross-mode focus move.
+    virtual QString focusEntryForCrossing(const QString& screenId, const QString& direction) const
+    {
+        return entryWindowForCrossing(screenId, direction);
+    }
+
+    /// Slot index for @p windowId on @p screenId during cross-mode handoffs.
+    virtual int handoffSlotIndex(const QString& screenId, const QString& windowId) const
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(windowId)
+        return -1;
+    }
+
+    /// Zone ids currently held by @p windowId for cross-mode handoffs.
+    virtual QStringList handoffSourceZones(const QString& windowId) const
+    {
+        Q_UNUSED(windowId)
+        return {};
+    }
+
+    /// Rename every per-screen state entry when a physical output changes id.
+    virtual void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId)
+    {
+        Q_UNUSED(oldPhysicalId)
+        Q_UNUSED(newPhysicalId)
+    }
+
+    /// Entry-edge zone ids facing @p direction on @p screenId for cross-mode swaps.
+    virtual QStringList handoffEntryZones(const QString& screenId, const QString& direction) const
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(direction)
+        return {};
     }
 };
 

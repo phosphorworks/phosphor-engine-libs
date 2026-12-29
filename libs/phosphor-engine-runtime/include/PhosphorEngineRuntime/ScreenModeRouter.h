@@ -7,8 +7,14 @@
 #include <PhosphorZones/AssignmentEntry.h>
 #include "phosphorengineruntime_export.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
+
+namespace PhosphorEngine {
+class PlacementModeRegistry;
+}
 
 namespace PhosphorZones {
 class LayoutRegistry;
@@ -17,56 +23,50 @@ class LayoutRegistry;
 namespace PhosphorEngineRuntime {
 
 /**
- * @brief Single source of truth for "which engine owns screen X".
+ * @brief Single source of truth for which placement mode and engine own a screen.
  *
- * Every window-lifecycle and cleanup entry point in the daemon and its
- * D-Bus adaptors should route through this class instead of calling
- * `m_autotileEngine->isActiveOnScreen()` / `modeForScreen()` ad hoc at
- * each site. Engines trust that their callers routed correctly — no
- * defensive mode checks inside SnapEngine or AutotileEngine.
- *
- * The router is a thin facade over existing lookups — it does not
- * hold any state of its own. Construction is cheap, it should be
- * held by the daemon and passed by reference/pointer to consumers.
- *
- * Lifetime: the router holds raw IPlacementEngine pointers. The daemon
- * must reset the router BEFORE destroying the engines (see EngineRuntime::stop).
+ * Consults live engines in PlacementModeRegistry first, then falls back to the
+ * layout registry assignment cascade. Inactive non-fallback modes downgrade to
+ * the registry fallback mode, or empty when none is registered.
  */
 class PHOSPHORENGINERUNTIME_EXPORT ScreenModeRouter
 {
 public:
-    /// Construct with references to the engines (as IPlacementEngine*)
-    /// and layout manager. None of the pointers are owned; they must
-    /// outlive the router.
+    /// Construct over a PlacementModeRegistry and LayoutRegistry. Neither
+    /// pointer is owned and both must outlive the router.
+    ScreenModeRouter(PhosphorZones::LayoutRegistry* layoutManager,
+                     const PhosphorEngine::PlacementModeRegistry* modeRegistry);
+
+    /// Legacy constructor kept for standalone tests that supply explicit engine
+    /// pointers without a PlacementModeRegistry.
     ScreenModeRouter(PhosphorZones::LayoutRegistry* layoutManager, PhosphorEngine::IPlacementEngine* snapEngine,
                      PhosphorEngine::IPlacementEngine* autotileEngine, PhosphorEngine::IPlacementEngine* scrollEngine);
 
-    /// Current mode for @p screenId. Consults the ENGINES' live sets
-    /// first — autotile then scrolling (mode is derived from assignment
-    /// + context, and a context-disable gate can differ from the raw
-    /// cascade) — and falls back to the layout manager's cascade for
-    /// screens neither engine claims. A cascade answer of Autotile or
-    /// Scrolling whose engine does NOT claim the screen downgrades to
-    /// Snapping (the engine is disabled or gated there). Returns
-    /// Snapping when the screen isn't recognized at all — safest
-    /// default since snap-mode operations are generally idempotent
-    /// against missing state.
+    /// Canonical ModeId currently active on @p screenId, or empty when no mode
+    /// owns the screen (floating fallback).
+    QString modeIdFor(const QString& screenId) const;
+
+    /// Legacy enum mode for @p screenId. Built-in modes map directly. Unknown
+    /// or empty mode ids map to Snapping for backward compatibility.
     PhosphorZones::AssignmentEntry::Mode modeFor(const QString& screenId) const;
 
-    /// The engine that owns placement on @p screenId. Callers should treat
-    /// the returned pointer as the only legitimate route into per-window
-    /// behavior for that screen — they must not reach into a specific
-    /// engine directly.
+    /// The engine that owns placement on @p screenId, or nullptr when no mode
+    /// owns the screen or the resolved mode has no instantiated engine.
     PhosphorEngine::IPlacementEngine* engineFor(const QString& screenId) const;
 
-    /// Convenience predicates. @see modeFor for the fallback semantics.
+    /// True when @p screenId currently resolves to @p modeId.
+    bool isMode(const QString& screenId, QStringView modeId) const;
+
+    /// Convenience predicates for built-in modes.
     bool isSnapMode(const QString& screenId) const;
     bool isAutotileMode(const QString& screenId) const;
     bool isScrollingMode(const QString& screenId) const;
 
-    /// Split a list of screen ids into per-mode buckets. Useful for
-    /// multi-screen cleanup and resnap paths that need to iterate one
-    /// engine at a time. Preserves input order within each bucket.
+    /// Split a list of screen ids into per-ModeId buckets, preserving input
+    /// order within each bucket.
+    QHash<QString, QStringList> partitionByModeId(const QStringList& screenIds) const;
+
+    /// Legacy 3-bucket partition kept for existing callers.
     struct Partitioned
     {
         QStringList snap;
@@ -76,10 +76,13 @@ public:
     Partitioned partitionByMode(const QStringList& screenIds) const;
 
 private:
-    PhosphorZones::LayoutRegistry* m_layoutManager;
-    PhosphorEngine::IPlacementEngine* m_snapEngine;
-    PhosphorEngine::IPlacementEngine* m_autotileEngine;
-    PhosphorEngine::IPlacementEngine* m_scrollEngine;
+    QString fallbackModeId() const;
+
+    PhosphorZones::LayoutRegistry* m_layoutManager = nullptr;
+    const PhosphorEngine::PlacementModeRegistry* m_modeRegistry = nullptr;
+    PhosphorEngine::IPlacementEngine* m_snapEngine = nullptr;
+    PhosphorEngine::IPlacementEngine* m_autotileEngine = nullptr;
+    PhosphorEngine::IPlacementEngine* m_scrollEngine = nullptr;
 };
 
 } // namespace PhosphorEngineRuntime

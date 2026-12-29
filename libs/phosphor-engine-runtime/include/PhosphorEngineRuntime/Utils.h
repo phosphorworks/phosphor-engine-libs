@@ -324,5 +324,10 @@ inline QString contextLockKey(int mode, const QString& screenId)
     return QString::number(mode) + QStringLiteral(":") + screenId;
 }
 
+/// Build the context lock key for a canonical placement mode ID and screen.
+/// Built-in mode IDs map to their legacy numeric prefix via contextLockKey().
+/// Custom mode IDs use "<modeId>:<screenId>".
+PHOSPHORENGINERUNTIME_EXPORT QString contextLockKeyForModeId(const QString& modeId, const QString& screenId);
+
 } // namespace Utils
 } // namespace PhosphorEngineRuntime

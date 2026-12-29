@@ -43,25 +43,25 @@ StripTarget::StripTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
     : EngineTarget(runtime)
 {
     ScrollingService* const service = engine()->scrollingService();
-    const QStringList scrolling = service->scrollingScreens();
+    const QStringList scrolling = service ? service->scrollingScreens() : QStringList();
     for (const QString& screen : scrolling) {
         m_known.insert(screen, stripOf(screen));
     }
 
-    // It comes for each step of a strip that scrolls, so only that one is read.
     const auto onChange = [this](const QString& screen) {
         m_changed.insert(screen);
         startTimer();
     };
-    watch(service, &ScrollingService::stripChanged, onChange);
-    watch(service, &ScrollingService::scrollColumnGroupsChanged, onChange);
-    // The strip of another desktop or activity.
-    watch(service, &ScrollingService::stripContextChanged, onChange);
     const auto onAny = [this] {
         m_isAnyChanged = true;
         startTimer();
     };
-    watch(service, &ScrollingService::scrollingScreensChanged, onAny);
+    if (service) {
+        watch(service, &ScrollingService::stripChanged, onChange);
+        watch(service, &ScrollingService::scrollColumnGroupsChanged, onChange);
+        watch(service, &ScrollingService::stripContextChanged, onChange);
+        watch(service, &ScrollingService::scrollingScreensChanged, onAny);
+    }
     // The engine gives no signal of the strip when a monitor goes, or when a screen
     // keeps its strip in a switch and only the template changes. When a desktop takes
     // the number of a removed one, it gives a signal only if the layout moves.
@@ -88,6 +88,9 @@ QJsonObject StripTarget::stripOf(const QString& screen) const
 {
     logRead("strip");
     ScrollingService* const service = engine()->scrollingService();
+    if (!service) {
+        return {};
+    }
     return {{QStringLiteral("model"), parse(service->stripModelJson(screen)).object()},
             {QStringLiteral("visible"), parse(service->visibleStripJson(screen)).array()},
             {QStringLiteral("blueprint"), parse(service->blueprintProgressJson(screen)).object()},
@@ -102,7 +105,8 @@ QJsonObject StripTarget::get(const QString& screen)
         return {};
     }
     refresh(*id);
-    if (!engine()->scrollingService()->scrollingScreens().contains(*id)) {
+    const ScrollingService* const service = engine()->scrollingService();
+    if (!service || !service->scrollingScreens().contains(*id)) {
         return fail(Error::WrongMode.data(), QStringLiteral("the screen '%1' does not scroll").arg(*id));
     }
     return m_known.value(*id);
@@ -228,7 +232,8 @@ void StripTarget::refresh(const QString& asked)
     const bool isAnyChanged = std::exchange(m_isAnyChanged, false);
     QSet<QString> screens = std::exchange(m_changed, {});
     const QHash<QString, QJsonObject> before = std::exchange(m_known, {});
-    const QStringList scrolling = engine()->scrollingService()->scrollingScreens();
+    const ScrollingService* const service = engine()->scrollingService();
+    const QStringList scrolling = service ? service->scrollingScreens() : QStringList();
     for (const QString& screen : scrolling) {
         const auto known = before.constFind(screen);
         const bool isRead = isAnyChanged || known == before.cend() || screen == asked || screens.contains(screen);

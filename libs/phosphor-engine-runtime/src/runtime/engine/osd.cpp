@@ -64,79 +64,38 @@ QString screenIdFromSettleTimerName(const QString& objectName)
 /// not currently own the screen. The isActiveOnScreen gate matches the
 /// navigation-OSD zone provider (init_engines.cpp): a screen the engine has
 /// released has no strip to preview, whatever stale state its context holds.
-QVector<StripZones::VisibleTile> visibleStripTiles(const PhosphorEngine::PlacementEngineBase* engine,
-                                                   const QString& screenId)
+QVariantMap stripPreviewModel(const PhosphorEngine::PlacementEngineBase* engine,
+                              PhosphorScreens::ScreenManager* screens, const QString& screenId)
 {
-    const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(engine);
-    if (!scroll || !scroll->isActiveOnScreen(screenId)) {
+    if (!engine || !engine->isActiveOnScreen(screenId)) {
         return {};
     }
-    return scroll->visibleTiles(screenId);
+    const QRect screenGeometry = resolveScreenGeometry(screens, screenId);
+    return engine->overlayVisualModel(screenId, QStringLiteral("stripPreview"),
+                                      {{QStringLiteral("screenGeometry"), screenGeometry}});
 }
 
-/// Push the scrolling strip preview card for @p screenId from an ALREADY
-/// RESOLVED tile list, so the caller that had to probe the strip to decide
-/// whether to render at all does not pay for a second relayout and cannot
-/// render a different snapshot than the one it probed.
-///
-/// @p tiles are the engine's visible tiles in zone-number order, carrying
-/// their own zone numbers and their absolute clipped rects. Empty means the
-/// strip has no visible tile, and the card renders the empty state (an axis
-/// arrow and a caption) instead of zones — as does a screen whose geometry
-/// cannot be resolved, since the rects cannot be placed in the card's
-/// full-screen-shaped box without it. The two get DIFFERENT captions: an
-/// empty strip and an unmeasurable screen are not the same message, and the
-/// sketch this replaced said neither.
-///
-/// @p verticalAxis is resolved eagerly. It used to be a callable so the
-/// common LIVE card could skip a per-screen layout param resolve (rule
-/// cascade included) that only the empty arm needed, but the axis ticks put
-/// it on every card, so there is no arm left to be lazy for.
-void pushScrollingStripOsd(OverlayService* overlay, PhosphorScreens::ScreenManager* screens, const QString& screenId,
-                           const QVector<StripZones::VisibleTile>& tiles, bool verticalAxis)
+void pushScrollingStripOsdFromModel(OverlayService* overlay, const QString& screenId, const QVariantMap& previewModel,
+                                    bool verticalAxis)
 {
     if (!overlay) {
         return;
     }
-    // Through the shared resolver, not a bare screenGeometry(): the OSD
-    // renderer this feeds sizes its window via the same helper, whose
-    // QScreen fallback covers early startup and unmatched screen ids. A bare
-    // lookup here would bail to the empty state (with a spurious warning) in a
-    // case the renderer handles fine.
-    const QRect screenGeometry = resolveScreenGeometry(screens, screenId);
-    const QVariantList zones = StripZones::zoneMapsForTiles(screenId, tiles, screenGeometry);
+    const QVariantList zones = previewModel.value(QStringLiteral("zones")).toList();
+    const int tileCount = previewModel.value(QStringLiteral("tileCount")).toInt();
     QString emptyCaption;
     if (zones.isEmpty()) {
-        if (tiles.isEmpty()) {
-            // Context kept verbatim in step with the settings page's copy of
-            // this sentence (MonitorStatePage.qml), so the merged catalog
-            // carries ONE entry for the two surfaces.
+        if (tileCount <= 0) {
             emptyCaption = RuntimeI18n::tr("No windows on the strip yet", "scrolling strip preview, empty strip");
         } else {
-            // Tiles but no screen geometry to place them in. The card shows
-            // the empty state rather than drawing rects it cannot normalize,
-            // and both the caption and this warning name the screen lookup
-            // rather than blaming the strip, which is populated.
-            //
-            // This arm is defense in depth, not a case seen in normal use.
-            // resolveScreenGeometry falls back through resolveTargetScreen to
-            // the primary screen, so reaching here needs a QScreen that
-            // resolves non-null while reporting a degenerate 0x0 geometry (a
-            // hot-plug or teardown transient). When NO screen resolves at all,
-            // OverlayService::showScrollingStripOsd bails in
-            // prepareLayoutOsdWindow before any card renders and this caption
-            // is never seen. Keep the arm: it is the only thing standing
-            // between that transient and a card with neither zones nor a
-            // caption, which showScrollingStripOsd refuses outright.
-            qCWarning(lcDaemon) << "Strip preview OSD: no geometry for screen=" << screenId << "tiles=" << tiles.size()
-                                << "— showing the empty state";
-            emptyCaption = RuntimeI18n::tr("This screen could not be measured",
-                                           "scrolling strip preview, screen geometry lookup failed");
+            emptyCaption = RuntimeI18n::tr("Screen geometry unavailable", "scrolling strip preview, missing screen");
+            qCWarning(lcDaemon) << "Scrolling OSD: non-empty strip on" << screenId
+                                << "could not resolve screen geometry; rendering empty state";
         }
     }
     overlay->showScrollingStripOsd(RuntimeI18n::tr("Scrolling", "tiling mode name"), zones, verticalAxis, emptyCaption,
                                    screenId);
-    qCInfo(lcDaemon) << "Showing scrolling-mode strip preview OSD: screen=" << screenId << "tiles=" << tiles.size()
+    qCInfo(lcDaemon) << "Showing scrolling-mode strip preview OSD: screen=" << screenId << "tiles=" << tileCount
                      << "zones=" << zones.size() << "empty=" << !emptyCaption.isEmpty();
 }
 
@@ -193,10 +152,14 @@ void EngineRuntime::showOverlay()
     // (passthrough) mode" (a regression on the prior shape, which only
     // guarded the autotile-only case and let an all-scrolling setup
     // surface an empty overlay).
+    if (!snapEngine()) {
+        return;
+    }
     if (m_screenModeRouter && m_screenManager) {
         const QStringList effectiveIds = m_screenManager->effectiveScreenIds();
-        const auto parts = m_screenModeRouter->partitionByMode(effectiveIds);
-        if (parts.snap.isEmpty()) {
+        const QStringList snapScreens =
+            m_screenModeRouter->partitionByModeId(effectiveIds).value(QString(PhosphorLayout::ModeId::Snapping));
+        if (snapScreens.isEmpty()) {
             return;
         }
     }
@@ -330,16 +293,19 @@ void EngineRuntime::showLockedPreviewOsd(const QString& screenId)
     if (m_overlayService && m_layoutManager) {
         const QString resolvedId = PhosphorScreens::ScreenIdentity::idForName(screenId);
         const QString id = resolvedId.isEmpty() ? screenId : resolvedId;
-        if (currentModeFor(id) == PhosphorZones::AssignmentEntry::Scrolling) {
+        const QString modeId = currentModeIdFor(id);
+        if (modeId == PhosphorLayout::ModeId::Scrolling) {
             const PhosphorZones::ScrollingTemplate templ =
                 m_layoutManager->scrollingTemplateForContext(id, currentDesktopForScreen(id), currentActivity());
             if (templ.isValid()) {
                 showScrollingTemplateOsd(templ, id, /*locked=*/true);
                 return;
             }
-        } else if (PhosphorZones::Layout* layout = m_layoutManager->resolveLayoutForScreen(id)) {
-            m_overlayService->showLockedLayoutOsd(layout, id);
-            return;
+        } else if (modeId == PhosphorLayout::ModeId::Snapping && snapEngine()) {
+            if (PhosphorZones::Layout* layout = m_layoutManager->resolveLayoutForScreen(id)) {
+                m_overlayService->showLockedLayoutOsd(layout, id);
+                return;
+            }
         }
     }
 
@@ -497,14 +463,11 @@ void EngineRuntime::showScrollingModeOsd(const QString& screenId, OsdTrigger tri
     // different accessor than the renderer used meant two relayouts of
     // the same strip and two chances to disagree about whether it was
     // empty.
-    const QVector<StripZones::VisibleTile> tiles = visibleStripTiles(m_scrollEngine.get(), screenId);
-    if (!tiles.isEmpty() || settle == StripSettle::Immediate) {
-        // A card is rendering NOW, so an earlier toggle's settle timer
-        // would land a second, identical card a beat later.
+    const QVariantMap preview = stripPreviewModel(scrollEngine(), m_screenManager.get(), screenId);
+    if (preview.value(QStringLiteral("tileCount")).toInt() > 0 || settle == StripSettle::Immediate) {
         stopScrollingOsdSettleTimer(screenId);
         recordAnnouncedScrollingTemplate(screenId);
-        pushScrollingStripOsd(m_overlayService.get(), m_screenManager.get(), screenId, tiles,
-                              stripIsVerticalForScreen(screenId));
+        pushScrollingStripOsdFromModel(m_overlayService.get(), screenId, preview, stripIsVerticalForScreen(screenId));
         return;
     }
     // A mode toggle announces BEFORE the effect's re-announce batch
@@ -570,8 +533,9 @@ void EngineRuntime::showScrollingStripPreviewOsd(const QString& screenId)
     recordAnnouncedScrollingTemplate(screenId);
     // The engine's axis for this screen, drawn as the card's edge ticks and
     // as the empty state's arrow. An absent engine resolves horizontal.
-    pushScrollingStripOsd(m_overlayService.get(), m_screenManager.get(), screenId,
-                          visibleStripTiles(m_scrollEngine.get(), screenId), stripIsVerticalForScreen(screenId));
+    pushScrollingStripOsdFromModel(m_overlayService.get(), screenId,
+                                   stripPreviewModel(scrollEngine(), m_screenManager.get(), screenId),
+                                   stripIsVerticalForScreen(screenId));
 }
 
 void EngineRuntime::stopScrollingOsdSettleTimer(const QString& screenId)
@@ -651,12 +615,8 @@ void EngineRuntime::showLayoutOsdForAlgorithm(const QString& algorithmId, const 
     }
     int windowCount = 0;
     int masterCount = 1;
-    if (m_autotileEngine) {
-        // const overload for const-correctness on a read-only build.
-        // BOTH stateForScreen overloads are non-creating today (the
-        // lazy-allocation the non-const one once performed is gone),
-        // so callers elsewhere gate on the non-const form safely.
-        const auto* state = std::as_const(*m_autotileEngine).stateForScreen(screenId);
+    if (const auto* tileEngine = autotileEngine()) {
+        const auto* state = std::as_const(*tileEngine).stateForScreen(screenId);
         if (state) {
             windowCount = state->tiledWindowCount();
             masterCount = state->masterCount();
@@ -787,13 +747,13 @@ void EngineRuntime::updateLayoutFilterForScreen(const QString& focusedScreenId)
         const auto classify = [&](const QString& screenId) {
             const QString assignmentId =
                 m_layoutManager->assignmentIdForScreen(screenId, currentDesktopForScreen(screenId), activity);
-            if (PhosphorLayout::LayoutId::isAutotile(assignmentId)
-                && currentModeFor(screenId) == PhosphorZones::AssignmentEntry::Autotile) {
+            const QString liveModeId = currentModeIdFor(screenId);
+            if (PhosphorLayout::LayoutId::isAutotile(assignmentId) && liveModeId == PhosphorLayout::ModeId::Autotile) {
                 autotileActive = true;
             } else if (PhosphorLayout::LayoutId::isScrolling(assignmentId)
                        && layoutSupportForScreen(screenId) == LayoutSupport::Templates) {
                 scrollingActive = true;
-            } else {
+            } else if (liveModeId == PhosphorLayout::ModeId::Snapping && snapEngine()) {
                 manualActive = true;
             }
         };
@@ -900,8 +860,8 @@ void EngineRuntime::syncModeFromAssignments()
             // layoutForScreen() would hand back the context's fallback snap
             // layout and this would install it as the GLOBAL active layout —
             // clobbering it for every screen on a desktop switch.
-            if (!PhosphorLayout::LayoutId::isAutotile(focusedAssignmentId)
-                && !PhosphorLayout::LayoutId::isScrolling(focusedAssignmentId)) {
+            if (currentModeIdFor(focusedScreenId) == PhosphorLayout::ModeId::Snapping && snapEngine()
+                && !PhosphorLayout::LayoutId::hasModePrefix(focusedAssignmentId)) {
                 PhosphorZones::Layout* desktopLayout =
                     m_layoutManager->layoutForScreen(focusedScreenId, desktop, activity);
                 if (desktopLayout && desktopLayout != m_layoutManager->activeLayout()) {
@@ -1140,7 +1100,8 @@ void EngineRuntime::showOsdForScreens(const QStringList& screenIds, const QStrin
                     // move the engine without writing it back. Naming the
                     // setting here would announce an algorithm the screen is
                     // not using.
-                    algoId = m_autotileEngine ? m_autotileEngine->algorithmId() : QString();
+                    const auto* tileEngine = autotileEngine();
+                    algoId = tileEngine ? tileEngine->algorithmId() : QString();
                     if (algoId.isEmpty()) {
                         continue;
                     }
@@ -1149,9 +1110,27 @@ void EngineRuntime::showOsdForScreens(const QStringList& screenIds, const QStrin
                 const QString displayName = algo ? algo->name() : algoId;
                 showLayoutOsdForAlgorithm(algoId, displayName, screenId);
             } else {
-                PhosphorZones::Layout* layout = m_layoutManager->layoutForScreen(screenId, desktop, activity);
-                if (layout) {
-                    showLayoutOsd(layout, screenId);
+                const QString liveModeId = currentModeIdFor(screenId);
+                if (!liveModeId.isEmpty() && liveModeId != PhosphorLayout::ModeId::Snapping
+                    && liveModeId != PhosphorLayout::ModeId::Autotile
+                    && liveModeId != PhosphorLayout::ModeId::Scrolling) {
+                    if (!shouldSuppressOsd(screenId) && m_overlayService) {
+                        if (const auto* modeEngine = engine(liveModeId)) {
+                            const auto parsed = modeEngine->parseLayoutId(assignmentId);
+                            const QVariantMap desc =
+                                modeEngine->describeContextOsd(screenId, parsed.value_or(QString()));
+                            if (!desc.isEmpty()) {
+                                m_overlayService->showModeOsd(desc, screenId);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (liveModeId == PhosphorLayout::ModeId::Snapping && snapEngine()) {
+                    PhosphorZones::Layout* layout = m_layoutManager->layoutForScreen(screenId, desktop, activity);
+                    if (layout) {
+                        showLayoutOsd(layout, screenId);
+                    }
                 }
             }
         }

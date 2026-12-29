@@ -59,6 +59,12 @@ public:
     {
         return false;
     }
+
+    /// Global autotile master toggle. Defaults to true for stubs without a toggle.
+    virtual bool autotileEnabled() const
+    {
+        return true;
+    }
 };
 
 } // namespace PhosphorEngine

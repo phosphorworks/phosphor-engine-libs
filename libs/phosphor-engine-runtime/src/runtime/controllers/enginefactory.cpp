@@ -3,64 +3,71 @@
 
 #include <PhosphorEngineRuntime/EngineFactory.h>
 
-// Concrete engine includes — only this TU needs them.
-#include <PhosphorTileEngine/AutotileEngine.h>
-#include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
+#include <PhosphorEngine/PlacementModeServices.h>
 #include <PhosphorEngine/WindowRegistry.h>
-#include <PhosphorPlacement/WindowTrackingService.h>
-#include <PhosphorScreens/Manager.h>
-#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorEngineRuntime/CrossSurfaceResolver.h>
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
+#include <PhosphorPlacement/WindowTrackingService.h>
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorScrollEngine/ScrollModePlugin.h>
+#include <PhosphorSnapEngine/SnapModePlugin.h>
+#include <PhosphorTileEngine/AutotileModePlugin.h>
+#include <PhosphorTiles/ITileAlgorithmRegistry.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
+#include <PhosphorZones/IZoneDetector.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
 namespace PhosphorEngineRuntime {
+
+QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> defaultBuiltInModePlugins()
+{
+    return {
+        std::make_shared<PhosphorSnapEngine::SnapModePlugin>(),
+        std::make_shared<PhosphorTileEngine::AutotileModePlugin>(),
+        std::make_shared<PhosphorScrollEngine::ScrollModePlugin>(),
+    };
+}
 
 EngineSet createEngines(PhosphorZones::LayoutRegistry* layoutManager,
                         PhosphorPlacement::WindowTrackingService* windowTracker,
                         PhosphorScreens::ScreenManager* screenManager,
                         PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry,
                         PhosphorZones::IZoneDetector* zoneDetector, ISettings* settings,
-                        PhosphorWorkspaces::VirtualDesktopManager* vdm, PhosphorEngine::WindowRegistry* windowRegistry)
+                        PhosphorWorkspaces::VirtualDesktopManager* vdm, PhosphorEngine::WindowRegistry* windowRegistry,
+                        std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> modePlugins)
 {
-    // --- AutotileEngine ---
-    auto autotile = std::make_unique<PhosphorTileEngine::AutotileEngine>(layoutManager, windowTracker, screenManager,
-                                                                         algorithmRegistry, nullptr);
-    autotile->setWindowRegistry(windowRegistry);
-    autotile->setEngineSettings(settings);
-
-    // --- SnapEngine ---
-    auto snap =
-        std::make_unique<PhosphorSnapEngine::SnapEngine>(layoutManager, windowTracker, zoneDetector, vdm, nullptr);
-    snap->setEngineSettings(settings);
-
-    // Cross-wire: SnapEngine needs a reference to AutotileEngine for
-    // isActiveOnScreen routing.
-    snap->setAutotileEngine(autotile.get());
-
-    // --- ScrollEngine ---
-    auto scroll = std::make_unique<PhosphorScrollEngine::ScrollEngine>(windowTracker, screenManager);
-    scroll->setWindowRegistry(windowRegistry);
-    scroll->setEngineSettings(settings);
-
-    // --- CrossSurfaceResolver ---
-    // One resolver, shared by all three engines, resolves neighbor outputs
-    // (geometrically) and neighbor desktops (grid arithmetic) when directional
-    // navigation reaches a layout boundary.
     auto crossSurfaceResolver = std::make_unique<CrossSurfaceResolver>(screenManager, vdm);
-    autotile->setCrossSurfaceResolver(crossSurfaceResolver.get());
-    snap->setCrossSurfaceResolver(crossSurfaceResolver.get());
-    scroll->setCrossSurfaceResolver(crossSurfaceResolver.get());
+    auto modeRegistry = std::make_unique<PhosphorEngine::PlacementModeRegistry>();
 
-    // --- ScreenModeRouter ---
-    auto router = std::make_unique<ScreenModeRouter>(layoutManager, snap.get(), autotile.get(), scroll.get());
+    const QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> plugins =
+        modePlugins.has_value() ? *modePlugins : defaultBuiltInModePlugins();
+    for (const std::shared_ptr<PhosphorEngine::IPlacementModePlugin>& plugin : plugins) {
+        modeRegistry->registerSharedPlugin(plugin);
+    }
 
-    return EngineSet{.crossSurfaceResolver = std::move(crossSurfaceResolver),
-                     .autotile = std::move(autotile),
-                     .snap = std::move(snap),
-                     .scroll = std::move(scroll),
-                     .router = std::move(router)};
+    PhosphorEngine::PlacementModeServices services;
+    services.windowTracker = windowTracker;
+    services.virtualDesktopManager = vdm;
+    services.windowRegistry = windowRegistry;
+    services.crossSurfaceResolver = crossSurfaceResolver.get();
+    services.modeRegistry = modeRegistry.get();
+    services.settings = settings;
+    services.layoutRegistry = layoutManager;
+    services.screenManager = screenManager;
+    services.algorithmRegistry = algorithmRegistry;
+    services.zoneDetector = zoneDetector;
+
+    modeRegistry->instantiateEngines(services);
+
+    auto router = std::make_unique<ScreenModeRouter>(layoutManager, modeRegistry.get());
+
+    return EngineSet{
+        .crossSurfaceResolver = std::move(crossSurfaceResolver),
+        .modeRegistry = std::move(modeRegistry),
+        .router = std::move(router),
+    };
 }
 
 } // namespace PhosphorEngineRuntime

@@ -55,6 +55,11 @@ if(NOT TARGET PhosphorIdentity::PhosphorIdentity)
     find_package(PhosphorIdentity CONFIG REQUIRED)
 endif()
 
+# canonical ModeId and LayoutId helpers
+if(NOT TARGET PhosphorLayoutApi::PhosphorLayoutApi)
+    find_package(PhosphorLayoutApi CONFIG REQUIRED)
+endif()
+
 # the D-Bus contract types. Linked as PhosphorProtocol::Types, an alias whose
 # target name differs from the package name, which is why the first sweep
 # over Pkg::Pkg spellings did not catch it.
@@ -80,6 +85,7 @@ add_library(PhosphorScrollEngine SHARED
     include/PhosphorScrollEngine/ScrollStrip.h
     include/PhosphorScrollEngine/ScrollState.h
     include/PhosphorScrollEngine/ScrollEngine.h
+    include/PhosphorScrollEngine/ScrollModePlugin.h
     include/PhosphorScrollEngine/IScrollSettings.h
     src/scrollstrip_structure.cpp
     src/scrollstrip_navigation.cpp
@@ -118,7 +124,9 @@ add_library(PhosphorScrollEngine SHARED
     src/scrollengine/engine_ownworkspace.cpp
     src/scrollengine/engine_navigation.cpp
     src/scrollengine/engine_verbs.cpp
+    src/scrollengine/engine_mode_hooks.cpp
     src/scrollengine/engine_serialize.cpp
+    src/ScrollModePlugin.cpp
     src/scrollengine/scrollenginelogging.h
     src/scrollengine/scrollverbresolve_p.h
     src/scrollengine/scrollenginelogging.cpp
@@ -161,6 +169,7 @@ target_link_libraries(PhosphorScrollEngine
         # another one. Types is the QtCore-only half — no QtDBus enters here.
         PhosphorProtocol::Types
     PRIVATE
+        PhosphorLayoutApi::PhosphorLayoutApi
         PhosphorScreens::Runtime  # ScrollEngine queries screen geometry via ScreenManager
         PhosphorIdentity::PhosphorIdentity
 )

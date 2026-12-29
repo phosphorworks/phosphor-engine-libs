@@ -111,7 +111,9 @@ PlacementTarget::PlacementTarget(PhosphorEngineRuntime::EngineRuntime* runtime, 
     watchFor(tiling, &TilingService::windowsTileRequested, Tiles);
     watchFor(tiling, &TilingService::windowFloatingChanged, Windows | Tiles);
     watchFor(tiling, &TilingService::focusedWindowChanged, Focus | Tiles);
-    watchFor(engine()->scrollingService(), &ScrollingService::scrollingScreensChanged, AllParts);
+    if (ScrollingService* const scrolling = engine()->scrollingService()) {
+        watchFor(scrolling, &ScrollingService::scrollingScreensChanged, AllParts);
+    }
     // A window is free only on a desktop with zones. Which desktops have them
     // depends on the assignments, the rules and the settings.
     watchFor(engine()->settings(), &Settings::settingsChanged, Status | Windows);
@@ -193,8 +195,9 @@ PlacementStatus PlacementTarget::currentStatus() const
     status.revision = m_revision;
     status.tilingEnabled = engine()->tilingService()->enabled();
     status.managedScreens = engine()->tilingService()->managedScreens();
-    status.scrollingEnabled = engine()->settings()->scrollingEnabled();
-    status.scrollingScreens = engine()->scrollingService()->scrollingScreens();
+    status.scrollingEnabled = engine()->modeEnabled(PhosphorZones::AssignmentEntry::Scrolling);
+    status.scrollingScreens =
+        engine()->scrollingService() ? engine()->scrollingService()->scrollingScreens() : QStringList();
     status.screens = engine()->screenManager()->effectiveScreenIds();
     status.focusedWindow = engine()->windowTracker()->lastActiveWindowId();
     return status;

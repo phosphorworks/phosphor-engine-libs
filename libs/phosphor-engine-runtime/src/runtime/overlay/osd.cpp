@@ -11,6 +11,7 @@
 #include <PhosphorEngineRuntime/OverlayQmlPropertyNames.h>
 
 #include <PhosphorAnimation/SurfaceAnimator.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorLayer/Surface.h>
 #include <PhosphorOverlay/ShellHost.h>
@@ -643,7 +644,12 @@ void OverlayService::showNavigationOsd(bool success, const QString& action, cons
     std::optional<QVariantList> scrollZonesCache;
     const auto scrollZonesFor = [this, &scrollZonesCache, &effectiveId]() -> const QVariantList& {
         if (!scrollZonesCache.has_value()) {
-            scrollZonesCache = m_scrollZonesProvider ? m_scrollZonesProvider(effectiveId) : QVariantList();
+            QVariantList zones = m_scrollZonesProvider ? m_scrollZonesProvider(effectiveId) : QVariantList();
+            if (zones.isEmpty() && m_modeRegistry) {
+                const QVariantMap model = overlayVisualModelForScreen(effectiveId, QStringLiteral("navZones"));
+                zones = model.value(QStringLiteral("zones")).toList();
+            }
+            scrollZonesCache = std::move(zones);
         }
         return *scrollZonesCache;
     };
@@ -731,5 +737,37 @@ void OverlayService::showNavigationOsd(bool success, const QString& action, cons
 // pair is gone post-Phase-2: navigation OSDs share the per-screen passive
 // overlay shell created by ensurePassiveShellFor above, so a single
 // create/destroy pair serves both OSD modes.
+
+void OverlayService::showModeOsd(const QVariantMap& description, const QString& screenId)
+{
+    if (description.isEmpty()) {
+        return;
+    }
+    const QString targetScreen =
+        screenId.isEmpty() ? description.value(QStringLiteral("screenId")).toString() : screenId;
+    const QString kind = description.value(QStringLiteral("kind")).toString();
+    const QString title = description.value(QStringLiteral("title")).toString();
+
+    if (kind == QLatin1String("layout") || kind == QLatin1String("zones")) {
+        const QVariantList zones = description.value(QStringLiteral("zones")).toList();
+        if (!zones.isEmpty()) {
+            showLayoutOsd(description.value(QStringLiteral("id")).toString(), title, zones, targetScreen);
+            return;
+        }
+    }
+    if (kind == QLatin1String("strip")) {
+        const QVariantList zones = description.value(QStringLiteral("zones")).toList();
+        const bool vertical = description.value(QStringLiteral("vertical")).toBool();
+        const QString emptyCaption = description.value(QStringLiteral("emptyCaption")).toString();
+        if (!zones.isEmpty() || !emptyCaption.isEmpty()) {
+            showScrollingStripOsd(title, zones, vertical, emptyCaption, targetScreen);
+            return;
+        }
+    }
+    if (!title.isEmpty()) {
+        const QString icon = description.value(QStringLiteral("icon"), QStringLiteral("info")).toString();
+        showMessageOsd(title, icon, targetScreen);
+    }
+}
 
 } // namespace PhosphorEngineRuntime

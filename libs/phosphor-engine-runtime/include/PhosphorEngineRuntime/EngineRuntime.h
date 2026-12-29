@@ -42,6 +42,8 @@
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/Swapper.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorTiles/AlgorithmPreviewParams.h>
 
 #include <PhosphorEngineRuntime/EngineRuntimeFwd.h>
@@ -127,7 +129,14 @@ public:
         /// window floats. The tile engine then keeps the minimum when a
         /// window returns to the tiles (AutotileEngine::setLiveMinSizeReports()).
         bool liveMinSizeReports = false;
+        /// Optional placement mode plugin override. When std::nullopt, init()
+        /// registers the three built-in modes (snapping, autotile, scrolling).
+        /// An engaged list registers only those plugins (empty means zero modes).
+        std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> modePlugins = std::nullopt;
     };
+
+    /// Built-in placement mode plugins (snapping, autotile, scrolling).
+    static QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> defaultBuiltInModePlugins();
 
     explicit EngineRuntime(Platform platform, QObject* parent = nullptr);
     ~EngineRuntime() override;
@@ -173,6 +182,11 @@ public:
     {
         return m_overlayService.get();
     }
+    UnifiedLayoutController* unifiedLayoutController() const
+    {
+        return m_unifiedLayoutController.get();
+    }
+    PhosphorEngine::IPlacementEngine::LayoutSupport layoutSupportForScreen(const QString& screenId) const;
     PhosphorScreens::ScreenManager* screenManager() const
     {
         return m_screenManager.get();
@@ -358,13 +372,25 @@ public:
     {
         return m_virtualScreenStore.get();
     }
+    PhosphorEngine::PlacementModeRegistry* modeRegistry() const
+    {
+        return m_modeRegistry.get();
+    }
+    PhosphorEngine::PlacementEngineBase* engine(const QString& modeId) const
+    {
+        return m_modeRegistry ? m_modeRegistry->engine(modeId) : nullptr;
+    }
+    PhosphorEngine::PlacementEngineBase* snapEngine() const
+    {
+        return engine(QString(PhosphorLayout::ModeId::Snapping));
+    }
     PhosphorEngine::PlacementEngineBase* autotileEngine() const
     {
-        return m_autotileEngine.get();
+        return engine(QString(PhosphorLayout::ModeId::Autotile));
     }
     PhosphorEngine::PlacementEngineBase* scrollEngine() const
     {
-        return m_scrollEngine.get();
+        return engine(QString(PhosphorLayout::ModeId::Scrolling));
     }
     const ScreenModeRouter* screenModeRouter() const
     {
@@ -408,8 +434,9 @@ public:
     /// would be truthful. Written for any future surface keyed to the
     /// screen's mode, but the cheatsheet show path is its only caller today.
     void showModelessOsd(const QString& screenId);
-    /// Whether @p mode's global master switch is on. The mode toggle's cycle
-    /// asks the same question (daemon/autotile_init.cpp).
+    /// Whether @p modeId's registered engine has its global master switch on.
+    bool modeEnabledById(const QString& modeId) const;
+    /// Whether @p mode's global master switch is on.
     bool modeEnabled(PhosphorZones::AssignmentEntry::Mode mode) const;
     /// Whether ANY placement mode is switched on. False means the context is
     /// modeless — see @ref showModelessOsd.
@@ -502,11 +529,6 @@ private:
         bool layoutsAreTemplates = false;
     };
     CheatsheetPushState cheatsheetPushStateFor(const QString& screenId) const;
-    /// Layout capability of @p mode's engine on @p screenId. Equals
-    /// layoutSupportForScreen() for the routed mode; the cheatsheet's
-    /// enabled-mode resolution is the only caller that asks about another.
-    PhosphorEngine::IPlacementEngine::LayoutSupport
-    layoutSupportForCheatsheetMode(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId) const;
     /**
      * @brief Show layout OSD for an autotile algorithm (visual zone preview)
      *
@@ -681,22 +703,11 @@ private:
      * applies: the daemon-internal mode lookup for sites without a
      * ContextResolver handle in hand (signal handlers, OSD paths).
      */
+    /// Resolve the canonical live ModeId for @p screenId via m_screenModeRouter.
+    QString currentModeIdFor(const QString& screenId) const;
     PhosphorZones::AssignmentEntry::Mode currentModeFor(const QString& screenId) const;
 
     using LayoutSupport = PhosphorEngine::IPlacementEngine::LayoutSupport;
-    /**
-     * @brief How the engine owning @p screenId relates to user-selectable
-     * layouts (IPlacementEngine::layoutSupport). Gates the layout picker
-     * and the layout-selection shortcuts (cycle, quick slots, layout lock),
-     * feeds the OverlayService's injected LayoutSupportResolver (the
-     * picker/drag-popup layout lists) and the cheatsheet's layouts-row
-     * filter — so no surface assumes snap semantics on a screen whose
-     * engine has no layout concept or falls through to the manual layout
-     * list. Only a null ROUTER falls back to Placement (the shutdown
-     * window; same Snapping fallback as currentModeFor) — engineFor itself
-     * never returns null for a routed screen.
-     */
-    LayoutSupport layoutSupportForScreen(const QString& screenId) const;
 
     /**
      * @brief Whether the LIVE engine on @p screenId asks the drag popup to
@@ -1129,20 +1140,21 @@ private:
      */
     void showOsdForScreens(const QStringList& screenIds, const QString& activity);
 
-    /// Recompute BOTH tiling engines' screen sets in one walk of runningModeForContext, through the shared capture-all
-    /// → seed-all → apply-all phase, so a same-flip autotile↔scrolling transition replays window order and focus.
+    /// Recompute every non-fallback engine's active screen set in one pass.
     void updateEngineScreens();
-    /// The mode a (screen, desktop, activity) context runs, in view or hidden: Scrolling or Autotile only with that
-    /// feature on, not disabled there and, for autotile, an algorithm to tile with (into @p algorithmId, empty for the
-    /// global default); else Snapping. The WTA's context-mode resolver and the autotile readopt gate read it (F1122).
-    /// @p routerOptOut answers whether the context is the "autotile:none" opt-out, from the same resolve (F1159).
+    /// Canonical ModeId a (screen, desktop, activity) context runs, in view or
+    /// hidden, across all registered placement modes.
+    QString runningModeIdForContext(const QString& screenId, int desktop, const QString& activity,
+                                    QString* payloadOut = nullptr, bool* routerOptOut = nullptr) const;
+    /// runningModeIdForContext, preserving the autotile opt-out as "autotile".
+    QString routedModeIdForContext(const QString& screenId, int desktop, const QString& activity) const;
     PhosphorZones::AssignmentEntry::Mode runningModeForContext(const QString& screenId, int desktop,
                                                                const QString& activity, QString* algorithmId = nullptr,
                                                                bool* routerOptOut = nullptr) const;
-    /// runningModeForContext, but the opt-out answers Autotile as ScreenModeRouter::modeFor does: the lens of the
-    /// out-of-view float routing and the snap and scroll readopt gates, which must agree with the router (F1134).
     PhosphorZones::AssignmentEntry::Mode routedModeForContext(const QString& screenId, int desktop,
                                                               const QString& activity) const;
+    QList<PhosphorEngine::PlacementEngineBase*> registeredEngines() const;
+    QList<PhosphorEngine::PlacementEngineBase*> nonFallbackEngines() const;
 
     /**
      * @brief React to an input that may have altered active assignments: a rule
@@ -1857,29 +1869,16 @@ private:
     // borrows) so those outlive it.
     std::unique_ptr<CrossSurfaceResolver> m_crossSurfaceResolver;
 
-    // Window engines (held as base class; concrete types known only in daemon.cpp/enginefactory.cpp)
-    std::unique_ptr<PhosphorEngine::PlacementEngineBase> m_autotileEngine;
-    std::unique_ptr<PhosphorEngine::PlacementEngineBase> m_snapEngine;
-    std::unique_ptr<PhosphorEngine::PlacementEngineBase> m_scrollEngine;
-    /// Single source of truth for "which engine owns screen X". Used by
-    /// WindowTracker and the daemon's navigation handlers (via
-    /// `navigatorForShortcut` in navigation.cpp). Owns no state of its
-    /// own — just delegates to the layout manager and engine pointers it
-    /// was constructed with.
+    /// Registry owning all registered placement mode plugins and their
+    /// instantiated engines. Declared after m_crossSurfaceResolver so engines
+    /// are destroyed before the resolver they borrow, and before
+    /// m_screenModeRouter so the router dies before the registry.
+    std::unique_ptr<PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
+    /// Single source of truth for which placement mode and engine own a screen.
     std::unique_ptr<ScreenModeRouter> m_screenModeRouter;
-    /// The engine screen sets DERIVED by the last updateEngineScreens
-    /// recompute (post context-disable exclusion), snapshotted before any
-    /// setActiveScreens applies. The shared windowsReleased handler gates
-    /// its "headed to the other engine" skip on these — the live sets lag
-    /// mid-pass and the raw cascade cannot see the exclusions.
-    ///
-    /// VALIDITY: windowsReleased also fires OUTSIDE updateEngineScreens
-    /// (desktop/activity/removed-screen prunes). The handler prefers the
-    /// live isActiveOnScreen answer when the recompute latch is NOT held —
-    /// these snapshots are only authoritative mid-pass, where the live sets
-    /// are the stale side.
-    QSet<QString> m_derivedAutotileScreens;
-    QSet<QString> m_derivedScrollingScreens;
+    /// Derived screen sets per non-fallback ModeId from the current
+    /// updateEngineScreens() pass, consulted by handleEngineWindowsReleased().
+    QHash<QString, QSet<QString>> m_derivedScreensByModeId;
     /// The desktop and the activity that each screen showed at the last
     /// recompute, and the screens that show the same ones in this recompute.
     QHash<QString, PhosphorEngine::DesktopContext> m_contextsInView;
@@ -2065,6 +2064,8 @@ private:
     bool m_running = false;
     /// Platform::liveMinSizeReports, for the tile engine that init() makes.
     bool m_liveMinSizeReports = false;
+    /// Optional plugin override copied from Platform::modePlugins.
+    std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> m_modePluginsOverride;
 
     /// Shutdown flag — set by `aboutToQuit`, `stop()`. Gates `shouldSuppressOsd()`.
     bool m_shuttingDown = false;

@@ -165,7 +165,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
     // testLevel1Default_snapEnabledEmptyId_autotileEnabled_autotileWins
     // for the pinned behavior.
     m_layoutManager->setDefaultLayoutIdProvider([this]() -> QString {
-        if (!m_settings || !m_settings->snappingEnabled()) {
+        if (!m_settings || !modeEnabled(PhosphorZones::AssignmentEntry::Snapping)) {
             return QString();
         }
         const QString id = m_settings->defaultLayoutId();
@@ -211,7 +211,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         return id;
     });
     m_layoutManager->setDefaultAutotileAlgorithmProvider([this]() {
-        if (!m_settings || !m_settings->autotileEnabled()) {
+        if (!m_settings || !modeEnabled(PhosphorZones::AssignmentEntry::Autotile)) {
             return QString();
         }
         return m_settings->defaultAutotileAlgorithm();
@@ -292,7 +292,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
     // defaultAutotileAlgorithm != ""), surfacing "Tiling: Binary Split"
     // OSD content to a user who never enabled autotile globally.
     m_layoutManager->setSnappingPreferredProvider([this]() {
-        return m_settings && m_settings->snappingEnabled();
+        return m_settings && modeEnabled(PhosphorZones::AssignmentEntry::Snapping);
     });
     // Global "suppress default layout assignment" gate. When on, the level-1
     // default synthesis above is short-circuited so an unassigned context gets
@@ -421,9 +421,9 @@ void EngineRuntime::initLayoutAndSettingsWiring()
     // This is the SINGLE comprehensive handler for batch config reloads (Settings::load()).
     // Individual autotile signals are NOT emitted from load() — all autotile state
     // transitions are handled here to avoid redundant retile passes.
-    m_prevSnappingEnabled = m_settings->snappingEnabled();
-    m_prevAutotileEnabled = m_settings->autotileEnabled();
-    m_prevScrollingEnabled = m_settings->scrollingEnabled();
+    m_prevSnappingEnabled = modeEnabled(PhosphorZones::AssignmentEntry::Snapping);
+    m_prevAutotileEnabled = modeEnabled(PhosphorZones::AssignmentEntry::Autotile);
+    m_prevScrollingEnabled = modeEnabled(PhosphorZones::AssignmentEntry::Scrolling);
     m_previewNotifyTimer.setSingleShot(true);
     m_previewNotifyTimer.setInterval(100);
     m_layoutSettingsWiringConnections.append(connect(&m_previewNotifyTimer, &QTimer::timeout, this, [this]() {
@@ -448,9 +448,9 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         m_overlayService->updateSettings(m_settings.get());
 
         // Detect state transitions before syncing
-        const bool snappingNow = m_settings->snappingEnabled();
-        const bool autotileNow = m_settings->autotileEnabled();
-        const bool scrollingNow = m_settings->scrollingEnabled();
+        const bool snappingNow = modeEnabled(PhosphorZones::AssignmentEntry::Snapping);
+        const bool autotileNow = modeEnabled(PhosphorZones::AssignmentEntry::Autotile);
+        const bool scrollingNow = modeEnabled(PhosphorZones::AssignmentEntry::Scrolling);
         const bool snappingToggled = snappingNow != m_prevSnappingEnabled;
         const bool autotileToggled = autotileNow != m_prevAutotileEnabled;
         const bool scrollingToggled = scrollingNow != m_prevScrollingEnabled;
@@ -462,11 +462,10 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // Only retile + preview notification are debounced (100ms timer).
         m_preRetilePreviewParams =
             m_algorithmRegistry ? m_algorithmRegistry->previewParams() : PhosphorTiles::AlgorithmPreviewParams{};
-        if (m_autotileEngine) {
-            m_autotileEngine->refreshConfigFromSettings();
-        }
-        if (m_scrollEngine) {
-            m_scrollEngine->refreshConfigFromSettings();
+        for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            if (engine) {
+                engine->refreshConfigFromSettings();
+            }
         }
         m_previewNotifyTimer.start();
 
@@ -482,7 +481,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // would discard every scrolling column order and every other
         // context's entries (same rationale as the mode-toggle path in
         // autotile_init.cpp).
-        if (autotileToggled && !autotileNow) {
+        if (autotileToggled && !autotileNow && autotileEngine()) {
             const QHash<TilingStateKey, QStringList> captured = captureAutotileOrders();
             for (auto it = captured.constBegin(); it != captured.constEnd(); ++it) {
                 m_lastEngineOrders.insert(it.key(), it.value());
@@ -516,10 +515,12 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // entering-autotile edge revives them, this one included.
         const bool enteringAutotile =
             (snappingToggled && !snappingNow && autotileNow) || (autotileToggled && autotileNow && !snappingNow);
-        if (enteringAutotile) {
-            handleSnappingToAutotile();
-        } else if (autotileToggled && autotileNow) {
-            restoreTilingAssignments();
+        if (autotileEngine()) {
+            if (enteringAutotile) {
+                handleSnappingToAutotile();
+            } else if (autotileToggled && autotileNow) {
+                restoreTilingAssignments();
+            }
         }
 
         // Re-derive autotile screens and apply per-screen overrides.
@@ -546,20 +547,10 @@ void EngineRuntime::initLayoutAndSettingsWiring()
             tilingSwitchedOff || snappingToggled || !leftTiling.isEmpty() ? releaseOldTiles(TilesOf::HiddenDesktops)
                                                                           : QList<PhosphorEngine::PlacementStateKey>{};
         if ((tilingSwitchedOff || !leftTiling.isEmpty() || !leftHidden.isEmpty()) && m_windowTracker && m_snapService
-            && m_snapEngine) {
-            // Silent, and only the screens that went from tiling to snapping
-            // (F1042). To the layout that each desktop has now, because the
-            // same save can bring a new default layout. The windows of a
-            // desktop out of view move too: no desktop switch lays them out.
-            // One that still tiles keeps its windows.
+            && snapEngine()) {
             const QSet<QString> laidOut = layOutScreensAfterTiling(leftTiling, leftHidden);
             m_reshapeTracker.noteBackOnZones(leftTiling);
-            // Batched float-restore: one resnap signal per autotile-disabled
-            // toggle instead of per-window D-Bus chatter. Downcast mirrors
-            // signals.cpp's resnap-batching path; a non-snap concrete engine
-            // would simply skip the batch (no behavior regression vs the
-            // pre-batch shape, which used per-window D-Bus calls).
-            if (auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get())) {
+            if (auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine())) {
                 // updateEngineScreens() above fired windowsReleased synchronously
                 // and its tail drain already emitted the snap-FLOAT half; what
                 // remains in m_pendingSnapFloatRestores is the branch-b snap-zone

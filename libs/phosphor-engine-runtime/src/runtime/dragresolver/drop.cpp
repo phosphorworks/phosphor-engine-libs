@@ -150,17 +150,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
         useOverlayZone = false;
     }
 
-    // Release on an autotile screen: do not snap to manual overlay zone.
-    // The autotile engine manages window placement on these screens; allowing a
-    // manual drag-snap would conflict with the engine's layout.
-    if (useOverlayZone && !releaseScreenId.isEmpty() && m_autotileEngine
-        && m_autotileEngine->isActiveOnScreen(releaseScreenId)) {
-        useOverlayZone = false;
-    }
-    // Same rule for a scrolling-mode release screen: the strip owns
-    // placement there, a manual drag-snap would fight it.
-    if (useOverlayZone && !releaseScreenId.isEmpty() && m_scrollEngine
-        && m_scrollEngine->isActiveOnScreen(releaseScreenId)) {
+    if (useOverlayZone && !releaseScreenId.isEmpty() && suppressesOverlayFor(releaseScreenId)) {
         useOverlayZone = false;
     }
 
@@ -199,15 +189,8 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
         m_windowTracking->forgetSnapFromBeforeTiling(windowId, releaseScreenId);
         auto* snapEngine = m_windowTracking->snapEngine();
         const QString snapScreen = snapEngine ? snapEngine->screenForTrackedWindow(windowId) : QString();
-        const QString autotileScreen =
-            m_autotileEngine ? m_autotileEngine->screenForTrackedWindow(windowId) : QString();
-        const QString scrollScreen = m_scrollEngine ? m_scrollEngine->screenForTrackedWindow(windowId) : QString();
         PhosphorEngine::IPlacementEngine* sourceEngine = nullptr;
         QString sourceScreen;
-        // screensMatch, not raw !=: an engine may hold the connector-name form
-        // of the very screen the drop landed on, and a raw compare would read
-        // that as a cross-screen move and release the window's tracking on its
-        // own screen.
         const auto isCrossScreen = [&releaseScreenId](const QString& engineScreen) {
             return !engineScreen.isEmpty()
                 && !PhosphorScreens::ScreenIdentity::screensMatch(engineScreen, releaseScreenId);
@@ -215,21 +198,23 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
         if (isCrossScreen(snapScreen)) {
             sourceEngine = snapEngine;
             sourceScreen = snapScreen;
-        } else if (isCrossScreen(autotileScreen)) {
-            sourceEngine = m_autotileEngine;
-            sourceScreen = autotileScreen;
-        } else if (isCrossScreen(scrollScreen)) {
-            sourceEngine = m_scrollEngine;
-            sourceScreen = scrollScreen;
+        } else {
+            for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+                if (!engine) {
+                    continue;
+                }
+                const QString engineScreen = engine->screenForTrackedWindow(windowId);
+                if (isCrossScreen(engineScreen)) {
+                    sourceEngine = engine;
+                    sourceScreen = engineScreen;
+                    break;
+                }
+            }
         }
         if (sourceEngine) {
-            // Destination = whichever tiling-family engine claims the release
-            // screen, else snap (the mode fallback for unmanaged screens).
-            PhosphorEngine::IPlacementEngine* destEngine = snapEngine;
-            if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(releaseScreenId)) {
-                destEngine = m_autotileEngine;
-            } else if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(releaseScreenId)) {
-                destEngine = m_scrollEngine;
+            PhosphorEngine::IPlacementEngine* destEngine = activeManagedEngineFor(releaseScreenId);
+            if (!destEngine) {
+                destEngine = snapEngine;
             }
             const bool engineTypeChanged = destEngine && destEngine != sourceEngine;
 
@@ -290,7 +275,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
         // would pull the window back on that desktop's return, so every other
         // tiling engine releases what it holds off the release screen. Silent
         // toward snap, whose memory the commit below restates.
-        for (PhosphorEngine::IPlacementEngine* engine : {m_autotileEngine, m_scrollEngine}) {
+        for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
             if (engine && engine != sourceEngine) {
                 engine->releaseWindowOffScreen(windowId, releaseScreenId);
             }

@@ -331,6 +331,16 @@ void ShortcutManager::updateShortcuts()
     applyShortcutUpdates(/*deferFlush=*/false);
 }
 
+void ShortcutManager::setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry)
+{
+    m_modeRegistry = registry;
+}
+
+void ShortcutManager::setModeActionScreenResolver(std::function<QString()> resolver)
+{
+    m_modeActionScreenResolver = std::move(resolver);
+}
+
 void ShortcutManager::setWorkspaceFamilyActive(bool active)
 {
     if (m_workspaceFamilyActive == active) {
@@ -419,6 +429,8 @@ void ShortcutManager::unregisterShortcuts()
     // misuse branch, which is a programming-error recovery that no live
     // overlay should ever observe; neither needs an empty-catalog announce.
     m_entries.clear();
+    m_pluginShortcuts.clear();
+    m_pluginShortcutOrder.clear();
 
     // Tear down the backend so any Portal session is closed and grabs are
     // released compositor-side. The KGlobalAccel backend is
@@ -532,6 +544,8 @@ void ShortcutManager::buildEntries()
     const StaticEntry* const staticTable = ShortcutTable::staticEntries();
 
     m_entries.clear();
+    m_pluginShortcuts.clear();
+    m_pluginShortcutOrder.clear();
     m_entries.reserve(static_cast<int>(staticCount) + 5 * kIndexedSlotCount);
 
     Settings* s = m_settings;
@@ -659,6 +673,70 @@ void ShortcutManager::buildEntries()
             Q_EMIT scrollFocusTabRequested(ordinal);
         };
         m_entries.push_back(std::move(e));
+    }
+
+    if (m_modeRegistry) {
+        QSet<QString> existingIds;
+        existingIds.reserve(m_entries.size());
+        for (const Entry& entry : std::as_const(m_entries)) {
+            existingIds.insert(entry.id);
+        }
+        int pluginOrder = 0;
+        const QList<PhosphorEngine::PlacementModeShortcutSpec> specs = m_modeRegistry->collectShortcuts();
+        for (const PhosphorEngine::PlacementModeShortcutSpec& spec : specs) {
+            if (spec.id.isEmpty() || existingIds.contains(spec.id)) {
+                qCWarning(lcShortcuts) << "Skipping duplicate or empty plugin shortcut id:" << spec.id;
+                continue;
+            }
+            existingIds.insert(spec.id);
+            m_pluginShortcuts.insert(spec.id, spec);
+            m_pluginShortcutOrder.insert(spec.id, pluginOrder++);
+
+            Entry e;
+            e.id = spec.id;
+            e.defaultSeq = parseSequence(spec.defaultSequence, e.id);
+            e.description = !spec.label.isEmpty() ? spec.label : spec.id;
+            const QKeySequence boundSeq = e.defaultSeq;
+            e.currentSeq = [boundSeq] {
+                return boundSeq;
+            };
+            const QString modeScope = spec.modeScope;
+            const QString actionId = spec.actionId;
+            e.fire = [this, modeScope, actionId] {
+                if (!m_modeRegistry || actionId.isEmpty()) {
+                    return;
+                }
+                const QString screenId = m_modeActionScreenResolver ? m_modeActionScreenResolver() : QString();
+                const bool modeAgnostic = modeScope.isEmpty() || modeScope == QLatin1String("all")
+                    || modeScope == QLatin1String("layouts") || modeScope == QLatin1String("managed");
+                PhosphorEngine::PlacementEngineBase* target = nullptr;
+                if (!modeAgnostic) {
+                    target = m_modeRegistry->engine(modeScope);
+                    if (!target) {
+                        for (const PhosphorEngine::PlacementModeDescriptor& desc : m_modeRegistry->descriptors()) {
+                            if (desc.shortcutScope == modeScope) {
+                                target = m_modeRegistry->engine(desc.id);
+                                break;
+                            }
+                        }
+                    }
+                    if (!target) {
+                        return;
+                    }
+                } else if (!screenId.isEmpty()) {
+                    target = m_modeRegistry->activeEngineForScreen(screenId);
+                }
+                if (!target) {
+                    return;
+                }
+                QVariantMap params;
+                if (!screenId.isEmpty()) {
+                    params.insert(QStringLiteral("screenId"), screenId);
+                }
+                target->invokeModeAction(actionId, params);
+            };
+            m_entries.push_back(std::move(e));
+        }
     }
 }
 

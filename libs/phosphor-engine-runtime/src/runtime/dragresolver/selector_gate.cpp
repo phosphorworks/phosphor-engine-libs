@@ -31,14 +31,7 @@ namespace PhosphorEngineRuntime {
 
 bool DragResolver::scrollSelectorScreen(const QString& screenId) const
 {
-    // Engine-direct twin of OverlayService::isStripSelectorScreen (which
-    // routes through EngineRuntime::dragInsertSelectorForScreen and the screen-mode
-    // router). The two agree by construction: the router's modeFor is
-    // live-set-first on the SAME isActiveOnScreen set consulted here, so the
-    // trigger-edge sizing contract (config half here, card-count half via
-    // the overlay service) cannot pair a scrolling config with a layout-mode
-    // count. Keep either side's predicate change mirrored in the other.
-    return m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId) && m_scrollEngine->providesDragInsertSelector();
+    return dragInsertSelectorEngineFor(screenId) != nullptr;
 }
 
 void DragResolver::checkZoneSelectorTrigger(int cursorX, int cursorY)
@@ -122,8 +115,8 @@ void DragResolver::checkZoneSelectorTrigger(int cursorX, int cursorY)
         : std::nullopt;
     const bool selectorToggle =
         cursorOnStripSelectorScreen ? m_settings->scrollingZoneSelectorEnabled() : m_settings->zoneSelectorEnabled();
-    const bool variantEnabled =
-        selectorRule.value_or(selectorToggle) && (cursorOnStripSelectorScreen || m_settings->snappingEnabled());
+    const bool snappingReady = hasSnappingEngine() && (!m_settings || m_settings->snappingEnabled());
+    const bool variantEnabled = selectorRule.value_or(selectorToggle) && (cursorOnStripSelectorScreen || snappingReady);
     if (!variantEnabled) {
         if (m_zoneSelectorShown) {
             m_zoneSelectorShown = false;
@@ -185,8 +178,7 @@ void DragResolver::checkZoneSelectorTrigger(int cursorX, int cursorY)
     // The tiling opt-out ("autotile:none") gets none either: no engine runs
     // there, snapping included, so a pick would snap the window into a zone
     // of a screen nothing manages (user decision autotile_none_float_owner).
-    const bool engineOwnsSelectorScreen = (m_autotileEngine && m_autotileEngine->isActiveOnScreen(selectorScreenId))
-        || (m_scrollEngine && m_scrollEngine->isActiveOnScreen(selectorScreenId))
+    const bool engineOwnsSelectorScreen = suppressesOverlayFor(selectorScreenId)
         || (m_windowTracking && m_layoutManager
             && WindowTrackingInternal::isOptOutContext(*m_windowTracking, selectorScreenId, 0,
                                                        m_layoutManager->currentActivity()));

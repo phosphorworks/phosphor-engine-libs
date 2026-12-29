@@ -162,25 +162,9 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
         }
     }
     int persistedPruned = m_service->pruneStaleAssignments(alive);
-    if (m_autotileEngine || m_scrollEngine) {
-        // The engines key every internal map (m_states reverse maps,
-        // m_windowMinSizes, float markers, TilingState/strip membership)
-        // on each window's CANONICAL id — its FIRST-seen composite, frozen by
-        // the daemon-side WindowRegistry. The alive list, by contrast, carries
-        // the effect's CURRENT composites: on an effect reload the effect
-        // rebuilds its id cache from the windows' present WM_CLASS, so for an
-        // app that mutated its class mid-session (Electron/CEF — the exact
-        // class the canonicalization machinery exists for) the current
-        // composite differs from the canonical. A raw comparison would then
-        // miss the live window in the alive set and FORCE-REMOVE it from the
-        // layout. Canonicalize each alive id back to its registry identity
-        // ONCE (hoisted to the top of this method), then prune every
-        // non-null engine with the same set (passthrough for ids the
-        // registry never saw — never worse than the raw set).
-        for (PhosphorEngine::PlacementEngineBase* engine : {m_autotileEngine.data(), m_scrollEngine.data()}) {
-            if (engine) {
-                persistedPruned += engine->pruneStaleWindows(canonicalAlive);
-            }
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (engine != m_snapEngine.data()) {
+            persistedPruned += engine->pruneStaleWindows(canonicalAlive);
         }
     }
     // Defensive sweep of the frame-geometry shadow store. The primary

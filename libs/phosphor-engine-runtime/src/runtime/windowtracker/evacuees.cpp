@@ -149,12 +149,10 @@ void WindowTracker::takeWaitingPlaces(const QString& rawWindowId)
     PhosphorScreens::ScreenManager* const mgr = m_service->screenManager();
     if (mgr && !lastMonitor.isEmpty() && !outputConnected(mgr, lastMonitor)
         && !std::ranges::contains(waiting, lastMonitor, &PhosphorEngine::WaitingPlaces::physicalId)) {
-        using PhosphorZones::AssignmentEntry;
-        const auto mode = runningModeFor(record->screenId, record->virtualDesktop, record->activity);
-        const PhosphorEngine::PlacementEngineBase* const heldBy = mode == AssignmentEntry::Mode::Autotile
-            ? m_autotileEngine.data()
-            : mode == AssignmentEntry::Mode::Scrolling ? m_scrollEngine.data()
-                                                       : nullptr;
+        const QString modeId = runningModeIdFor(record->screenId, record->virtualDesktop, record->activity);
+        const PhosphorEngine::PlacementEngineBase* const resolved = engineForModeId(modeId);
+        const PhosphorEngine::PlacementEngineBase* const heldBy =
+            (resolved && resolved != m_snapEngine.data()) ? resolved : nullptr;
         waiting.append(placesOnMonitor(*record, lastMonitor,
                                        heldBy ? heldBy->engineId() : PhosphorEngine::WindowPlacement::snapEngineId()));
     }
@@ -165,8 +163,7 @@ void WindowTracker::takeWaitingPlaces(const QString& rawWindowId)
             continue;
         }
         bool isParked = false;
-        for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
-                 m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+        for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
             if (engine) {
                 engine->restoreParked(windowId, places.physicalId, places.places.value(engine->engineId()));
                 isParked = engine->hasParked(windowId, places.physicalId) || isParked;
@@ -227,8 +224,7 @@ void WindowTracker::writeWaitingPlaces(const QString& rawWindowId)
         }
         places.floatsInSnapping = entry.snapFloating;
         places.isFloatOfUser = entry.userFloating;
-        for (const PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
-                 m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+        for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
             QList<PhosphorEngine::WaitingPlace> list =
                 engine ? engine->parkedPlaces(windowId, entry.physicalId) : QList<PhosphorEngine::WaitingPlace>{};
             if (list.isEmpty()) {
@@ -325,11 +321,17 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
             }
         }
     };
-    if (m_cachedAutotileEngine) {
-        addUserFloats(m_cachedAutotileEngine, m_cachedAutotileEngine->allFloatingWindows());
-    }
-    if (m_cachedScrollEngine) {
-        addUserFloats(m_cachedScrollEngine, m_cachedScrollEngine->allFloatingWindows());
+    for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (!engine || engine == m_snapEngine.data()) {
+            continue;
+        }
+        if (m_cachedAutotileEngine && engine == m_cachedAutotileEngine.data()) {
+            addUserFloats(engine, m_cachedAutotileEngine->allFloatingWindows());
+        } else if (m_cachedScrollEngine && engine == m_cachedScrollEngine.data()) {
+            addUserFloats(engine, m_cachedScrollEngine->allFloatingWindows());
+        } else {
+            addUserFloats(engine, engine->floatingWindows());
+        }
     }
     // Whether each window floats that an engine holds.
     QHash<QString, bool> floats;
@@ -342,8 +344,7 @@ QStringList WindowTracker::parkOutput(const QString& physicalScreenId)
     const auto isFloatOfUser = [](const PhosphorEngine::WaitingPlace& place) {
         return place.place.isFloat && !place.place.isUnchosen;
     };
-    for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
-             m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
         if (!engine) {
             continue;
         }
@@ -442,10 +443,10 @@ void WindowTracker::releaseParkedSlots(const QString& physicalScreenId)
     }
     // After the tiling prunes, whose teardown captured each window's slot into
     // its record: those slots name the output that went away (F697).
+    const QList<PhosphorEngine::PlacementEngineBase*> engines = registeredEngines();
     for (auto it = m_evacuees->entries.cbegin(); it != m_evacuees->entries.cend(); ++it) {
-        for (PhosphorEngine::PlacementEngineBase* engine :
-             std::array<PhosphorEngine::PlacementEngineBase*, 2>{m_autotileEngine.data(), m_scrollEngine.data()}) {
-            if (engine && engine->hasParked(it.key(), physicalScreenId)) {
+        for (PhosphorEngine::PlacementEngineBase* engine : engines) {
+            if (engine && engine != m_snapEngine.data() && engine->hasParked(it.key(), physicalScreenId)) {
                 m_service->releaseEngineSlot(it.key(), engine->engineId());
             }
         }
@@ -461,6 +462,11 @@ void WindowTracker::setContextModeResolver(
     std::function<PhosphorZones::AssignmentEntry::Mode(const QString&, int, const QString&)> resolver)
 {
     m_contextModeResolver = std::move(resolver);
+}
+
+void WindowTracker::setContextModeIdResolver(std::function<QString(const QString&, int, const QString&)> resolver)
+{
+    m_contextModeIdResolver = std::move(resolver);
 }
 
 PhosphorProtocol::OutputSettleVerdictList
@@ -512,9 +518,7 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
                     if (leftNow.contains(e.physicalId) || !e.hasS0 || stateEqualsS0(row, e)) {
                         return false;
                     }
-                    for (PhosphorEngine::PlacementEngineBase* engine :
-                         std::array<PhosphorEngine::PlacementEngineBase*, 3>{
-                             m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+                    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
                         if (engine) {
                             engine->dropParked(windowId, e.physicalId, 0, QString());
                         }
@@ -621,8 +625,7 @@ WindowTracker::reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& r
 void WindowTracker::retireSeatedEntries(const QString& windowId, const QString& parkedPhysicalId, bool seated)
 {
     const QString canonical = shadowWindowId(windowId);
-    const std::array<PhosphorEngine::PlacementEngineBase*, 3> engines{m_snapEngine.data(), m_autotileEngine.data(),
-                                                                      m_scrollEngine.data()};
+    const QList<PhosphorEngine::PlacementEngineBase*> engines = registeredEngines();
     QList<EvacueeLedger::Entry>& entries = m_evacuees->entries[canonical];
     for (auto it = entries.begin(); it != entries.end();) {
         if (it->physicalId != parkedPhysicalId) {
@@ -666,8 +669,7 @@ bool WindowTracker::readoptEvacuee(const QString& windowId, const QString& onScr
     });
     const QString returnedPhysical = VirtualScreenId::extractPhysicalId(onScreen);
     // The float hold it took where KWin had put it goes first, silently.
-    const std::array<PhosphorEngine::PlacementEngineBase*, 3> engines{m_snapEngine.data(), m_autotileEngine.data(),
-                                                                      m_scrollEngine.data()};
+    const QList<PhosphorEngine::PlacementEngineBase*> engines = registeredEngines();
     for (PhosphorEngine::PlacementEngineBase* engine : engines) {
         if (engine) {
             engine->releaseWindowOffScreen(canonical, onScreen);
@@ -692,9 +694,15 @@ bool WindowTracker::readoptEvacuee(const QString& windowId, const QString& onScr
     }
     // No engine holds it floating any more: the daemon's float bit and the
     // subscribers follow (F716).
-    const bool floatingSomewhere = (m_cachedSnapEngine && m_cachedSnapEngine->isFloating(canonical))
-        || (m_cachedAutotileEngine && m_cachedAutotileEngine->isWindowFloatingInAutotile(canonical))
-        || (m_cachedScrollEngine && m_cachedScrollEngine->isWindowFloatingInScroll(canonical));
+    bool floatingSomewhere = m_cachedSnapEngine && m_cachedSnapEngine->isFloating(canonical);
+    if (!floatingSomewhere) {
+        for (const PhosphorEngine::PlacementEngineBase* engine : engines) {
+            if (engine && engine != m_snapEngine.data() && isFloatingIn(engine, canonical)) {
+                floatingSomewhere = true;
+                break;
+            }
+        }
+    }
     if (!floatingSomewhere && m_service && m_service->isWindowFloating(canonical)) {
         m_service->setWindowFloating(canonical, false);
         relayWindowFloatingChanged(windowId, false, onScreen);
@@ -724,20 +732,29 @@ bool WindowTracker::holdsUserFloat(const PhosphorEngine::PlacementEngineBase* en
 
 bool WindowTracker::isFloatingIn(const PhosphorEngine::PlacementEngineBase* engine, const QString& windowId) const
 {
+    if (!engine || engine == m_snapEngine.data()) {
+        return false;
+    }
     // The capture of an engine cannot answer this: it tells a float past the window limit as a tile.
     if (m_cachedAutotileEngine && engine == m_cachedAutotileEngine.data()) {
         return m_cachedAutotileEngine->isWindowFloatingInAutotile(windowId);
     }
-    return m_cachedScrollEngine && engine == m_cachedScrollEngine.data()
-        && m_cachedScrollEngine->isWindowFloatingInScroll(windowId);
+    if (m_cachedScrollEngine && engine == m_cachedScrollEngine.data()) {
+        return m_cachedScrollEngine->isWindowFloatingInScroll(windowId);
+    }
+    return engine->isWindowFloating(windowId);
 }
 
 const PhosphorEngine::PlacementEngineBase* WindowTracker::tilingEngineOf(const QString& windowId) const
 {
-    const std::array<const PhosphorEngine::PlacementEngineBase*, 2> engines{m_cachedAutotileEngine.data(),
-                                                                            m_cachedScrollEngine.data()};
+    QList<const PhosphorEngine::PlacementEngineBase*> engines;
+    for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (engine && engine != m_snapEngine.data()) {
+            engines.append(engine);
+        }
+    }
     for (const PhosphorEngine::PlacementEngineBase* engine : engines) {
-        const QString screenId = engine ? engine->heldScreenForWindow(windowId) : QString();
+        const QString screenId = engine->heldScreenForWindow(windowId);
         if (!screenId.isEmpty() && engine->isActiveOnScreen(screenId)) {
             return engine;
         }
@@ -820,14 +837,15 @@ void WindowTracker::floatEvacuee(const OutputSettleRow& row, bool snapFloating, 
     // runs snapping, as it would in view (F1122).
     bool tiling = false;
     if (ownDesktop && *ownDesktop >= 1) {
-        const PhosphorZones::AssignmentEntry::Mode mode = m_contextModeResolver
-            ? m_contextModeResolver(screen, *ownDesktop, activity)
-            : (layouts ? layouts->modeForScreen(screen, *ownDesktop, activity)
-                       : PhosphorZones::AssignmentEntry::Snapping);
-        tiling = mode == PhosphorZones::AssignmentEntry::Autotile || mode == PhosphorZones::AssignmentEntry::Scrolling;
+        const QString modeId = runningModeIdFor(screen, *ownDesktop, activity);
+        tiling = !modeId.isEmpty() && modeId != PhosphorLayout::ModeId::Snapping;
     } else if (ownDesktop) {
-        tiling = (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screen))
-            || (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screen));
+        for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            if (engine && engine != m_snapEngine.data() && engine->isActiveOnScreen(screen)) {
+                tiling = true;
+                break;
+            }
+        }
     }
     // @p snapFloating is the float the park saw, which the prune of the
     // output's stores has dropped by now.
@@ -895,22 +913,19 @@ QString WindowTracker::reassertEvacuee(const OutputSettleRow& row, QSet<QString>
         }
     }
     // A tile or a column: its screen laid out again, once per settle.
-    if (m_cachedAutotileEngine) {
-        const QString screen = m_cachedAutotileEngine->screenForTrackedWindow(windowId);
-        if (!screen.isEmpty()) {
-            if (!reassertedScreens.contains(screen)) {
-                reassertedScreens.insert(screen);
-                m_cachedAutotileEngine->retile(screen);
-            }
-            return screen;
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (!engine || engine == m_snapEngine.data()) {
+            continue;
         }
-    }
-    if (m_cachedScrollEngine) {
-        const QString screen = m_cachedScrollEngine->screenForTrackedWindow(windowId);
+        const QString screen = engine->screenForTrackedWindow(windowId);
         if (!screen.isEmpty()) {
             if (!reassertedScreens.contains(screen)) {
                 reassertedScreens.insert(screen);
-                m_cachedScrollEngine->forceReemit(screen);
+                if (m_cachedScrollEngine && engine == m_cachedScrollEngine.data()) {
+                    m_cachedScrollEngine->forceReemit(screen);
+                } else {
+                    engine->retile(screen);
+                }
             }
             return screen;
         }
@@ -957,8 +972,13 @@ bool WindowTracker::adoptPendingEvacueeFloat(const QString& windowId, const QStr
         WindowTrackingInternal::dropOptOutFloat(*this, windowId, screenId);
         return false;
     }
-    const bool tilingHere = (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId))
-        || (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId));
+    bool tilingHere = false;
+    for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (engine && engine != m_snapEngine.data() && engine->isActiveOnScreen(screenId)) {
+            tilingHere = true;
+            break;
+        }
+    }
     const bool owed = tilingHere || (pending.modeUnknown && pending.snapFloat);
     if (!VirtualScreenId::samePhysical(pending.screenId, screenId) || !owed) {
         return false;
@@ -1004,8 +1024,7 @@ void WindowTracker::dropParkedOutsideSpan(const QString& windowId, const Phospho
     }
     // A desktop or activity the window left while away is a move: its parked
     // context there goes (F689, memory_clears_on_move).
-    const std::array<PhosphorEngine::PlacementEngineBase*, 3> engines{m_snapEngine.data(), m_autotileEngine.data(),
-                                                                      m_scrollEngine.data()};
+    const QList<PhosphorEngine::PlacementEngineBase*> engines = registeredEngines();
     // A record that still names the monitor would give the places that end here again.
     const auto record = m_service ? m_service->placementStore().peekExact(canonical) : std::nullopt;
     const QString recorded = record ? VirtualScreenId::extractPhysicalId(record->screenId) : QString();
@@ -1082,8 +1101,7 @@ void WindowTracker::dropEvacueeParks(const QString& windowId)
         writeWaitingPlaces(canonical);
         return;
     }
-    for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
-             m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
         if (engine) {
             engine->dropParked(canonical, QString(), 0, QString());
         }
@@ -1147,12 +1165,20 @@ void WindowTracker::noteEvacueeTouched(const QString& windowId, const QString& p
     }
 }
 
-void WindowTracker::wireEvacueeTouches()
+void WindowTracker::clearEvacueeTouches()
 {
+    if (!m_evacuees) {
+        return;
+    }
     for (const QMetaObject::Connection& c : std::as_const(m_evacuees->touchConnections)) {
         disconnect(c);
     }
     m_evacuees->touchConnections.clear();
+}
+
+void WindowTracker::wireEvacueeTouches()
+{
+    clearEvacueeTouches();
     // A snap commit off the output a window is parked for is a daemon
     // placement while it was away (F686).
     if (m_cachedSnapEngine) {
@@ -1170,10 +1196,9 @@ void WindowTracker::wireEvacueeTouches()
     // only (the passive channel carries their own transitions). A minimize
     // or unminimize is a suspension float, not a placement, and KWin still
     // returns a window that was minimized while away.
-    for (PhosphorEngine::PlacementEngineBase* engine : std::array<PhosphorEngine::PlacementEngineBase*, 3>{
-             m_snapEngine.data(), m_autotileEngine.data(), m_scrollEngine.data()}) {
+    const auto connectFloatTouch = [this](PhosphorEngine::PlacementEngineBase* engine) {
         if (!engine) {
-            continue;
+            return;
         }
         m_evacuees->touchConnections.append(connect(engine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged,
                                                     this,
@@ -1183,6 +1208,12 @@ void WindowTracker::wireEvacueeTouches()
                                                         }
                                                         noteEvacueeTouched(windowId, screenId);
                                                     }));
+    };
+    connectFloatTouch(m_snapEngine.data());
+    connectFloatTouch(m_autotileEngine.data());
+    connectFloatTouch(m_scrollEngine.data());
+    for (const QPointer<PhosphorEngine::PlacementEngineBase>& engine : std::as_const(m_wiredCustomEngines)) {
+        connectFloatTouch(engine.data());
     }
 }
 

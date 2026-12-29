@@ -232,6 +232,7 @@ void EngineRuntime::stop()
         // commit or cancel it. A stop() mid-drag is reachable from a settings
         // reload or a shutdown that races a drag.
         m_dragResolver->cancelDragInsertPreviews();
+        m_dragResolver->setModeRegistry(nullptr);
         m_dragResolver->setAutotileEngine(nullptr);
         m_dragResolver->setScrollEngine(nullptr);
         m_dragResolver->setShortcutRegistrar(nullptr);
@@ -542,6 +543,8 @@ void EngineRuntime::stop()
         m_layoutService->setTiledWindowCountProvider({});
         m_layoutService->setRunningModeResolver({});
         m_layoutService->setDefaultAlgorithmProvider({});
+        m_layoutService->setModeEnabledCheck({});
+        m_layoutService->setLayoutsAvailableResolver({});
         // A screen-states comparison queued before stop() would run after it
         // and announce a teardown's half-state. m_shuttingDown keeps any new
         // one from being queued.
@@ -569,10 +572,18 @@ void EngineRuntime::stop()
     // every late-bound `this`-capturing daemon hook it holds (the contract of
     // the block below).
     if (m_windowTracker) {
-        m_windowTracker->setEngines(nullptr, nullptr, nullptr);
+        m_windowTracker->clearEngines();
         m_windowTracker->setOutputRetirer({});
         m_windowTracker->setWindowLeftScreenHook({});
         m_windowTracker->setContextModeResolver({});
+        m_windowTracker->setContextModeIdResolver({});
+    }
+    if (m_unifiedLayoutController) {
+        m_unifiedLayoutController->setModeRegistry(nullptr);
+    }
+    if (m_shortcutManager) {
+        m_shortcutManager->setModeRegistry(nullptr);
+        m_shortcutManager->setModeActionScreenResolver({});
     }
 
     // Clear the late-bound WTS float / mode callbacks. All but the tiled predicate reach `this`
@@ -600,6 +611,7 @@ void EngineRuntime::stop()
     // clear-before-teardown contract the whole block exists for — so a new
     // provider joins this list rather than relying on its own null check.
     if (m_overlayService) {
+        m_overlayService->setModeRegistry(nullptr);
         m_overlayService->setScrollZonesProvider({});
         // Same contract: the layouts-provided resolver captures `this` and
         // reads the router, which is reset before the engines below.
@@ -658,24 +670,17 @@ void EngineRuntime::stop()
     // `m_snapEngine` is base-typed `PlacementEngineBase*`; the setter
     // lives on the concrete `SnapEngine`. qobject_cast mirrors the
     // concreteAutotile narrowing a few lines below.
-    if (auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get())) {
+    if (auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine())) {
         concreteSnap->setExcludeRuleSet(nullptr);
-        // The live-mode resolver captures `this` and consults the router,
-        // which is destroyed BEFORE the engines (declaration order) — the
-        // closure null-checks the router, but clearing it here keeps the
-        // teardown grep-discoverable like every other late-bound borrow.
         concreteSnap->setLiveModeResolver({});
+        concreteSnap->setLiveModeIdResolver({});
         concreteSnap->setContextModeResolver({});
+        concreteSnap->setContextModeIdResolver({});
         concreteSnap->setDesktopNumbersPredicate({});
-        // The window-registry borrow, cleared in every engine block. Member
-        // order already makes the registry outlive the engines. The engine-settings
-        // borrow (setEngineSettings refuses null) and snap's autotile borrow die
-        // with the engines just below.
+        concreteSnap->setModeRegistry(nullptr);
         concreteSnap->setWindowRegistry(nullptr);
-        // The navigation-state provider and cross-surface resolver: raw borrows too.
         concreteSnap->setNavigationStateProvider(nullptr);
         concreteSnap->setCrossSurfaceResolver(nullptr);
-        // QPointer-only delegate; cleared for symmetry with the scroll engine.
         concreteSnap->setPersistenceDelegate({}, {});
     }
 
@@ -704,35 +709,53 @@ void EngineRuntime::stop()
     // the engine), exactly like the SnapEngine exclude-rule borrow above.
     // `m_autotileEngine` is base-typed `PlacementEngineBase*`;
     // setContextGapProvider lives on the concrete engine.
-    if (auto* concreteAutotile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get())) {
+    if (auto* concreteAutotile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine())) {
         concreteAutotile->setContextGapProvider({});
         concreteAutotile->setContextModeResolver({});
-        // The cross-surface resolver borrow all three engines took (enginefactory.cpp).
         concreteAutotile->setCrossSurfaceResolver(nullptr);
         concreteAutotile->setPersistenceDelegate({}, {});
         concreteAutotile->setWindowRegistry(nullptr);
     }
-    // Scroll twin of the clear above: every closure below captures Daemon `this`
-    // (init_engines.cpp) under the same clear-before-destroy contract.
-    if (auto* concreteScroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get())) {
+    if (auto* concreteScroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine())) {
         concreteScroll->setContextGapProvider({});
         concreteScroll->setScrollingModeResolver({});
+        concreteScroll->setPresetHandlers({}, {});
         concreteScroll->setCrossSurfaceResolver(nullptr);
         concreteScroll->setPersistenceDelegate({}, {});
         concreteScroll->setWindowRegistry(nullptr);
     }
+    for (PhosphorEngine::PlacementEngineBase* eng : registeredEngines()) {
+        if (eng) {
+            eng->setCrossSurfaceResolver(nullptr);
+            eng->setWindowRegistry(nullptr);
+        }
+    }
+
+    // Reset init-origin resolver, router, registry, and cross-surface resolver
+    // in reverse dependency order above the m_running gate so init-without-start
+    // teardown and stop()->init() re-entry leave no stale raw borrows.
+    m_contextResolver.reset();
+    m_settingsGateAdapter.reset();
+    m_screenModeAdapter.reset();
+    m_workspaceStateAdapter.reset();
+
+    // Destroy the router before the registry and engines because it holds raw borrows.
+    m_screenModeRouter.reset();
+
+    // Drop the strip-state provider right before destroying engines so the
+    // shutdown save above still reads live state without wiping persisted strips.
+    if (m_windowTracker) {
+        m_windowTracker->setScrollStripStateProvider({});
+    }
+    m_modeRegistry.reset();
+    m_crossSurfaceResolver.reset();
 
     // Everything ABOVE this gate is init/ctor-origin teardown that must run on
     // an init-without-start path (a failed init, a double-stop): the adaptor
     // detaches, the D-Bus unregister, the loader resets, the QML-static
     // null-outs, the shader-registry teardown, and the borrow-severing clears
-    // just above — all of which either sever a BORROWED pointer a member
-    // destructor would otherwise deref, or are idempotent no-ops (the
-    // window-tracking shutdown save above runs only when m_running, ahead of
-    // the provider clears it reads, and so does the shortcut release, which
-    // has to precede the bus-name release). Everything BELOW is start()-origin (the
-    // persistent sender reconnects, the layout and settings save, and the
-    // engine/resolver member RESETS established during a running session);
+    // and init-origin resets just above. Everything BELOW is start()-origin
+    // (the persistent sender reconnects, and the layout and settings save);
     // running those without a prior start() could touch half-wired state.
     // Hence the gate sits here.
     if (!m_running) {
@@ -810,8 +833,7 @@ void EngineRuntime::stop()
     // and the next cycle's first recompute rewrites them before any read — but
     // they are per-session change-gate state like the state above, and leaving
     // them out was an asymmetry in a block whose whole purpose is that reset.
-    m_derivedAutotileScreens.clear();
-    m_derivedScrollingScreens.clear();
+    m_derivedScreensByModeId.clear();
     // And the latch pair that GUARDS those two derived sets. Resetting the
     // state a latch protects while leaving the latch itself set is the half
     // that bites: a stop() taken with the recompute in progress (a nested
@@ -978,44 +1000,8 @@ void EngineRuntime::stop()
     // overwriting the correct WTS state saved above. The engine is destroyed
     // immediately after, so cleanup is unnecessary.
 
-    // The engine borrows, WTS callbacks, and resolver/router/WTA borrower
-    // pointers were all severed ABOVE the running gate (they are init-origin);
-    // from here on only the member RESETS remain. Order: the resolver and its
-    // three adapters die first, then the underlying router /
-    // VirtualDesktopManager / ActivityManager / Settings can safely reset().
-    m_contextResolver.reset();
-    m_settingsGateAdapter.reset();
-    m_screenModeAdapter.reset();
-    m_workspaceStateAdapter.reset();
-
-    // Destroy the router before the engines: it holds raw borrows of every engine (screenmoderouter.h).
-    m_screenModeRouter.reset();
-
-    // Destroy engines now (during stop(), before Qt child destruction order).
-    // Their exclude-rule and context-gap borrows were severed above the running
-    // gate (the rule-store borrow severed there is the WTA's).
-    m_snapEngine.reset();
-    m_autotileEngine.reset();
-    // Drop the strip-state provider FIRST, and only now: once the engine is
-    // gone the closure answers an EMPTY blob, and saveload turns an empty
-    // blob into deleteKey(scrollStrips), so any later save would WIPE the
-    // user's persisted strip structure. Clearing it makes saveState skip the
-    // strips write instead, which is why it cannot happen any earlier — the
-    // shutdown save above still needs a live engine to answer.
-    if (m_windowTracker) {
-        m_windowTracker->setScrollStripStateProvider({});
-    }
-    m_scrollEngine.reset();
-
-    // All three engines borrowed m_crossSurfaceResolver (injected at construction).
-    // They are destroyed immediately above, so the borrow is already dead;
-    // reset the resolver here too so the teardown order is explicit and
-    // grep-discoverable — matching the exclude-rule and context-gap borrow
-    // severing above — and survives a future member-declaration reorder.
-    m_crossSurfaceResolver.reset();
-
-    // Provider lambdas were already cleared after the shutdown save (above the
-    // m_running gate), so this point requires no further teardown.
+    // The engine borrows, WTS callbacks, resolver, router, and registry were
+    // all torn down above the m_running gate.
 
     m_running = false;
 }

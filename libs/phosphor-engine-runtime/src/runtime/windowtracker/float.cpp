@@ -518,6 +518,13 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
 
 PhosphorEngine::PlacementEngineBase* WindowTracker::engineOnScreen(const QString& screenId) const
 {
+    if (m_modeRegistry) {
+        if (PhosphorEngine::PlacementEngineBase* active = m_modeRegistry->activeEngineForScreen(screenId)) {
+            return active;
+        }
+        const QString fb = m_modeRegistry->fallbackModeId();
+        return fb.isEmpty() ? nullptr : m_modeRegistry->engine(fb);
+    }
     if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId)) {
         return m_autotileEngine.data();
     }
@@ -602,11 +609,7 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     // Source: whichever OTHER engine currently tracks the window (the
     // window may be crossing engines when its float bit flips mid-move).
     PhosphorEngine::PlacementEngineBase* source = nullptr;
-    const std::array<PhosphorEngine::PlacementEngineBase*, 3> candidates{
-        static_cast<PhosphorEngine::PlacementEngineBase*>(m_autotileEngine.data()),
-        static_cast<PhosphorEngine::PlacementEngineBase*>(m_scrollEngine.data()),
-        static_cast<PhosphorEngine::PlacementEngineBase*>(m_snapEngine.data())};
-    for (PhosphorEngine::PlacementEngineBase* candidate : candidates) {
+    for (PhosphorEngine::PlacementEngineBase* candidate : registeredEngines()) {
         if (candidate && candidate != dest && candidate->isWindowTracked(windowId)) {
             source = candidate;
             break;
@@ -739,8 +742,7 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
         // Autotile AND scrolling destinations adopt via the handoff (their
         // handoffReceive tiles a wasFloating=false arrival); only a snap
         // destination takes the no-adoption unfloat path documented above.
-        const bool destAdopts =
-            (m_autotileEngine && dest == m_autotileEngine.data()) || (m_scrollEngine && dest == m_scrollEngine.data());
+        const bool destAdopts = (dest != m_snapEngine.data());
         if (floating || (sourceTracked && destAdopts)) {
             PhosphorEngine::IPlacementEngine::HandoffContext ctx;
             ctx.windowId = windowId;

@@ -151,9 +151,7 @@ bool SnapEngine::canHoldPlace(const QString& windowId, const PlacementStateKey& 
         || (!place.isFloat && place.zoneIds.isEmpty())) {
         return false;
     }
-    if (m_layoutManager
-        && m_layoutManager->modeForScreen(key.screenId, key.desktop, key.activity)
-            != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+    if (!isContextModeSnapping(key.screenId, key.desktop, key.activity)) {
         return false;
     }
     return place.isFloat
@@ -384,9 +382,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         // the layout that runs there. The first showing puts the window there.
         for (const PlacementStateKey& stale : entry.stale) {
             const SnapState* const state = m_states.stateForKey(stale);
-            if (!state
-                || m_layoutManager->modeForScreen(screenId, stale.desktop, stale.activity)
-                    != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+            if (!state || !isContextModeSnapping(screenId, stale.desktop, stale.activity)) {
                 continue;
             }
             QList<PhosphorEngine::DesktopContext> targets;
@@ -438,8 +434,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             // assignments for a return to snapping, and the window was tiled
             // there, not snapped, when it moved: carrying that zone would place
             // a window on its own terms against the engine that was managing it.
-            if (m_layoutManager->modeForScreen(screenId, stale.desktop, stale.activity)
-                != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+            if (!isContextModeSnapping(screenId, stale.desktop, stale.activity)) {
                 continue;
             }
             // Onto the same desktop of the activity in view, an activity move
@@ -488,8 +483,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         if (activityMove) {
             for (const PlacementStateKey& stale : entry.stale) {
                 if (stale.activity != source.activity || !entry.span.coversDesktop(stale.desktop)
-                    || m_layoutManager->modeForScreen(screenId, stale.desktop, stale.activity)
-                        != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+                    || !isContextModeSnapping(screenId, stale.desktop, stale.activity)) {
                     continue;
                 }
                 const SnapState* state = m_states.stateForKey(stale);
@@ -541,8 +535,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                     continue;
                 }
             }
-            if (m_layoutManager->modeForScreen(screenId, desktop, currentActivity())
-                != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+            if (!isContextModeSnapping(screenId, desktop, currentActivity())) {
                 continue; // tiling or scrolling owns the arrival on that desktop
             }
             // Its own place there waits for the layout that has the zone.
@@ -997,11 +990,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         // Whether the context (@p desktop, @p activity) of this screen runs a
         // mode other than snapping, hidden or not.
         const auto runsAnotherMode = [this, &screenId](int desktop, const QString& activity) {
-            const PhosphorZones::AssignmentEntry::Mode mode = m_contextModeResolver
-                ? m_contextModeResolver(screenId, desktop, activity)
-                : (m_layoutManager ? m_layoutManager->modeForScreen(screenId, desktop, activity)
-                                   : PhosphorZones::AssignmentEntry::Mode::Snapping);
-            return mode != PhosphorZones::AssignmentEntry::Mode::Snapping;
+            return !isContextModeSnapping(screenId, desktop, activity);
         };
         // Shown in a context besides this one: another desktop, or another
         // activity that runs another mode on one of the window's desktops. A

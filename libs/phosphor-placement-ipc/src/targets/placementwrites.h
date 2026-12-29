@@ -60,8 +60,9 @@ using ScreenMode = PhosphorZones::AssignmentEntry::Mode;
 /// The ID that the engine has for the window. `active` is the window with the
 /// focus.
 Outcome<QString> findWindow(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& windowId);
-/// Refuses a screen in another mode than @p modes, or whose mode is off. An
-/// action that places a window is also refused where the user turned placement off.
+/// Refuses a screen in another mode than @p modes, or whose mode is off. An empty
+/// @p modes list accepts any loaded placement mode. An action that places a
+/// window is also refused where the user turned placement off.
 Outcome<void> checkScreen(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen,
                           std::initializer_list<ScreenMode> modes, bool placesWindows = true);
 /// Whether the user left the mode on, for all screens and for the desktop that the

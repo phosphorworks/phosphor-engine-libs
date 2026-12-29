@@ -314,7 +314,7 @@ public:
     /// (holdForOwnWorkspace). False for those and for a window no strip holds. The daemon reads it
     /// as the user's maximize of the window, for the own workspaces and for a trip to another
     /// engine.
-    bool isMaximizedToEdges(const QString& windowId) const;
+    bool isMaximizedToEdges(const QString& windowId) const override;
     /// Whether the column of @p windowId is maximized to the edges, in whichever context the window is
     /// tracked. Also true for each window of a shared column, for which isMaximizedToEdges() is false.
     /// False for a window no strip holds. A compositor asks before it calls toggleMaximizeToEdges(),
@@ -328,11 +328,11 @@ public:
     /// its own workspace
     /// (WindowTracker::moveWindowToOwnWorkspace). From then on the maximize
     /// ends as toggleMaximizeToEdges says.
-    void maximizeToEdgesOnArrival(const QString& windowId);
+    void maximizeToEdgesOnArrival(const QString& windowId) override;
     /// Drop what maximizeToEdgesOnArrival kept for @p windowId when no strip
     /// took the window in. A hold of the window's own trip from a strip of
     /// this engine (holdForOwnWorkspace) stays.
-    void dropMaximizeOnArrival(const QString& windowId);
+    void dropMaximizeOnArrival(const QString& windowId) override;
 
     /// PlacementEngineBase: hold the window's column slot across a trip to an
     /// own workspace. On the own workspace it opens as a column of its own with
@@ -945,6 +945,32 @@ public:
     {
         return PhosphorEngine::WindowPlacement::scrollingEngineId();
     }
+    QString modeId() const override;
+    bool isMasterEnabled() const override;
+    bool shouldClaimContext(const PhosphorEngine::ContextClaimQuery& query) const override;
+    QString formatActiveLayoutId(const QString& payload) const override;
+    std::optional<QString> parseLayoutId(const QString& id) const override;
+    QList<PhosphorEngine::PlacementModePreset> availablePresets(const QString& screenId) const override;
+    bool applyPreset(const QString& screenId, const QString& presetId, bool sessionOnly) override;
+    PhosphorEngine::PlacementModeDragModel dragPolicyForScreen(const QString& screenId) const override;
+    QVariantMap overlayVisualModel(const QString& screenId, const QString& role,
+                                   const QVariantMap& params) const override;
+    QVariantMap describeContextOsd(const QString& screenId, const QString& payload) const override;
+    QVariantMap handoffMetadata(const QString& windowId) const override;
+    QVariantMap invokeModeAction(const QString& actionId, const QVariantMap& params) override;
+    QVariantMap queryModeState(const QString& screenId) const override;
+    bool isWindowFloating(const QString& windowId) const override;
+    QStringList floatingWindows() const override;
+    int handoffSlotIndex(const QString& screenId, const QString& windowId) const override;
+
+    using PresetListProvider = std::function<QList<PhosphorEngine::PlacementModePreset>(const QString& screenId)>;
+    using PresetApplyHandler = std::function<bool(const QString& screenId, const QString& presetId, bool sessionOnly)>;
+    void setPresetHandlers(PresetListProvider listProvider, PresetApplyHandler applyHandler)
+    {
+        m_presetListProvider = std::move(listProvider);
+        m_presetApplyHandler = std::move(applyHandler);
+    }
+
     void handoffReceive(const HandoffContext& ctx) override;
     void handoffRelease(const QString& windowId) override;
     /// Cross-mode swap support (queried by the daemon when THIS engine is
@@ -955,11 +981,11 @@ public:
     /// strip is empty, and equally when nothing on it is currently visible
     /// (every column parked, or no valid work area) or each visible tile is
     /// minimized — the caller degrades a swap to a plain move on all of them.
-    QString entryWindowForCrossing(const QString& screenId, const QString& direction) const;
+    QString entryWindowForCrossing(const QString& screenId, const QString& direction) const override;
     /// The window that gets a focus which arrives in @p direction. It is
     /// entryWindowForCrossing, but when each tile in view is minimized, it is
     /// the nearest window of the strip that is not. The focus scrolls to it.
-    QString focusEntryForCrossing(const QString& screenId, const QString& direction) const;
+    QString focusEntryForCrossing(const QString& screenId, const QString& direction) const override;
     /// The column index @p windowId's column holds on @p screenId (current
     /// context), or -1 — the landing-slot reference a swap counterpart uses
     /// via HandoffContext.insertIndex.
@@ -1147,7 +1173,7 @@ public:
     /// keep their place under the new id, and nothing is released. The screen set follows too, so the next
     /// setActiveScreens with the new id is no change. The parked contexts of disconnected outputs keep their id
     /// (engine_screenrename.cpp). The daemon calls this before anything resolves the new id.
-    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId);
+    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId) override;
     /// The base release, plus the stashed columns the window holds on any other screen (engine_stashleave.cpp).
     void releaseWindowOffScreen(const QString& windowId, const QString& keepScreenId) override;
 
@@ -2818,6 +2844,8 @@ private:
     /// Appended after m_evacueePark (installed header).
     QHash<QString, CommittedExtent> m_committedExtents;
     std::unique_ptr<ScrollInteractiveResizeTable> m_interactiveResizeSessions;
+    PresetListProvider m_presetListProvider{};
+    PresetApplyHandler m_presetApplyHandler{};
 };
 
 } // namespace PhosphorScrollEngine
