@@ -12,6 +12,7 @@
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
+#include "evacueeledger.h"
 #include <PhosphorEngineRuntime/Interfaces.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
@@ -241,6 +242,9 @@ void WindowTracker::notifyDragOutUnsnap(const QString& windowId)
 
     QString zoneId = m_service->zoneForWindow(windowId);
     if (zoneId.isEmpty()) {
+        if (m_cachedSnapEngine) {
+            m_cachedSnapEngine->clearWaitingZone(windowId, liveScreenForWindow(windowId));
+        }
         // Window was not snapped — nothing to do
         return;
     }
@@ -815,6 +819,10 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     // (possibly stale) tracked association. Without this, unfloating a window
     // that drifted to another monitor while floating non-deterministically
     // teleports it back to its source-monitor zone (Discussion #724).
+    if (snap && floating && (cause == FloatCause::User || (cause == FloatCause::Bridge && !isMinimized))
+        && !(m_evacuees && m_evacuees->adoptInProgress)) {
+        snap->clearWaitingZone(windowId, effectiveScreenId);
+    }
     if (!skipDestFloatCall) {
         dest->setWindowFloat(windowId, floating, effectiveScreenId);
     }

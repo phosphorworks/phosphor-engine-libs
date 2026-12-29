@@ -28,8 +28,12 @@
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
+#include <PhosphorZones/Zone.h>
+#include <PhosphorWorkspaces/ActivityManager.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 
 #include <PhosphorEngineRuntime/Constants.h>
 #include <PhosphorEngineRuntime/Logging.h>
@@ -39,6 +43,7 @@
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QSet>
+#include <QTimer>
 #include <QUuid>
 
 #include <algorithm>
@@ -751,6 +756,135 @@ QVector<ZoneAssignmentEntry> EngineRuntime::takeRestoresAfterTiling(const QSet<Q
     }
     entries.append(std::exchange(m_pendingSnapFloatRestores, {}));
     return entries;
+}
+
+QHash<PhosphorEngine::PlacementStateKey, EngineRuntime::SnappingContextSnapshot>
+EngineRuntime::snapshotSnappingContexts() const
+{
+    QHash<PhosphorEngine::PlacementStateKey, SnappingContextSnapshot> result;
+    if (!m_screenManager || !m_layoutManager) {
+        return result;
+    }
+    const QStringList screens = m_screenManager->effectiveScreenIds();
+    const int desktopCount = std::max(1, m_virtualDesktopManager ? m_virtualDesktopManager->desktopCount() : 1);
+    QStringList activities;
+    if (m_activityManager) {
+        activities = m_activityManager->activities();
+    }
+    const QString curActivity = currentActivity();
+    if (!curActivity.isEmpty() && !activities.contains(curActivity)) {
+        activities.append(curActivity);
+    }
+    if (activities.isEmpty()) {
+        activities.append(QString());
+    }
+    const bool snappingGlobalOn = modeEnabled(PhosphorZones::AssignmentEntry::Snapping);
+    for (const QString& screenId : screens) {
+        for (int desktop = 1; desktop <= desktopCount; ++desktop) {
+            for (const QString& activity : std::as_const(activities)) {
+                SnappingContextSnapshot snap;
+                if (snappingGlobalOn
+                    && runningModeIdForContext(screenId, desktop, activity) == PhosphorLayout::ModeId::Snapping
+                    && contextDisabledReason(m_settings.get(), PhosphorZones::AssignmentEntry::Snapping, screenId,
+                                             desktop, activity)
+                        == DisabledReason::NotDisabled
+                    && !m_layoutManager->isContextActiveLayoutSuppressed(screenId, desktop, activity)) {
+                    if (PhosphorZones::Layout* layout = m_layoutManager->layoutForScreen(screenId, desktop, activity)) {
+                        snap.layoutId = layout->id();
+                        const QVector<PhosphorZones::Zone*> zones = layout->zones();
+                        snap.zoneIds.reserve(zones.size());
+                        for (const PhosphorZones::Zone* zone : zones) {
+                            if (zone) {
+                                snap.zoneIds.append(zone->id());
+                            }
+                        }
+                        std::sort(snap.zoneIds.begin(), snap.zoneIds.end());
+                    }
+                }
+                result.insert(PhosphorEngine::PlacementStateKey{screenId, desktop, activity}, std::move(snap));
+            }
+        }
+    }
+    return result;
+}
+
+void EngineRuntime::primeSnappingContextSnapshots()
+{
+    m_snappingLayoutByContext = snapshotSnappingContexts();
+    m_reclaimLayoutChangesPending = false;
+}
+
+void EngineRuntime::wireLayoutModifiedSignals()
+{
+    for (const QMetaObject::Connection& conn : std::as_const(m_layoutModifiedConnections)) {
+        QObject::disconnect(conn);
+    }
+    m_layoutModifiedConnections.clear();
+    if (!m_layoutManager) {
+        return;
+    }
+    const QVector<PhosphorZones::Layout*> layouts = m_layoutManager->layouts();
+    m_layoutModifiedConnections.reserve(layouts.size());
+    for (PhosphorZones::Layout* layout : layouts) {
+        if (!layout) {
+            continue;
+        }
+        m_layoutModifiedConnections.append(connect(layout, &PhosphorZones::Layout::layoutModified, this, [this]() {
+            scheduleReclaimForLayoutChanges();
+        }));
+    }
+}
+
+void EngineRuntime::scheduleReclaimForLayoutChanges()
+{
+    if (m_shuttingDown || !m_running) {
+        return;
+    }
+    m_reclaimLayoutChangesPending = true;
+    if (m_reclaimLayoutChangesTimerArmed) {
+        return;
+    }
+    m_reclaimLayoutChangesTimerArmed = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_reclaimLayoutChangesTimerArmed = false;
+        if (!m_reclaimLayoutChangesPending || m_shuttingDown || !m_running) {
+            return;
+        }
+        reclaimWaitingZonesForLayoutChanges();
+    });
+}
+
+void EngineRuntime::reclaimWaitingZonesForLayoutChanges()
+{
+    m_reclaimLayoutChangesPending = false;
+    if (m_shuttingDown || !m_running) {
+        return;
+    }
+    if (m_lateStartupRenumberUpTo || (m_virtualDesktopManager && m_virtualDesktopManager->isDesktopListChanging())) {
+        // Keep pending without re-arming a 0 ms timer while desktop numbers are
+        // unsettled; desktopListChangeSettled, desktopsChanged, and
+        // onDesktopsRenumbered schedule the reclaim once settled.
+        m_reclaimLayoutChangesPending = true;
+        return;
+    }
+    QHash<PhosphorEngine::PlacementStateKey, SnappingContextSnapshot> now = snapshotSnappingContexts();
+    QList<PhosphorEngine::PlacementStateKey> changedContexts;
+    for (auto it = now.constBegin(); it != now.constEnd(); ++it) {
+        if (it.value().layoutId.isNull()) {
+            continue;
+        }
+        if (const auto oldIt = m_snappingLayoutByContext.constFind(it.key());
+            oldIt != m_snappingLayoutByContext.constEnd() && *oldIt != it.value()) {
+            changedContexts.append(it.key());
+        }
+    }
+    m_snappingLayoutByContext = std::move(now);
+    if (changedContexts.isEmpty()) {
+        return;
+    }
+    if (auto* snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine())) {
+        snap->reclaimWaitingZonesForContexts(changedContexts);
+    }
 }
 
 } // namespace PhosphorEngineRuntime

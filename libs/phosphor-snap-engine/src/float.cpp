@@ -43,6 +43,7 @@ void SnapEngine::toggleWindowFloat(const QString& windowId, const QString& scree
     const bool currentlySnapped = (state && state->isWindowSnapped(windowId)) || heldKeyForWindow(windowId).has_value();
 
     if (!currentlyFloating && !currentlySnapped) {
+        clearWaitingZone(windowId, screenId);
         // Report instead of absorbing the press silently: every other
         // navigation shortcut produces feedback, and a silent shortcut reads
         // as broken (mirrors the autotile facade's not_managed report).
@@ -71,6 +72,7 @@ void SnapEngine::toggleWindowFloat(const QString& windowId, const QString& scree
         Q_EMIT navigationFeedback(true, QStringLiteral("float"), QStringLiteral("unfloated"), QString(), QString(),
                                   screenId);
     } else {
+        clearWaitingZone(windowId, screenId);
         m_windowTracker->unsnapForFloat(windowId);
         // Own store FIRST — this engine is the sole owner of its float bit,
         // the same ownership rule the daemon's float writer documents for
@@ -873,6 +875,7 @@ void SnapEngine::handoffRelease(const QString& windowId)
             releaseFrom(state);
         }
         m_states.removeMembership(canonical, key);
+        takeUntold(m_pendingCarries.get(), canonical, key);
     }
     // The global holder carries the screenless float bookkeeping no
     // membership names (and is the store an untracked window resolves to).

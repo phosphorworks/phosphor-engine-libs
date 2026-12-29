@@ -859,6 +859,9 @@ void DragResolver::handleWindowClosed(const QString& windowId)
     // If this window was being dragged, clean up drag state
     if (windowId == m_draggedWindowId) {
         cancelDragInsertIfActive();
+        if (m_windowTracking) {
+            m_windowTracking->markInteractiveDragCancelled();
+        }
         setEngineInteractiveDragWindow(QString());
         // Drag-teardown: only drop the shared Escape grab if no picker / snap
         // assist still needs it. A layout picker can be open over an in-flight
@@ -887,6 +890,9 @@ void DragResolver::handleWindowClosed(const QString& windowId)
     // Drop pending snap-drag state if this window was the pending target
     // (beginDrag ran but activation was never held before close).
     if (windowId == m_pendingSnapDragWindowId) {
+        if (m_windowTracking) {
+            m_windowTracking->markInteractiveDragCancelled();
+        }
         clearPendingSnapDragState();
         m_currentDragPolicy = {};
     }
@@ -1070,6 +1076,9 @@ void DragResolver::clearForCompositorReconnect()
     // The helper also clears the interactive-drag mark BEFORE canceling,
     // for the same reason (the mark suppresses geometry independently of
     // the flag).
+    if (m_windowTracking) {
+        m_windowTracking->markInteractiveDragCancelled();
+    }
     cancelStaleDragInsertPreviews();
     // The zone selector popup and its stored selection belong to the dead
     // session too: resetDragState clears neither, and with the compositor
@@ -1113,6 +1122,9 @@ void DragResolver::clearForCompositorReconnect()
     // would survive compositor reconnect and bleed into the next drag
     // until the next beginDrag's `clearPendingSnapDragState()` ran. Be
     // explicit here so the post-reconnect state is well-defined.
+    if (m_windowTracking) {
+        m_windowTracking->markInteractiveDragCancelled();
+    }
     clearPendingSnapDragState();
     // Clear the last-computed drag policy. Both code paths in
     // `handleWindowClosed` clear it on the equivalent "session torn down"

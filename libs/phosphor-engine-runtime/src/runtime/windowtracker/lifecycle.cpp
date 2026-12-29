@@ -1023,6 +1023,9 @@ void WindowTracker::takeFrameGeometry(const QString& windowId, const QRect& fram
     // Nor is it the one of a drop, when another change reports it again before the drop counts.
     if (shadowId == m_interactiveDragWindow) {
         m_droppedFrames.insert(shadowId);
+        if (isNewFrame && isMoved) {
+            m_interactiveDragMoved = true;
+        }
     } else if (isNewFrame && (isMoved || (awaited != m_awaitedRects.end() && frame == awaited->last))) {
         // A new border alone is no move, so the window still stands where the user dropped it.
         m_droppedFrames.remove(shadowId);
@@ -1175,11 +1178,42 @@ void WindowTracker::storeFrameGeometry(const QString& shadowId, const QRect& fra
 
 void WindowTracker::setInteractiveDragWindow(const QString& windowId)
 {
+    const QString endedDrag = m_interactiveDragWindow;
+    const QRect startFrame = m_interactiveDragStartFrame;
+    const QString startScreen = m_interactiveDragStartScreen;
+    const bool moved = m_interactiveDragMoved;
+    const bool cancelled = m_interactiveDragCancelled;
+
     m_interactiveDragWindow = windowId.isEmpty() ? QString() : shadowWindowId(windowId);
+    m_interactiveDragStartFrame =
+        m_interactiveDragWindow.isEmpty() ? QRect() : m_frameGeometry.value(m_interactiveDragWindow);
+    m_interactiveDragStartScreen =
+        m_interactiveDragWindow.isEmpty() ? QString() : liveScreenForWindow(m_interactiveDragWindow);
+    m_interactiveDragMoved = false;
+    m_interactiveDragCancelled = false;
+
+    if (m_cachedSnapEngine) {
+        m_cachedSnapEngine->setInteractiveDragWindow(windowId);
+    }
+    if (windowId.isEmpty() && !endedDrag.isEmpty() && !cancelled && moved && m_cachedSnapEngine) {
+        const QRect endFrame = m_frameGeometry.value(endedDrag);
+        if (endFrame.isValid() && endFrame != startFrame) {
+            const QString endScreen = liveScreenForWindow(endedDrag);
+            m_cachedSnapEngine->clearWaitingZone(endedDrag, endScreen);
+            if (!startScreen.isEmpty() && startScreen != endScreen) {
+                m_cachedSnapEngine->clearWaitingZone(endedDrag, startScreen);
+            }
+        }
+    }
     // The user has the window now, so where it goes is no answer to a zone or a tile.
     if (const auto awaited = m_awaitedRects.find(m_interactiveDragWindow); awaited != m_awaitedRects.end()) {
         awaited->unanswered.clear();
     }
+}
+
+void WindowTracker::markInteractiveDragCancelled()
+{
+    m_interactiveDragCancelled = true;
 }
 
 void WindowTracker::reportPerOutputDesktopsMode(bool enabled)
@@ -1230,6 +1264,9 @@ void WindowTracker::notifyWindowResized(const QString& windowId, int oldX, int o
             engine->onWindowResized(windowId, oldFrame, newFrame, screenId);
             return;
         }
+    }
+    if (oldFrame != newFrame && m_cachedSnapEngine) {
+        m_cachedSnapEngine->clearWaitingZone(windowId, liveScreenForWindow(windowId));
     }
 }
 

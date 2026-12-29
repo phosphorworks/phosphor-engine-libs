@@ -67,6 +67,8 @@
 #include <QSet>
 #include <QThread>
 
+#include <utility>
+
 namespace PhosphorEngineRuntime {
 
 void EngineRuntime::setSaveRetryInterval(std::chrono::milliseconds interval)
@@ -166,6 +168,8 @@ void EngineRuntime::start()
     // after this, so the migration is not discarded (F479).
     migrateStartupScreenAssignments();
 
+    primeSnappingContextSnapshots();
+
     // Intentionally last: the algorithmChanged handler (autotile_init.cpp) and showDesktopSwitchOsd
     // (osd.cpp) both gate on !m_running to suppress OSD/feedback during startup, while layouts
     // and algorithms are being assigned, and KWin/Plasma can deliver
@@ -216,6 +220,13 @@ void EngineRuntime::stop()
     // strip-preview fire and no per-screen residue.
     reapScrollingOsdSettleTimers();
     m_preMonocleAlgorithm.clear();
+    for (const QMetaObject::Connection& conn : std::as_const(m_layoutModifiedConnections)) {
+        QObject::disconnect(conn);
+    }
+    m_layoutModifiedConnections.clear();
+    m_snappingLayoutByContext.clear();
+    m_reclaimLayoutChangesPending = false;
+    m_reclaimLayoutChangesTimerArmed = false;
 
     // Null the drag adaptor's borrowed pointers ABOVE the m_running gate, for the same
     // reason as the provider lambdas and QML statics below: both are wired from init()

@@ -318,7 +318,7 @@ void SnapEngine::takePlaces(const QString& windowId, const RecordedPlaces& place
             && (!span.coversKey(key) || canHoldPlace(windowId, key, place))) {
             restorePlace(windowId, key, place);
             m_states.addMembership(windowId, key);
-            pendingCarriesOf(m_pendingCarries).untold.insert(windowId);
+            addUntold(pendingCarriesOf(m_pendingCarries), windowId, key);
         }
     }
 }

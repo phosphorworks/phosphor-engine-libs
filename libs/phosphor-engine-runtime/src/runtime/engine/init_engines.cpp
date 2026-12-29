@@ -545,6 +545,7 @@ void EngineRuntime::initEnginesAndWiring()
         if (m_shuttingDown) {
             return;
         }
+        wireLayoutModifiedSignals();
         QSet<QString> screens;
         for (const auto& [screenId, now] : m_activeAssignmentByScreen.asKeyValueRange()) {
             if (const auto old = before.constFind(screenId); old != before.cend() && old->layoutId != now.layoutId) {
@@ -553,11 +554,13 @@ void EngineRuntime::initEnginesAndWiring()
         }
         if (!m_reconcileAssignmentsPending) {
             layOutZonesOfAnotherLayout(screens);
+            reclaimWaitingZonesForLayoutChanges();
             return;
         }
         QTimer::singleShot(0, this, [this, screens] {
             if (!m_shuttingDown) {
                 layOutZonesOfAnotherLayout(screens);
+                reclaimWaitingZonesForLayoutChanges();
             }
         });
     });
@@ -567,6 +570,8 @@ void EngineRuntime::initEnginesAndWiring()
     // record from before it compares with nothing that is laid out now.
     m_reshapeTracker.clearRecords();
     diffActiveAssignments();
+    wireLayoutModifiedSignals();
+    primeSnappingContextSnapshots();
 
     // Wire persistence delegates for built-in engines through WTA.
     if (snapEngine) {

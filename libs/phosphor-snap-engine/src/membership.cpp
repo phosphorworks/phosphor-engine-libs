@@ -35,9 +35,11 @@
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorSnapEngine/INavigationStateProvider.h>
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/IWindowRegistry.h>
 #include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorScreens/Manager.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
@@ -46,6 +48,7 @@
 #include "snapenginelogging.h"
 
 #include <QHash>
+#include <QList>
 #include <QRect>
 #include <QSet>
 #include <QString>
@@ -147,7 +150,7 @@ void SnapEngine::forgetPlace(const QString& windowId, const PlacementStateKey& k
 bool SnapEngine::canHoldPlace(const QString& windowId, const PlacementStateKey& key,
                               const PhosphorEngine::DesktopPlace& place) const
 {
-    if (!snapsInContext(key) || isWindowExcluded(windowId, key.screenId)
+    if (!snapsInContext(key) || isWindowExcludedAt(windowId, key.screenId, key.desktop)
         || (!place.isFloat && place.zoneIds.isEmpty())) {
         return false;
     }
@@ -706,6 +709,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                 state->removeWindowData(entry.windowId);
             }
             m_states.removeMembership(entry.windowId, stale);
+            takeUntold(m_pendingCarries.get(), entry.windowId, stale);
             // Forgetting a desktop has to be explicit: the store MERGES
             // zonesByDesktop, so a capture that simply stops naming this
             // desktop leaves the old zone on disk forever and a later restart
@@ -750,7 +754,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                     restorePlace(entry.windowId, key, place);
                     m_states.stateForKey(key)->setMinimizeFloat(entry.windowId, isMinimizeFloat);
                     m_states.addMembership(entry.windowId, key);
-                    pendingCarriesOf(m_pendingCarries).untold.insert(entry.windowId);
+                    addUntold(pendingCarriesOf(m_pendingCarries), entry.windowId, key);
                     // A capture can refuse the window while its screen tiles.
                     if (m_windowTracker && (!isMinimizeFloat || !place.zoneIds.isEmpty())) {
                         m_windowTracker->recordPlace(
@@ -792,7 +796,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
                         restorePlace(entry.windowId, currentKey, place);
                         if (entry.isFromRecord) {
                             // The other desktops too, so that a change of the window's desktops finds them.
-                            pendingCarriesOf(m_pendingCarries).untold.insert(entry.windowId);
+                            addUntold(pendingCarriesOf(m_pendingCarries), entry.windowId, currentKey);
                             takeOtherPlaces(entry.windowId, *rec, currentKey);
                         }
                     } else if (!place.zoneIds.isEmpty()) {
@@ -861,8 +865,9 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
         }
         // Nothing told the zone of a window that the record gave back, so the end
         // of its float is not the whole statement.
-        const bool isZoneUntold =
-            carry.floatStatement == false && m_pendingCarries && m_pendingCarries->untold.contains(entry.windowId);
+        const bool isZoneUntold = carry.floatStatement == false
+            && hasUntold(m_pendingCarries.get(), entry.windowId,
+                         PlacementStateKey{screenId, plan->statedDesktop, currentKey.activity});
         if (carry.floatStatement && !isZoneUntold) {
             statedThisPass.insert(entry.windowId);
         }
@@ -1046,7 +1051,7 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             }
             const bool otherSnapMemberships = m_states.membershipsForWindow(windowId).size() >= 2;
             // Nothing told the state of a window that the record gave back.
-            const bool isRestored = m_pendingCarries && m_pendingCarries->untold.remove(windowId);
+            const bool isRestored = takeUntold(m_pendingCarries.get(), windowId, currentKey);
             if (!otherSnapMemberships && !isRestored && !shownElsewhere(windowId)) {
                 continue;
             }
@@ -1055,7 +1060,16 @@ MembershipReconcileResult SnapEngine::applyMembershipWork(const QString& screenI
             if (isWindowExcluded(windowId, screenId)) {
                 continue;
             }
-            const QStringList zones = currentState->zonesForWindow(windowId);
+            QStringList zones = currentState->zonesForWindow(windowId);
+            if (!zones.isEmpty() && isRestored && isWindowBusyForLateReclaim(windowId)) {
+                // Undo the unannounced restorePlace so SnapState matches the
+                // compositor and a second visit while busy does not yank the
+                // window. The waiting zone stays in the placement record.
+                if (SnapState* mutableState = m_states.stateForKey(currentKey)) {
+                    mutableState->unassignWindow(windowId);
+                }
+                zones.clear();
+            }
             if (!zones.isEmpty()) {
                 // Shown elsewhere with no other snap store, a window whose
                 // frame still stands on its zone here was not moved there, and
@@ -1322,6 +1336,7 @@ void SnapEngine::rekeyMembershipsToRecordedScreens(const QString& physicalScreen
         }
         from->migrateWindowTo(to, move.windowId, move.to.screenId);
         m_states.migrate(move.windowId, move.from, move.to);
+        rekeyUntold(m_pendingCarries.get(), move.windowId, move.from, move.to);
     }
     if (!moves.isEmpty()) {
         qCInfo(lcSnapEngine) << "rekeyMembershipsToRecordedScreens:" << moves.size() << "membership(s) re-filed on"
@@ -1380,6 +1395,19 @@ void SnapEngine::renameScreen(const QString& oldPhysicalId, const QString& newPh
                 owed.key.screenId = renamed;
             }
         }
+        for (QSet<PlacementStateKey>& keys : m_pendingCarries->untold) {
+            QSet<PlacementStateKey> renamedKeys;
+            renamedKeys.reserve(keys.size());
+            for (PlacementStateKey key : std::as_const(keys)) {
+                if (const QString renamed =
+                        PhosphorEngine::screenIdAfterRename(key.screenId, oldPhysicalId, newPhysicalId);
+                    !renamed.isEmpty()) {
+                    key.screenId = renamed;
+                }
+                renamedKeys.insert(std::move(key));
+            }
+            keys = std::move(renamedKeys);
+        }
     }
     // The output's per-output desktop and the last screen that had focus,
     // which navigation without a screen hint falls back to.
@@ -1393,6 +1421,211 @@ void SnapEngine::renameScreen(const QString& oldPhysicalId, const QString& newPh
         qCInfo(lcSnapEngine) << "renameScreen:" << moves.size() << "membership(s) re-filed from" << oldPhysicalId
                              << "to" << newPhysicalId;
     }
+}
+
+bool SnapEngine::isWindowBusyForLateReclaim(const QString& windowId) const
+{
+    const QString canonical = canonicalWindowId(windowId);
+    if (!m_interactiveDragWindow.isEmpty() && m_interactiveDragWindow == canonical) {
+        return true;
+    }
+    if (m_windowRegistry
+        && (m_windowRegistry->minimizedState(canonical).value_or(false)
+            || m_windowRegistry->fillsOutputState(canonical).value_or(false))) {
+        return true;
+    }
+    return false;
+}
+
+void SnapEngine::reclaimWaitingZonesForContexts(const QList<PlacementStateKey>& contexts)
+{
+    if (!m_windowTracker || !m_layoutManager || !m_windowRegistry || contexts.isEmpty() || snappingSwitchedOff()) {
+        return;
+    }
+    if (m_desktopNumbersPredicate && !m_desktopNumbersPredicate()) {
+        return;
+    }
+    const QList<PhosphorEngine::WindowPlacement> records = m_windowTracker->placementStore().records();
+    if (records.isEmpty()) {
+        return;
+    }
+
+    QVector<PhosphorEngine::ZoneAssignmentEntry> inViewBatch;
+    for (const PlacementStateKey& key : contexts) {
+        if (key.screenId.isEmpty() || key.desktop < 1) {
+            continue;
+        }
+        if (!isContextModeSnapping(key.screenId, key.desktop, key.activity) || !snapsInContext(key)) {
+            continue;
+        }
+        const bool inView = key == currentKeyForScreen(key.screenId);
+        QSet<QString> claimed;
+        for (const PhosphorEngine::WindowPlacement& record : records) {
+            if (record.screenId != key.screenId || record.windowId.isEmpty()) {
+                continue;
+            }
+            const QString windowId = canonicalWindowId(record.windowId);
+            if (claimed.contains(windowId)) {
+                continue;
+            }
+            const auto desktopCtx = m_windowRegistry->desktopContext(windowId);
+            if (!desktopCtx) {
+                continue;
+            }
+            const DesktopSpan span = spanOfWindow(*desktopCtx);
+            if (!span.known || !span.coversKey(key)) {
+                continue;
+            }
+            const QList<PlacementStateKey> held = m_states.membershipsForWindow(windowId);
+            const bool heldOnOtherScreen = std::ranges::any_of(held, [&key](const PlacementStateKey& other) {
+                return !other.screenId.isEmpty() && other.screenId != key.screenId;
+            });
+            if (heldOnOtherScreen) {
+                continue;
+            }
+            if (m_leftScreenPredicate) {
+                if (m_leftScreenPredicate(windowId, /*isVisit=*/false)) {
+                    continue;
+                }
+            } else if (m_navState && m_windowTracker->screenManager()) {
+                const QRect frame = m_navState->frameGeometry(windowId);
+                if (frame.isValid()) {
+                    const QString frameScreen = m_windowTracker->screenManager()->effectiveScreenAt(frame.center());
+                    if (!frameScreen.isEmpty() && frameScreen != key.screenId) {
+                        continue;
+                    }
+                }
+            }
+            const SnapState* state = m_states.stateForKey(key);
+            if ((state && m_states.hasMembership(windowId, key)
+                 && (state->isWindowSnapped(windowId) || state->isFloating(windowId)))
+                || (m_globals && m_globals->isFloating(windowId))) {
+                continue;
+            }
+            if (isWindowBusyForLateReclaim(windowId) || isWindowExcludedAt(windowId, key.screenId, key.desktop)) {
+                continue;
+            }
+            const PhosphorEngine::EngineSlot slot = record.slotFor(engineId());
+            const PhosphorEngine::DesktopContext here{key.desktop,
+                                                      key.activity.isEmpty() ? recordedActivity(record) : key.activity};
+            QStringList waitingZones;
+            if (const auto storedPlace = slot.placeIn(here)) {
+                if (storedPlace->isFloat) {
+                    continue;
+                }
+                waitingZones = storedPlace->zoneIds;
+            } else if (slot.placeByContext.isEmpty()
+                       && (record.activity.isEmpty() || here.activity.isEmpty() || record.activity == here.activity)) {
+                if (!slot.zonesByDesktop.isEmpty()) {
+                    waitingZones = slot.zonesByDesktop.value(here.desktop);
+                } else if (slot.state == PhosphorEngine::WindowPlacement::stateSnapped()
+                           && (record.virtualDesktop == 0 || record.virtualDesktop == key.desktop)) {
+                    waitingZones = slot.zoneIds;
+                }
+            }
+            if (waitingZones.isEmpty()) {
+                continue;
+            }
+            const PhosphorEngine::DesktopPlace place{false, waitingZones};
+            if (!canHoldPlace(windowId, key, place)) {
+                continue;
+            }
+            if (inView) {
+                const QRect geo = m_windowTracker->resolveZoneGeometry(waitingZones, key.screenId);
+                if (!geo.isValid()) {
+                    continue;
+                }
+                claimed.insert(windowId);
+                restorePlace(windowId, key, place);
+                m_states.addMembership(windowId, key);
+                takeUntold(m_pendingCarries.get(), windowId, key);
+                PhosphorEngine::ZoneAssignmentEntry entry;
+                entry.windowId = windowId;
+                entry.targetZoneId = waitingZones.first();
+                entry.targetZoneIds = waitingZones;
+                entry.targetGeometry = geo;
+                entry.targetScreenId = key.screenId;
+                entry.virtualDesktop = key.desktop;
+                entry.restatement = true;
+                inViewBatch.append(std::move(entry));
+            } else {
+                claimed.insert(windowId);
+                restorePlace(windowId, key, place);
+                m_states.addMembership(windowId, key);
+                addUntold(pendingCarriesOf(m_pendingCarries), windowId, key);
+            }
+            qCInfo(lcSnapEngine) << "reclaimWaitingZonesForContexts: reclaimed" << waitingZones << "for" << windowId
+                                 << "on desktop" << key.desktop << "of" << key.screenId
+                                 << (inView ? "(in view)" : "(hidden)");
+        }
+    }
+
+    if (!inViewBatch.isEmpty()) {
+        emitBatchedResnap(inViewBatch);
+    }
+}
+
+void SnapEngine::clearWaitingZone(const QString& rawWindowId, const QString& screenHint)
+{
+    if (!m_windowTracker || rawWindowId.isEmpty()) {
+        return;
+    }
+    const QString windowId = canonicalWindowId(rawWindowId);
+    const auto rec = m_windowTracker->placementStore().peekExact(windowId);
+    if (!rec) {
+        return;
+    }
+    QString screenId = screenHint;
+    if (screenId.isEmpty() && m_navState && m_windowTracker->screenManager()) {
+        const QRect frame = m_navState->frameGeometry(windowId);
+        if (frame.isValid()) {
+            screenId = m_windowTracker->screenManager()->effectiveScreenAt(frame.center());
+        }
+    }
+    if (screenId.isEmpty()) {
+        screenId = rec->screenId;
+    }
+    if (screenId.isEmpty() || screenId != rec->screenId) {
+        return;
+    }
+    const PlacementStateKey key = currentKeyForScreen(screenId);
+    if (key.desktop < 1 || !isContextModeSnapping(key.screenId, key.desktop, key.activity)) {
+        return;
+    }
+    const SnapState* state = m_states.stateForKey(key);
+    if (state && m_states.hasMembership(windowId, key) && state->isWindowSnapped(windowId)) {
+        return;
+    }
+    const PhosphorEngine::EngineSlot slot = rec->slotFor(engineId());
+    const PhosphorEngine::DesktopContext here{key.desktop, recordedActivity(*rec)};
+    const std::optional<PhosphorEngine::DesktopPlace> storedPlace = slot.placeIn(here);
+    const bool legacyMatchesActivity =
+        rec->activity.isEmpty() || here.activity.isEmpty() || rec->activity == here.activity;
+    const bool hasLegacyWaitingPlace = slot.placeByContext.isEmpty() && legacyMatchesActivity
+        && (!slot.zonesByDesktop.isEmpty()
+                ? !slot.zonesByDesktop.value(here.desktop).isEmpty()
+                : (slot.state == PhosphorEngine::WindowPlacement::stateSnapped() && !slot.zoneIds.isEmpty()
+                   && (rec->virtualDesktop == 0 || rec->virtualDesktop == key.desktop)));
+    const bool hasWaitingPlace =
+        storedPlace ? (!storedPlace->isFloat && !storedPlace->zoneIds.isEmpty()) : hasLegacyWaitingPlace;
+    if (!hasWaitingPlace) {
+        return;
+    }
+    m_windowTracker->forgetDesktopZones(windowId, engineId(), key.desktop, here.activity);
+    if (const auto after = m_windowTracker->placementStore().peekExact(windowId)) {
+        const PhosphorEngine::EngineSlot afterSlot = after->slotFor(engineId());
+        const bool noSnappedPlace =
+            std::ranges::none_of(afterSlot.placeByContext, [](const PhosphorEngine::DesktopPlace& p) {
+                return !p.isFloat && !p.zoneIds.isEmpty();
+            });
+        if (afterSlot.state == PhosphorEngine::WindowPlacement::stateSnapped() && noSnappedPlace
+            && afterSlot.zonesByDesktop.isEmpty()) {
+            m_windowTracker->releaseSlotKeepingPlaces(windowId, engineId());
+        }
+    }
+    takeUntold(m_pendingCarries.get(), windowId, key);
+    qCInfo(lcSnapEngine) << "clearWaitingZone: forgot waiting zone of" << windowId << "on desktop" << key.desktop
+                         << "of" << key.screenId;
 }
 
 } // namespace PhosphorSnapEngine

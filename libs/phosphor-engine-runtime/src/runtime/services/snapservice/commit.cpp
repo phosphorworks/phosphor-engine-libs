@@ -306,6 +306,9 @@ void SnapService::setWindowFloat(const QString& busId, bool floating)
     // The window's live screen, not the last focused one (F28).
     const QString screen = admitBusFloat(windowId, QString());
     if (!screen.isEmpty()) {
+        if (floating) {
+            m_engine->clearWaitingZone(windowId, screen);
+        }
         m_engine->setWindowFloat(windowId, floating, screen);
         if (floating) {
             // The float of a minimized window is that of the user from now on.

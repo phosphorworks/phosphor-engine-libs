@@ -580,6 +580,16 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
                 qCInfo(lcDbusWindow) << "Drag-out unsnap: no valid pre-tile geometry for" << windowId;
             }
         }
+    } else if (!shouldApplyGeometry && !capturedWasSnapped && !capturedExternallyCancelled && m_windowTracking) {
+        if (auto* snap = m_windowTracking->snapEngine()) {
+            snap->clearWaitingZone(windowId, releaseScreenId);
+            if (capturedOriginalGeometry.isValid()) {
+                const QString startScreenId = resolveScreenAt(QPointF(capturedOriginalGeometry.center())).screenId;
+                if (!startScreenId.isEmpty() && startScreenId != releaseScreenId) {
+                    snap->clearWaitingZone(windowId, startScreenId);
+                }
+            }
+        }
     }
 
     // A tile that gets no zone here leaves the layout, so it gets its size from before the tile. On the screen of an

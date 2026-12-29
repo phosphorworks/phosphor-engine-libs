@@ -17,6 +17,7 @@
 #include <PhosphorProtocol/NavigationTypes.h>
 #include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorRules/RuleEvaluator.h>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QRect>
@@ -389,6 +390,19 @@ public:
     /// A no-op: snap's close is WindowTrackingService-driven (WTS::windowClosed
     /// clears the window's SnapState), so the daemon's engine close loop skips it.
     void windowClosed(const QString& windowId) override;
+
+    /// Track the window currently under an interactive move (empty clears) so
+    /// late zone reclamation never pulls a dragged window out of the user's hand.
+    void setInteractiveDragWindow(const QString& windowId) override;
+
+    /// Reclaim remembered snapping zones for contexts whose effective layout or
+    /// snapping mode just changed. Windows currently busy (dragged, minimized,
+    /// maximized, fullscreen) or already snapped/floating in the context wait.
+    void reclaimWaitingZonesForContexts(const QList<PhosphorEngine::PlacementStateKey>& contexts);
+
+    /// Forget a waiting zone for @p rawWindowId when it holds no live zone there.
+    /// Uses @p screenHint, or falls back to the live or recorded screen when empty.
+    void clearWaitingZone(const QString& rawWindowId, const QString& screenHint = QString());
 
     /// The key of the store that genuinely holds @p windowId, in ANY context:
     /// membership-grade, NOT scoped to the screen's current desktop. Read by
@@ -1572,6 +1586,9 @@ private:
     void cancelPendingOverflowMovesForRemovedScreen(const QString& physicalScreenId);
     void cancelPendingOverflowMovesForDesktop(int removedDesktop);
     void remapPendingOverflowMoves(const PhosphorEngine::DesktopRemap& remap);
+
+    bool isWindowBusyForLateReclaim(const QString& windowId) const;
+    QString m_interactiveDragWindow;
 };
 
 } // namespace PhosphorSnapEngine

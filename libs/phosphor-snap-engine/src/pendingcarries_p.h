@@ -47,9 +47,10 @@ struct SnapPendingCarries
 {
     QHash<QString, OwedFloatBack> owedFloatBacks;
     OwnWorkspaceHolds ownWorkspaceHolds;
-    /// The windows that got a place back from the record while it did not show.
-    /// The first pass over a context that shows one tells it to the host.
-    QSet<QString> untold;
+    /// The windows that got a place back from the record while it did not show,
+    /// keyed by canonical window id and context key. The first pass over a
+    /// context that shows one tells it to the host.
+    QHash<QString, QSet<PhosphorEngine::PlacementStateKey>> untold;
 };
 
 /// The carries of @p holder, made on the first use.
@@ -94,6 +95,63 @@ inline QStringList takeOwnWorkspaceHold(SnapPendingCarries* carries, const QStri
     const QStringList zoneIds = it->zoneIds;
     carries->ownWorkspaceHolds.erase(it);
     return zoneIds;
+}
+
+/// Record @p key as an untold restored place for @p canonicalId.
+inline void addUntold(SnapPendingCarries& carries, const QString& canonicalId,
+                      const PhosphorEngine::PlacementStateKey& key)
+{
+    carries.untold[canonicalId].insert(key);
+}
+
+/// Return whether @p canonicalId has an untold restored place for @p key.
+inline bool hasUntold(const SnapPendingCarries* carries, const QString& canonicalId,
+                      const PhosphorEngine::PlacementStateKey& key)
+{
+    if (!carries) {
+        return false;
+    }
+    const auto it = carries->untold.constFind(canonicalId);
+    return it != carries->untold.cend() && it->contains(key);
+}
+
+/// Consume @p key from the untold restored places of @p canonicalId.
+inline bool takeUntold(SnapPendingCarries* carries, const QString& canonicalId,
+                       const PhosphorEngine::PlacementStateKey& key)
+{
+    if (!carries) {
+        return false;
+    }
+    const auto it = carries->untold.find(canonicalId);
+    if (it == carries->untold.end() || !it->remove(key)) {
+        return false;
+    }
+    if (it->isEmpty()) {
+        carries->untold.erase(it);
+    }
+    return true;
+}
+
+/// Remove every untold entry whose context key matches @p pred.
+template<typename Pred>
+inline void removeUntoldIf(SnapPendingCarries* carries, const Pred& pred)
+{
+    if (!carries) {
+        return;
+    }
+    for (auto it = carries->untold.begin(); it != carries->untold.end();) {
+        it->removeIf(pred);
+        it = it->isEmpty() ? carries->untold.erase(it) : std::next(it);
+    }
+}
+
+/// Move an untold entry of @p canonicalId from @p from to @p to when present.
+inline void rekeyUntold(SnapPendingCarries* carries, const QString& canonicalId,
+                        const PhosphorEngine::PlacementStateKey& from, const PhosphorEngine::PlacementStateKey& to)
+{
+    if (takeUntold(carries, canonicalId, from)) {
+        addUntold(*carries, canonicalId, to);
+    }
 }
 
 } // namespace PhosphorSnapEngine

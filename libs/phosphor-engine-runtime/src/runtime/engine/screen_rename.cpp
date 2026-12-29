@@ -47,6 +47,7 @@ void EngineRuntime::renameScreenEverywhere(const QString& oldId, const QString& 
         m_windowTracker->renameSuspendedPlaces(oldId, newId);
     }
     renameScreenKeys(m_lastEngineOrders, oldId, newId);
+    renameScreenKeys(m_snappingLayoutByContext, oldId, newId);
     renameScreenKeys(m_transitionFocusSeed, oldId, newId);
     for (auto it = m_derivedScreensByModeId.begin(); it != m_derivedScreensByModeId.end(); ++it) {
         renameScreenKeys(it.value(), oldId, newId);
