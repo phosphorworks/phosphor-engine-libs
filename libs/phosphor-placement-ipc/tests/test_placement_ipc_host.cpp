@@ -92,8 +92,9 @@ private Q_SLOTS:
         targets.sort();
         QCOMPARE(targets,
                  QStringList({QString(Target::Assignments), QString(Target::Desktops), QString(Target::Layouts),
-                              QString(Target::Overlay), QString(Target::Placement), QString(Target::Rules),
-                              QString(Target::Screens), QString(Target::Settings), QString(Target::Strip)}));
+                              QString(Target::Modes), QString(Target::Overlay), QString(Target::Placement),
+                              QString(Target::Rules), QString(Target::Screens), QString(Target::Settings),
+                              QString(Target::Strip)}));
         useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
         QTRY_COMPARE(currentStatus()->scrollingScreens, QStringList{kScreenA});
         // The query of an event is a function of its target.
@@ -116,6 +117,8 @@ private Q_SLOTS:
                                                {QStringLiteral("screen"), kScreenA},
                                                {QStringLiteral("activity"), QString()},
                                                {QStringLiteral("mode"), QString(Mode::Snapping)},
+                                               {QStringLiteral("modeId"), QStringLiteral("snapping")},
+                                               {QStringLiteral("sessionOnly"), true},
                                                {QStringLiteral("slot"), 1},
                                                {QStringLiteral("column"), 0},
                                                {QStringLiteral("from"), 0},
@@ -160,7 +163,8 @@ private Q_SLOTS:
                             && (value == LayoutKind::Zones || value == LayoutKind::Algorithm)) {
                             args[0] = layoutOfKind(value); // The editor opens no new one of these.
                         }
-                        if (target == Target::Assignments && function.name == QLatin1StringView("choose")) {
+                        if ((target == Target::Assignments && function.name == QLatin1StringView("choose"))
+                            || (target == Target::Modes && function.name == QLatin1StringView("setScreenMode"))) {
                             args[0] = kScreenB; // The strip of the other screen stays for the tests below.
                         }
                         args[i] = usual.value(argument.name).isArray() ? QJsonValue(QJsonArray{value}) : value;
@@ -2150,7 +2154,7 @@ private Q_SLOTS:
         QVERIFY(second.listTargets().isEmpty());
         QVERIFY(m_router->listTargets().isEmpty());
         QVERIFY(m_host->registerOn(*m_router));
-        QCOMPARE(m_router->listTargets().size(), 9);
+        QCOMPARE(m_router->listTargets().size(), 10);
     }
 
     // All of the targets or none.

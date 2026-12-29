@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
+#include <QMap>
 #include <QRect>
 #include <QRectF>
 #include <QSize>
@@ -221,6 +222,39 @@ struct ScreenStateInfo
     [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ScreenStateInfo> fromJson(const QJsonObject& object);
 };
 
+/// A mode-defined action exposed in overview or shell menus.
+struct ModeOverviewActionInfo
+{
+    QString id;
+    QString icon;
+    QString label;
+
+    bool operator==(const ModeOverviewActionInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ModeOverviewActionInfo>
+    fromJson(const QJsonObject& object);
+};
+
+/// Summary of one loaded placement mode in placement.status().
+struct ModeSummaryInfo
+{
+    QString id; ///< Canonical ModeId string of the loaded placement mode
+    QString name;
+    QString icon;
+    bool enabled = false;
+    QStringList activeScreens;
+    QString layoutSupport;
+    QString dragModel;
+    QString shortcutScope;
+    QList<ModeOverviewActionInfo> overviewActions;
+
+    bool operator==(const ModeSummaryInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ModeSummaryInfo> fromJson(const QJsonObject& object);
+};
+
 struct PlacementStatus
 {
     bool running = false;
@@ -238,6 +272,8 @@ struct PlacementStatus
     QStringList scrollingScreens;
     QStringList screens; ///< The parts of a split monitor, else the monitor
     QString focusedWindow;
+    QList<ModeSummaryInfo> modes = {}; ///< Loaded placement modes in descriptor order
+    QMap<QString, QString> activeModeByScreen = {}; ///< Canonical ModeId per effective screen, empty when modeless
 
     bool operator==(const PlacementStatus&) const = default;
 

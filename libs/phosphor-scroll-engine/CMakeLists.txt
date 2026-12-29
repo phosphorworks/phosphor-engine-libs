@@ -228,6 +228,8 @@ phosphor_install_devel(FILES
     DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/PhosphorScrollEngine
 )
 
+add_subdirectory(plugin)
+
 if(CMAKE_PROJECT_NAME STREQUAL "PhosphorScrollEngine" OR PHOSPHOR_ENGINE_LIBS_TESTS)
     enable_testing()
     add_subdirectory(tests)

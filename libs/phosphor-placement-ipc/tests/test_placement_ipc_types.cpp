@@ -118,13 +118,36 @@ private Q_SLOTS:
         status.scrollingScreens = {QStringLiteral("b")};
         status.screens = {QStringLiteral("a"), QStringLiteral("b")};
         status.focusedWindow = QStringLiteral("app|1");
+        status.modes = {ModeSummaryInfo{
+            .id = QStringLiteral("snapping"),
+            .name = QStringLiteral("Snapping"),
+            .icon = QStringLiteral("view-grid-symbolic"),
+            .enabled = true,
+            .activeScreens = {QStringLiteral("a")},
+            .layoutSupport = QStringLiteral("placement"),
+            .dragModel = QStringLiteral("zoneOverlay"),
+            .shortcutScope = QStringLiteral("snapping"),
+            .overviewActions = {ModeOverviewActionInfo{
+                .id = QStringLiteral("reapplyLayout"),
+                .icon = QStringLiteral("view-refresh-symbolic"),
+                .label = QStringLiteral("Reapply Layout"),
+            }},
+        }};
+        status.activeModeByScreen = {{QStringLiteral("a"), QStringLiteral("snapping")},
+                                     {QStringLiteral("b"), QStringLiteral("scrolling")}};
         const QJsonObject object = status.toJson();
-        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 5},
+        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 6},
                            "host": {"name": "host", "version": "1.2"}, "inProcess": true,
                            "capabilities": ["virtualScreens"], "revision": 7, "tilingEnabled": true,
                            "managedScreens": ["a"],
                            "scrollingEnabled": true, "scrollingScreens": ["b"], "screens": ["a", "b"],
-                           "focusedWindow": "app|1"})"));
+                           "focusedWindow": "app|1",
+                           "modes": [{"id": "snapping", "name": "Snapping", "icon": "view-grid-symbolic",
+                                      "enabled": true, "activeScreens": ["a"], "layoutSupport": "placement",
+                                      "dragModel": "zoneOverlay", "shortcutScope": "snapping",
+                                      "overviewActions": [{"id": "reapplyLayout", "icon": "view-refresh-symbolic",
+                                                           "label": "Reapply Layout"}]}],
+                           "activeModeByScreen": {"a": "snapping", "b": "scrolling"}})"));
         QVERIFY(PlacementStatus::fromJson(object) == status);
     }
 
@@ -329,6 +352,16 @@ private Q_SLOTS:
         QVERIFY(status);
         QVERIFY(status->locked);
         QCOMPARE(status->apiMajor, 2);
+
+        // An API 1.5 status has no dynamic mode fields and decodes them as empty.
+        const std::optional<PlacementStatus> status15 = PlacementStatus::fromJson(parse(
+            R"({"running": true, "locked": false, "api": {"major": 1, "minor": 5},
+                "host": {"name": "host", "version": "1.0"}, "screens": ["a"]})"));
+        QVERIFY(status15);
+        QCOMPARE(status15->apiMajor, 1);
+        QCOMPARE(status15->apiMinor, 5);
+        QVERIFY(status15->modes.isEmpty());
+        QVERIFY(status15->activeModeByScreen.isEmpty());
     }
 
     void wrongObjects()
@@ -336,6 +369,27 @@ private Q_SLOTS:
         QVERIFY(!ScreenInfo::fromJson({}));
         QVERIFY(!ScreenInfo::fromJson(parse(R"({"screen": 3})")));
         QVERIFY(!ScreenPart::fromJson(parse(R"({"index": 1})")));
+        QVERIFY(!ModeOverviewActionInfo::fromJson({}));
+        QVERIFY(!ModeOverviewActionInfo::fromJson(parse(R"({"id": 7, "label": "Run"})")));
+        QVERIFY(!ModeOverviewActionInfo::fromJson(parse(R"({"id": "", "label": "Run"})")));
+        QVERIFY(!ModeSummaryInfo::fromJson({}));
+        QVERIFY(!ModeSummaryInfo::fromJson(parse(R"({"id": 42, "name": "Bad"})")));
+        QVERIFY(!ModeSummaryInfo::fromJson(parse(R"({"id": "", "name": "Empty"})")));
+        const auto summary = ModeSummaryInfo::fromJson(parse(
+            R"({"id": "custom", "activeScreens": [1, "a"],
+                "overviewActions": [{"label": "Missing id"}, {"id": "act", "label": "Act"}]})"));
+        QVERIFY(summary);
+        QCOMPARE(summary->activeScreens, QStringList{QStringLiteral("a")});
+        QCOMPARE(summary->overviewActions.size(), 1);
+        QCOMPARE(summary->overviewActions.first().id, QStringLiteral("act"));
+        const auto statusBadModes = PlacementStatus::fromJson(parse(
+            R"({"api": {"major": 1, "minor": 6}, "modes": [{"name": "no-id"}, {"id": "ok"}],
+                "activeModeByScreen": {"a": 123, "b": "ok"}})"));
+        QVERIFY(statusBadModes);
+        QCOMPARE(statusBadModes->modes.size(), 1);
+        QCOMPARE(statusBadModes->modes.first().id, QStringLiteral("ok"));
+        QCOMPARE(statusBadModes->activeModeByScreen.size(), 1);
+        QCOMPARE(statusBadModes->activeModeByScreen.value(QStringLiteral("b")), QStringLiteral("ok"));
         // Entries that are wrong go, and do not become empty IDs.
         const auto list = ActivityList::fromJson(parse(R"({"available": true, "activities": [{"name": "a"}, 5]})"));
         QVERIFY(list && list->activities.isEmpty());

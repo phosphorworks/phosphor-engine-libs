@@ -181,6 +181,8 @@ if(NOT PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
         src/targets/layoutchange.h
         src/targets/layoutstarget.cpp
         src/targets/layoutstarget.h
+        src/targets/modestarget.cpp
+        src/targets/modestarget.h
         src/targets/overlaytarget.cpp
         src/targets/overlaytarget.h
         src/targets/placementreads.cpp

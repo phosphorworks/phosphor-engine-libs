@@ -222,7 +222,8 @@ private Q_SLOTS:
     void locked()
     {
         QStringList allowed;
-        for (const QLatin1StringView target : {Target::Placement, Target::Strip, Target::Overlay, Target::Daemon}) {
+        for (const QLatin1StringView target :
+             {Target::Placement, Target::Modes, Target::Strip, Target::Overlay, Target::Daemon}) {
             const QList<PhosphorIpc::IpcFunctionInfo> functions = m_router->functionInfo(QString(target));
             QVERIFY(!functions.isEmpty());
             for (const PhosphorIpc::IpcFunctionInfo& function : functions) {
@@ -233,15 +234,23 @@ private Q_SLOTS:
             }
         }
         allowed.sort();
-        QCOMPARE(allowed,
-                 QStringList({QStringLiteral("daemon.quit"), QStringLiteral("overlay.hide"),
-                              QStringLiteral("placement.shortcuts"), QStringLiteral("placement.status"),
-                              QStringLiteral("placement.tiles"), QStringLiteral("placement.window"),
-                              QStringLiteral("placement.windows"), QStringLiteral("placement.zones"),
-                              QStringLiteral("strip.get")}));
+        QCOMPARE(
+            allowed,
+            QStringList({QStringLiteral("daemon.quit"), QStringLiteral("modes.list"), QStringLiteral("modes.state"),
+                         QStringLiteral("overlay.hide"), QStringLiteral("placement.shortcuts"),
+                         QStringLiteral("placement.status"), QStringLiteral("placement.tiles"),
+                         QStringLiteral("placement.window"), QStringLiteral("placement.windows"),
+                         QStringLiteral("placement.zones"), QStringLiteral("strip.get")}));
         m_host->setSessionLocked(true);
         const IpcReply reply = call(Target::Placement, QStringLiteral("snapAll"));
         QCOMPARE(codeOf(reply), QStringLiteral("SESSION_LOCKED"));
+        QCOMPARE(codeOf(call(Target::Modes, QStringLiteral("invoke"), {QStringLiteral("cycle")})),
+                 QStringLiteral("SESSION_LOCKED"));
+        QCOMPARE(codeOf(call(Target::Modes, QStringLiteral("setScreenMode"), {kScreenA, QStringLiteral("snapping")})),
+                 QStringLiteral("SESSION_LOCKED"));
+        const IpcReply modesList = call(Target::Modes, QStringLiteral("list"));
+        QVERIFY(!modesList.isError());
+        QVERIFY(!modesList.result.toObject().contains(QLatin1StringView("rejectedPlugins")));
         QVERIFY(!call(Target::Overlay, QStringLiteral("hide")).isError());
     }
 
@@ -1070,6 +1079,7 @@ private Q_SLOTS:
             {QString(Target::Assignments), {QStringLiteral("apply"), QStringLiteral("applySlot")}},
             {QString(Target::Daemon), {QStringLiteral("quit")}},
             {QString(Target::Layouts), {QStringLiteral("exportFile"), QStringLiteral("edit")}},
+            {QString(Target::Modes), {QStringLiteral("invoke"), QStringLiteral("setScreenMode")}},
             {QString(Target::Placement),
              {QStringLiteral("activate"), QStringLiteral("setFloating"), QStringLiteral("toggleFloating"),
               QStringLiteral("moveToZone"), QStringLiteral("moveToDesktop"), QStringLiteral("swap"),

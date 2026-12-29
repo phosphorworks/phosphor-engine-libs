@@ -1,0 +1,16 @@
+{
+    "Id": "scrolling",
+    "ApiVersion": 1,
+    "Name": "Scrolling",
+    "Description": "Infinite scrollable column strip placement",
+    "Icon": "view-column",
+    "Order": 30,
+    "LayoutIdPrefix": "scrolling:",
+    "LayoutSupport": "templates",
+    "DragModel": "dragInsert",
+    "RequiresHostCapabilities": [],
+    "OptionalHostCapabilities": [],
+    "SettingsModuleId": "placement",
+    "DefaultEnabled": true,
+    "FallbackEligible": false
+}

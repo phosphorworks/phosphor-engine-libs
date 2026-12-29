@@ -42,6 +42,7 @@
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/Swapper.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/PlacementModePluginLoader.h>
 #include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorTiles/AlgorithmPreviewParams.h>
@@ -130,9 +131,24 @@ public:
         /// window returns to the tiles (AutotileEngine::setLiveMinSizeReports()).
         bool liveMinSizeReports = false;
         /// Optional placement mode plugin override. When std::nullopt, init()
-        /// registers the three built-in modes (snapping, autotile, scrolling).
-        /// An engaged list registers only those plugins (empty means zero modes).
+        /// registers the three built-in modes (snapping, autotile, scrolling)
+        /// unless discoverModePlugins is true.
         std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> modePlugins = std::nullopt;
+        /// Capabilities advertised by the host (for example "zones", "tiling",
+        /// "scrolling", "drag-insert", "overview"). Used to vet plugin metadata
+        /// before loading and reported through IPC.
+        QStringList hostCapabilities = {};
+        /// Optional explicit search directories for placement-engine plugins,
+        /// highest priority first. When empty and discoverModePlugins is true,
+        /// PlacementModePluginLoader::defaultSearchPaths(appPrivatePluginDir) is used.
+        QStringList pluginSearchDirs = {};
+        /// Optional app-private placement-engine plugin directory searched
+        /// between user and system directories when pluginSearchDirs is empty.
+        QString appPrivatePluginDir = {};
+        /// Discover and load placement mode .so plugins via PlacementModePluginLoader.
+        /// When true and zero plugins are loaded (with modePlugins unset), the
+        /// runtime operates in a minimal built-in floating fallback.
+        bool discoverModePlugins = false;
     };
 
     /// Built-in placement mode plugins (snapping, autotile, scrolling).
@@ -375,6 +391,18 @@ public:
     PhosphorEngine::PlacementModeRegistry* modeRegistry() const
     {
         return m_modeRegistry.get();
+    }
+    PhosphorEngine::PlacementModePluginLoader* modePluginLoader() const
+    {
+        return m_modePluginLoader.get();
+    }
+    const QStringList& hostCapabilities() const noexcept
+    {
+        return m_hostCapabilities;
+    }
+    QList<PhosphorEngine::RejectedModePlugin> rejectedModePlugins() const
+    {
+        return m_modePluginLoader ? m_modePluginLoader->rejectedPlugins() : QList<PhosphorEngine::RejectedModePlugin>{};
     }
     PhosphorEngine::PlacementEngineBase* engine(const QString& modeId) const
     {
@@ -1869,10 +1897,13 @@ private:
     // borrows) so those outlive it.
     std::unique_ptr<CrossSurfaceResolver> m_crossSurfaceResolver;
 
+    /// Dynamic placement-engine seam loader. Declared before m_modeRegistry so
+    /// plugin libraries outlive every engine created from them.
+    std::unique_ptr<PhosphorEngine::PlacementModePluginLoader> m_modePluginLoader;
     /// Registry owning all registered placement mode plugins and their
-    /// instantiated engines. Declared after m_crossSurfaceResolver so engines
-    /// are destroyed before the resolver they borrow, and before
-    /// m_screenModeRouter so the router dies before the registry.
+    /// instantiated engines. Declared after m_crossSurfaceResolver and
+    /// m_modePluginLoader so engines die before borrowed resources.
+    /// Declared before m_screenModeRouter so the router dies before the registry.
     std::unique_ptr<PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
     /// Single source of truth for which placement mode and engine own a screen.
     std::unique_ptr<ScreenModeRouter> m_screenModeRouter;
@@ -2066,6 +2097,10 @@ private:
     bool m_liveMinSizeReports = false;
     /// Optional plugin override copied from Platform::modePlugins.
     std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> m_modePluginsOverride;
+    QStringList m_hostCapabilities;
+    QStringList m_pluginSearchDirs;
+    QString m_appPrivatePluginDir;
+    bool m_discoverModePlugins = false;
 
     /// Shutdown flag — set by `aboutToQuit`, `stop()`. Gates `shouldSuppressOsd()`.
     bool m_shuttingDown = false;

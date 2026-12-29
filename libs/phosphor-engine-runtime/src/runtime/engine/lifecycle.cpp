@@ -747,7 +747,11 @@ void EngineRuntime::stop()
     if (m_windowTracker) {
         m_windowTracker->setScrollStripStateProvider({});
     }
+    if (m_modeRegistry) {
+        m_modeRegistry->clearEngines();
+    }
     m_modeRegistry.reset();
+    m_modePluginLoader.reset();
     m_crossSurfaceResolver.reset();
 
     // Everything ABOVE this gate is init/ctor-origin teardown that must run on

@@ -22,7 +22,8 @@ runs the engine. The program makes the routers, opens their sockets, and knows w
 | Type | Role |
 | --- | --- |
 | `Names.h` | The role socket (`roleSocketPath()`), the interface version, and the target, event, error, and capability names. It also defines the window states, modes, layout kinds, assignment sources, and strip axes. |
-| `PlacementStatus` | The answer of `placement.status()`: the host, its capabilities, the lock state, and the screens of each engine. |
+| `PlacementStatus` | The answer of `placement.status()`: the host, its capabilities, the lock state, the screens of each engine, loaded mode summaries, and active mode IDs by screen. |
+| `ModeSummaryInfo`, `ModeOverviewActionInfo` | Dynamic summary of one loaded placement mode and its overview actions. |
 | `ScreenInfo`, `ScreenPart` | A monitor, and the parts that the user split it into. |
 | `DesktopInfo`, `ActivityList` | The virtual desktops and the activities. |
 | `WindowInfo`, `ZoneInfo`, `TileInfo` | A window, a zone with its windows, and a window of a screen that tiles or scrolls. |
@@ -97,7 +98,12 @@ transport.start();
 
 | Function or event | What it gives |
 | --- | --- |
-| `placement.status()` | `PlacementStatus`. `tilingEnabled` and `managedScreens` are about the screens that tile or scroll. `scrollingEnabled` is the setting of the user. |
+| `placement.status()` | `PlacementStatus`. `tilingEnabled` and `managedScreens` are about the screens that tile or scroll. `scrollingEnabled` is the setting of the user. `modes` and `activeModeByScreen` report all loaded modes dynamically. |
+| `modes.list()` | Loaded placement mode descriptors, `fallbackModeId`, `hostCapabilities`, and `rejectedPlugins` diagnostics. The host omits `rejectedPlugins` while the session is locked. |
+| `modes.state(screen, modeId)` | Runtime mode state, presets, and overview actions for a screen and mode. Empty `modeId` queries the screen's active mode. |
+| `modes.invoke(actionId, params, modeId, screen)` | Invokes a mode action on the requested or active mode engine. |
+| `modes.setScreenMode(screen, modeId, desktop, activity, sessionOnly)` | Assigns a screen context to any loaded placement mode by canonical mode ID. |
+| `modes.changed(change)`, `modes.stateChanged(change)` | `changed` carries `revision` when loaded modes change. `stateChanged` carries `screen` and `modeId` when a screen's active mode or state changes. |
 | `placement.statusChanged(status)` | The new status. A change of only `focusedWindow` or `revision` sends no event. |
 | `placement.windows(filter)`, `placement.window(windowId)` | One `WindowInfo` for each window, or the one with the ID. `active` is the window with the focus. The filter has `screen` and `desktop`. A title is empty while the session is locked. |
 | `placement.windowsChanged(change)` | `revision`, the new `WindowInfo` objects in `changed`, and the IDs in `removed`. A change of only the geometry sends no event. The titles of a locked session come after the unlock. |
@@ -175,6 +181,7 @@ These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
 | --- | --- |
 | `REFUSED` | The engine declines the action. The member `reason` of the detail is one word, where the engine gives one. |
 | `WRONG_MODE` | The mode of the screen does not have the action, or the user turned the mode off. |
+| `MODE_UNAVAILABLE` | The requested placement mode is not loaded or is disabled. |
 | `NO_ZONE`, `NO_DESKTOP`, `NO_COLUMN`, `NO_RULE`, `NO_KEY` | There is no such thing. |
 | `NO_COMPOSITOR` | No compositor is connected, or it does not answer. |
 | `READ_ONLY` | The program owns the layout, or a client cannot change this member of it. |

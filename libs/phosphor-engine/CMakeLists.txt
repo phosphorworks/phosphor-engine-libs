@@ -69,6 +69,11 @@ if(NOT TARGET PhosphorLayoutApi::PhosphorLayoutApi)
     find_package(PhosphorLayoutApi CONFIG REQUIRED)
 endif()
 
+# PluginCatalog and AbiStamp for placement-engine seam loading
+if(NOT TARGET PhosphorRegistry::PhosphorRegistry)
+    find_package(PhosphorRegistry CONFIG REQUIRED)
+endif()
+
 # the D-Bus contract types. Linked as PhosphorProtocol::Types, an alias whose
 # target name differs from the package name, which is why the first sweep
 # over Pkg::Pkg spellings did not catch it.
@@ -86,6 +91,7 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/IPlacementModePlugin.h
     include/PhosphorEngine/PlacementEngineBase.h
     include/PhosphorEngine/PlacementModeDescriptor.h
+    include/PhosphorEngine/PlacementModePluginLoader.h
     include/PhosphorEngine/PlacementModeRegistry.h
     include/PhosphorEngine/PlacementModeServices.h
     include/PhosphorEngine/GapResolution.h
@@ -108,6 +114,7 @@ add_library(PhosphorEngine SHARED
     src/LayerFocusSwitch.cpp
     src/OverflowTarget.cpp
     src/PlacementEngineBase.cpp
+    src/PlacementModePluginLoader.cpp
     src/PlacementModeRegistry.cpp
     src/ScreenContextTracker.cpp
     src/TouchpadGestures.cpp
@@ -149,6 +156,7 @@ target_link_libraries(PhosphorEngine
         PhosphorGeometry::PhosphorGeometry
         PhosphorLayoutApi::PhosphorLayoutApi
         PhosphorProtocol::Types
+        PhosphorRegistry::PhosphorRegistry
         # PUBLIC, not PRIVATE: WindowPlacement.h is a public header and its
         # freeGeometryFor() resolves virtual screen ids through
         # VirtualScreenId::samePhysical. PhosphorIdentity is an INTERFACE

@@ -8,6 +8,7 @@
 
 #include <PhosphorPlacementIpc/Names.h>
 
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngine/WindowMetadata.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRuntime/ControlService.h>
@@ -117,8 +118,17 @@ PlacementTarget::PlacementTarget(PhosphorEngineRuntime::EngineRuntime* runtime, 
     // A window is free only on a desktop with zones. Which desktops have them
     // depends on the assignments, the rules and the settings.
     watchFor(engine()->settings(), &Settings::settingsChanged, Status | Windows);
-    watchFor(engine()->ruleService(), &PhosphorEngineRuntime::RuleService::rulesChanged, Windows);
-    watchFor(engine()->layoutManager(), &PhosphorZones::LayoutRegistry::layoutAssigned, Windows);
+    watchFor(engine()->ruleService(), &PhosphorEngineRuntime::RuleService::rulesChanged, Status | Windows);
+    watchFor(engine()->layoutManager(), &PhosphorZones::LayoutRegistry::layoutAssigned, Status | Windows);
+    if (PhosphorEngineRuntime::LayoutService* const layouts = engine()->layoutService()) {
+        watchFor(layouts, &PhosphorEngineRuntime::LayoutService::screenStatesChanged, Status);
+        watchFor(layouts, &PhosphorEngineRuntime::LayoutService::assignmentChangesApplied, Status);
+    }
+    if (PhosphorEngine::PlacementModeRegistry* const registry = engine()->modeRegistry()) {
+        watchFor(registry, &PhosphorEngine::PlacementModeRegistry::registryChanged, Status);
+        watchFor(registry, &PhosphorEngine::PlacementModeRegistry::engineInstantiated, Status);
+        watchFor(registry, &PhosphorEngine::PlacementModeRegistry::engineDestroyed, Status);
+    }
     ScreenManager* const screens = engine()->screenManager();
     watchFor(screens, &ScreenManager::screenAdded, AllParts);
     watchFor(screens, &ScreenManager::screenRemoved, AllParts);
@@ -137,6 +147,9 @@ PlacementTarget::PlacementTarget(PhosphorEngineRuntime::EngineRuntime* runtime, 
     if (PhosphorWorkspaces::VirtualDesktopManager* const desktops = engine()->virtualDesktopManager()) {
         watchFor(desktops, &PhosphorWorkspaces::VirtualDesktopManager::desktopsChanged, AllParts);
         watchFor(desktops, &PhosphorWorkspaces::VirtualDesktopManager::desktopCountChanged, AllParts);
+        watchFor(desktops, &PhosphorWorkspaces::VirtualDesktopManager::currentDesktopChanged, Status);
+        watchFor(desktops, &PhosphorWorkspaces::VirtualDesktopManager::screenDesktopChanged, Status);
+        watchFor(desktops, &PhosphorWorkspaces::VirtualDesktopManager::screenDesktopSeeded, Status);
     }
 
     WindowTracker* const tracker = engine()->windowTracker();
@@ -200,6 +213,8 @@ PlacementStatus PlacementTarget::currentStatus() const
         engine()->scrollingService() ? engine()->scrollingService()->scrollingScreens() : QStringList();
     status.screens = engine()->screenManager()->effectiveScreenIds();
     status.focusedWindow = engine()->windowTracker()->lastActiveWindowId();
+    status.modes = readModeSummaries(*engine());
+    status.activeModeByScreen = readActiveModesByScreen(*engine());
     return status;
 }
 
@@ -756,7 +771,10 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                                field("scrollingEnabled", "boolean", "The setting for scrolling is on."),
                                field("scrollingScreens", "array", "The IDs of the screens that scroll."),
                                field("screens", "array", "The IDs of the screens, with the parts of a split monitor."),
-                               field("focusedWindow", "string", "The ID of the window with the focus.")}}},
+                               field("focusedWindow", "string", "The ID of the window with the focus."),
+                               field("modes", "array", "Summaries of loaded placement modes in descriptor order."),
+                               field("activeModeByScreen", "object",
+                                     "Active placement mode ID keyed by effective screen ID.")}}},
         {.name = QStringLiteral("windows"),
          .lockClass = IpcLockClass::Reduced,
          .description =

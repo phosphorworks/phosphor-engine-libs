@@ -1,0 +1,16 @@
+{
+    "Id": "capability-demo",
+    "ApiVersion": 1,
+    "Name": "Capability Gated Fixture",
+    "Description": "Fixture plugin requiring an optional host capability",
+    "Icon": "preferences-system",
+    "Order": 50,
+    "LayoutIdPrefix": "capability-demo:",
+    "LayoutSupport": "none",
+    "DragModel": "passthrough",
+    "RequiresHostCapabilities": ["experimental-cap"],
+    "OptionalHostCapabilities": [],
+    "SettingsModuleId": "",
+    "DefaultEnabled": true,
+    "FallbackEligible": false
+}
