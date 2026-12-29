@@ -16,6 +16,8 @@
 #include "tileenginelogging.h"
 
 #include <algorithm>
+#include <iterator>
+#include <utility>
 #include <vector>
 
 namespace PhosphorTileEngine {
@@ -67,6 +69,18 @@ void AutotileEngine::renumberDesktopsAfterRemoval(int removedDesktop)
             }
         }
         for (auto it = m_evacueePark->grants.cbegin(); it != m_evacueePark->grants.cend(); ++it) {
+            reach(it.key());
+        }
+        for (auto it = m_evacueePark->waitingShares.cbegin(); it != m_evacueePark->waitingShares.cend(); ++it) {
+            reach(it.key());
+        }
+        for (auto it = m_evacueePark->appliedDepths.cbegin(); it != m_evacueePark->appliedDepths.cend(); ++it) {
+            reach(it.key());
+        }
+        for (auto it = m_evacueePark->stashedShares.cbegin(); it != m_evacueePark->stashedShares.cend(); ++it) {
+            reach(it.key());
+        }
+        for (auto it = m_evacueePark->memoryResetEpoch.cbegin(); it != m_evacueePark->memoryResetEpoch.cend(); ++it) {
             reach(it.key());
         }
     }
@@ -159,6 +173,30 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
     });
     const QList<TilingStateKey> tunedSplit = takeStateless(m_userTunedSplitRatio);
     const QList<TilingStateKey> tunedMaster = takeStateless(m_userTunedMasterCount);
+    std::vector<std::pair<TilingStateKey, QHash<QString, ParkedSplitShare>>> statelessWaitingShares;
+    std::vector<std::pair<TilingStateKey, QHash<QString, AppliedSplitDepth>>> statelessAppliedDepths;
+    std::vector<std::pair<TilingStateKey, StashedSplitShares>> statelessStashedShares;
+    std::vector<std::pair<TilingStateKey, quint64>> statelessMemoryEpochs;
+    if (m_evacueePark) {
+        const auto extractStateless = [&]<typename T>(QHash<TilingStateKey, T>& map,
+                                                      std::vector<std::pair<TilingStateKey, T>>& out) {
+            for (auto it = map.begin(); it != map.end();) {
+                const TilingStateKey& key = it.key();
+                if (remap.map(key.desktop) <= 0) {
+                    it = map.erase(it);
+                } else if (moves(key) && !m_states.containsKey(key)) {
+                    out.emplace_back(mapped(key), std::move(it.value()));
+                    it = map.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        };
+        extractStateless(m_evacueePark->waitingShares, statelessWaitingShares);
+        extractStateless(m_evacueePark->appliedDepths, statelessAppliedDepths);
+        extractStateless(m_evacueePark->stashedShares, statelessStashedShares);
+        extractStateless(m_evacueePark->memoryResetEpoch, statelessMemoryEpochs);
+    }
 
     // The states, in two steps: every moving key to a scratch key first, then
     // each to its new number. A reorder is a cycle (2 -> 3 and 3 -> 2), and a
@@ -202,6 +240,20 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
         if (!m_states.containsKey(key)) {
             m_userTunedMasterCount.insert(key);
         }
+    }
+    if (m_evacueePark) {
+        const auto refileStateless = [&]<typename T>(QHash<TilingStateKey, T>& map,
+                                                     std::vector<std::pair<TilingStateKey, T>>& taken) {
+            for (auto& [newKey, value] : taken) {
+                if (!map.contains(newKey) && !m_states.containsKey(newKey)) {
+                    map.insert(newKey, std::move(value));
+                }
+            }
+        };
+        refileStateless(m_evacueePark->waitingShares, statelessWaitingShares);
+        refileStateless(m_evacueePark->appliedDepths, statelessAppliedDepths);
+        refileStateless(m_evacueePark->stashedShares, statelessStashedShares);
+        refileStateless(m_evacueePark->memoryResetEpoch, statelessMemoryEpochs);
     }
 
     // The pins and the per-output desktop map index the same numbering, so they

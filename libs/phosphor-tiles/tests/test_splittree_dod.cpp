@@ -3,6 +3,7 @@
 
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorTiles/SplitTreeResize.h>
+#include <PhosphorTiles/TilingState.h>
 
 #include <QRect>
 #include <QSize>
@@ -329,6 +330,205 @@ private Q_SLOTS:
         QCOMPARE(tree.leafCount(), AutotileDefaults::MaxRuntimeTreeDepth);
     }
 
+    void insertAtPositionMatchesTileOrder()
+    {
+        SplitTree tree;
+        tree.insertAtEnd(QStringLiteral("a"));
+        tree.insertAtEnd(QStringLiteral("b"));
+        tree.insertAtEnd(QStringLiteral("c"));
+        QCOMPARE(tree.leafOrder(), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+
+        // Inserting at position 0 places the window before the existing leaf at 0.
+        tree.insertAtPosition(QStringLiteral("x0"), 0, 0.7);
+        QCOMPARE(tree.leafOrder(),
+                 (QStringList{QStringLiteral("x0"), QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+
+        // Inserting in the middle places the window at that exact index.
+        tree.insertAtPosition(QStringLiteral("x2"), 2, 0.6);
+        QCOMPARE(tree.leafOrder(),
+                 (QStringList{QStringLiteral("x0"), QStringLiteral("a"), QStringLiteral("x2"), QStringLiteral("b"),
+                              QStringLiteral("c")}));
+
+        // Out-of-range and negative positions fall back to appending at the end.
+        tree.insertAtPosition(QStringLiteral("end1"), 99, 0.5);
+        tree.insertAtPosition(QStringLiteral("end2"), -1, 0.5);
+        QCOMPARE(tree.leafOrder(),
+                 (QStringList{QStringLiteral("x0"), QStringLiteral("a"), QStringLiteral("x2"), QStringLiteral("b"),
+                              QStringLiteral("c"), QStringLiteral("end1"), QStringLiteral("end2")}));
+
+        // TilingState::addWindow at arbitrary positions keeps splitTree()->leafOrder() aligned with tiledWindows().
+        TilingState state(QStringLiteral("DP-1"));
+        QVERIFY(state.addWindow(QStringLiteral("w2")));
+        QVERIFY(state.addWindow(QStringLiteral("w3")));
+        QVERIFY(state.splitTree() != nullptr);
+        QCOMPARE(state.splitTree()->leafOrder(), state.tiledWindows());
+        QVERIFY(state.addWindow(QStringLiteral("w1"), 0));
+        QCOMPARE(state.tiledWindows(), (QStringList{QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}));
+        QCOMPARE(state.splitTree()->leafOrder(), state.tiledWindows());
+        QVERIFY(state.addWindow(QStringLiteral("w1b"), 1));
+        QCOMPARE(
+            state.tiledWindows(),
+            (QStringList{QStringLiteral("w1"), QStringLiteral("w1b"), QStringLiteral("w2"), QStringLiteral("w3")}));
+        QCOMPARE(state.splitTree()->leafOrder(), state.tiledWindows());
+    }
+
+    void insertAtPositionAndDepthRestoresSubtreeStructure()
+    {
+        // Wrapping the root when A returns at position 0, depth 0 after B and C formed root(B, C).
+        SplitTree tree;
+        tree.insertAtEnd(QStringLiteral("b"), 0.6);
+        tree.insertAtEnd(QStringLiteral("c"), 0.6);
+        QCOMPARE(tree.splitRatio(tree.rootHandle()), 0.6);
+        QVERIFY(!tree.splitHorizontal(tree.rootHandle()));
+
+        tree.insertAtPositionAndDepth(QStringLiteral("a"), 0, 0, 0.7);
+        QCOMPARE(tree.leafOrder(), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+        const SplitNodeHandle root = tree.rootHandle();
+        QCOMPARE(tree.splitRatio(root), 0.7);
+        QVERIFY(!tree.splitHorizontal(root));
+        QCOMPARE(tree.windowId(tree.firstChild(root)), QStringLiteral("a"));
+        const SplitNodeHandle inner = tree.secondChild(root);
+        QCOMPARE(tree.splitRatio(inner), 0.6);
+        QVERIFY(tree.splitHorizontal(inner));
+        QCOMPARE(tree.windowId(tree.firstChild(inner)), QStringLiteral("b"));
+        QCOMPARE(tree.windowId(tree.secondChild(inner)), QStringLiteral("c"));
+
+        // Wrapping an inner subtree: A, C, D -> B returns at position 1, depth 1.
+        SplitTree tree4;
+        tree4.insertAtEnd(QStringLiteral("a"), 0.7);
+        tree4.insertAtEnd(QStringLiteral("c"), 0.7);
+        tree4.insertAtEnd(QStringLiteral("d"), 0.4);
+        tree4.insertAtPositionAndDepth(QStringLiteral("b"), 1, 1, 0.6);
+        QCOMPARE(tree4.leafOrder(),
+                 (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}));
+        const SplitNodeHandle r4 = tree4.rootHandle();
+        const SplitNodeHandle n1 = tree4.secondChild(r4);
+        const SplitNodeHandle n2 = tree4.secondChild(n1);
+        QCOMPARE(tree4.splitRatio(r4), 0.7);
+        QVERIFY(!tree4.splitHorizontal(r4));
+        QCOMPARE(tree4.windowId(tree4.firstChild(r4)), QStringLiteral("a"));
+        QCOMPARE(tree4.splitRatio(n1), 0.6);
+        QVERIFY(tree4.splitHorizontal(n1));
+        QCOMPARE(tree4.windowId(tree4.firstChild(n1)), QStringLiteral("b"));
+        QCOMPARE(tree4.splitRatio(n2), 0.4);
+        QVERIFY(!tree4.splitHorizontal(n2));
+        QCOMPARE(tree4.windowId(tree4.firstChild(n2)), QStringLiteral("c"));
+        QCOMPARE(tree4.windowId(tree4.secondChild(n2)), QStringLiteral("d"));
+
+        // Not wrapping above targetDepth: B at depth 1 with targetDepth 1 splits leaf B without touching root.
+        SplitTree balanced;
+        balanced.insertAtEnd(QStringLiteral("b"), 0.7);
+        balanced.insertAtEnd(QStringLiteral("c"), 0.7);
+        balanced.insertAtEnd(QStringLiteral("d"), 0.6);
+        balanced.insertAtPositionAndDepth(QStringLiteral("a"), 0, 1, 0.3);
+        QCOMPARE(balanced.leafOrder(),
+                 (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}));
+        const SplitNodeHandle br = balanced.rootHandle();
+        QCOMPARE(balanced.splitRatio(br), 0.7);
+        const SplitNodeHandle leftSub = balanced.firstChild(br);
+        QCOMPARE(balanced.splitRatio(leftSub), 0.3);
+        QCOMPARE(balanced.windowId(balanced.firstChild(leftSub)), QStringLiteral("a"));
+        QCOMPARE(balanced.windowId(balanced.secondChild(leftSub)), QStringLiteral("b"));
+
+        // Removing and re-inserting at the same position and depth preserves alternating split axes.
+        for (const bool portrait : {false, true}) {
+            SplitTree roundTrip;
+            roundTrip.setRootSplitHorizontal(portrait);
+            roundTrip.insertAtEnd(QStringLiteral("a"), 0.7);
+            roundTrip.insertAtEnd(QStringLiteral("b"), 0.7);
+            roundTrip.insertAtEnd(QStringLiteral("c"), 0.6);
+            QCOMPARE(roundTrip.splitHorizontal(roundTrip.rootHandle()), portrait);
+            QCOMPARE(roundTrip.splitHorizontal(roundTrip.secondChild(roundTrip.rootHandle())), !portrait);
+
+            roundTrip.remove(QStringLiteral("a"));
+            // Promoted inner split keeps its original axis (!portrait).
+            QCOMPARE(roundTrip.splitHorizontal(roundTrip.rootHandle()), !portrait);
+
+            roundTrip.insertAtPositionAndDepth(QStringLiteral("a"), 0, 0, 0.7);
+            QCOMPARE(roundTrip.leafOrder(),
+                     (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+            const SplitNodeHandle rtRoot = roundTrip.rootHandle();
+            const SplitNodeHandle rtInner = roundTrip.secondChild(rtRoot);
+            QCOMPARE(roundTrip.splitHorizontal(rtRoot), portrait);
+            QCOMPARE(roundTrip.splitHorizontal(rtInner), !portrait);
+            QCOMPARE(roundTrip.splitRatio(rtRoot), 0.7);
+            QCOMPARE(roundTrip.splitRatio(rtInner), 0.6);
+        }
+
+        // Wrapping a multi-level subtree with both first and second internal children flips every level.
+        SplitTree nested;
+        nested.insertAtEnd(QStringLiteral("b"), 0.55);
+        nested.insertAtEnd(QStringLiteral("d"), 0.55);
+        nested.insertAtPosition(QStringLiteral("c"), 0, 0.45);
+        nested.insertAtEnd(QStringLiteral("e"), 0.65);
+        // nested is root(V, left(H, c, b), right(H, d, e)).
+        QVERIFY(!nested.splitHorizontal(nested.rootHandle()));
+        QVERIFY(nested.splitHorizontal(nested.firstChild(nested.rootHandle())));
+        QVERIFY(nested.splitHorizontal(nested.secondChild(nested.rootHandle())));
+
+        nested.insertAtPositionAndDepth(QStringLiteral("a"), 0, 0, 0.7);
+        QCOMPARE(nested.leafOrder(),
+                 (QStringList{QStringLiteral("a"), QStringLiteral("c"), QStringLiteral("b"), QStringLiteral("d"),
+                              QStringLiteral("e")}));
+        const SplitNodeHandle nRoot = nested.rootHandle();
+        const SplitNodeHandle wrapped = nested.secondChild(nRoot);
+        const SplitNodeHandle wrappedFirst = nested.firstChild(wrapped);
+        const SplitNodeHandle wrappedSecond = nested.secondChild(wrapped);
+        QVERIFY(!nested.splitHorizontal(nRoot));
+        QCOMPARE(nested.splitRatio(nRoot), 0.7);
+        QCOMPARE(nested.windowId(nested.firstChild(nRoot)), QStringLiteral("a"));
+        QVERIFY(nested.splitHorizontal(wrapped));
+        QCOMPARE(nested.splitRatio(wrapped), 0.55);
+        QVERIFY(!nested.splitHorizontal(wrappedFirst));
+        QCOMPARE(nested.splitRatio(wrappedFirst), 0.45);
+        QVERIFY(!nested.splitHorizontal(wrappedSecond));
+        QCOMPARE(nested.splitRatio(wrappedSecond), 0.65);
+
+        // Rightmost-spine wrapping (newFirst = false): root(V, a, b) wrapped with c on the right.
+        SplitTree rightSpine;
+        rightSpine.insertAtEnd(QStringLiteral("a"), 0.4);
+        rightSpine.insertAtEnd(QStringLiteral("b"), 0.4);
+        rightSpine.insertAtPositionAndDepth(QStringLiteral("c"), 2, 0, 0.7, /*newFirst=*/false);
+        QCOMPARE(rightSpine.leafOrder(), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+        const SplitNodeHandle rsRoot = rightSpine.rootHandle();
+        const SplitNodeHandle rsLeft = rightSpine.firstChild(rsRoot);
+        QVERIFY(!rightSpine.splitHorizontal(rsRoot));
+        QCOMPARE(rightSpine.splitRatio(rsRoot), 0.7);
+        QCOMPARE(rightSpine.windowId(rightSpine.secondChild(rsRoot)), QStringLiteral("c"));
+        QVERIFY(rightSpine.splitHorizontal(rsLeft));
+        QCOMPARE(rightSpine.splitRatio(rsLeft), 0.4);
+        QCOMPARE(rightSpine.windowId(rightSpine.firstChild(rsLeft)), QStringLiteral("a"));
+        QCOMPARE(rightSpine.windowId(rightSpine.secondChild(rsLeft)), QStringLiteral("b"));
+
+        // Edge inputs: negative targetDepth, targetDepth deeper than leaf, out-of-range position, ratio clamping.
+        SplitTree edges;
+        edges.insertAtEnd(QStringLiteral("b"), 0.6);
+        edges.insertAtEnd(QStringLiteral("c"), 0.6);
+        // Negative targetDepth clamps to 0 and wraps the root.
+        edges.insertAtPositionAndDepth(QStringLiteral("a"), 0, -5, 0.01);
+        QCOMPARE(edges.leafOrder(), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+        QCOMPARE(edges.splitRatio(edges.rootHandle()), AutotileDefaults::MinSplitRatio);
+        QCOMPARE(edges.windowId(edges.firstChild(edges.rootHandle())), QStringLiteral("a"));
+
+        // targetDepth deeper than leaf splits leaf "a" directly without wrapping root.
+        edges.insertAtPositionAndDepth(QStringLiteral("a0"), 0, 10, 0.99);
+        QCOMPARE(edges.leafOrder(),
+                 (QStringList{QStringLiteral("a0"), QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+        const SplitNodeHandle eLeft = edges.firstChild(edges.rootHandle());
+        QCOMPARE(edges.splitRatio(eLeft), AutotileDefaults::MaxSplitRatio);
+        QCOMPARE(edges.windowId(edges.firstChild(eLeft)), QStringLiteral("a0"));
+        QCOMPARE(edges.windowId(edges.secondChild(eLeft)), QStringLiteral("a"));
+
+        // Out-of-range positions fall back to insertAtEnd with default ratio when initialRatio is 0.0.
+        edges.insertAtPositionAndDepth(QStringLiteral("tail1"), -1, 0, 0.0);
+        edges.insertAtPositionAndDepth(QStringLiteral("tail2"), 99, 0, 0.0);
+        QCOMPARE(edges.leafOrder(),
+                 (QStringList{QStringLiteral("a0"), QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"),
+                              QStringLiteral("tail1"), QStringLiteral("tail2")}));
+        const SplitNodeHandle tailParent = edges.parent(edges.leafHandleForWindow(QStringLiteral("tail2")));
+        QCOMPARE(edges.splitRatio(tailParent), AutotileDefaults::DefaultSplitRatio);
+    }
+
     void zeroSteadyStateOperatorNewAllocations()
     {
 #if !PT_ASAN_ACTIVE
@@ -368,10 +568,11 @@ private Q_SLOTS:
             }
         }
 
+        const QString leftLeafId = tree.leafOrder().constFirst();
         const FlatSplitTree flat = FlatSplitTree::fromTree(tree);
         const QVector<QRect> baseZones = applyFlatGeometry(flat, QRect(0, 0, 1920, 1080), 8);
         const QVector<QSize> minSizes(kCount, QSize(100, 80));
-        const int32_t splitIdx = flat.splitOwningEdge(ids[0], SplitTree::Edge::Right);
+        const int32_t splitIdx = flat.splitOwningEdge(leftLeafId, SplitTree::Edge::Right);
         QVERIFY(splitIdx >= 0);
         QVector<SplitRatioOverride> overrides = {{splitIdx, 0.55}};
 
@@ -392,11 +593,13 @@ private Q_SLOTS:
 
             tree.applyGeometryInto(QRect(0, 0, 1920, 1080), 8, pmrZones);
             leafH = tree.leafHandleForWindow(ids[kCount - 1]);
-            edgeH = tree.splitHandleOwningEdge(ids[0], SplitTree::Edge::Right);
+            edgeH = tree.splitHandleOwningEdge(leftLeafId, SplitTree::Edge::Right);
             resizedOk = tree.resizeSplitHandle(edgeH, 0.58);
             swappedOk = tree.swapLeaves(ids[0], ids[1]);
             tree.remove(ids[kCount - 1]);
             tree.insertAtEnd(ids[kCount - 1], 0.52);
+            tree.remove(leftLeafId);
+            tree.insertAtPositionAndDepth(leftLeafId, 0, 0, 0.52);
             rebuiltOk = tree.rebuildFromOrderSpan(std::span<const QString* const>(idPtrs.data(), idPtrs.size()), 0.5);
 
             const QRect bbox = flat.subtreeBoundingRect(splitIdx, baseZones);

@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <iterator>
 
 namespace PhosphorTileEngine {
 
@@ -309,6 +310,7 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
                     }
                 }
                 oldState->removeWindow(windowId);
+                dropWaitingSplitShare(oldKey, windowId);
                 m_overflow.migrateWindow(windowId);
                 crossScreenMigration = true;
                 qCInfo(PhosphorTileEngine::lcTileEngine) << "windowOpened: removed" << windowId << "from old screen"
@@ -525,8 +527,14 @@ void AutotileEngine::windowClosed(const QString& rawWindowId)
             it->windows.remove(windowId);
             it->floating.remove(windowId);
             it->engineFloats.remove(windowId);
+            it->splitShares.remove(windowId);
             it->minSizes.remove(windowId);
             it = it->windows.isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+        }
+        dropWaitingSplitSharesForWindow(windowId);
+        for (auto it = m_evacueePark->stashedShares.begin(); it != m_evacueePark->stashedShares.end();) {
+            it->shares.remove(windowId);
+            it = it->shares.isEmpty() ? m_evacueePark->stashedShares.erase(it) : std::next(it);
         }
     }
     // Min-size cleanup must not depend on tracking: a window released from
@@ -812,6 +820,7 @@ void AutotileEngine::migrateWindowBetweenKeys(const QString& windowId, const Til
         }
     }
     oldState->removeWindow(windowId);
+    dropWaitingSplitShare(oldKey, windowId);
     // Only the mark of the context the window left. A move to another
     // desktop of the same screen keeps the marks of its other desktops, and
     // a move to another screen released those contexts before this call.

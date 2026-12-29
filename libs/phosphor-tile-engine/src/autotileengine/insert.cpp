@@ -241,7 +241,8 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
             // dead code without also collapsing that contract.
             const bool strict = m_strictInitialOrderScreens.contains(screenId) || exactWindowIdMatch;
             if (strict || insertAt >= state->windowCount()) {
-                const auto place = takeGrantedParkedPlace(windowId, currentKeyForScreen(screenId), state);
+                const TilingStateKey key = currentKeyForScreen(screenId);
+                const auto place = takeGrantedParkedPlace(windowId, key, state);
                 inserted = state->addWindow(windowId, insertAt);
                 if (inserted && place) {
                     cameBackAsTile = !place->isFloating;
@@ -251,6 +252,8 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
                             state->markEngineFloat(windowId);
                         }
                     }
+                } else if (inserted) {
+                    stageStashedSplitShare(key, windowId, *state);
                 }
                 qCDebug(PhosphorTileEngine::lcTileEngine)
                     << "Inserted pre-seeded window" << windowId << "at position=" << insertAt
@@ -328,6 +331,9 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
                 }
             }
             inserted = state->addWindow(windowId, insertAt);
+            if (inserted) {
+                stageStashedSplitShare(key, windowId, *state);
+            }
             if (inserted && std::ranges::all_of(*stashed, [state](const QString& id) {
                     return state->containsWindow(id);
                 })) {
@@ -531,6 +537,7 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
     if (!state->containsWindow(windowId)) {
         qCWarning(PhosphorTileEngine::lcTileEngine)
             << "insertWindow: state refused" << windowId << "on" << screenId << "- window left unmanaged";
+        dropWaitingSplitShare(currentKey, windowId);
         // windowOpened keys the reverse map before calling in here, so the
         // sweep has to drop that key too — the same cleanup
         // claimCrossScreenReopen runs for its own refusal. ONLY this
@@ -553,6 +560,11 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         m_overflow.clearOverflow(windowId);
         purgePendingFocusForWindow(windowId);
         return false;
+    }
+    if (!state->isFloating(windowId)) {
+        applySplitShareOnInsert(currentKey, state, windowId);
+    } else {
+        dropWaitingSplitShare(currentKey, windowId);
     }
     // ADD, not replace: an adoption gives a window present on other desktops
     // a tile here as well, and a replace would drop those memberships while
@@ -637,6 +649,7 @@ void AutotileEngine::removeWindow(const QString& windowId)
 {
     m_windowMinSizes.remove(windowId);
     m_overflow.clearOverflow(windowId);
+    dropWaitingSplitSharesForWindow(windowId);
 
     // Purge a closed window from pending initial orders even when it was a
     // minimized placeholder and therefore never received an engine key.

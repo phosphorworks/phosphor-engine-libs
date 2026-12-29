@@ -296,6 +296,7 @@ bool AutotileEngine::applyTreeResizeReflow(PhosphorTiles::TilingState* state, co
         return false;
     }
 
+    bool resizedAny = false;
     for (const EdgeMove& move : moves) {
         const PhosphorTiles::SplitNodeHandle split = tree->splitHandleOwningEdge(windowId, move.edge);
         if (!split.isValid()) {
@@ -314,6 +315,10 @@ bool AutotileEngine::applyTreeResizeReflow(PhosphorTiles::TilingState* state, co
         }
 
         tree->resizeSplitHandle(split, *ratio); // clamps to [MinSplitRatio, MaxSplitRatio]
+        resizedAny = true;
+    }
+    if (resizedAny) {
+        clearWaitingSplitShares(m_states.keyForWindow(windowId), /*clearAppliedDepths=*/false);
     }
 
     // At least one edge moved past the threshold (moves is non-empty, checked
@@ -913,6 +918,7 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
         }
 
         if (!overrides.isEmpty() && PhosphorTiles::applyFlatRatiosToTree(*tree, overrides)) {
+            clearWaitingSplitShares(m_states.keyForWindow(slot.windowId), /*clearAppliedDepths=*/false);
             retileAfterOperation(slot.screenId, true);
         }
         return true;

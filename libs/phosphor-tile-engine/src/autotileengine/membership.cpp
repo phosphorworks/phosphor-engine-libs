@@ -331,6 +331,7 @@ void AutotileEngine::releaseMembership(const QString& windowId, const TilingStat
         }
     }
     m_states.removeMembership(windowId, key);
+    dropWaitingSplitShare(key, windowId);
     // The overflow mark of the released context goes with it. Else a later
     // adoption back into that context as the user's float would tile again
     // on the next room there.

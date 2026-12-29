@@ -5,6 +5,7 @@
 // laid out then, but placementChanged tells of it. A host that names the windows
 // to leave out also gets the new layout of the desktop.
 
+#include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/WindowMetadata.h>
@@ -14,6 +15,7 @@
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorTiles/SplitTree.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/TilingState.h>
 
@@ -51,7 +53,12 @@ class OneScreen final : public PhosphorScreens::IPhysicalScreenSource
 public:
     QVector<PhosphorScreens::PhysicalScreen> screens() const override
     {
-        return {primaryScreen()};
+        QVector<PhosphorScreens::PhysicalScreen> out{primaryScreen()};
+        for (const QString& extra : extraIds) {
+            out.append(
+                {.name = extra, .identifier = extra, .geometry = QRect(2000, 0, 2000, 1200), .qscreen = nullptr});
+        }
+        return out;
     }
 
     PhosphorScreens::PhysicalScreen primaryScreen() const override
@@ -60,6 +67,7 @@ public:
     }
 
     QString id = kScreen;
+    QStringList extraIds;
 };
 
 const QString kThird = QStringLiteral("org.example.app|3");
@@ -1333,6 +1341,228 @@ private Q_SLOTS:
             QVERIFY(!state->isFloating(kThird));
             world.engine.setFloatPredicate({});
         }
+    }
+
+    // applyDesktopRemap must move live and stateless waitingShares, stashedShares,
+    // and memoryResetEpoch once without double-remapping or deleting live entries.
+    void desktopRemapPreservesLiveAndStatelessSplitMemory()
+    {
+        const QString otherScreen = QStringLiteral("S0");
+        OneScreen source;
+        source.extraIds = {otherScreen};
+        PhosphorScreens::ScreenManager screens(
+            PhosphorScreens::ScreenManager::Config{.physicalScreenSource = &source, .useGeometrySensors = false});
+        screens.start();
+        PhosphorTiles::AlgorithmRegistry registry;
+        registry.registerAlgorithm(QStringLiteral("memory"), new Stripes(Qt::Horizontal, &registry, true));
+        registry.registerAlgorithm(QStringLiteral("plain"), new Stripes(Qt::Horizontal, &registry, false));
+
+        AutotileEngine engine(nullptr, nullptr, &screens, &registry);
+        engine.setAlgorithm(QStringLiteral("memory"));
+        engine.setCurrentDesktop(1);
+        engine.setAutotileScreens({kScreen});
+
+        const QString d2a = QStringLiteral("org.example.app|d2a");
+        const QString d2b = QStringLiteral("org.example.app|d2b");
+        const QString d2c = QStringLiteral("org.example.app|d2c");
+        const QString d3a = QStringLiteral("org.example.app|d3a");
+        const QString d3b = QStringLiteral("org.example.app|d3b");
+        const QString d4a = QStringLiteral("org.example.app|d4a");
+        const QString d4b = QStringLiteral("org.example.app|d4b");
+
+        // Seed desktop 2 (ratio 0.7) and desktop 3 (ratio 0.65) on kScreen.
+        engine.setCurrentDesktopForScreen(kScreen, 2);
+        engine.windowOpened(d2a, kScreen, 0, 0);
+        engine.windowOpened(d2b, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        auto* s2 = engine.tilingStateForScreen(kScreen);
+        QVERIFY(s2 && s2->splitTree());
+        QVERIFY(s2->splitTree()->resizeSplitHandle(s2->splitTree()->rootHandle(), 0.7));
+
+        engine.setCurrentDesktopForScreen(kScreen, 3);
+        engine.windowOpened(d3a, kScreen, 0, 0);
+        engine.windowOpened(d3b, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        auto* s3 = engine.tilingStateForScreen(kScreen);
+        QVERIFY(s3 && s3->splitTree());
+        QVERIFY(s3->splitTree()->resizeSplitHandle(s3->splitTree()->rootHandle(), 0.65));
+
+        // Seed desktop 4 (ratio 0.8) on otherScreen so it parks under otherScreen.
+        engine.setAutotileScreens({kScreen, otherScreen});
+        engine.setCurrentDesktopForScreen(otherScreen, 4);
+        engine.windowOpened(d4a, otherScreen, 0, 0);
+        engine.windowOpened(d4b, otherScreen, 0, 0);
+        QCoreApplication::processEvents();
+        auto* s4Other = engine.tilingStateForScreen(otherScreen);
+        QVERIFY(s4Other && s4Other->splitTree());
+        QVERIFY(s4Other->splitTree()->resizeSplitHandle(s4Other->splitTree()->rootHandle(), 0.8));
+
+        // Park both outputs and prune their states.
+        engine.parkOutput(kScreen);
+        engine.pruneStatesForRemovedScreen(kScreen);
+        engine.parkOutput(otherScreen);
+        engine.pruneStatesForRemovedScreen(otherScreen);
+        engine.setAutotileScreens({kScreen});
+
+        // Desktop 2: live state with waitingShares for d2a (0.7).
+        engine.setCurrentDesktopForScreen(kScreen, 2);
+        bool desktop3Autotile = false;
+        engine.setContextModeResolver([&desktop3Autotile](const QString& sid, int desktop, const QString&) {
+            if (sid == kScreen && desktop == 3) {
+                return desktop3Autotile;
+            }
+            return sid == kScreen;
+        });
+        QVERIFY(engine.readoptParked(d2a, kScreen, kScreen));
+
+        // Desktop 3: stateless stashedShares for d3a and d3b (0.65) while non-autotile.
+        QVERIFY(!engine.readoptParked(d3a, kScreen, kScreen));
+        QVERIFY(!engine.readoptParked(d3b, kScreen, kScreen));
+
+        // Desktop 4 on kScreen: switch to non-memory and back, then release so memoryResetEpoch is stateless.
+        engine.setCurrentDesktopForScreen(kScreen, 4);
+        engine.applyPerScreenConfig(kScreen, {{QStringLiteral("Algorithm"), QStringLiteral("plain")}});
+        engine.applyPerScreenConfig(kScreen, {{QStringLiteral("Algorithm"), QStringLiteral("memory")}});
+        engine.setCurrentDesktopForScreen(kScreen, 2);
+        engine.releaseHiddenContext({kScreen, 4, {}});
+
+        // Step 1: Remove desktop 1 (2 -> 1 live waitingShares, 3 -> 2 stateless stashedShares, 4 -> 3 stateless epoch).
+        engine.remapDesktops(PhosphorEngine::DesktopRemap::removal(1, 4));
+        // Step 2: Swap desktops 1 and 2 (1 -> 2 live waitingShares, 2 -> 1 stateless stashedShares, 3 -> 3 epoch).
+        engine.remapDesktops(
+            PhosphorEngine::DesktopRemap::fromIds({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")},
+                                                  {QStringLiteral("b"), QStringLiteral("a"), QStringLiteral("c")}));
+
+        // Verify live waitingShares moved 2 -> 1 -> 2 without deletion or double-remapping.
+        engine.setCurrentDesktopForScreen(kScreen, 2);
+        engine.windowOpened(d2c, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        const auto* const afterD2 = engine.tilingStateForScreen(kScreen);
+        QVERIFY(afterD2 && afterD2->splitTree());
+        QCOMPARE(afterD2->splitTree()->splitRatio(afterD2->splitTree()->rootHandle()), 0.7);
+
+        // Verify stateless stashedShares moved 3 -> 2 -> 1 cleanly.
+        desktop3Autotile = true;
+        engine.setCurrentDesktopForScreen(kScreen, 1);
+        engine.windowOpened(d3a, kScreen, 0, 0);
+        engine.windowOpened(d3b, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        const auto* const afterD1 = engine.tilingStateForScreen(kScreen);
+        QVERIFY(afterD1 && afterD1->splitTree());
+        QCOMPARE(afterD1->splitTree()->splitRatio(afterD1->splitTree()->rootHandle()), 0.65);
+
+        // Verify stateless memoryResetEpoch moved 4 -> 3 and still expires pre-reset shares from otherScreen.
+        engine.setCurrentDesktopForScreen(kScreen, 3);
+        QVERIFY(engine.readoptParked(d4a, otherScreen, kScreen));
+        QVERIFY(engine.readoptParked(d4b, otherScreen, kScreen));
+        QCoreApplication::processEvents();
+        const auto* const afterD3 = engine.tilingStateForScreen(kScreen);
+        QVERIFY(afterD3 && afterD3->splitTree());
+        QCOMPARE(afterD3->splitTree()->splitRatio(afterD3->splitTree()->rootHandle()), 0.5);
+    }
+
+    // Toggle-off teardown clears appliedDepths along with waitingShares.
+    // desktopsWithActiveState drops the torn-down desktop and re-enabling drops stale depths.
+    void toggleOffAfterPartialReturnClearsAppliedDepths()
+    {
+        const QString otherScreen = QStringLiteral("S0");
+        OneScreen source;
+        source.extraIds = {otherScreen};
+        PhosphorScreens::ScreenManager screens(
+            PhosphorScreens::ScreenManager::Config{.physicalScreenSource = &source, .useGeometrySensors = false});
+        screens.start();
+        PhosphorTiles::AlgorithmRegistry registry;
+        registry.registerAlgorithm(QStringLiteral("memory"), new Stripes(Qt::Horizontal, &registry, true));
+
+        AutotileEngine engine(nullptr, nullptr, &screens, &registry);
+        engine.setAlgorithm(QStringLiteral("memory"));
+        engine.setCurrentDesktop(1);
+        engine.setAutotileScreens({kScreen, otherScreen});
+
+        // Toggle off a disconnected output after a partial return.
+        // desktopsWithActiveState must not retain desktop 3 through stale appliedDepths.
+        const QString a0 = QStringLiteral("org.example.app|a0");
+        const QString a1 = QStringLiteral("org.example.app|a1");
+        const QString a2 = QStringLiteral("org.example.app|a2");
+        engine.setCurrentDesktopForScreen(otherScreen, 3);
+        engine.windowOpened(a0, otherScreen, 0, 0);
+        engine.windowOpened(a1, otherScreen, 0, 0);
+        engine.windowOpened(a2, otherScreen, 0, 0);
+        QCoreApplication::processEvents();
+        auto* const sOther = engine.tilingStateForScreen(otherScreen);
+        QVERIFY(sOther && sOther->splitTree());
+        const auto otherRoot = sOther->splitTree()->rootHandle();
+        QVERIFY(sOther->splitTree()->resizeSplitHandle(otherRoot, 0.7));
+        QVERIFY(sOther->splitTree()->resizeSplitHandle(sOther->splitTree()->secondChild(otherRoot), 0.3));
+
+        engine.parkOutput(otherScreen);
+        engine.pruneStatesForRemovedScreen(otherScreen);
+        engine.setCurrentDesktopForScreen(otherScreen, 3);
+
+        QVERIFY(engine.readoptParked(a1, otherScreen, otherScreen));
+        QVERIFY(engine.readoptParked(a2, otherScreen, otherScreen));
+        QCoreApplication::processEvents();
+        QVERIFY(engine.tilingStateForScreen(otherScreen));
+        engine.dropParked(a0, otherScreen, 3, {});
+        QCoreApplication::processEvents();
+
+        source.extraIds.clear();
+        screens.stop();
+        screens.start();
+        engine.setAutotileScreens({kScreen});
+        QCoreApplication::processEvents();
+        QVERIFY(!engine.desktopsWithActiveState().contains(3));
+
+        // Toggle off and re-enable a live output after a partial return.
+        // The re-enabled context must not inherit stale appliedDepths from the torn-down state.
+        const QString w0 = QStringLiteral("org.example.app|w0");
+        const QString w1 = QStringLiteral("org.example.app|w1");
+        const QString w2 = QStringLiteral("org.example.app|w2");
+        const QString w3 = QStringLiteral("org.example.app|w3");
+        engine.setCurrentDesktopForScreen(kScreen, 2);
+        engine.windowOpened(w0, kScreen, 0, 0);
+        engine.windowOpened(w1, kScreen, 0, 0);
+        engine.windowOpened(w2, kScreen, 0, 0);
+        engine.windowOpened(w3, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        auto* const sLive = engine.tilingStateForScreen(kScreen);
+        QVERIFY(sLive && sLive->splitTree());
+        const auto liveRoot = sLive->splitTree()->rootHandle();
+        const auto liveN1 = sLive->splitTree()->secondChild(liveRoot);
+        const auto liveN2 = sLive->splitTree()->secondChild(liveN1);
+        QVERIFY(sLive->splitTree()->resizeSplitHandle(liveRoot, 0.7));
+        QVERIFY(sLive->splitTree()->resizeSplitHandle(liveN1, 0.3));
+        QVERIFY(sLive->splitTree()->resizeSplitHandle(liveN2, 0.6));
+
+        engine.parkOutput(kScreen);
+        engine.pruneStatesForRemovedScreen(kScreen);
+        engine.setCurrentDesktopForScreen(kScreen, 2);
+
+        // Partial return of w2 and w3 records depth 2 in appliedDepths while w0 and w1 stay parked.
+        QVERIFY(engine.readoptParked(w2, kScreen, kScreen));
+        QVERIFY(engine.readoptParked(w3, kScreen, kScreen));
+        QCoreApplication::processEvents();
+        QVERIFY(engine.tilingStateForScreen(kScreen));
+
+        engine.setAutotileScreens({});
+        QCoreApplication::processEvents();
+        engine.setAutotileScreens({kScreen});
+        engine.windowOpened(w2, kScreen, 0, 0);
+        engine.windowOpened(w3, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+
+        // Re-adopting w1 splits w2 at depth 1. Without stale appliedDepths for w2 and w3,
+        // w1 stays in firstChild(root) instead of lifting to wrap both leaves.
+        QVERIFY(engine.readoptParked(w1, kScreen, kScreen));
+        QCoreApplication::processEvents();
+        const auto* const after = engine.tilingStateForScreen(kScreen);
+        QVERIFY(after && after->splitTree());
+        const auto* const tree = after->splitTree();
+        const auto root = tree->rootHandle();
+        QVERIFY(!tree->isLeaf(tree->firstChild(root)));
+        QCOMPARE(tree->windowId(tree->firstChild(tree->firstChild(root))), w1);
+        QCOMPARE(tree->windowId(tree->secondChild(tree->firstChild(root))), w2);
+        QCOMPARE(tree->windowId(tree->secondChild(root)), w3);
     }
 };
 

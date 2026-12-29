@@ -44,6 +44,7 @@
 #include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AutotileConstants.h>
+#include <PhosphorTiles/SplitTree.h>
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorWorkspaces/IActivityBackend.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
@@ -66,9 +67,11 @@
 #include <QtTest/QtTest>
 
 #include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <ranges>
+#include <utility>
 
 namespace OverflowMoveTest {
 
@@ -827,6 +830,8 @@ private Q_SLOTS:
                             algoDir + QStringLiteral("/bsp.luau")));
         QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms/master-stack.luau"),
                             algoDir + QStringLiteral("/master-stack.luau")));
+        QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms/dwindle-memory.luau"),
+                            algoDir + QStringLiteral("/dwindle-memory.luau")));
         qputenv("XDG_DATA_DIRS", m_dataDir.path().toUtf8());
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-overflow-move"));
         PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
@@ -10017,6 +10022,987 @@ private Q_SLOTS:
             QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
             const QRect expectedGeo = session.tracker()->service()->zoneGeometry(session.zone(0, 1), kScreenA);
             QVERIFY(targetsOf(moves, window).contains(expectedGeo));
+        }
+    }
+
+    // Issue #296, Sequence 1: Three tiles in "Dwindle (Memory)" with first split 0.7.
+    // The monitor goes away, a subset of windows comes back, the monitor goes away again,
+    // and then all three return. The first split must remain 0.7 regardless of which subset
+    // returned first or the return arrival order.
+    void dwindleMemory_partialReturnAcrossTwoAbsences_preservesSplitRatio_data()
+    {
+        QTest::addColumn<QList<int>>("firstReturn");
+        QTest::addColumn<QList<int>>("secondReturn");
+        QTest::addRow("first two return, then in order") << QList<int>{0, 1} << QList<int>{0, 1, 2};
+        QTest::addRow("last two return, then in order") << QList<int>{1, 2} << QList<int>{0, 1, 2};
+        QTest::addRow("last two return, then reverse order") << QList<int>{1, 2} << QList<int>{2, 1, 0};
+        QTest::addRow("first and third return, then in order") << QList<int>{0, 2} << QList<int>{0, 1, 2};
+        QTest::addRow("only first returns, then in order") << QList<int>{0} << QList<int>{0, 1, 2};
+    }
+    void dwindleMemory_partialReturnAcrossTwoAbsences_preservesSplitRatio()
+    {
+        QFETCH(QList<int>, firstReturn);
+        QFETCH(QList<int>, secondReturn);
+
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        const auto initialRoot = initialState->splitTree()->rootHandle();
+        const auto initialInner = initialState->splitTree()->secondChild(initialRoot);
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialRoot, 0.7));
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialInner, 0.3));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(initialState->splitTree()->splitRatio(initialRoot), 0.7);
+        QCOMPARE(initialState->splitTree()->splitRatio(initialInner), 0.3);
+
+        // Absence 1 -> Return 1 (partial subset returns).
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        for (const int idx : firstReturn) {
+            QCOMPARE(session.settle(windows.at(idx), true),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+
+        // Absence 2 (while remaining window(s) are still away) -> Return 2 (all three return).
+        QStringList liveOnA;
+        for (const int idx : firstReturn) {
+            liveOnA.append(windows.at(idx));
+        }
+        session.removeScreenA(liveOnA);
+        session.returnScreenA();
+        for (const int idx : secondReturn) {
+            QCOMPARE(session.settle(windows.at(idx), true),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->leafOrder(), windows);
+        const auto finalRoot = finalState->splitTree()->rootHandle();
+        const auto finalInner = finalState->splitTree()->secondChild(finalRoot);
+        QCOMPARE(finalState->splitTree()->splitRatio(finalRoot), 0.7);
+        QCOMPARE(finalState->splitTree()->splitRatio(finalInner), 0.3);
+        QCOMPARE(finalState->calculatedZones().size(), 3);
+        QVERIFY(finalState->calculatedZones().at(0).width() > finalState->calculatedZones().at(1).width() * 2);
+    }
+
+    // Issue #296, Sequence 2: The monitor comes back and gets a new window. It goes away again
+    // before an old window is back, and the new window closes. Then all old windows come back.
+    void dwindleMemory_newWindowOpensAndClosesAcrossSecondAbsence_preservesSplitRatio_data()
+    {
+        QTest::addColumn<QList<int>>("firstReturn");
+        QTest::addRow("two old windows plus new window") << QList<int>{0, 1};
+        QTest::addRow("no old windows before new window") << QList<int>{};
+        QTest::addRow("only first old window plus new window") << QList<int>{0};
+    }
+    void dwindleMemory_newWindowOpensAndClosesAcrossSecondAbsence_preservesSplitRatio()
+    {
+        QFETCH(QList<int>, firstReturn);
+
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialState->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        // Absence 1 -> Return 1 -> subset returns + new window opens.
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        QStringList liveOnA;
+        for (const int idx : firstReturn) {
+            QCOMPARE(session.settle(windows.at(idx), true),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            liveOnA.append(windows.at(idx));
+        }
+        const QString extra = session.announce(QStringLiteral("new"), kScreenA);
+        liveOnA.append(extra);
+
+        // Absence 2 before all old windows returned, then the new window closes.
+        session.removeScreenA(liveOnA);
+        session.world->runtime->tilingService()->windowClosed(extra);
+        session.tracker()->windowClosed(extra, kScreenB);
+        QCoreApplication::processEvents();
+
+        // Return 2: all three old windows return.
+        session.returnScreenA();
+        for (const QString& w : std::as_const(windows)) {
+            QCOMPARE(session.settle(w, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->leafOrder(), windows);
+        QCOMPARE(finalState->splitTree()->splitRatio(finalState->splitTree()->rootHandle()), 0.7);
+    }
+
+    // Issue #296, Sequence 3: Sequence 1 when the returning monitor has a different ID.
+    void dwindleMemory_partialReturnWithChangedMonitorId_preservesSplitRatio()
+    {
+        const QString screenAAlt = QStringLiteral("Acme:DisplayAAlt:3003");
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        session.world->assignAutotile(screenAAlt, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialState->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto settleBetween = [&](const QString& w, const QString& fromScreen, const QString& toScreen,
+                                       const QString& s0Screen, bool sourceConnected) {
+            PhosphorProtocol::OutputSettleRow row;
+            row.windowId = w;
+            row.outputUuid = toScreen == kScreenB ? QStringLiteral("uuid-b") : QStringLiteral("uuid-a");
+            row.screenId = toScreen;
+            row.sourceScreenId = fromScreen;
+            row.sourceConnected = sourceConnected;
+            row.placeableNow = true;
+            row.hasS0 = true;
+            row.s0Uuid = QStringLiteral("uuid-a");
+            row.s0ScreenId = s0Screen;
+            const QRect frame(toScreen == kScreenB ? 2700 : 100, 100, 800, 600);
+            session.tracker()->setFrameGeometry(w, frame.x(), frame.y(), frame.width(), frame.height());
+            const auto verdicts = session.tracker()->reportOutputSettle({row});
+            QCoreApplication::processEvents();
+            return verdicts.isEmpty() ? 0U : static_cast<quint32>(verdicts.constFirst().verdict);
+        };
+
+        // Absence 1: kScreenA disconnects.
+        session.removeScreenA(windows);
+
+        // Return 1 under another monitor ID (screenAAlt): two windows return (w1, w2), w0 stays parked on kScreenA.
+        PhysicalScreen altScreen = World::screenA();
+        altScreen.identifier = screenAAlt;
+        session.world->screenSource->addScreen(altScreen);
+        session.tracker()->seedScreenDesktop(screenAAlt, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(settleBetween(windows.at(1), kScreenB, screenAAlt, kScreenA, true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(settleBetween(windows.at(2), kScreenB, screenAAlt, kScreenA, true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        // Absence 2: screenAAlt disconnects. w1 and w2 park under screenAAlt while w0 stays parked under kScreenA.
+        session.world->screenSource->removeScreen(screenAAlt);
+        QCoreApplication::processEvents();
+        settleBetween(windows.at(1), screenAAlt, kScreenB, screenAAlt, false);
+        settleBetween(windows.at(2), screenAAlt, kScreenB, screenAAlt, false);
+
+        // Return 2 under screenAAlt: all three windows return (w1, w2 from screenAAlt, w0 from kScreenA).
+        session.world->screenSource->addScreen(altScreen);
+        session.tracker()->seedScreenDesktop(screenAAlt, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(settleBetween(windows.at(1), kScreenB, screenAAlt, screenAAlt, true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(settleBetween(windows.at(2), kScreenB, screenAAlt, screenAAlt, true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(settleBetween(windows.at(0), kScreenB, screenAAlt, kScreenA, true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(screenAAlt);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(screenAAlt);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->leafOrder(), windows);
+        QCOMPARE(finalState->splitTree()->splitRatio(finalState->splitTree()->rootHandle()), 0.7);
+    }
+
+    // Issue #296, Sequence 4: Three tiles on a desktop that does not show.
+    // The monitor goes away and comes back twice, with all windows, while desktop 1 stays shown.
+    void dwindleMemory_hiddenDesktopTwoAbsences_preservesSplitRatio_data()
+    {
+        QTest::addColumn<bool>("shownDesktopSnapping");
+        QTest::addRow("shown desktop is autotile (outOfView path)") << false;
+        QTest::addRow("shown desktop is snapping (grants path)") << true;
+    }
+    void dwindleMemory_hiddenDesktopTwoAbsences_preservesSplitRatio()
+    {
+        QFETCH(bool, shownDesktopSnapping);
+
+        Session session;
+        session.mode = shownDesktopSnapping ? Session::Snapping : Session::Autotile;
+        QVERIFY(session.start(false));
+        PhosphorZones::AssignmentEntry memEntry;
+        memEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        memEntry.tilingAlgorithm = QStringLiteral("dwindle-memory");
+        if (!shownDesktopSnapping) {
+            session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        } else {
+            session.world->runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), memEntry);
+        }
+        QCoreApplication::processEvents();
+
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        auto* const autotile = session.world->autotile();
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            const QString id = session.describe(inst, kScreenA, {2});
+            session.world->openAutotileWindow(id, kScreenA);
+            windows.append(id);
+        }
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialState->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        // Hide desktop 2 by switching to desktop 1.
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+
+        // Two full absences and returns while desktop 1 stays shown.
+        for (int cycle = 0; cycle < 2; ++cycle) {
+            session.removeScreenA(windows);
+            session.returnScreenA();
+            for (const QString& w : std::as_const(windows)) {
+                QCOMPARE(session.settle(w, true, /*isShown=*/false),
+                         static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            }
+        }
+
+        // Finally show desktop 2.
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        if (shownDesktopSnapping) {
+            for (const QString& w : std::as_const(windows)) {
+                session.world->openAutotileWindow(w, kScreenA);
+            }
+        }
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->leafOrder(), windows);
+        QCOMPARE(finalState->splitTree()->splitRatio(finalState->splitTree()->rootHandle()), 0.7);
+    }
+
+    // Issue #296, Anti-regression 1: Switching to an algorithm without memory and back
+    // while a window still waits must end old memory.
+    void dwindleMemory_switchToNonMemoryAndBackWhileWaiting_clearsOldMemory_data()
+    {
+        QTest::addColumn<bool>("globalSwitch");
+        QTest::addColumn<bool>("changedMonitorId");
+        QTest::addRow("per-screen algorithm switch") << false << false;
+        QTest::addRow("global algorithm switch") << true << false;
+        QTest::addRow("changed monitor ID, per-screen switch") << false << true;
+    }
+    void dwindleMemory_switchToNonMemoryAndBackWhileWaiting_clearsOldMemory()
+    {
+        QFETCH(bool, globalSwitch);
+        QFETCH(bool, changedMonitorId);
+
+        const QString returnedId = changedMonitorId ? QStringLiteral("Acme:DisplayAAlt:3003") : kScreenA;
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        auto* const autotile = session.world->autotile();
+        if (globalSwitch) {
+            session.world->assignAutotile(kScreenA, QString());
+            autotile->setAlgorithm(QStringLiteral("dwindle-memory"));
+        } else {
+            session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+            if (changedMonitorId) {
+                session.world->assignAutotile(returnedId, QStringLiteral("dwindle-memory"));
+            }
+        }
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialState->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto settleOnReturned = [&](const QString& w) {
+            PhosphorProtocol::OutputSettleRow row;
+            row.windowId = w;
+            row.outputUuid = QStringLiteral("uuid-a");
+            row.screenId = returnedId;
+            row.sourceScreenId = kScreenB;
+            row.sourceConnected = true;
+            row.placeableNow = true;
+            row.hasS0 = true;
+            row.s0Uuid = QStringLiteral("uuid-a");
+            row.s0ScreenId = kScreenA;
+            session.tracker()->setFrameGeometry(w, 100, 100, 800, 600);
+            const auto verdicts = session.tracker()->reportOutputSettle({row});
+            QCoreApplication::processEvents();
+            return verdicts.isEmpty() ? 0U : static_cast<quint32>(verdicts.constFirst().verdict);
+        };
+
+        // Absence 1: w1 and w2 return. w0 (which held the 0.7 root split) stays parked.
+        session.removeScreenA(windows);
+        if (changedMonitorId) {
+            PhysicalScreen altScreen = World::screenA();
+            altScreen.identifier = returnedId;
+            session.world->screenSource->addScreen(altScreen);
+            session.tracker()->seedScreenDesktop(returnedId, 1);
+            QCoreApplication::processEvents();
+        } else {
+            session.returnScreenA();
+        }
+        QCOMPARE(settleOnReturned(windows.at(1)), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(settleOnReturned(windows.at(2)), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        // Switch to a non-memory algorithm ("bsp") and back to "dwindle-memory" while w0 still waits.
+        if (globalSwitch) {
+            autotile->setAlgorithm(QStringLiteral("bsp"));
+            QCoreApplication::processEvents();
+            autotile->setAlgorithm(QStringLiteral("dwindle-memory"));
+        } else {
+            session.world->assignAutotile(returnedId, QStringLiteral("bsp"));
+            session.world->assignAutotile(returnedId, QStringLiteral("dwindle-memory"));
+        }
+        QCoreApplication::processEvents();
+
+        // Now w0 returns: old 0.7 memory must NOT come back.
+        QCOMPARE(settleOnReturned(windows.at(0)), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(returnedId);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(returnedId);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->leafOrder(), windows);
+        QCOMPARE(finalState->splitTree()->splitRatio(finalState->splitTree()->rootHandle()), 0.5);
+    }
+
+    // Issue #296, Anti-regression 2: When the last window returns but does not fit
+    // (window limit -> floats), old memory must NOT replace newer split sizes.
+    void dwindleMemory_returningWindowOverflowsCap_keepsNewerSplitRatio()
+    {
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialState->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        // Absence 1 -> w0 and w1 return.
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        QCOMPARE(session.settle(windows.at(0), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(1), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        // User resizes (w0, w1) to a newer ratio 0.3 and lowers the window limit to 2.
+        auto* liveState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(liveState && liveState->splitTree());
+        QVERIFY(liveState->splitTree()->resizeSplitHandle(liveState->splitTree()->rootHandle(), 0.3));
+        autotile->config()->maxWindows = 2;
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+        QCOMPARE(liveState->splitTree()->splitRatio(liveState->splitTree()->rootHandle()), 0.3);
+
+        // w2 returns, exceeds maxWindows=2, and floats. The (w0, w1) split keeps 0.3.
+        QCOMPARE(session.settle(windows.at(2), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        QVERIFY(liveState->isFloating(windows.at(2)));
+        QCOMPARE(liveState->tiledWindows(), QStringList({windows.at(0), windows.at(1)}));
+        QCOMPARE(liveState->splitTree()->leafOrder(), QStringList({windows.at(0), windows.at(1)}));
+        QCOMPARE(liveState->splitTree()->splitRatio(liveState->splitTree()->rootHandle()), 0.3);
+    }
+
+    // Issue #296, Anti-regression 3: On a hidden desktop, if the last window returns and
+    // then closes, old memory must NOT have replaced newer split sizes.
+    void dwindleMemory_hiddenDesktopReturnThenClose_keepsNewerSplitRatio()
+    {
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+        auto* const autotile = session.world->autotile();
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            const QString id = session.describe(inst, kScreenA, {2});
+            session.world->openAutotileWindow(id, kScreenA);
+            windows.append(id);
+        }
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialState->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        // Hide desktop 2, absence 1 -> return 1 (only w0 and w1 return).
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        QCOMPARE(session.settle(windows.at(0), true, /*isShown=*/false),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(1), true, /*isShown=*/false),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        // View desktop 2, give (w0, w1) a newer split ratio 0.3, then hide desktop 2 again.
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        auto* state2 = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(state2 && state2->splitTree());
+        QVERIFY(state2->splitTree()->resizeSplitHandle(state2->splitTree()->rootHandle(), 0.3));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+
+        // w2 returns to hidden desktop 2 and then closes before desktop 2 is shown again.
+        QCOMPARE(session.settle(windows.at(2), true, /*isShown=*/false),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        session.world->runtime->tilingService()->windowClosed(windows.at(2));
+        session.tracker()->windowClosed(windows.at(2), kScreenA);
+        QCoreApplication::processEvents();
+
+        // Show desktop 2 again: (w0, w1) must keep the newer 0.3 ratio.
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), QStringList({windows.at(0), windows.at(1)}));
+        QCOMPARE(finalState->splitTree()->leafOrder(), QStringList({windows.at(0), windows.at(1)}));
+        QCOMPARE(finalState->splitTree()->splitRatio(finalState->splitTree()->rootHandle()), 0.3);
+    }
+
+    // Issue #296, Adjacent fault + Anti-regression 4:
+    // 1) Swapping two windows before the last one returns keeps tree leafOrder aligned with tiledWindows.
+    // 2) Swapping tiles on a hidden desktop between two absences preserves the swapped order and split ratio.
+    // 3) Toggling autotile off and back on with swapped window order does not restore a mismatched tree.
+    void dwindleMemory_swapBeforeReturnAndToggle_keepsAlignedOrderAndSplit()
+    {
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        auto* const autotile = session.world->autotile();
+        auto* const vdm = session.world->runtime->virtualDesktopManager();
+
+        // Part 1: One absence, user swaps w0 and w1 before w2 returns.
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* state1 = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(state1 && state1->splitTree());
+        QVERIFY(state1->splitTree()->resizeSplitHandle(state1->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        QCOMPARE(session.settle(windows.at(0), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(1), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        autotile->swapWindows(windows.at(0), windows.at(1));
+        QCoreApplication::processEvents();
+
+        QCOMPARE(session.settle(windows.at(2), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const QStringList swappedOrder{windows.at(1), windows.at(0), windows.at(2)};
+        const auto* const afterSwap = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(afterSwap && afterSwap->splitTree());
+        QCOMPARE(afterSwap->tiledWindows(), swappedOrder);
+        QCOMPARE(afterSwap->splitTree()->leafOrder(), swappedOrder);
+        QCOMPARE(afterSwap->splitTree()->splitRatio(afterSwap->splitTree()->rootHandle()), 0.7);
+
+        // Part 2: Hidden desktop 2 swap between two absences preserves swapped order and 0.7 split.
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QStringList d2Windows;
+        for (const QString& inst : {QStringLiteral("h0"), QStringLiteral("h1"), QStringLiteral("h2")}) {
+            const QString id = session.describe(inst, kScreenA, {2});
+            session.world->openAutotileWindow(id, kScreenA);
+            d2Windows.append(id);
+        }
+        auto* state2 = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(state2 && state2->splitTree());
+        QVERIFY(state2->splitTree()->resizeSplitHandle(state2->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        vdm->updateScreenDesktop(kScreenA, 1);
+        QCoreApplication::processEvents();
+        session.removeScreenA(windows + d2Windows);
+        session.returnScreenA();
+        for (const QString& w : std::as_const(windows)) {
+            QCOMPARE(session.settle(w, true), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+        for (const QString& w : std::as_const(d2Windows)) {
+            QCOMPARE(session.settle(w, true, /*isShown=*/false),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+
+        // Program swaps h0 and h1 on hidden desktop 2 before the second absence.
+        autotile->swapWindows(d2Windows.at(0), d2Windows.at(1));
+        QCoreApplication::processEvents();
+
+        session.removeScreenA(windows + d2Windows);
+        session.returnScreenA();
+        for (const QString& w : std::as_const(d2Windows)) {
+            QCOMPARE(session.settle(w, true, /*isShown=*/false),
+                     static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        }
+        vdm->updateScreenDesktop(kScreenA, 2);
+        QCoreApplication::processEvents();
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const QStringList d2Swapped{d2Windows.at(1), d2Windows.at(0), d2Windows.at(2)};
+        const auto* const finalD2 = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalD2 && finalD2->splitTree());
+        QCOMPARE(finalD2->tiledWindows(), d2Swapped);
+        QCOMPARE(finalD2->splitTree()->leafOrder(), d2Swapped);
+        QCOMPARE(finalD2->splitTree()->splitRatio(finalD2->splitTree()->rootHandle()), 0.7);
+
+        // Part 3: Stashed split tree (toggle off/on) must not restore when window order changed.
+        autotile->setAutotileScreens(QSet<QString>{kScreenB});
+        QCoreApplication::processEvents();
+        autotile->setAutotileScreens(QSet<QString>{kScreenA, kScreenB});
+        QCoreApplication::processEvents();
+        // Re-open in a different order than d2Swapped (h0, h1, h2).
+        for (const QString& w : std::as_const(d2Windows)) {
+            session.world->openAutotileWindow(w, kScreenA);
+        }
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const afterToggle = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(afterToggle && afterToggle->splitTree());
+        QCOMPARE(afterToggle->tiledWindows(), d2Windows);
+        QCOMPARE(afterToggle->splitTree()->leafOrder(), d2Windows);
+        QCOMPARE(afterToggle->splitTree()->splitRatio(afterToggle->splitTree()->rootHandle()), 0.5);
+    }
+
+    // Issue #296 regression: Two-absence partial return {w0, w2} followed by {w1, w2, w0}
+    // preserves both the 0.7 root split and the 0.3 inner split.
+    void dwindleMemory_twoAbsencePartialReturn_preservesBothSplits()
+    {
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        const auto root0 = initialState->splitTree()->rootHandle();
+        const auto inner0 = initialState->splitTree()->secondChild(root0);
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(root0, 0.7));
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(inner0, 0.3));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        // Absence 1: all three park. Return 1: w0 and w2 return while w1 stays parked.
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        QCOMPARE(session.settle(windows.at(0), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(2), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        // Absence 2: w0 and w2 park while w1 is still waiting.
+        session.removeScreenA({windows.at(0), windows.at(2)});
+        session.returnScreenA();
+
+        // Return 2: w1, w2, w0 return in that order.
+        QCOMPARE(session.settle(windows.at(1), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(2), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(0), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->leafOrder(), windows);
+        const auto root = finalState->splitTree()->rootHandle();
+        const auto inner = finalState->splitTree()->secondChild(root);
+        QCOMPARE(finalState->splitTree()->splitRatio(root), 0.7);
+        QCOMPARE(finalState->splitTree()->splitRatio(inner), 0.3);
+        QVERIFY(!finalState->splitTree()->splitHorizontal(root));
+        QVERIFY(finalState->splitTree()->splitHorizontal(inner));
+    }
+
+    // Issue #296 regression: 4-window tree root(0.7, w0, n1(0.3, w1, n2(0.6, w2, w3)))
+    // preserves exact topology, alternating axes, and all three ratios across reverse return
+    // and two-absence partial return.
+    void dwindleMemory_fourWindowReverseAndTwoAbsence_preservesTopologyAndRatios_data()
+    {
+        QTest::addColumn<bool>("twoAbsences");
+        QTest::addRow("single absence reverse return {w3, w2, w1, w0}") << false;
+        QTest::addRow("two absences {w1, w2, w3} then {w0, w1, w2, w3}") << true;
+    }
+    void dwindleMemory_fourWindowReverseAndTwoAbsence_preservesTopologyAndRatios()
+    {
+        QFETCH(bool, twoAbsences);
+
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst :
+             {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        auto* const initTree = initialState->splitTree();
+        const auto r0 = initTree->rootHandle();
+        const auto n1Init = initTree->secondChild(r0);
+        const auto n2Init = initTree->secondChild(n1Init);
+        QVERIFY(initTree->resizeSplitHandle(r0, 0.7));
+        QVERIFY(initTree->resizeSplitHandle(n1Init, 0.3));
+        QVERIFY(initTree->resizeSplitHandle(n2Init, 0.6));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        if (!twoAbsences) {
+            session.removeScreenA(windows);
+            session.returnScreenA();
+            for (int i = 3; i >= 0; --i) {
+                QCOMPARE(session.settle(windows.at(i), true),
+                         static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            }
+        } else {
+            // Absence 1 -> Return 1: {w1, w2, w3} return while w0 stays parked.
+            session.removeScreenA(windows);
+            session.returnScreenA();
+            for (int i = 1; i <= 3; ++i) {
+                QCOMPARE(session.settle(windows.at(i), true),
+                         static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            }
+            // Absence 2 -> Return 2: all four windows return.
+            session.removeScreenA({windows.at(1), windows.at(2), windows.at(3)});
+            session.returnScreenA();
+            for (int i = 0; i <= 3; ++i) {
+                QCOMPARE(session.settle(windows.at(i), true),
+                         static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+            }
+        }
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalState && finalState->splitTree());
+        const auto* const tree = finalState->splitTree();
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(tree->leafOrder(), windows);
+
+        const auto root = tree->rootHandle();
+        const auto n1 = tree->secondChild(root);
+        const auto n2 = tree->secondChild(n1);
+        QCOMPARE(tree->windowId(tree->firstChild(root)), windows.at(0));
+        QCOMPARE(tree->windowId(tree->firstChild(n1)), windows.at(1));
+        QCOMPARE(tree->windowId(tree->firstChild(n2)), windows.at(2));
+        QCOMPARE(tree->windowId(tree->secondChild(n2)), windows.at(3));
+        QCOMPARE(tree->splitRatio(root), 0.7);
+        QCOMPARE(tree->splitRatio(n1), 0.3);
+        QCOMPARE(tree->splitRatio(n2), 0.6);
+        QVERIFY(!tree->splitHorizontal(root));
+        QVERIFY(tree->splitHorizontal(n1));
+        QVERIFY(!tree->splitHorizontal(n2));
+    }
+
+    // Issue #296 regression. A global algorithm reset clears prior split memory even when
+    // the waiting window comes from a per-screen algorithm output.
+    void dwindleMemory_globalResetWithOwnAlgoParkToGlobalMonitor_clearsOldMemory()
+    {
+        const QString returnedId = QStringLiteral("Acme:DisplayAAlt:3003");
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        auto* const autotile = session.world->autotile();
+        autotile->setAlgorithm(QStringLiteral("dwindle-memory"));
+        // kScreenA uses its own per-screen algorithm (ownAlgorithm = true).
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        // returnedId follows the global algorithm (ownAlgorithm = false).
+        session.world->assignAutotile(returnedId, QString());
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(initialState->splitTree()->rootHandle(), 0.7));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto settleOnReturned = [&](const QString& w) {
+            PhosphorProtocol::OutputSettleRow row;
+            row.windowId = w;
+            row.outputUuid = QStringLiteral("uuid-a");
+            row.screenId = returnedId;
+            row.sourceScreenId = kScreenB;
+            row.sourceConnected = true;
+            row.placeableNow = true;
+            row.hasS0 = true;
+            row.s0Uuid = QStringLiteral("uuid-a");
+            row.s0ScreenId = kScreenA;
+            session.tracker()->setFrameGeometry(w, 100, 100, 800, 600);
+            const auto verdicts = session.tracker()->reportOutputSettle({row});
+            QCoreApplication::processEvents();
+            return verdicts.isEmpty() ? 0U : static_cast<quint32>(verdicts.constFirst().verdict);
+        };
+
+        // Disconnect kScreenA and return w1 and w2 on returnedId while w0 stays parked under kScreenA.
+        session.removeScreenA(windows);
+        PhysicalScreen altScreen = World::screenA();
+        altScreen.identifier = returnedId;
+        session.world->screenSource->addScreen(altScreen);
+        session.tracker()->seedScreenDesktop(returnedId, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(settleOnReturned(windows.at(1)), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(settleOnReturned(windows.at(2)), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+
+        // Switch global algorithm to non-memory ("bsp") and back while w0 waits under kScreenA.
+        autotile->setAlgorithm(QStringLiteral("bsp"));
+        QCoreApplication::processEvents();
+        autotile->setAlgorithm(QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        // w0 returns to global-following returnedId: old 0.7 memory must not return.
+        QCOMPARE(settleOnReturned(windows.at(0)), static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(returnedId);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(returnedId);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->splitRatio(finalState->splitTree()->rootHandle()), 0.5);
+    }
+
+    // Issue #296 regression: Toggling to snapping during a partial return stashes only the
+    // returning window's share so remaining parked windows keep theirs after toggling back.
+    void dwindleMemory_toggleToSnappingDuringPartialReturn_keepsRemainingParkedShares()
+    {
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        const auto root0 = initialState->splitTree()->rootHandle();
+        const auto inner0 = initialState->splitTree()->secondChild(root0);
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(root0, 0.7));
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(inner0, 0.3));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        // Absence 1: kScreenA disconnects.
+        session.removeScreenA(windows);
+
+        // Switch kScreenA to snapping before w0 returns.
+        session.world->assignTwoZoneSnapping(kScreenA);
+        QCoreApplication::processEvents();
+        session.returnScreenA();
+
+        // w0 settles while kScreenA is snapping (only w0 is stashed, w1 and w2 stay in park).
+        session.settle(windows.at(0), true);
+
+        // Switch kScreenA back to dwindle-memory before w1 and w2 return.
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+        session.world->openAutotileWindow(windows.at(0), kScreenA);
+        QCOMPARE(session.settle(windows.at(1), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(2), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto* const finalState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(finalState && finalState->splitTree());
+        QCOMPARE(finalState->tiledWindows(), windows);
+        QCOMPARE(finalState->splitTree()->leafOrder(), windows);
+        const auto root = finalState->splitTree()->rootHandle();
+        const auto inner = finalState->splitTree()->secondChild(root);
+        QCOMPARE(finalState->splitTree()->splitRatio(root), 0.7);
+        QCOMPARE(finalState->splitTree()->splitRatio(inner), 0.3);
+    }
+
+    // Issue #296 regression: User split resizes, keyboard reorders, and floats clear
+    // waiting split shares so stale shares never override manual edits.
+    void dwindleMemory_userMutationsClearWaitingShares_data()
+    {
+        QTest::addColumn<int>("mutationKind");
+        QTest::addRow("user resize clears waiting shares") << 0;
+        QTest::addRow("keyboard rotate clears waiting shares") << 1;
+        QTest::addRow("user float clears waiting shares") << 2;
+    }
+    void dwindleMemory_userMutationsClearWaitingShares()
+    {
+        QFETCH(int, mutationKind);
+
+        Session session;
+        session.mode = Session::Autotile;
+        QVERIFY(session.start(false));
+        session.world->assignAutotile(kScreenA, QStringLiteral("dwindle-memory"));
+        QCoreApplication::processEvents();
+
+        QStringList windows;
+        for (const QString& inst : {QStringLiteral("w0"), QStringLiteral("w1"), QStringLiteral("w2")}) {
+            windows.append(session.announce(inst, kScreenA));
+        }
+        auto* const autotile = session.world->autotile();
+        auto* initialState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(initialState && initialState->splitTree());
+        const auto root0 = initialState->splitTree()->rootHandle();
+        const auto inner0 = initialState->splitTree()->secondChild(root0);
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(root0, 0.7));
+        QVERIFY(initialState->splitTree()->resizeSplitHandle(inner0, 0.3));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        // Absence 1 -> Return 1: {w0, w1} return while w2 stays parked.
+        // w1 now holds a waiting share {0.3, depth=1, first=true}.
+        session.removeScreenA(windows);
+        session.returnScreenA();
+        QCOMPARE(session.settle(windows.at(0), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        QCOMPARE(session.settle(windows.at(1), true),
+                 static_cast<quint32>(PhosphorProtocol::OutputSettleVerdict::Readopt));
+        autotile->retile(kScreenA);
+        QCoreApplication::processEvents();
+
+        auto* liveState = autotile->tilingStateForScreen(kScreenA);
+        QVERIFY(liveState && liveState->splitTree());
+
+        if (mutationKind == 0) {
+            // User manually resizes the (w0, w1) split via onWindowResized.
+            const QVector<QRect> zones = liveState->calculatedZones();
+            QCOMPARE(zones.size(), 2);
+            const QRect oldRect = zones.at(0);
+            const QRect newRect(oldRect.x(), oldRect.y(), oldRect.width() - 300, oldRect.height());
+            autotile->onWindowResized(windows.at(0), oldRect, newRect, kScreenA);
+            QCoreApplication::processEvents();
+            const qreal userRatio = liveState->splitTree()->splitRatio(liveState->splitTree()->rootHandle());
+            QVERIFY(std::abs(userRatio - 0.7) > 0.05);
+
+            // Opening a fresh window splits w1. The new split must use 0.5, not w1's cleared 0.3 share.
+            const QString fresh = session.announce(QStringLiteral("wFresh"), kScreenA);
+            autotile->retile(kScreenA);
+            QCoreApplication::processEvents();
+            const auto* const tree = liveState->splitTree();
+            QCOMPARE(tree->splitRatio(tree->rootHandle()), userRatio);
+            const auto freshParent = tree->parent(tree->leafHandleForWindow(fresh));
+            QCOMPARE(tree->splitRatio(freshParent), 0.5);
+        } else if (mutationKind == 1) {
+            // Keyboard rotation twice restores {w0, w1} order while clearing waiting shares.
+            autotile->rotateWindows(true, kScreenA);
+            autotile->rotateWindows(true, kScreenA);
+            QCoreApplication::processEvents();
+            const QString fresh = session.announce(QStringLiteral("wFresh"), kScreenA);
+            autotile->retile(kScreenA);
+            QCoreApplication::processEvents();
+            const auto* const tree = liveState->splitTree();
+            const auto freshParent = tree->parent(tree->leafHandleForWindow(fresh));
+            QCOMPARE(tree->splitRatio(freshParent), 0.5);
+        } else {
+            // User floats and unfloats w1, then a fresh window splits w1.
+            autotile->toggleWindowFloat(windows.at(1), kScreenA);
+            autotile->toggleWindowFloat(windows.at(1), kScreenA);
+            QCoreApplication::processEvents();
+            const QString fresh = session.announce(QStringLiteral("wFresh"), kScreenA);
+            autotile->retile(kScreenA);
+            QCoreApplication::processEvents();
+            const auto* const tree = liveState->splitTree();
+            const auto freshParent = tree->parent(tree->leafHandleForWindow(fresh));
+            QCOMPARE(tree->splitRatio(freshParent), 0.5);
         }
     }
 };

@@ -355,8 +355,14 @@ void AutotileEngine::commitDragInsertPreview()
     // below so the daemon drops its stale "floating" bookkeeping.
     const bool sameScreenUnfloat = m_dragInsertPreview->hadPriorState && m_dragInsertPreview->priorSameScreen
         && m_dragInsertPreview->priorFloating;
+    const bool hadPriorState = m_dragInsertPreview->hadPriorState;
+    const PhosphorEngine::PlacementStateKey priorKey = m_dragInsertPreview->priorKey;
     const PhosphorEngine::PlacementStateKey targetKey = m_dragInsertPreview->targetKey;
     m_dragInsertPreview.reset();
+    clearWaitingSplitShares(targetKey);
+    if (hadPriorState && priorKey != targetKey) {
+        dropWaitingSplitShare(priorKey, windowId);
+    }
     if (crossScreenAdoption) {
         // The window left its prior OUTPUT for good: the places it held on
         // that screen's other desktops go with it (begin moved only the one

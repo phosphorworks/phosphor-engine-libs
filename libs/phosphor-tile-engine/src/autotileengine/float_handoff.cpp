@@ -276,6 +276,7 @@ void AutotileEngine::performToggleFloat(PhosphorTiles::TilingState* state, const
     // overflow here. A mark of another desktop stays: the window still
     // returns there when room opens.
     const TilingStateKey toggledKey = currentKeyForScreen(screenId);
+    dropWaitingSplitShare(toggledKey, windowId);
     if (m_overflow.isOverflowIn(windowId, toggledKey)) {
         m_overflow.clearOverflowIn(windowId, toggledKey);
     }
@@ -364,6 +365,7 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
         // Already adopted — nothing structural to do, but a re-handoff can
         // carry a FRESHER min size; on a genuine change the layout must
         // re-validate (same contract as windowMinSizeUpdated).
+        dropWaitingSplitShare(destKey, windowId);
         if ((ctx.minSize.width() > 0 || ctx.minSize.height() > 0)
             && storeWindowMinSize(windowId, ctx.minSize.width(), ctx.minSize.height())) {
             layOutAfterNewMinSize(windowId);
@@ -418,6 +420,7 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
         // source that just lost its partner must not keep a hole.
         qCWarning(PhosphorTileEngine::lcTileEngine) << "handoffReceive: destination state refused" << windowId << "on"
                                                     << ctx.toScreenId << "- window left unmanaged";
+        dropWaitingSplitShare(destKey, windowId);
         // Leave no trace: an unmanaged window keeps no min-size entry
         // either (pruneStaleWindows would sweep it eventually, but the
         // refusal branch's contract is immediate cleanliness). A surviving
@@ -446,6 +449,11 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
     state->setFloating(windowId, ctx.wasFloating);
     if (ctx.wasFloating && ctx.isEngineFloat) {
         state->markEngineFloat(windowId);
+    }
+    if (!state->isFloating(windowId)) {
+        applySplitShareOnInsert(destKey, state, windowId);
+    } else {
+        dropWaitingSplitShare(destKey, windowId);
     }
     // Keep the memory algorithm's bookkeeping consistent for a non-floating
     // arrival — symmetric with the removal hook in handoffRelease.
@@ -523,7 +531,9 @@ void AutotileEngine::handoffRelease(const QString& windowId)
         state->removeWindow(canonical);
     }
     // Every other context the window held goes with it: the receiving engine
-    // owns the window on every desktop now.
+    // owns the window on every desktop now. Drop waiting shares only for the
+    // released contexts so a staged destination share stays intact.
+    dropWaitingSplitShare(key, canonical);
     dropFromOtherContexts(canonical, key);
     m_states.removeWindow(canonical);
     // The maximize is this engine's state. The receiving engine has its own
@@ -720,6 +730,7 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
                     && !heldState->isEngineFloat(windowId) && !m_overflow.isOverflowIn(windowId, held);
                 if (heldState && heldState->isFloating(windowId) && !isFloatOfUser) {
                     heldState->setFloating(windowId, false);
+                    dropWaitingSplitShare(held, windowId);
                     if (held != currentKeyForScreen(held.screenId)) {
                         noteBackgroundChange(held);
                     }
@@ -895,6 +906,7 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
     }
     // Only the context of the state that changed: the window's primary one.
     const TilingStateKey floatedKey = m_states.keyForWindow(windowId);
+    dropWaitingSplitShare(floatedKey, windowId);
     if (m_overflow.isOverflowIn(windowId, floatedKey)) {
         m_overflow.clearOverflowIn(windowId, floatedKey);
     }
@@ -929,6 +941,7 @@ void AutotileEngine::addFloatInView(const QString& windowId, const TilingStateKe
         return;
     }
     state->setFloating(windowId, true);
+    dropWaitingSplitShare(key, windowId);
     // The window keeps the focus that it has, so no new report tells of it.
     if (m_lastReportedFocus == windowId) {
         state->setFocusedWindow(windowId);

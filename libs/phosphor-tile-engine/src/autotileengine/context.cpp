@@ -29,6 +29,7 @@
 #include <PhosphorZones/Zone.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include "engine_internal.h"
+#include "evacueepark_p.h"
 
 // Qt and std
 #include <QDebug>
@@ -737,6 +738,9 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         const auto place = takeGrantedParkedPlace(windowId, stateKey, ts);
                         const bool cameBackAsTile = place && !place->isFloating;
                         ts->addWindow(windowId);
+                        if (!place) {
+                            stageStashedSplitShare(stateKey, windowId, *ts);
+                        }
                         // Register engine tracking immediately — without the
                         // key entry, a window closing before the effect's
                         // windowOpened round-trip hits onWindowRemoved's
@@ -784,6 +788,11 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         if (!cameBackAsTile && !ts->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
                             ts->setFloating(windowId, true);
                             ts->markEngineFloat(windowId);
+                        }
+                        if (!ts->isFloating(windowId)) {
+                            applySplitShareOnInsert(stateKey, ts, windowId);
+                        } else {
+                            dropWaitingSplitShare(stateKey, windowId);
                         }
                         // Same lifecycle hook every other insert site runs — a
                         // memory algorithm (dwindle-memory's split tree) must
@@ -883,6 +892,7 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
             m_configResolver->removeOverridesForScreen(key.screenId);
             m_userTunedSplitRatio.remove(key);
             m_userTunedMasterCount.remove(key);
+            clearWaitingSplitShares(key);
         });
     // A desktop out of view keeps its state, and with it the marks of its
     // floats past the limit. Without them they would count as the user's.
@@ -930,6 +940,11 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
     std::erase_if(m_scriptStateStash, [this](const auto& entry) {
         return !isKnownScreen(entry.first.screenId);
     });
+    if (m_evacueePark) {
+        m_evacueePark->stashedShares.removeIf([this](const auto& entry) {
+            return !isKnownScreen(entry.key().screenId);
+        });
+    }
 
     // Clear any pending deferred retiles and retry state for removed screens
     for (auto pit = m_pendingRetileScreens.begin(); pit != m_pendingRetileScreens.end();) {
@@ -1059,6 +1074,37 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
         m_scriptStateStash.insert_or_assign(newKey, std::move(moved));
     } else {
         m_scriptStateStash.erase(newKey);
+    }
+    if (m_evacueePark) {
+        if (auto waitIt = m_evacueePark->waitingShares.find(oldKey); waitIt != m_evacueePark->waitingShares.end()) {
+            auto moved = std::move(waitIt.value());
+            m_evacueePark->waitingShares.erase(waitIt);
+            m_evacueePark->waitingShares.insert(newKey, std::move(moved));
+        } else {
+            m_evacueePark->waitingShares.remove(newKey);
+        }
+        if (auto depthIt = m_evacueePark->appliedDepths.find(oldKey); depthIt != m_evacueePark->appliedDepths.end()) {
+            auto moved = std::move(depthIt.value());
+            m_evacueePark->appliedDepths.erase(depthIt);
+            m_evacueePark->appliedDepths.insert(newKey, std::move(moved));
+        } else {
+            m_evacueePark->appliedDepths.remove(newKey);
+        }
+        if (auto stashIt = m_evacueePark->stashedShares.find(oldKey); stashIt != m_evacueePark->stashedShares.end()) {
+            auto moved = std::move(stashIt.value());
+            m_evacueePark->stashedShares.erase(stashIt);
+            m_evacueePark->stashedShares.insert(newKey, std::move(moved));
+        } else {
+            m_evacueePark->stashedShares.remove(newKey);
+        }
+        if (const auto epIt = m_evacueePark->memoryResetEpoch.constFind(oldKey);
+            epIt != m_evacueePark->memoryResetEpoch.cend()) {
+            const quint64 ep = *epIt;
+            m_evacueePark->memoryResetEpoch.erase(epIt);
+            m_evacueePark->memoryResetEpoch.insert(newKey, ep);
+        } else {
+            m_evacueePark->memoryResetEpoch.remove(newKey);
+        }
     }
     m_states.rekeyWindows(oldKey, newKey);
     return true;
