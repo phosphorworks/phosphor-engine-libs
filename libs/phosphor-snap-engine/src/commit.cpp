@@ -173,8 +173,10 @@ void SnapEngine::commitSnapImpl(const QString& windowId, const QStringList& zone
                 oldState->removeWindowData(canonical);
             }
             m_states.removeMembership(canonical, activityLess);
+            takeUntold(m_pendingCarries.get(), canonical, activityLess);
         }
     }
+    takeUntold(m_pendingCarries.get(), canonical, targetKey);
 
     // The last-used zone belongs to the desktop the screen shows: a commit
     // pinned to a desktop not in view (a membership carry, a background
@@ -310,6 +312,7 @@ void SnapEngine::uncommitSnap(const QString& windowId)
 
     const QString previousZoneId = zoneForWindow(windowId);
     if (previousZoneId.isEmpty()) {
+        clearWaitingZone(windowId);
         qCDebug(PhosphorSnapEngine::lcSnapEngine) << "uncommitSnap: window not in any zone:" << windowId;
         return;
     }

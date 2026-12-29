@@ -214,6 +214,9 @@ PhosphorProtocol::DragPolicy DragResolver::beginDrag(const QString& windowId, in
     // cleanly must not bleed into this one. clearPendingSnapDragState also
     // cancels any leftover drag-insert preview so a new drag always starts
     // from a clean slate.
+    if (m_windowTracking) {
+        m_windowTracking->markInteractiveDragCancelled();
+    }
     clearPendingSnapDragState();
 
     // Mark the window as under a compositor interactive move for the WHOLE
@@ -703,6 +706,8 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // engine screen that activates the drag is no longer pending here. So there is no
         // bypass to promote; a pending never-activated drag can only unsnap-and-NoOp.
         const bool wasSnapped = m_pendingSnapDragWasSnapped;
+        const QRect startGeo = m_pendingSnapDragGeometry;
+        const QString startScreenId = m_currentDragPolicy.screenId;
         qCInfo(lcDbusWindow) << "endDrag: pending snap drag never activated" << windowId << "wasSnapped=" << wasSnapped
                              << "cancelled=" << cancelled << "promotionBarred=" << m_pendingSnapDragCancelled;
         if (!cancelled && !m_pendingSnapDragCancelled && !m_dragInsertCancelled && m_dropProxies.count() > 0) {
@@ -719,8 +724,12 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
                 }
             }
         }
+        if (cancelled && m_windowTracking) {
+            m_windowTracking->markInteractiveDragCancelled();
+        }
         clearPendingSnapDragState();
         m_currentDragPolicy = {};
+        const QString releaseScreenId = resolveScreenAt(QPointF(cursorX, cursorY)).screenId;
         // Dropped on another snapping screen than the one snap holds the
         // window on: it leaves its snap memory there and floats where it
         // was dropped (F677). Dropped on a screen a tiling engine runs: that
@@ -728,7 +737,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // stay put (l18_plain_drop_on_tiling). Nothing else would: the
         // effect holds every crossing back for the whole drag.
         if (!cancelled && m_windowTracking
-            && m_windowTracking->dragEndedOnScreen(windowId, resolveScreenAt(QPointF(cursorX, cursorY)).screenId,
+            && m_windowTracking->dragEndedOnScreen(windowId, releaseScreenId,
                                                    /*floatIfSnapped=*/true)) {
             outcome.action = PhosphorProtocol::DragOutcome::NoOp;
             return outcome;
@@ -738,6 +747,19 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // leaving a stale zone assignment.
         if (!cancelled && wasSnapped && m_windowTracking) {
             m_windowTracking->notifyDragOutUnsnap(windowId);
+        } else if (!cancelled && !wasSnapped && m_windowTracking) {
+            const QRect currentFrame = m_windowTracking->frameGeometry(windowId);
+            const bool movedFrame = !startGeo.isValid() || !currentFrame.isValid() || currentFrame != startGeo;
+            const bool crossedScreen =
+                !startScreenId.isEmpty() && !releaseScreenId.isEmpty() && startScreenId != releaseScreenId;
+            if (movedFrame || crossedScreen) {
+                if (auto* snap = m_windowTracking->snapEngine()) {
+                    snap->clearWaitingZone(windowId, releaseScreenId);
+                    if (crossedScreen) {
+                        snap->clearWaitingZone(windowId, startScreenId);
+                    }
+                }
+            }
         }
         outcome.action = PhosphorProtocol::DragOutcome::NoOp;
         return outcome;
@@ -767,6 +789,9 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
             // false (see cancelStaleDragInsertPreviews) — with no live and
             // no pending drag, whatever this finds belongs to a dead
             // session and must snap back now.
+            if (m_windowTracking) {
+                m_windowTracking->markInteractiveDragCancelled();
+            }
             cancelStaleDragInsertPreviews();
         }
         return outcome;
@@ -784,6 +809,9 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
     // The interactive move is over: release the window back to engine
     // authority BEFORE the drop settles, so a preview commit's finalizing
     // relayout emits the dragged window's rect unfiltered.
+    if (cancelled && m_windowTracking) {
+        m_windowTracking->markInteractiveDragCancelled();
+    }
     setEngineInteractiveDragWindow(QString());
 
     qCInfo(lcDbusWindow) << "endDrag:" << windowId << "cursor=" << cursorX << cursorY << "cancelled=" << cancelled
@@ -990,6 +1018,27 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
             }
             if (tileSize) {
                 m_windowTracking->restoreDroppedSize(windowId, releaseScreenId, *tileSize);
+            }
+            if (!left && !wasSnapped && m_windowTracking) {
+                const QRect currentFrame = m_windowTracking->frameGeometry(windowId);
+                QString startScreenId = m_originalGeometry.isValid()
+                    ? resolveScreenAt(QPointF(m_originalGeometry.center())).screenId
+                    : QString();
+                if (startScreenId.isEmpty()) {
+                    startScreenId = policyScreenId;
+                }
+                const bool movedFrame =
+                    !m_originalGeometry.isValid() || !currentFrame.isValid() || currentFrame != m_originalGeometry;
+                const bool crossedScreen =
+                    !startScreenId.isEmpty() && !releaseScreenId.isEmpty() && startScreenId != releaseScreenId;
+                if (movedFrame || crossedScreen) {
+                    if (auto* snap = m_windowTracking->snapEngine()) {
+                        snap->clearWaitingZone(windowId, releaseScreenId);
+                        if (crossedScreen) {
+                            snap->clearWaitingZone(windowId, startScreenId);
+                        }
+                    }
+                }
             }
             outcome.action = left && wasSnapped ? PhosphorProtocol::DragOutcome::NotifyDragOutUnsnap
                                                 : PhosphorProtocol::DragOutcome::NoOp;

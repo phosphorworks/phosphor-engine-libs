@@ -105,6 +105,9 @@ void SnapEngine::pruneStatesForDesktop(int removedDesktop)
         for (auto it = holds.begin(); it != holds.end();) {
             it = it->origin.desktop == removedDesktop ? holds.erase(it) : std::next(it);
         }
+        removeUntoldIf(m_pendingCarries.get(), [removedDesktop](const PhosphorEngine::PlacementStateKey& key) {
+            return key.desktop == removedDesktop;
+        });
     }
     // A window still open there leaves its snap memory like any other leave:
     // the record slot is released, and one that held a zone is told it is
@@ -165,6 +168,7 @@ void SnapEngine::pruneStatesForActivities(const QStringList& validActivities)
         for (auto it = holds.begin(); it != holds.end();) {
             it = matches(it->origin) ? holds.erase(it) : std::next(it);
         }
+        removeUntoldIf(m_pendingCarries.get(), matches);
     }
     if (m_evacueePark) {
         dropParkedContextsIf(*m_evacueePark, [&matches](const ParkedSnapContext& ctx) {
@@ -298,6 +302,7 @@ bool SnapEngine::releaseMembership(const QString& windowId, const PhosphorEngine
         state->removeWindowData(canonical);
     }
     m_states.removeMembership(canonical, key);
+    takeUntold(m_pendingCarries.get(), canonical, key);
     if (m_windowTracker && key.desktop >= 1) {
         m_windowTracker->forgetDesktopZones(canonical, engineId(), key.desktop, key.activity);
     }

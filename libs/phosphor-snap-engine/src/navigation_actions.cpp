@@ -847,6 +847,7 @@ void SnapEngine::restoreFocusedWindow(const NavigationContext& ctx)
     // Restore takes a window out of its zone; a floating or free window has
     // none to leave, and moving it to a float-back is not a restore (F190).
     if (zoneForWindow(windowId).isEmpty()) {
+        clearWaitingZone(windowId, screenId);
         Q_EMIT navigationFeedback(false, QStringLiteral("restore"), QStringLiteral("not_snapped"), QString(), QString(),
                                   screenId);
         return;

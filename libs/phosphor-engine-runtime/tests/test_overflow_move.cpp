@@ -5,6 +5,7 @@
 
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/GeometryUtils.h>
+#include <PhosphorEngine/NavigationContext.h>
 #include <PhosphorEngine/OverflowTarget.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowPlacement.h>
@@ -15,6 +16,7 @@
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ControlService.h>
+#include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
@@ -9261,6 +9263,760 @@ private Q_SLOTS:
             QCOMPARE(rec->slotFor(targetEngine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
             QVERIFY2(!rec->slotFor(targetEngine).isUserFloat(),
                      "tiling owner must not fall back to frozen snapSlot user float");
+        }
+    }
+
+    // Desktop 2 has layout A and a window in one of its zones. After a restart
+    // or a monitor absence, desktop 2 gets layout B and is viewed (making the
+    // window a member without a zone). When desktop 2 gets layout A again while
+    // hidden, the window gets its zone back.
+    void zoneReturns_whenLayoutComesBackWhileDesktopIsHidden_data()
+    {
+        QTest::addColumn<QString>("event");
+        QTest::addColumn<QVariantList>("desktops");
+        for (const char* const event : {"no restart", "a restart", "an absence"}) {
+            QTest::addRow("%s, a zone on both desktops", event) << QString::fromLatin1(event) << QVariantList{1, 2};
+            QTest::addRow("%s, a zone on the hidden desktop only", event)
+                << QString::fromLatin1(event) << QVariantList{2};
+        }
+    }
+    void zoneReturns_whenLayoutComesBackWhileDesktopIsHidden()
+    {
+        QFETCH(const QString, event);
+        QFETCH(const QVariantList, desktops);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, desktops);
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const QVariant& desktop : desktops | std::views::reverse) {
+            show(desktop.toInt());
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop.toInt() - 1),
+                                                                 kScreenA);
+            QCoreApplication::processEvents();
+        }
+        show(1);
+
+        const bool isShownOn1 = desktops.contains(1);
+        if (event == QLatin1String("a restart")) {
+            QVERIFY(session.start(false));
+            giveSecondDesktop(session.layouts.at(1));
+            session.announce(instance, kScreenA, desktops);
+        } else if (event == QLatin1String("an absence")) {
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            session.settle(window, false, isShownOn1);
+            giveSecondDesktop(session.layouts.at(1));
+            session.returnScreenA();
+            session.settle(window, true, isShownOn1);
+        } else {
+            giveSecondDesktop(session.layouts.at(1));
+        }
+
+        // Look at desktop 2 while it has layout B, then switch back to desktop 1.
+        show(2);
+        if (event != QLatin1String("no restart")) {
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+        }
+        show(1);
+
+        // Give desktop 2 layout A again while desktop 2 is hidden.
+        giveSecondDesktop(session.layouts.at(0));
+
+        // Return to desktop 2: the window must be back in its zone.
+        show(2);
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // Desktop 2 has layout A and a window in one of its zones.
+    // After a restart or monitor absence, desktop 2 shows layout B.
+    // Optional state saving runs while desktop 2 shows layout B.
+    // When desktop 2 gets layout A again in view, the window reclaims its zone.
+    void zoneReturns_whenLayoutComesBackInView_data()
+    {
+        QTest::addColumn<QString>("event");
+        QTest::addColumn<bool>("saveInView");
+        QTest::addRow("no restart") << QStringLiteral("no restart") << false;
+        QTest::addRow("a restart") << QStringLiteral("a restart") << false;
+        QTest::addRow("a restart, and a save") << QStringLiteral("a restart") << true;
+        QTest::addRow("an absence") << QStringLiteral("an absence") << false;
+    }
+    void zoneReturns_whenLayoutComesBackInView()
+    {
+        QFETCH(const QString, event);
+        QFETCH(const bool, saveInView);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(desktop);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        show(1);
+
+        if (event == QLatin1String("a restart")) {
+            QVERIFY(session.start(false));
+            giveSecondDesktop(session.layouts.at(1));
+            session.announce(instance, kScreenA, {1, 2});
+        } else if (event == QLatin1String("an absence")) {
+            session.world->screenSource->removeScreen(kScreenA);
+            QCoreApplication::processEvents();
+            session.settle(window, false, true);
+            giveSecondDesktop(session.layouts.at(1));
+            session.returnScreenA();
+            session.settle(window, true, true);
+        } else {
+            giveSecondDesktop(session.layouts.at(1));
+        }
+
+        // Look at desktop 2 while it has layout B.
+        show(2);
+        if (event != QLatin1String("no restart")) {
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+        }
+        if (saveInView) {
+            session.tracker()->saveStateNow();
+            QCoreApplication::processEvents();
+        }
+
+        // Give desktop 2 layout A again while desktop 2 is in view.
+        QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        QVERIFY(session.world->runtime->layoutService()
+                    ->chooseMode(kScreenA, 2, QString(), static_cast<int>(PhosphorZones::AssignmentEntry::Snapping),
+                                 session.layouts.at(0))
+                    .has_value());
+        QCoreApplication::processEvents();
+
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        const QRect expectedGeo = session.tracker()->service()->zoneGeometry(session.zone(0, 1), kScreenA);
+        QVERIFY(targetsOf(moves, window).contains(expectedGeo));
+    }
+
+    // A user move, resize, float, or unsnap clears a waiting zone in the current
+    // snapping context. A canceled drag or compositor-driven geometry change
+    // keeps it waiting.
+    void waitingZone_clearedByUserAction_preservedByCompositorMove_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<bool>("shouldReclaim");
+        QTest::addRow("interactive drag move") << QStringLiteral("interactive_drag") << false;
+        QTest::addRow("drag resolver move") << QStringLiteral("drag_resolver") << false;
+        QTest::addRow("pending drag zero displacement") << QStringLiteral("pending_zero_move") << true;
+        QTest::addRow("canceled drag") << QStringLiteral("cancelled_drag") << true;
+        QTest::addRow("activated drag outside zone") << QStringLiteral("activated_drag_outside") << false;
+        QTest::addRow("activated drag canceled") << QStringLiteral("activated_drag_canceled") << true;
+        QTest::addRow("user resize") << QStringLiteral("resize") << false;
+        QTest::addRow("user float toggle") << QStringLiteral("float_toggle") << false;
+        QTest::addRow("user float bus") << QStringLiteral("float_bus") << false;
+        QTest::addRow("snap service float") << QStringLiteral("snap_service_float") << false;
+        QTest::addRow("user unsnap bus") << QStringLiteral("unsnap_bus") << false;
+        QTest::addRow("user restore keyboard") << QStringLiteral("restore_key") << false;
+        QTest::addRow("user drag-out unsnap") << QStringLiteral("drag_out_unsnap") << false;
+        QTest::addRow("compositor move") << QStringLiteral("compositor_move") << true;
+    }
+    void waitingZone_clearedByUserAction_preservedByCompositorMove()
+    {
+        QFETCH(const QString, action);
+        QFETCH(const bool, shouldReclaim);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(desktop);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(session.start(false));
+        giveSecondDesktop(session.layouts.at(1));
+        session.announce(instance, kScreenA, {1, 2});
+
+        // View desktop 2 with layout B so the window is a member with no zone.
+        show(2);
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+
+        auto* const tracker = session.tracker();
+        if (action == QLatin1String("interactive_drag")) {
+            tracker->setInteractiveDragWindow(window);
+            tracker->setFrameGeometry(window, 320, 220, 800, 600);
+            tracker->setInteractiveDragWindow(QString());
+        } else if (action == QLatin1String("drag_resolver")) {
+            auto* const drag = session.world->runtime->dragResolver();
+            drag->beginDrag(window, 100, 100, 800, 600, kScreenA, 1);
+            tracker->setFrameGeometry(window, 320, 220, 800, 600);
+            drag->endDrag(window, 400, 300, 0, 0, /*cancelled=*/false);
+        } else if (action == QLatin1String("pending_zero_move")) {
+            auto* const drag = session.world->runtime->dragResolver();
+            drag->beginDrag(window, 100, 100, 800, 600, kScreenA, 1);
+            drag->endDrag(window, 150, 120, 0, 0, /*cancelled=*/false);
+        } else if (action == QLatin1String("cancelled_drag")) {
+            auto* const drag = session.world->runtime->dragResolver();
+            drag->beginDrag(window, 100, 100, 800, 600, kScreenA, 1);
+            tracker->setFrameGeometry(window, 320, 220, 800, 600);
+            drag->endDrag(window, 400, 300, 0, 0, /*cancelled=*/true);
+        } else if (action == QLatin1String("activated_drag_outside")) {
+            session.world->runtime->settings()->setDragActivationGraceMs(0);
+            auto* const drag = session.world->runtime->dragResolver();
+            drag->beginDrag(window, 100, 100, 800, 600, kScreenA, int(Qt::LeftButton));
+            drag->updateDragCursor(window, 400, 300, int(Qt::AltModifier), int(Qt::LeftButton));
+            drag->updateDragCursor(window, 400, 300, 0, int(Qt::LeftButton));
+            tracker->setFrameGeometry(window, 320, 220, 800, 600);
+            const auto outcome = drag->endDrag(window, 400, 300, 0, 0, /*cancelled=*/false);
+            QCOMPARE(outcome.action, PhosphorProtocol::DragOutcome::NoOp);
+        } else if (action == QLatin1String("activated_drag_canceled")) {
+            auto* const drag = session.world->runtime->dragResolver();
+            drag->beginDrag(window, 100, 100, 800, 600, kScreenA, int(Qt::LeftButton));
+            drag->updateDragCursor(window, 400, 300, int(Qt::AltModifier), int(Qt::LeftButton));
+            tracker->setFrameGeometry(window, 320, 220, 800, 600);
+            const auto outcome = drag->endDrag(window, 400, 300, int(Qt::AltModifier), 0, /*cancelled=*/true);
+            QCOMPARE(outcome.action, PhosphorProtocol::DragOutcome::CancelSnap);
+        } else if (action == QLatin1String("resize")) {
+            tracker->notifyWindowResized(window, 100, 100, 800, 600, 100, 100, 960, 720);
+        } else if (action == QLatin1String("float_toggle")) {
+            session.world->runtime->snapService()->toggleFloatForWindow(window, kScreenA);
+        } else if (action == QLatin1String("float_bus")) {
+            tracker->setWindowFloating(window, true);
+        } else if (action == QLatin1String("snap_service_float")) {
+            session.world->runtime->snapService()->setWindowFloat(window, true);
+        } else if (action == QLatin1String("unsnap_bus")) {
+            session.world->runtime->snapService()->windowUnsnapped(window);
+        } else if (action == QLatin1String("restore_key")) {
+            tracker->windowActivated(window, kScreenA);
+            PhosphorEngine::NavigationContext ctx;
+            ctx.windowId = window;
+            ctx.screenId = kScreenA;
+            session.world->snap()->restoreFocusedWindow(ctx);
+        } else if (action == QLatin1String("drag_out_unsnap")) {
+            tracker->notifyDragOutUnsnap(window);
+        } else if (action == QLatin1String("compositor_move")) {
+            tracker->setFrameGeometry(window, 350, 250, 800, 600);
+        }
+        QCoreApplication::processEvents();
+
+        // Give desktop 2 layout A again while in view.
+        giveSecondDesktop(session.layouts.at(0));
+
+        if (shouldReclaim) {
+            QCOMPARE(tracker->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        } else {
+            QVERIFY(tracker->service()->zonesForWindow(window).isEmpty());
+        }
+        // Desktop 1's own zone must stay intact either way.
+        show(1);
+        QCOMPARE(tracker->service()->zonesForWindow(window), QStringList{session.zone(0, 0)});
+    }
+
+    // Maximized, axis-maximized, fullscreen, minimized, and currently dragged
+    // windows are never pulled out of their state when the layout comes back.
+    void waitingZone_waitsWhileWindowIsBusy_data()
+    {
+        QTest::addColumn<QString>("state");
+        QTest::addRow("maximized") << QStringLiteral("maximized");
+        QTest::addRow("axis maximized") << QStringLiteral("axis_maximized");
+        QTest::addRow("fullscreen") << QStringLiteral("fullscreen");
+        QTest::addRow("minimized") << QStringLiteral("minimized");
+        QTest::addRow("dragged") << QStringLiteral("dragged");
+    }
+    void waitingZone_waitsWhileWindowIsBusy()
+    {
+        QFETCH(const QString, state);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(desktop);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(session.start(false));
+        giveSecondDesktop(session.layouts.at(1));
+        session.announce(instance, kScreenA, {1, 2});
+        show(2);
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+
+        auto* const tracker = session.tracker();
+        if (state == QLatin1String("dragged")) {
+            tracker->setInteractiveDragWindow(window);
+        } else {
+            QVariantMap extended{
+                {QString(MetaKey::VirtualDesktops), QVariantList{1, 2}},
+                {QString(MetaKey::PositionX), 100},
+                {QString(MetaKey::PositionY), 100},
+                {QString(MetaKey::Width), 800},
+                {QString(MetaKey::Height), 600},
+            };
+            if (state == QLatin1String("maximized")) {
+                extended.insert(QString(MetaKey::IsMaximized), true);
+            } else if (state == QLatin1String("axis_maximized")) {
+                extended.insert(QString(MetaKey::IsAxisMaximized), true);
+            } else if (state == QLatin1String("fullscreen")) {
+                extended.insert(QString(MetaKey::IsFullscreen), true);
+            } else if (state == QLatin1String("minimized")) {
+                extended.insert(QString(MetaKey::IsMinimized), true);
+            }
+            tracker->setWindowMetadata(instance, app, app, instance, QString(), 100, 1, QString(),
+                                       static_cast<int>(WindowType::Normal), extended);
+        }
+        QCoreApplication::processEvents();
+
+        QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        giveSecondDesktop(session.layouts.at(0));
+
+        QVERIFY(targetsOf(moves, window).isEmpty());
+        QVERIFY(tracker->service()->zonesForWindow(window).isEmpty());
+        // The waiting zone stays recorded for later rather than being dropped.
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec.has_value());
+        QCOMPARE(rec->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).zonesIn({2, QString()}),
+                 QStringList{session.zone(0, 1)});
+    }
+
+    // Layout removal, layout edits, and re-enabling snapping trigger late reclamation.
+    // Unrelated desktop switches and rule changes do not trigger reclamation.
+    void waitingZone_triggersOnAllLayoutChangesAndNotOnUnrelatedEvents_data()
+    {
+        QTest::addColumn<QString>("trigger");
+        QTest::addRow("layout removal falls back to default") << QStringLiteral("layout_removal");
+        QTest::addRow("layout modified restores zone") << QStringLiteral("layout_modified");
+        QTest::addRow("snapping back from autotile") << QStringLiteral("from_autotile");
+        QTest::addRow("snapping enabled toggled on") << QStringLiteral("snapping_enabled");
+        QTest::addRow("unrelated desktop switch does not trigger") << QStringLiteral("unrelated_switch");
+        QTest::addRow("unrelated rule change does not trigger") << QStringLiteral("unrelated_rule");
+    }
+    void waitingZone_triggersOnAllLayoutChangesAndNotOnUnrelatedEvents()
+    {
+        QFETCH(const QString, trigger);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(desktop);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(session.start(false));
+        auto* const lm = session.world->runtime->layoutManager();
+        QJsonObject savedZoneJson;
+        const QString expectedZoneId = session.zone(0, 1);
+        if (trigger == QLatin1String("layout_modified")) {
+            // Keep layout A on desktop 2, but remove its waiting zone before
+            // desktop 2 is viewed, then add the zone back via layoutModified.
+            auto* const layoutA = lm->layoutById(QUuid::fromString(session.layouts.at(0)));
+            QVERIFY(layoutA != nullptr);
+            auto* const targetZone = layoutA->zoneById(QUuid::fromString(expectedZoneId));
+            QVERIFY(targetZone != nullptr);
+            savedZoneJson = targetZone->toJson();
+            layoutA->removeZone(targetZone);
+            QCoreApplication::processEvents();
+        } else if (trigger == QLatin1String("layout_removal")) {
+            // Let screen A resolve through the global default layout (layout B)
+            // so removing layout B makes the default fall back to layout A.
+            lm->clearAssignment(kScreenA, 0, QString());
+            session.world->runtime->settings()->setDefaultLayoutId(session.layouts.at(1));
+            Q_EMIT session.world->runtime->settings()->settingsChanged();
+            QCoreApplication::processEvents();
+        } else {
+            giveSecondDesktop(session.layouts.at(1));
+        }
+        session.announce(instance, kScreenA, {1, 2});
+        show(2);
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+
+        if (trigger == QLatin1String("layout_removal")) {
+            // Removing the default layout B falls back to the remaining layout A.
+            const QUuid layoutBId = QUuid::fromString(session.layouts.at(1));
+            QVERIFY(lm->removeLayoutById(layoutBId));
+            QCoreApplication::processEvents();
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{expectedZoneId});
+        } else if (trigger == QLatin1String("layout_modified")) {
+            // Restore the waiting zone to layout A in place via layoutModified.
+            auto* const layoutA = lm->layoutById(QUuid::fromString(session.layouts.at(0)));
+            QVERIFY(layoutA != nullptr);
+            auto* const restoredZone = PhosphorZones::Zone::fromJson(savedZoneJson, layoutA);
+            QVERIFY(restoredZone != nullptr);
+            layoutA->addZone(restoredZone);
+            QCoreApplication::processEvents();
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{expectedZoneId});
+        } else if (trigger == QLatin1String("from_autotile")) {
+            giveSecondDesktop(QStringLiteral("autotile:bsp"));
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+            giveSecondDesktop(session.layouts.at(0));
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        } else if (trigger == QLatin1String("snapping_enabled")) {
+            auto* const settings = session.world->runtime->settings();
+            settings->setSnappingEnabled(false);
+            Q_EMIT settings->settingsChanged();
+            QCoreApplication::processEvents();
+            giveSecondDesktop(session.layouts.at(0));
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+            settings->setSnappingEnabled(true);
+            Q_EMIT settings->settingsChanged();
+            QCoreApplication::processEvents();
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+        } else if (trigger == QLatin1String("unrelated_switch") || trigger == QLatin1String("unrelated_rule")) {
+            // Maximize the window while layout A returns, then unmaximize it.
+            // Desktop 2 now runs layout A while the waiting zone stays recorded.
+            // A plain desktop switch or an unrelated rule edit must not reclaim it.
+            const QString app = QStringLiteral("org.example.app");
+            auto setMaximized = [&](bool maximized) {
+                const QVariantMap ext{
+                    {QString(MetaKey::VirtualDesktops), QVariantList{1, 2}},
+                    {QString(MetaKey::PositionX), 100},
+                    {QString(MetaKey::PositionY), 100},
+                    {QString(MetaKey::Width), 800},
+                    {QString(MetaKey::Height), 600},
+                    {QString(MetaKey::IsMaximized), maximized},
+                };
+                session.tracker()->setWindowMetadata(instance, app, app, instance, QString(), 100, 1, QString(),
+                                                     static_cast<int>(WindowType::Normal), ext);
+                QCoreApplication::processEvents();
+            };
+            setMaximized(true);
+            giveSecondDesktop(session.layouts.at(0));
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+            setMaximized(false);
+
+            QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+            if (trigger == QLatin1String("unrelated_switch")) {
+                show(1);
+                moves.clear();
+                show(2);
+            } else {
+                QVERIFY(session.world->addRule(QString(PhosphorEngineRules::ActionType::Exclude), {}));
+            }
+            QVERIFY(targetsOf(moves, window).isEmpty());
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+        }
+    }
+
+    // Reclaiming an occupied zone stacks like normal layout switching.
+    // With restoreWindowsToZonesOnLogin off, a fresh open forgets waiting zones,
+    // while a restarted open window still reclaims them.
+    void waitingZone_occupiedZoneAndRestoreSetting()
+    {
+        // Part 1: Occupied zone stacks when layout A returns.
+        {
+            Session session;
+            QVERIFY(session.start(false));
+            const QString w1 = session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+            const QString w2 = session.announce(QStringLiteral("two"), kScreenA, {2});
+            const auto show = [&session](int desktop) {
+                session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+                QCoreApplication::processEvents();
+            };
+            const auto giveSecondDesktop = [&session](const QString& layout) {
+                session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+                QCoreApplication::processEvents();
+            };
+            show(2);
+            session.world->runtime->snapService()->windowSnapped(w1, session.zone(0, 1), kScreenA);
+            QCoreApplication::processEvents();
+            show(1);
+            session.world->runtime->snapService()->windowSnapped(w1, session.zone(0, 0), kScreenA);
+            QCoreApplication::processEvents();
+
+            QVERIFY(session.start(false));
+            giveSecondDesktop(session.layouts.at(1));
+            session.announce(QStringLiteral("one"), kScreenA, {1, 2});
+            session.announce(QStringLiteral("two"), kScreenA, {2});
+            show(2);
+            QVERIFY(session.tracker()->service()->zonesForWindow(w1).isEmpty());
+            // Another window snaps into layout B's zone 2, which resnaps to layout A's zone 2.
+            session.world->runtime->snapService()->windowSnapped(w2, session.zone(1, 1), kScreenA);
+            QCoreApplication::processEvents();
+
+            QVERIFY(session.world->runtime->layoutService()
+                        ->chooseMode(kScreenA, 2, QString(), static_cast<int>(PhosphorZones::AssignmentEntry::Snapping),
+                                     session.layouts.at(0))
+                        .has_value());
+            QCoreApplication::processEvents();
+            // Both w2 (resnapped) and w1 (reclaimed) share zone(0, 1), matching multi-window zone stacking.
+            QCOMPARE(session.tracker()->service()->zonesForWindow(w2), QStringList{session.zone(0, 1)});
+            QCOMPARE(session.tracker()->service()->zonesForWindow(w1), QStringList{session.zone(0, 1)});
+        }
+
+        // Part 2: restoreWindowsToZonesOnLogin=false forgets remembered zones on
+        // genuine open (RestoreReason::Open), while DaemonRestartSweep keeps them.
+        {
+            Session session;
+            QVERIFY(session.start(false));
+            const QString instance = QStringLiteral("one");
+            const QString window = session.announce(instance, kScreenA, {1, 2});
+            const auto show = [&session](int desktop) {
+                session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+                QCoreApplication::processEvents();
+            };
+            const auto giveSecondDesktop = [&session](const QString& layout) {
+                session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+                QCoreApplication::processEvents();
+            };
+            for (const int desktop : {2, 1}) {
+                show(desktop);
+                session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+                QCoreApplication::processEvents();
+            }
+
+            // Restart with restoreWindowsToZonesOnLogin=false: DaemonRestartSweep preserves and reclaims.
+            QVERIFY(session.start(false));
+            session.world->runtime->settings()->setRestoreWindowsToZonesOnLogin(false);
+            giveSecondDesktop(session.layouts.at(1));
+            session.announce(instance, kScreenA, {1, 2});
+            show(2);
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+            giveSecondDesktop(session.layouts.at(0));
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+
+            // Genuine open with restoreWindowsToZonesOnLogin=false forgets remembered zones.
+            QVERIFY(session.start(false));
+            session.world->runtime->settings()->setRestoreWindowsToZonesOnLogin(false);
+            giveSecondDesktop(session.layouts.at(1));
+            const QString reopened = session.describe(instance, kScreenA, {1, 2});
+            int x = 0;
+            int y = 0;
+            int width = 0;
+            int height = 0;
+            bool isSnapped = false;
+            session.world->runtime->snapService()->resolveWindowRestore(
+                reopened, kScreenA, false, static_cast<int>(PhosphorEngine::RestoreReason::Open), x, y, width, height,
+                isSnapped);
+            QCoreApplication::processEvents();
+            show(2);
+            QVERIFY(session.tracker()->service()->zonesForWindow(reopened).isEmpty());
+            giveSecondDesktop(session.layouts.at(0));
+            QVERIFY(session.tracker()->service()->zonesForWindow(reopened).isEmpty());
+        }
+    }
+
+    // Two consecutive visits to a reclaimed hidden desktop while maximized or
+    // fullscreen must not yank the window or leave SnapState out of sync.
+    void waitingZone_reclaimedHiddenDesktopBusyTwiceDoesNotYank_data()
+    {
+        QTest::addColumn<QString>("state");
+        QTest::addRow("maximized") << QStringLiteral("maximized");
+        QTest::addRow("fullscreen") << QStringLiteral("fullscreen");
+    }
+    void waitingZone_reclaimedHiddenDesktopBusyTwiceDoesNotYank()
+    {
+        QFETCH(const QString, state);
+        Session session;
+        QVERIFY(session.start(false));
+        const QString instance = QStringLiteral("one");
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = session.announce(instance, kScreenA, {1, 2});
+        const auto show = [&session](int desktop) {
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+            QCoreApplication::processEvents();
+        };
+        const auto giveSecondDesktop = [&session](const QString& layout) {
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+            QCoreApplication::processEvents();
+        };
+        for (const int desktop : {2, 1}) {
+            show(desktop);
+            session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(session.start(false));
+        giveSecondDesktop(session.layouts.at(1));
+        session.announce(instance, kScreenA, {1, 2});
+        show(2);
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+        show(1);
+
+        // Reclaim desktop 2 while hidden, placing an untold entry for desktop 2.
+        giveSecondDesktop(session.layouts.at(0));
+
+        auto setBusy = [&](bool busy) {
+            QVariantMap ext{
+                {QString(MetaKey::VirtualDesktops), QVariantList{1, 2}},
+                {QString(MetaKey::PositionX), 100},
+                {QString(MetaKey::PositionY), 100},
+                {QString(MetaKey::Width), 800},
+                {QString(MetaKey::Height), 600},
+            };
+            if (state == QLatin1String("maximized")) {
+                ext.insert(QString(MetaKey::IsMaximized), busy);
+            } else {
+                ext.insert(QString(MetaKey::IsFullscreen), busy);
+            }
+            session.tracker()->setWindowMetadata(instance, app, app, instance, QString(), 100, 1, QString(),
+                                                 static_cast<int>(WindowType::Normal), ext);
+            QCoreApplication::processEvents();
+        };
+        setBusy(true);
+
+        // Visit 1 while busy: no geometry applied and SnapState stays unsnapped.
+        QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+        show(2);
+        QVERIFY(targetsOf(moves, window).isEmpty());
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+
+        // Visit 2 while still busy: still no yank and SnapState stays unsnapped.
+        show(1);
+        moves.clear();
+        show(2);
+        QVERIFY(targetsOf(moves, window).isEmpty());
+        QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+
+        // The waiting zone stays in the record for a later layout return.
+        const auto rec = session.tracker()->service()->placementStore().peekExact(window);
+        QVERIFY(rec.has_value());
+        QCOMPARE(rec->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).zonesIn({2, QString()}),
+                 QStringList{session.zone(0, 1)});
+
+        // Once no longer busy, switching layout B -> A reclaims cleanly.
+        setBusy(false);
+        giveSecondDesktop(session.layouts.at(1));
+        giveSecondDesktop(session.layouts.at(0));
+        QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+    }
+
+    // Bridge minimize float preserves a waiting zone, and an immediate desktop
+    // switch flushes pending layout-change reclamation before processEvents().
+    void waitingZone_bridgeMinimizeFloatAndImmediateDesktopSwitchFlush()
+    {
+        // Part 1: Bridge minimize float keeps the waiting zone recorded.
+        {
+            Session session;
+            QVERIFY(session.start(false));
+            const QString instance = QStringLiteral("one");
+            const QString app = QStringLiteral("org.example.app");
+            const QString window = session.announce(instance, kScreenA, {1, 2});
+            const auto show = [&session](int desktop) {
+                session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+                QCoreApplication::processEvents();
+            };
+            const auto giveSecondDesktop = [&session](const QString& layout) {
+                session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+                QCoreApplication::processEvents();
+            };
+            for (const int desktop : {2, 1}) {
+                show(desktop);
+                session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+                QCoreApplication::processEvents();
+            }
+            QVERIFY(session.start(false));
+            giveSecondDesktop(session.layouts.at(1));
+            session.announce(instance, kScreenA, {1, 2});
+            show(2);
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+
+            const auto setMinimized = [&](bool minimized) {
+                const QVariantMap ext{
+                    {QString(MetaKey::VirtualDesktops), QVariantList{1, 2}},
+                    {QString(MetaKey::PositionX), 100},
+                    {QString(MetaKey::PositionY), 100},
+                    {QString(MetaKey::Width), 800},
+                    {QString(MetaKey::Height), 600},
+                    {QString(MetaKey::IsMinimized), minimized},
+                };
+                session.tracker()->setWindowMetadata(instance, app, app, instance, QString(), 100, 1, QString(),
+                                                     static_cast<int>(WindowType::Normal), ext);
+                QCoreApplication::processEvents();
+            };
+            setMinimized(true);
+            session.tracker()->setWindowFloatingForScreen(window, kScreenA, true);
+            QCoreApplication::processEvents();
+
+            const auto recAfterMin = session.tracker()->service()->placementStore().peekExact(window);
+            QVERIFY(recAfterMin.has_value());
+            QCOMPARE(recAfterMin->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).zonesIn({2, QString()}),
+                     QStringList{session.zone(0, 1)});
+
+            // By contrast, a non-minimized bridge float clears the waiting zone.
+            setMinimized(false);
+            session.tracker()->setWindowFloatingForScreen(window, kScreenA, true);
+            QCoreApplication::processEvents();
+
+            const auto recAfterVisibleFloat = session.tracker()->service()->placementStore().peekExact(window);
+            QVERIFY(recAfterVisibleFloat.has_value());
+            QVERIFY(recAfterVisibleFloat->slotFor(PhosphorEngine::WindowPlacement::snapEngineId())
+                        .zonesIn({2, QString()})
+                        .isEmpty());
+        }
+
+        // Part 2: Pending scheduleReclaimForLayoutChanges flushes on immediate
+        // screenDesktopChanged before QCoreApplication::processEvents().
+        {
+            Session session;
+            QVERIFY(session.start(false));
+            const QString instance = QStringLiteral("one");
+            const QString window = session.announce(instance, kScreenA, {1, 2});
+            const auto show = [&session](int desktop) {
+                session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, desktop);
+                QCoreApplication::processEvents();
+            };
+            const auto giveSecondDesktop = [&session](const QString& layout) {
+                session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), layout);
+                QCoreApplication::processEvents();
+            };
+            for (const int desktop : {2, 1}) {
+                show(desktop);
+                session.world->runtime->snapService()->windowSnapped(window, session.zone(0, desktop - 1), kScreenA);
+                QCoreApplication::processEvents();
+            }
+            QVERIFY(session.start(false));
+            giveSecondDesktop(session.layouts.at(1));
+            session.announce(instance, kScreenA, {1, 2});
+            show(2);
+            QVERIFY(session.tracker()->service()->zonesForWindow(window).isEmpty());
+            show(1);
+
+            // Queue layout A on desktop 2 without processing events, then switch
+            // directly to desktop 2 so screenDesktopChanged flushes the pending
+            // reclaim before applyMembershipWork runs.
+            QSignalSpy moves(session.world->snap(), &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested);
+            session.world->runtime->layoutManager()->assignLayoutById(kScreenA, 2, QString(), session.layouts.at(0));
+            session.world->runtime->virtualDesktopManager()->updateScreenDesktop(kScreenA, 2);
+            QCoreApplication::processEvents();
+
+            QCOMPARE(session.tracker()->service()->zonesForWindow(window), QStringList{session.zone(0, 1)});
+            const QRect expectedGeo = session.tracker()->service()->zoneGeometry(session.zone(0, 1), kScreenA);
+            QVERIFY(targetsOf(moves, window).contains(expectedGeo));
         }
     }
 };

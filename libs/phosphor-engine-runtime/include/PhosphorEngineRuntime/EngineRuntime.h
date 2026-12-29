@@ -18,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QHash>
+#include <QList>
 #include <QPair>
 #include <QSet>
 #include <QThreadPool>
@@ -2417,6 +2418,24 @@ private:
     /// True while tiledWindowCountForContext resolves the mode of a context.
     /// That resolve asks for the count again, and the nested call answers nullopt.
     mutable bool m_resolvingTiledCountMode = false;
+
+    /// Effective snapping layout and zone set for one (screen, desktop, activity)
+    /// context. Empty when snapping is inactive, disabled, or suppressed there.
+    struct SnappingContextSnapshot
+    {
+        QUuid layoutId;
+        QList<QUuid> zoneIds;
+        bool operator==(const SnappingContextSnapshot&) const = default;
+    };
+    QHash<PhosphorEngine::PlacementStateKey, SnappingContextSnapshot> snapshotSnappingContexts() const;
+    void primeSnappingContextSnapshots();
+    void wireLayoutModifiedSignals();
+    void scheduleReclaimForLayoutChanges();
+    void reclaimWaitingZonesForLayoutChanges();
+    QHash<PhosphorEngine::PlacementStateKey, SnappingContextSnapshot> m_snappingLayoutByContext;
+    bool m_reclaimLayoutChangesPending = false;
+    QList<QMetaObject::Connection> m_layoutModifiedConnections;
+    bool m_reclaimLayoutChangesTimerArmed = false;
 };
 
 } // namespace PhosphorEngineRuntime

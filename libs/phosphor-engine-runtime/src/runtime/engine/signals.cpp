@@ -199,6 +199,7 @@ void EngineRuntime::connectLayoutSignals()
             // layout switch, but outsideRuleEdit has recorded its changes by
             // then.
             diffActiveAssignments();
+            scheduleReclaimForLayoutChanges();
 
             // Sync unified controller cycling index when assignment affects current desktop.
             const int curDesktop = currentDesktopForScreen(screenId);

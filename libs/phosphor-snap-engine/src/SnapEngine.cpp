@@ -254,6 +254,11 @@ bool SnapEngine::migrateWindowToKey(const QString& windowId, const PhosphorEngin
     }
     oldState->migrateWindowTo(newState, canonical, newKey.screenId);
     m_states.migrate(canonical, oldKey, newKey);
+    if (crossScreen) {
+        takeUntold(m_pendingCarries.get(), canonical, oldKey);
+    } else {
+        rekeyUntold(m_pendingCarries.get(), canonical, oldKey, newKey);
+    }
     // The window lives where the destination key says: its desktop is
     // re-stamped to that key's (desktop 0, on all desktops, stays 0), and a
     // residence the unassign above cleared is written back on the new screen.
@@ -341,6 +346,7 @@ void SnapEngine::setCurrentActivity(const QString& activity)
             if (newHasLiveData) {
                 oldState->removeWindowData(m.windowId);
                 m_states.removeMembership(m.windowId, m.oldKey);
+                takeUntold(m_pendingCarries.get(), m.windowId, m.oldKey);
                 continue;
             }
             if (!hasNewMembership) {
@@ -348,6 +354,7 @@ void SnapEngine::setCurrentActivity(const QString& activity)
             }
             oldState->migrateWindowTo(newState, m.windowId, m.newKey.screenId);
             m_states.migrate(m.windowId, m.oldKey, m.newKey);
+            rekeyUntold(m_pendingCarries.get(), m.windowId, m.oldKey, m.newKey);
         }
     }
 }
@@ -431,6 +438,9 @@ void SnapEngine::forgetWindow(const QString& windowId)
         m_pendingCarries->owedFloatBacks.remove(canonical);
         m_pendingCarries->ownWorkspaceHolds.remove(canonical);
         m_pendingCarries->untold.remove(canonical);
+    }
+    if (m_interactiveDragWindow == canonical) {
+        m_interactiveDragWindow.clear();
     }
 }
 
@@ -601,6 +611,11 @@ QSet<int> SnapEngine::desktopsWithActiveState() const
         for (const OwnWorkspaceZoneHold& hold : std::as_const(m_pendingCarries->ownWorkspaceHolds)) {
             out.insert(hold.origin.desktop);
         }
+        for (const auto& keys : std::as_const(m_pendingCarries->untold)) {
+            for (const PhosphorEngine::PlacementStateKey& key : keys) {
+                out.insert(key.desktop);
+            }
+        }
     }
     for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
         if (pending.targetDesktop >= 1) {
@@ -728,6 +743,9 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
                 ++it;
             }
         }
+        removeUntoldIf(m_pendingCarries.get(), [&physicalScreenId](const PhosphorEngine::PlacementStateKey& key) {
+            return PhosphorIdentity::VirtualScreenId::samePhysical(key.screenId, physicalScreenId);
+        });
     }
     // Announced once the stores are gone, so a subscriber reading the engine
     // back sees the prune.
@@ -806,13 +824,19 @@ int SnapEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
         for (auto it = holds.begin(); it != holds.end();) {
             it = aliveWindowIds.contains(it.key()) ? std::next(it) : holds.erase(it);
         }
-        m_pendingCarries->untold.intersect(aliveWindowIds);
+        auto& untold = m_pendingCarries->untold;
+        for (auto it = untold.begin(); it != untold.end();) {
+            it = aliveWindowIds.contains(it.key()) ? std::next(it) : untold.erase(it);
+        }
     }
     for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
         it = aliveWindowIds.contains(it.key()) ? std::next(it) : m_pendingOverflowMoves.erase(it);
     }
     for (auto it = m_overflowMovedWindows.begin(); it != m_overflowMovedWindows.end();) {
         it = aliveWindowIds.contains(*it) ? std::next(it) : m_overflowMovedWindows.erase(it);
+    }
+    if (!m_interactiveDragWindow.isEmpty() && !aliveWindowIds.contains(m_interactiveDragWindow)) {
+        m_interactiveDragWindow.clear();
     }
     return pruned;
 }
@@ -1229,6 +1253,14 @@ QStringList SnapEngine::handoffEntryZones(const QString& screenId, const QString
 void SnapEngine::windowClosed(const QString& windowId)
 {
     clearOverflowTracking(windowId);
+    if (!m_interactiveDragWindow.isEmpty() && m_interactiveDragWindow == canonicalWindowId(windowId)) {
+        m_interactiveDragWindow.clear();
+    }
+}
+
+void SnapEngine::setInteractiveDragWindow(const QString& windowId)
+{
+    m_interactiveDragWindow = windowId.isEmpty() ? QString() : canonicalWindowId(windowId);
 }
 
 bool SnapEngine::hasPendingOverflowMove(const QString& rawWindowId) const

@@ -737,6 +737,7 @@ void EngineRuntime::reconcileActiveAssignments()
     applyChangedAssignments(changed);
     // The lists of what is off are rules too. The assignment stays the same when one changes.
     layOutZonesOfAnotherLayout(takeScreensOnAgain());
+    reclaimWaitingZonesForLayoutChanges();
     // A gap rule edit, a color-scheme flip or a reshape under a shape-keyed gap
     // rule can move a snapping screen's gaps with no assignment change, and its
     // snapped windows keep the gaps they were placed with until restated. The

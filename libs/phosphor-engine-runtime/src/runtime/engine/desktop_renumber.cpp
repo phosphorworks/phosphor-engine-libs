@@ -166,10 +166,17 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // numbers, and the rule change's own deferred reconcile re-resolves each
     // screen against the moved rules.
     PhosphorPlacement::WindowTrackingService* const placements = m_windowTracker ? m_windowTracker->service() : nullptr;
-    if (const std::optional<quint64> restoredUpTo = std::exchange(m_lateStartupRenumberUpTo, std::nullopt)) {
+    if (m_lateStartupRenumberUpTo) {
+        const quint64 restoredUpTo = *m_lateStartupRenumberUpTo;
+        const auto resetLateStartup = qScopeGuard([this] {
+            m_lateStartupRenumberUpTo.reset();
+            if (m_reclaimLayoutChangesPending) {
+                scheduleReclaimForLayoutChanges();
+            }
+        });
         endPlacesOfRemovedDesktops(placements, m_layoutManager.get(), remap,
                                    [&](const PhosphorEngine::WindowPlacement& record) {
-                                       return record.sequence <= *restoredUpTo
+                                       return record.sequence <= restoredUpTo
                                            && !(m_windowRegistry && m_windowRegistry->desktopContext(record.windowId));
                                    });
         applyDesktopRenumber(m_ruleStore.get(), m_layoutManager.get(), remap,
@@ -183,13 +190,16 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
         }
         int recordsMoved = 0;
         if (placements) {
-            recordsMoved = placements->placementStore().remapRestoredDesktopZones(remap, *restoredUpTo);
+            recordsMoved = placements->placementStore().remapRestoredDesktopZones(remap, restoredUpTo);
             if (recordsMoved > 0) {
                 placements->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
             }
         }
         if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine())) {
             scroll->remapRestoredStripStash(remap);
+        }
+        if (!m_reclaimLayoutChangesPending) {
+            primeSnappingContextSnapshots();
         }
         qCInfo(lcDaemon) << "Virtual desktops renumbered while the daemon was down, list read late:" << remap.oldCount()
                          << "->" << remap.newCount()
@@ -301,6 +311,20 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
         remappedOrders.insert(key, it.value());
     }
     m_lastEngineOrders = std::move(remappedOrders);
+    // Keep snapping context snapshots in the new numbering ahead of
+    // renumberLayoutAllowedDesktops(), which emits layoutsChanged synchronously.
+    QHash<PhosphorEngine::PlacementStateKey, SnappingContextSnapshot> remappedSnapping;
+    remappedSnapping.reserve(m_snappingLayoutByContext.size());
+    for (auto it = m_snappingLayoutByContext.constBegin(); it != m_snappingLayoutByContext.constEnd(); ++it) {
+        PhosphorEngine::PlacementStateKey key = it.key();
+        const int to = remap.map(key.desktop);
+        if (to == 0 && key.desktop != 0) {
+            continue;
+        }
+        key.desktop = to;
+        remappedSnapping.insert(key, it.value());
+    }
+    m_snappingLayoutByContext = std::move(remappedSnapping);
     // The window records LAST. Each record the remap moves emits
     // metadataChanged, and its subscriber runs the desktop-membership
     // reconcile; with an engine still on the old numbering that reconcile
@@ -370,6 +394,12 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // The contexts that are off have new numbers. A desktop that shows now in place of a removed one is not laid out.
     (void)takeScreensOnAgain();
     diffActiveAssignments();
+    if (m_reclaimLayoutChangesPending) {
+        reclaimWaitingZonesForLayoutChanges();
+    }
+    if (!m_reclaimLayoutChangesPending) {
+        primeSnappingContextSnapshots();
+    }
     if (m_overlayService) {
         m_overlayService->hideDisabledAndRefresh();
     }
@@ -420,6 +450,12 @@ void EngineRuntime::onDesktopCountChanged(int newCount)
     }
     // Prune fallback assignment maps
     pruneContextMapsForDesktop(newCount);
+    if (m_reclaimLayoutChangesPending) {
+        reclaimWaitingZonesForLayoutChanges();
+    }
+    if (!m_reclaimLayoutChangesPending) {
+        primeSnappingContextSnapshots();
+    }
 
     // No diffActiveAssignments() here, deliberately. The published
     // active-layout map is keyed by screen and resolved against each screen's
@@ -432,7 +468,8 @@ void EngineRuntime::onDesktopCountChanged(int newCount)
     // becomes 2) is moved by VirtualDesktopManager itself through the map,
     // silently, and onDesktopsRenumbered does the re-diff the silence would
     // otherwise cost. pruneContextMapsForDesktop touches only
-    // m_lastEngineOrders, which no resolution reads.
+    // m_lastEngineOrders and m_snappingLayoutByContext, which no resolution
+    // reads.
 }
 
 void EngineRuntime::onActivitiesChanged()
@@ -470,6 +507,12 @@ void EngineRuntime::onActivitiesChanged()
         service->forgetUserFloatsOfOtherActivities(activities);
     }
     pruneContextMapsForActivities(validSet);
+    if (m_reclaimLayoutChangesPending) {
+        reclaimWaitingZonesForLayoutChanges();
+    }
+    if (!m_reclaimLayoutChangesPending) {
+        primeSnappingContextSnapshots();
+    }
 }
 
 void EngineRuntime::reconcileDesktopsAtStartup()
@@ -549,6 +592,14 @@ void EngineRuntime::pruneContextMapsForDesktop(int maxDesktop)
             ++it;
         }
     }
+    auto snapIt = m_snappingLayoutByContext.begin();
+    while (snapIt != m_snappingLayoutByContext.end()) {
+        if (snapIt.key().desktop > maxDesktop) {
+            snapIt = m_snappingLayoutByContext.erase(snapIt);
+        } else {
+            ++snapIt;
+        }
+    }
 }
 
 void EngineRuntime::pruneContextMapsForActivities(const QSet<QString>& validActivities)
@@ -559,6 +610,14 @@ void EngineRuntime::pruneContextMapsForActivities(const QSet<QString>& validActi
             it = m_lastEngineOrders.erase(it);
         } else {
             ++it;
+        }
+    }
+    auto snapIt = m_snappingLayoutByContext.begin();
+    while (snapIt != m_snappingLayoutByContext.end()) {
+        if (!snapIt.key().activity.isEmpty() && !validActivities.contains(snapIt.key().activity)) {
+            snapIt = m_snappingLayoutByContext.erase(snapIt);
+        } else {
+            ++snapIt;
         }
     }
 }

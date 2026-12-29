@@ -1063,6 +1063,9 @@ public:
     void setOutputRetirer(std::function<void(const QString&)> retirer);
     /// The window an interactive drag moves (empty clears): its frames are not settled managed frames.
     void setInteractiveDragWindow(const QString& windowId);
+    /// Mark the active interactive drag as canceled.
+    /// Ending a canceled drag does not clear a waiting snap zone.
+    void markInteractiveDragCancelled();
 
     /**
      * Remember the rects of a tile batch, so that a report that comes after the
@@ -2917,6 +2920,10 @@ private:
     void placeOwedFloat(const QString& windowId);
     /// The screen of each float that placeFloatsInView() could not place yet.
     QHash<QString, QString> m_owedFloatPlaces;
+    QRect m_interactiveDragStartFrame; ///< frame at interactive drag start
+    QString m_interactiveDragStartScreen; ///< screen at interactive drag start
+    bool m_interactiveDragMoved = false; ///< whether the frame moved during the active drag
+    bool m_interactiveDragCancelled = false; ///< whether the active drag was canceled
 };
 
 } // namespace PhosphorEngineRuntime

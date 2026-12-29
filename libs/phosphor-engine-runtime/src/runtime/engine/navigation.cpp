@@ -607,6 +607,7 @@ void EngineRuntime::resnapIfManualMode()
         m_windowTracker->resnapScreensToTheirLayouts(engineManagedScreens, switchedScreens, currentDesktop());
     }
     emitPendingSnapFloatRestoresForResnapBuffer();
+    reclaimWaitingZonesForLayoutChanges();
 }
 
 void EngineRuntime::emitPendingSnapFloatRestoresForResnapBuffer(bool preserveZoneEntries)

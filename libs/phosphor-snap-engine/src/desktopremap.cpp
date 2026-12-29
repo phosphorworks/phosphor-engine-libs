@@ -78,6 +78,11 @@ void SnapEngine::renumberDesktopsAfterRemoval(int removedDesktop)
         for (const OwnWorkspaceZoneHold& hold : std::as_const(m_pendingCarries->ownWorkspaceHolds)) {
             highest = std::max(highest, hold.origin.desktop);
         }
+        for (const auto& keys : std::as_const(m_pendingCarries->untold)) {
+            for (const PlacementStateKey& key : keys) {
+                highest = std::max(highest, key.desktop);
+            }
+        }
     }
     for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
         highest = std::max(highest, pending.targetDesktop);
@@ -198,6 +203,22 @@ void SnapEngine::applyDesktopRemap(const DesktopRemap& remap)
         for (auto it = holds.begin(); it != holds.end();) {
             it->origin.desktop = remap.map(it->origin.desktop);
             it = it->origin.desktop == 0 ? holds.erase(it) : std::next(it);
+        }
+        auto& untold = m_pendingCarries->untold;
+        for (auto it = untold.begin(); it != untold.end();) {
+            QSet<PlacementStateKey> remapped;
+            for (PlacementStateKey key : std::as_const(it.value())) {
+                key.desktop = remap.map(key.desktop);
+                if (key.desktop != 0) {
+                    remapped.insert(std::move(key));
+                }
+            }
+            if (remapped.isEmpty()) {
+                it = untold.erase(it);
+            } else {
+                it.value() = std::move(remapped);
+                ++it;
+            }
         }
     }
     if (!moving.isEmpty()) {

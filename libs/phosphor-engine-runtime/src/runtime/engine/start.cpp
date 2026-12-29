@@ -234,6 +234,12 @@ void EngineRuntime::connectScreenSignals()
                 // (unrelated) rule edit doesn't diff it as a change and
                 // spuriously resnap it — the screen-add path lays it out here.
                 diffActiveAssignments();
+                if (m_reclaimLayoutChangesPending) {
+                    reclaimWaitingZonesForLayoutChanges();
+                }
+                if (!m_reclaimLayoutChangesPending) {
+                    primeSnappingContextSnapshots();
+                }
                 // Topology changed, so every scroll park position derived
                 // from the OUTPUT UNION is stale: a monitor attached below
                 // raises the union bottom, and parks committed against the
@@ -337,6 +343,12 @@ void EngineRuntime::connectScreenSignals()
                 // announce ledger — a replugged monitor must not carry a
                 // stale "already saw template X" verdict across the unplug.
                 diffActiveAssignments();
+                if (m_reclaimLayoutChangesPending) {
+                    reclaimWaitingZonesForLayoutChanges();
+                }
+                if (!m_reclaimLayoutChangesPending) {
+                    primeSnappingContextSnapshots();
+                }
                 // Keyed by EFFECTIVE id like the two maps above, while this
                 // handler carries the PHYSICAL one — match on the physical
                 // prefix so a subdivided output's vs:N entries go too.
@@ -634,6 +646,9 @@ void EngineRuntime::connectDesktopActivity()
     //    the effect fans this out to every screen, so behavior is unchanged.
     connect(m_virtualDesktopManager.get(), &PhosphorWorkspaces::VirtualDesktopManager::screenDesktopChanged, this,
             [this](const QString& screenId, int desktop) {
+                if (m_reclaimLayoutChangesPending) {
+                    reclaimWaitingZonesForLayoutChanges();
+                }
                 // [SEQ A] Cancel any active drag-insert preview before the engine's
                 // desktop changes, else cancel/commit would hit the wrong state.
                 // Scoped to the ONE output that switched (this signal is
@@ -778,6 +793,9 @@ void EngineRuntime::connectDesktopActivity()
                 if (m_tilingService) {
                     m_tilingService->takeHeldMembershipChanges();
                 }
+                if (m_reclaimLayoutChangesPending) {
+                    scheduleReclaimForLayoutChanges();
+                }
             });
 
     // Prune state past the count when desktops are removed (desktop_renumber.cpp).
@@ -801,6 +819,9 @@ void EngineRuntime::connectDesktopActivity()
             // A renumber, which runs after this handler, saves these ids
             // with what it moved (onDesktopsRenumbered).
             m_windowTracker->setKnownDesktopIds(ids);
+        }
+        if (m_reclaimLayoutChangesPending && !m_lateStartupRenumberUpTo) {
+            scheduleReclaimForLayoutChanges();
         }
     });
 
@@ -844,6 +865,9 @@ void EngineRuntime::connectDesktopActivity()
         connect(
             m_activityManager.get(), &PhosphorWorkspaces::ActivityManager::currentActivityChanged, this,
             [this](const QString& activityId) {
+                if (m_reclaimLayoutChangesPending) {
+                    reclaimWaitingZonesForLayoutChanges();
+                }
                 // The first activity of the first session can come late. It
                 // is no switch: the startup welcome OSD waits for it
                 // (finalizeStartup) and shows in place of the switch OSD.
@@ -1283,6 +1307,12 @@ void EngineRuntime::onVirtualScreensReconfigured(const QString& physicalScreenId
     // its screens are only recorded. Any other screen whose verdict moved is
     // restated.
     restateSnapGapChanges(QSet<QString>(affectedScreenIds.cbegin(), affectedScreenIds.cend()));
+    if (m_reclaimLayoutChangesPending) {
+        reclaimWaitingZonesForLayoutChanges();
+    }
+    if (!m_reclaimLayoutChangesPending) {
+        primeSnappingContextSnapshots();
+    }
 
     // Trigger debounced geometry recalculation for the rest of the system
     // (overlays, panel requery, autotile retile). Reuse the same debounced
@@ -1351,6 +1381,9 @@ void EngineRuntime::onVirtualScreenRegionsChanged(const QString& physicalScreenI
     }
     if (m_snapService) {
         m_snapService->resnapForVirtualScreenReconfigure(physicalScreenId);
+    }
+    if (reshaped && moved.isEmpty()) {
+        reclaimWaitingZonesForLayoutChanges();
     }
     // Same gap pass as the topology handler: this output's windows were just
     // placed under the current gaps, so only another screen's moved verdict is
