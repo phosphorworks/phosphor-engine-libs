@@ -44,6 +44,7 @@ public:
     ContextHandle handleFor(const QString& screenId) const override;
     ContextHandle globalHandle() const override;
     ContextHandle handleForMode(const QString& screenId, PhosphorZones::AssignmentEntry::Mode mode) const override;
+    ContextHandle handleForModeId(const QString& screenId, const QString& modeId) const override;
     ContextHandle handleForPersisted(const QString& screenId, int virtualDesktop,
                                      const QString& activity) const override;
     int currentVirtualDesktop() const override;

@@ -7,6 +7,8 @@
 
 #include <QColor>
 #include <QHash>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QList>
 #include <QString>
 #include <QUuid>
@@ -251,35 +253,156 @@ struct AssignmentEntry
     /// so a hand-written "none" was loadable before and meant the opposite —
     /// not a case for migration code, just not a claim worth overstating.)
     QString scrollingTemplateLayout;
+    /// Canonical string ModeId (e.g. "snapping", "autotile", "scrolling", or a
+    /// dynamically loaded mode such as "monocle"). Empty means "derive from
+    /// legacy `mode`". Use @ref effectiveModeId() to read and @ref setModeId()
+    /// to write so legacy `mode` stays synchronized for built-in modes.
+    QString modeId = {};
+    /// Per-mode payloads keyed by canonical ModeId so lossless mode switching
+    /// works for any number of modes. Use @ref payloadFor() / @ref setPayload()
+    /// / @ref effectivePayloads() so the legacy built-in fields stay
+    /// synchronized.
+    QHash<QString, QString> payloadByMode = {};
+
+    static QString wireStringForMode(Mode m)
+    {
+        switch (m) {
+        case Snapping:
+            return QString(PhosphorLayout::ModeId::Snapping);
+        case Autotile:
+            return QString(PhosphorLayout::ModeId::Autotile);
+        case Scrolling:
+            return QString(PhosphorLayout::ModeId::Scrolling);
+        }
+        Q_UNREACHABLE_RETURN(QStringLiteral("invalid"));
+    }
+
+    static std::optional<Mode> modeForWireString(QStringView wire)
+    {
+        if (wire == PhosphorLayout::ModeId::Snapping) {
+            return Snapping;
+        }
+        if (wire == PhosphorLayout::ModeId::Autotile) {
+            return Autotile;
+        }
+        if (wire == PhosphorLayout::ModeId::Scrolling) {
+            return Scrolling;
+        }
+        return std::nullopt;
+    }
+
+    /// Canonical active ModeId, honoring direct legacy mutations to @ref mode.
+    QString effectiveModeId() const
+    {
+        if (!PhosphorLayout::ModeId::isValid(modeId)) {
+            return wireStringForMode(mode);
+        }
+        if (const auto known = modeForWireString(modeId)) {
+            if (*known != mode) {
+                return wireStringForMode(mode);
+            }
+            return modeId;
+        }
+        if (mode != Snapping) {
+            return wireStringForMode(mode);
+        }
+        return modeId;
+    }
+
+    /// Set the active mode by canonical ModeId, keeping legacy @ref mode in
+    /// sync for built-in modes (custom modes leave @ref mode at Snapping).
+    void setModeId(const QString& id)
+    {
+        if (id.isEmpty()) {
+            mode = Snapping;
+            modeId = QString(PhosphorLayout::ModeId::Snapping);
+            return;
+        }
+        if (!PhosphorLayout::ModeId::isValid(id)) {
+            return;
+        }
+        modeId = id;
+        if (const auto known = modeForWireString(id)) {
+            mode = *known;
+        } else {
+            mode = Snapping;
+        }
+    }
+
+    /// Read the stored payload for @p targetModeId (empty when unset).
+    QString payloadFor(const QString& targetModeId) const
+    {
+        if (targetModeId == PhosphorLayout::ModeId::Snapping) {
+            return snappingLayout;
+        }
+        if (targetModeId == PhosphorLayout::ModeId::Autotile) {
+            return tilingAlgorithm;
+        }
+        if (targetModeId == PhosphorLayout::ModeId::Scrolling) {
+            return scrollingTemplateLayout;
+        }
+        return payloadByMode.value(targetModeId);
+    }
+
+    /// Write the payload for @p targetModeId, keeping legacy built-in fields
+    /// and @ref payloadByMode synchronized.
+    void setPayload(const QString& targetModeId, const QString& payload)
+    {
+        if (!PhosphorLayout::ModeId::isValid(targetModeId)) {
+            return;
+        }
+        if (targetModeId == PhosphorLayout::ModeId::Snapping) {
+            snappingLayout = payload;
+        } else if (targetModeId == PhosphorLayout::ModeId::Autotile) {
+            tilingAlgorithm = payload;
+        } else if (targetModeId == PhosphorLayout::ModeId::Scrolling) {
+            scrollingTemplateLayout = payload;
+        }
+        if (payload.isEmpty()) {
+            payloadByMode.remove(targetModeId);
+        } else {
+            payloadByMode.insert(targetModeId, payload);
+        }
+    }
+
+    /// Unified non-empty payload map combining @ref payloadByMode with the
+    /// authoritative legacy fields for the three built-in modes.
+    QHash<QString, QString> effectivePayloads() const
+    {
+        QHash<QString, QString> merged;
+        for (auto it = payloadByMode.constBegin(); it != payloadByMode.constEnd(); ++it) {
+            if (PhosphorLayout::ModeId::isValid(it.key()) && !it.value().isEmpty()) {
+                merged.insert(it.key(), it.value());
+            }
+        }
+        const auto syncBuiltIn = [&merged](QLatin1String key, const QString& value) {
+            if (value.isEmpty()) {
+                merged.remove(QString(key));
+            } else {
+                merged.insert(QString(key), value);
+            }
+        };
+        syncBuiltIn(PhosphorLayout::ModeId::Snapping, snappingLayout);
+        syncBuiltIn(PhosphorLayout::ModeId::Autotile, tilingAlgorithm);
+        syncBuiltIn(PhosphorLayout::ModeId::Scrolling, scrollingTemplateLayout);
+        return merged;
+    }
 
     QString activeLayoutId() const
     {
-        // Scrolling has no layout entity, so the id is the bare sentinel
-        // "scrolling:". This is LOAD-BEARING: the assignment cascade's
-        // visitors reject entries with an empty activeLayoutId(), and a
-        // fresh mode-only Scrolling entry (empty preserved snappingLayout)
-        // would otherwise silently fail to assign. The gap / lock /
-        // overlay / tiling-param / scrolling-param resolvers stamp this
-        // sentinel into the activeLayout field of the query, so `ActiveLayout Equals
-        // "scrolling:"` matches THERE (the assignment and context-default
-        // resolvers deliberately leave activeLayout unstamped — recursion).
-        // There is no per-layout identity to distinguish beyond the mode.
-        if (mode == Scrolling) {
+        const QString activeMode = effectiveModeId();
+        if (activeMode == PhosphorLayout::ModeId::Scrolling) {
+            // Scrolling has no layout entity, so the id is the bare sentinel
+            // "scrolling:". This is LOAD-BEARING for cascade visitors.
             return QString(PhosphorLayout::LayoutId::ScrollingId);
         }
-        if (mode == Autotile) {
-            // Autotile mode always produces a non-empty id so the cascade
-            // visitors in LayoutRegistry accept it (they reject on
-            // activeLayoutId().isEmpty()). For a mode-only entry (empty
-            // tilingAlgorithm — what the KCM writes for "autotile, use
-            // default algorithm"), makeAutotileId returns the bare
-            // prefix @c "autotile:"; downstream callers use
-            // @ref PhosphorLayout::LayoutId::isAutotile to detect mode
-            // and @ref PhosphorLayout::LayoutId::extractAlgorithmId to
-            // get the algorithm (empty = engine default).
+        if (activeMode == PhosphorLayout::ModeId::Autotile) {
             return PhosphorLayout::LayoutId::makeAutotileId(tilingAlgorithm);
         }
-        return snappingLayout;
+        if (activeMode == PhosphorLayout::ModeId::Snapping) {
+            return snappingLayout;
+        }
+        return PhosphorLayout::LayoutId::makePrefixed(activeMode, payloadFor(activeMode));
     }
     /// True when the entry carries a layout/algorithm PAYLOAD — including
     /// the reserved opt-out word, which is a stored choice, not an absence
@@ -293,48 +416,145 @@ struct AssignmentEntry
     /// context. Kept for tests/tooling; no production caller branches on it.
     bool isValid() const
     {
-        return !snappingLayout.isEmpty() || !tilingAlgorithm.isEmpty();
+        if (!snappingLayout.isEmpty() || !tilingAlgorithm.isEmpty()) {
+            return true;
+        }
+        for (auto it = payloadByMode.constBegin(); it != payloadByMode.constEnd(); ++it) {
+            if (PhosphorLayout::ModeId::isValid(it.key()) && it.key() != PhosphorLayout::ModeId::Snapping
+                && it.key() != PhosphorLayout::ModeId::Autotile && it.key() != PhosphorLayout::ModeId::Scrolling
+                && !it.value().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
     bool operator==(const AssignmentEntry& other) const
     {
-        return mode == other.mode && snappingLayout == other.snappingLayout && tilingAlgorithm == other.tilingAlgorithm
-            && scrollingTemplateLayout == other.scrollingTemplateLayout;
+        return effectiveModeId() == other.effectiveModeId() && effectivePayloads() == other.effectivePayloads();
     }
 
-    /** @brief Update an existing AssignmentEntry from a layoutId, preserving the "other" field.
-     *  Mode IS set from the layoutId type — batch operations from the KCM
+    QJsonObject toJson() const
+    {
+        QJsonObject obj;
+        const QString activeMode = effectiveModeId();
+        if (const auto builtIn = modeForWireString(activeMode)) {
+            obj.insert(QLatin1String("mode"), static_cast<int>(*builtIn));
+        } else {
+            obj.insert(QLatin1String("modeId"), activeMode);
+        }
+        const QHash<QString, QString> payloads = effectivePayloads();
+        bool hasCustomPayload = false;
+        for (auto it = payloads.constBegin(); it != payloads.constEnd(); ++it) {
+            if (!it.value().isEmpty() && !modeForWireString(it.key())) {
+                hasCustomPayload = true;
+                break;
+            }
+        }
+        if (hasCustomPayload) {
+            QJsonObject byMode;
+            for (auto it = payloads.constBegin(); it != payloads.constEnd(); ++it) {
+                if (!it.value().isEmpty()) {
+                    byMode.insert(it.key(), it.value());
+                }
+            }
+            if (!byMode.isEmpty()) {
+                obj.insert(QLatin1String("payloadByMode"), byMode);
+            }
+        }
+        if (!snappingLayout.isEmpty()) {
+            obj.insert(QLatin1String("snappingLayout"), snappingLayout);
+        }
+        if (!tilingAlgorithm.isEmpty()) {
+            obj.insert(QLatin1String("tilingAlgorithm"), tilingAlgorithm);
+        }
+        if (!scrollingTemplateLayout.isEmpty()) {
+            obj.insert(QLatin1String("scrollingTemplateLayout"), scrollingTemplateLayout);
+        }
+        return obj;
+    }
+
+    static AssignmentEntry fromJson(const QJsonObject& obj)
+    {
+        AssignmentEntry entry;
+        if (const QJsonValue modeVal = obj.value(QLatin1String("mode")); modeVal.isDouble()) {
+            const int raw = modeVal.toInt(static_cast<int>(Snapping));
+            if (raw == static_cast<int>(Autotile)) {
+                entry.setModeId(QString(PhosphorLayout::ModeId::Autotile));
+            } else if (raw == static_cast<int>(Scrolling)) {
+                entry.setModeId(QString(PhosphorLayout::ModeId::Scrolling));
+            } else {
+                entry.setModeId(QString(PhosphorLayout::ModeId::Snapping));
+            }
+        } else if (modeVal.isString()) {
+            const QString modeStr = modeVal.toString();
+            if (PhosphorLayout::ModeId::isValid(modeStr)) {
+                entry.setModeId(modeStr);
+            }
+        }
+        if (const QJsonValue modeIdVal = obj.value(QLatin1String("modeId")); modeIdVal.isString()) {
+            const QString id = modeIdVal.toString();
+            if (PhosphorLayout::ModeId::isValid(id)) {
+                entry.setModeId(id);
+            }
+        }
+        if (const QJsonValue v = obj.value(QLatin1String("snappingLayout")); v.isString() && !v.toString().isEmpty()) {
+            entry.setPayload(QString(PhosphorLayout::ModeId::Snapping), v.toString());
+        }
+        if (const QJsonValue v = obj.value(QLatin1String("tilingAlgorithm")); v.isString() && !v.toString().isEmpty()) {
+            entry.setPayload(QString(PhosphorLayout::ModeId::Autotile), v.toString());
+        }
+        if (const QJsonValue v = obj.value(QLatin1String("scrollingTemplateLayout"));
+            v.isString() && !v.toString().isEmpty()) {
+            entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling), v.toString());
+        }
+        if (const QJsonValue byModeVal = obj.value(QLatin1String("payloadByMode")); byModeVal.isObject()) {
+            const QJsonObject byMode = byModeVal.toObject();
+            for (auto it = byMode.constBegin(); it != byMode.constEnd(); ++it) {
+                if (PhosphorLayout::ModeId::isValid(it.key()) && it.value().isString()) {
+                    entry.setPayload(it.key(), it.value().toString());
+                }
+            }
+        }
+        return entry;
+    }
+
+    /** @brief Update an existing AssignmentEntry from a layoutId, preserving all other modes' payloads.
+     *  Mode IS set from the layoutId type. Batch operations from settings
      *  send a single layout ID per context, and that ID determines the active mode.
-     *  The non-matching field is preserved for easy mode toggling.
+     *  All non-matching mode payloads are preserved for lossless mode toggling.
      */
     static AssignmentEntry fromLayoutId(const QString& layoutId, const AssignmentEntry& existing)
     {
         AssignmentEntry entry = existing;
         if (PhosphorLayout::LayoutId::isAutotile(layoutId)) {
-            entry.mode = Autotile;
-            entry.tilingAlgorithm = PhosphorLayout::LayoutId::extractAlgorithmId(layoutId);
+            entry.setModeId(QString(PhosphorLayout::ModeId::Autotile));
+            entry.setPayload(QString(PhosphorLayout::ModeId::Autotile),
+                             PhosphorLayout::LayoutId::extractAlgorithmId(layoutId));
         } else if (PhosphorLayout::LayoutId::isScrolling(layoutId)) {
-            // The "scrolling:" sentinel carries no layout entity — flip the
-            // mode and preserve all three layout fields (the lossless-toggle
-            // contract), so a get→set round-trip cannot degrade a Scrolling
-            // assignment into Snapping-pointing-at-a-bogus-id.
-            entry.mode = Scrolling;
+            // The "scrolling:" sentinel carries no layout entity. Flip the
+            // mode and preserve all payloads (the lossless-toggle contract).
+            entry.setModeId(QString(PhosphorLayout::ModeId::Scrolling));
+        } else if (PhosphorLayout::LayoutId::hasModePrefix(layoutId)
+                   && !PhosphorLayout::LayoutId::isScrollingFamily(layoutId)) {
+            const QString prefix = PhosphorLayout::LayoutId::prefixOf(layoutId);
+            const QString payload = PhosphorLayout::LayoutId::payloadOf(layoutId);
+            if (prefix == PhosphorLayout::ModeId::Snapping) {
+                entry.setModeId(QString(PhosphorLayout::ModeId::Snapping));
+                const QUuid parsed = QUuid::fromString(payload);
+                entry.setPayload(QString(PhosphorLayout::ModeId::Snapping),
+                                 parsed.isNull() ? payload : parsed.toString());
+            } else {
+                entry.setModeId(prefix);
+                entry.setPayload(prefix, payload);
+            }
         } else {
-            entry.mode = Snapping;
+            entry.setModeId(QString(PhosphorLayout::ModeId::Snapping));
             // Normalize a UUID-shaped id to its canonical braced spelling at
-            // this ONE classification choke point, so every caller (the D-Bus
-            // setAssignmentEntry and the four setAll*Assignments verbs, the
-            // batch rebuilds, the controllers) stores one spelling. A braceless
-            // or upper-case bus-supplied uuid stored verbatim defeats the
-            // exact-string compare that purgeLayoutIdFromAssignments does on
-            // layout delete, and the byte-wise action compare in
-            // upsertAssignmentRule's no-op guard. Anything that is not a UUID
-            // passes through untouched — the snapping slot is not required to
-            // hold one, and @ref NoSnappingLayout DEPENDS on this arm staying
-            // verbatim: parsing the reserved word yields a null QUuid, and
-            // storing that null's toString would silently turn "explicitly
-            // none" into a dangling id.
+            // this ONE classification choke point. Anything that is not a UUID
+            // passes through untouched (including NoSnappingLayout and
+            // non-sentinel "scrolling:..." impostors).
             const QUuid parsed = QUuid::fromString(layoutId);
-            entry.snappingLayout = parsed.isNull() ? layoutId : parsed.toString();
+            entry.setPayload(QString(PhosphorLayout::ModeId::Snapping), parsed.isNull() ? layoutId : parsed.toString());
         }
         return entry;
     }
@@ -636,38 +856,7 @@ struct ContextScrollingParams
  */
 inline QString modeToWireString(AssignmentEntry::Mode mode)
 {
-    switch (mode) {
-    case AssignmentEntry::Snapping:
-        return QStringLiteral("snapping");
-    case AssignmentEntry::Autotile:
-        return QStringLiteral("autotile");
-    case AssignmentEntry::Scrolling:
-        return QStringLiteral("scrolling");
-    }
-    // Switch is exhaustive over `Mode`. A `static_cast<Mode>(99)` reaching
-    // this line means either (a) a future Mode enum value was added without
-    // a case here — the real guard against that is Qt's -Wswitch diagnostic
-    // at the missing-case site (NOTE: this project's CMake does NOT
-    // promote it to -Werror, so it's a warning at build time, not an
-    // error), or (b) callers fabricated an out-of-range value via cast.
-    // `Q_UNREACHABLE_RETURN` expands to `[[unreachable]] + return`
-    // on modern compilers, so the sentinel below carries through release
-    // builds even when the optimizer assumes the function never reaches
-    // here.
-    //
-    // The sentinel `"invalid"` is rejected by the `DisableEngine`
-    // descriptor's closed-vocabulary validator
-    // (`engineModeOptions().contains(...)`), so a malformed disable rule
-    // fails load loudly. NOTE: `SetEngineMode`'s validator only checks
-    // `hasNonEmptyString` (open-vocabulary by design — see its descriptor
-    // validator in `libs/phosphor-engine-rules/src/descriptors_engine.cpp`), so a
-    // malformed assignment rule survives load but is silently coerced
-    // back to Snapping at consumption via
-    // `entryFromRuleMatchActions → modeFromWireString → nullopt`. The
-    // sentinel makes the corruption visible to operators inspecting
-    // rules.json by eye, but is not a load-time gate for the
-    // assignment path.
-    Q_UNREACHABLE_RETURN(QStringLiteral("invalid"));
+    return AssignmentEntry::wireStringForMode(mode);
 }
 
 /**
@@ -680,16 +869,7 @@ inline QString modeToWireString(AssignmentEntry::Mode mode)
  */
 inline std::optional<AssignmentEntry::Mode> modeFromWireString(const QString& wire)
 {
-    if (wire == QLatin1String("snapping")) {
-        return AssignmentEntry::Snapping;
-    }
-    if (wire == QLatin1String("autotile")) {
-        return AssignmentEntry::Autotile;
-    }
-    if (wire == QLatin1String("scrolling")) {
-        return AssignmentEntry::Scrolling;
-    }
-    return std::nullopt;
+    return AssignmentEntry::modeForWireString(wire);
 }
 
 /**

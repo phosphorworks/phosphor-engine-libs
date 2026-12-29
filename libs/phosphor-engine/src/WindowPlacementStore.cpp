@@ -46,8 +46,8 @@ bool isPureFloatRecord(const WindowPlacement& p)
         return !p.freeGeometryByScreen.isEmpty();
     }
     for (auto it = p.engines.constBegin(); it != p.engines.constEnd(); ++it) {
-        if (it.value().state == WindowPlacement::stateSnapped() || it.value().state == WindowPlacement::stateTiled()
-            || !it.value().zonesByDesktop.isEmpty()) {
+        if (it.value().managed || it.value().state == WindowPlacement::stateSnapped()
+            || it.value().state == WindowPlacement::stateTiled() || !it.value().zonesByDesktop.isEmpty()) {
             return false;
         }
     }
@@ -583,7 +583,8 @@ bool WindowPlacementStore::record(WindowPlacement incoming)
                     if (storedSlot == stored.engines.constEnd() || storedSlot->state != e->state
                         || storedSlot->zoneIds != e->zoneIds || storedSlot->order != e->order
                         || storedSlot->maximizedToEdges != e->maximizedToEdges
-                        || storedSlot->engineDecided != e->engineDecided || storedSlot->userFloat != e->userFloat) {
+                        || storedSlot->engineDecided != e->engineDecided || storedSlot->userFloat != e->userFloat
+                        || storedSlot->managed != e->managed || storedSlot->data != e->data) {
                         identical = false;
                         break;
                     }
@@ -1209,6 +1210,8 @@ bool WindowPlacementStore::releaseSlot(const QString& windowId, const QString& e
         }
         slotIt->order = -1;
         slotIt->userFloat = false;
+        slotIt->managed = false;
+        slotIt->data = QJsonObject{};
         m_flags[dense] |= FlagTouchedThisSession;
         refreshDerivedFlags(dense);
         changed = true;
@@ -1357,6 +1360,8 @@ int WindowPlacementStore::forgetUserFloatsOfOtherActivities(const QStringList& a
                     slot.zoneIds.clear();
                     slot.order = -1;
                     slot.userFloat = false;
+                    slot.managed = false;
+                    slot.data = QJsonObject{};
                     slot.isUnchosen.reset();
                 }
             }

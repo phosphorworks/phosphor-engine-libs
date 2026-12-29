@@ -219,6 +219,23 @@ public:
     {
         return isDisabled(handle) || isLocked(handle);
     }
+
+    /// Build a handle that overrides mode resolution with canonical string
+    /// @p modeId (generalization of @ref handleForMode for arbitrary modes).
+    /// Default forwards built-in modes to @ref handleForMode and builds
+    /// custom modes via @ref handleForMode with @c Snapping (skipping the
+    /// mode provider) followed by @c setModeId.
+    virtual ContextHandle handleForModeId(const QString& screenId, const QString& modeId) const
+    {
+        if (const auto known = PhosphorZones::modeFromWireString(modeId)) {
+            ContextHandle handle = handleForMode(screenId, *known);
+            handle.setModeId(modeId);
+            return handle;
+        }
+        ContextHandle handle = handleForMode(screenId, PhosphorZones::AssignmentEntry::Snapping);
+        handle.setModeId(modeId);
+        return handle;
+    }
 };
 
 } // namespace PhosphorContext

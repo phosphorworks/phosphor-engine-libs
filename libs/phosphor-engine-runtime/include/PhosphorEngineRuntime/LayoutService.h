@@ -318,9 +318,9 @@ public Q_SLOTS:
     QVariantMap getAllCombinedAssignments();
 
     // Quick layout slots (1-9), keyed by tiling mode (0 = Snapping,
-    // 1 = Autotile, 2 = Scrolling). Each mode has its OWN slot array (see
-    // LayoutRegistry::slotIndexFor); Scrolling's array (index 2) holds native
-    // ScrollingTemplate UUIDs, not layout ids. Other mode values are rejected.
+    // 1 = Autotile, 2 = Scrolling). Each mode has its OWN slot map in
+    // LayoutRegistry. Scrolling's slots hold native ScrollingTemplate UUIDs,
+    // not layout ids. Other mode values are rejected.
     QString getQuickLayoutSlot(int mode, int slotNumber);
     void setQuickLayoutSlot(int mode, int slotNumber, const QString& layoutId);
     void setAllQuickLayoutSlots(int mode, const QVariantMap& slots); // Batch set - saves once

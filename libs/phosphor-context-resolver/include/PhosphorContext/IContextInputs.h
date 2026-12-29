@@ -103,6 +103,14 @@ public:
     /// `IContextResolver::globalHandle()`'s mode field, so an adapter
     /// override (e.g. in tests) propagates transparently.
     virtual PhosphorZones::AssignmentEntry::Mode modeFor(const QString& screenId) const = 0;
+
+    /// Resolve @p screenId to its canonical string ModeId.
+    /// Default forwards to @ref modeFor so existing enum-based providers stay
+    /// compatible while string-native providers override this method.
+    virtual QString modeIdFor(const QString& screenId) const
+    {
+        return PhosphorZones::modeToWireString(modeFor(screenId));
+    }
 };
 
 /**
@@ -153,6 +161,36 @@ public:
     /// the resolver passes typed `(mode, screenId, desktop, activity)`.
     virtual bool isContextLocked(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId, int desktop,
                                  const QString& activity) const = 0;
+
+    /// String-keyed ModeId counterparts for arbitrary placement modes.
+    /// Defaults forward built-in ModeIds to the legacy enum virtuals and return
+    /// false for unknown modes, so enum-only adapters stay compatible while
+    /// string-native adapters override these methods.
+    virtual bool isMonitorDisabledForMode(const QString& modeId, const QString& screenId) const
+    {
+        const auto mode = PhosphorZones::modeFromWireString(modeId);
+        return mode ? isMonitorDisabled(*mode, screenId) : false;
+    }
+
+    virtual bool isDesktopDisabledForMode(const QString& modeId, const QString& screenId, int desktop) const
+    {
+        const auto mode = PhosphorZones::modeFromWireString(modeId);
+        return mode ? isDesktopDisabled(*mode, screenId, desktop) : false;
+    }
+
+    virtual bool isActivityDisabledForMode(const QString& modeId, const QString& screenId,
+                                           const QString& activity) const
+    {
+        const auto mode = PhosphorZones::modeFromWireString(modeId);
+        return mode ? isActivityDisabled(*mode, screenId, activity) : false;
+    }
+
+    virtual bool isContextLockedForMode(const QString& modeId, const QString& screenId, int desktop,
+                                        const QString& activity) const
+    {
+        const auto mode = PhosphorZones::modeFromWireString(modeId);
+        return mode ? isContextLocked(*mode, screenId, desktop, activity) : false;
+    }
 };
 
 } // namespace PhosphorContext

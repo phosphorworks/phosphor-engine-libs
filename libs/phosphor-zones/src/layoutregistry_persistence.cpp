@@ -96,11 +96,16 @@ enum class QuickLayoutsRead {
     Unreadable,
 };
 
-using QuickSlotsArray = std::array<QHash<int, QString>, 3>;
+using QuickSlotsMap = QHash<QString, QHash<int, QString>>;
 
-bool hasAnySlots(const QHash<int, QString> (&slots)[3])
+bool hasAnySlots(const QuickSlotsMap& slots)
 {
-    return !slots[0].isEmpty() || !slots[1].isEmpty() || !slots[2].isEmpty();
+    for (auto it = slots.constBegin(); it != slots.constEnd(); ++it) {
+        if (!it.value().isEmpty()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QJsonObject quickSlotsToJson(const QHash<int, QString>& quickSlots)
@@ -112,16 +117,25 @@ QJsonObject quickSlotsToJson(const QHash<int, QString>& quickSlots)
     return json;
 }
 
-QJsonObject quickLayoutsDocument(const QuickSlotsArray& quickSlots)
+QJsonObject quickLayoutsDocument(const QuickSlotsMap& quickSlots)
 {
-    return {{LayoutRegistry::QuickSlotsSnappingKey, quickSlotsToJson(quickSlots[0])},
-            {LayoutRegistry::QuickSlotsAutotileKey, quickSlotsToJson(quickSlots[1])},
-            {LayoutRegistry::QuickSlotsScrollingKey, quickSlotsToJson(quickSlots[2])}};
+    QJsonObject doc{{LayoutRegistry::QuickSlotsSnappingKey,
+                     quickSlotsToJson(quickSlots.value(QString(LayoutRegistry::QuickSlotsSnappingKey)))},
+                    {LayoutRegistry::QuickSlotsAutotileKey,
+                     quickSlotsToJson(quickSlots.value(QString(LayoutRegistry::QuickSlotsAutotileKey)))},
+                    {LayoutRegistry::QuickSlotsScrollingKey,
+                     quickSlotsToJson(quickSlots.value(QString(LayoutRegistry::QuickSlotsScrollingKey)))}};
+    for (auto it = quickSlots.constBegin(); it != quickSlots.constEnd(); ++it) {
+        if (!doc.contains(it.key()) && !it.value().isEmpty()) {
+            doc.insert(it.key(), quickSlotsToJson(it.value()));
+        }
+    }
+    return doc;
 }
 
 /// @p outRoot is the file as it is. In @p outSlots, a slot with a wrong value has the layout that it has in @p current.
-QuickLayoutsRead readQuickLayoutsDocument(const QString& path, const QuickSlotsArray& current, QJsonObject& outRoot,
-                                          QuickSlotsArray& outSlots, QList<WrongSetting>& outWrong)
+QuickLayoutsRead readQuickLayoutsDocument(const QString& path, const QuickSlotsMap& current, QJsonObject& outRoot,
+                                          QuickSlotsMap& outSlots, QList<WrongSetting>& outWrong)
 {
     QFile file(path);
     if (!file.exists()) {
@@ -153,7 +167,7 @@ QuickLayoutsRead readQuickLayoutsDocument(const QString& path, const QuickSlotsA
     outRoot = doc.object();
     outWrong = WrongSetting::inQuickLayouts(outRoot);
     const QJsonObject root = WrongSetting::corrected(outRoot, outWrong, quickLayoutsDocument(current));
-    QuickSlotsArray parsed;
+    QuickSlotsMap parsed;
 
     const auto readModeSlots = [](const QJsonObject& obj, QHash<int, QString>& out) {
         for (int i = 1; i <= LayoutRegistry::QuickSlotCount; ++i) {
@@ -170,30 +184,56 @@ QuickLayoutsRead readQuickLayoutsDocument(const QString& path, const QuickSlotsA
         }
     };
 
-    readModeSlots(root.value(LayoutRegistry::QuickSlotsSnappingKey).toObject(), parsed[0]);
-    readModeSlots(root.value(LayoutRegistry::QuickSlotsAutotileKey).toObject(), parsed[1]);
-    readModeSlots(root.value(LayoutRegistry::QuickSlotsScrollingKey).toObject(), parsed[2]);
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+        if (!PhosphorLayout::ModeId::isValid(it.key()) || !it.value().isObject()) {
+            continue;
+        }
+        QHash<int, QString> modeSlots;
+        readModeSlots(it.value().toObject(), modeSlots);
+        if (!modeSlots.isEmpty()) {
+            parsed.insert(it.key(), std::move(modeSlots));
+        }
+    }
 
     outSlots = std::move(parsed);
     return QuickLayoutsRead::Ok;
 }
 
-QuickSlotsArray mergeQuickSlots3Way(const QHash<int, QString> (&base)[3], const QHash<int, QString> (&ours)[3],
-                                    const QuickSlotsArray& disk)
+QuickSlotsMap mergeQuickSlots3Way(const QuickSlotsMap& base, const QuickSlotsMap& ours, const QuickSlotsMap& disk)
 {
-    QuickSlotsArray merged;
-    for (int m = 0; m < 3; ++m) {
+    QSet<QString> modeIds{QString(LayoutRegistry::QuickSlotsSnappingKey),
+                          QString(LayoutRegistry::QuickSlotsAutotileKey),
+                          QString(LayoutRegistry::QuickSlotsScrollingKey)};
+    for (auto it = base.constBegin(); it != base.constEnd(); ++it) {
+        modeIds.insert(it.key());
+    }
+    for (auto it = ours.constBegin(); it != ours.constEnd(); ++it) {
+        modeIds.insert(it.key());
+    }
+    for (auto it = disk.constBegin(); it != disk.constEnd(); ++it) {
+        modeIds.insert(it.key());
+    }
+
+    QuickSlotsMap merged;
+    for (const QString& modeId : std::as_const(modeIds)) {
+        const QHash<int, QString> baseMode = base.value(modeId);
+        const QHash<int, QString> oursMode = ours.value(modeId);
+        const QHash<int, QString> diskMode = disk.value(modeId);
+        QHash<int, QString> mergedMode;
         for (int slot = 1; slot <= LayoutRegistry::QuickSlotCount; ++slot) {
-            const QString b = base[m].value(slot);
-            const QString o = ours[m].value(slot);
-            const QString d = disk[m].value(slot);
+            const QString b = baseMode.value(slot);
+            const QString o = oursMode.value(slot);
+            const QString d = diskMode.value(slot);
             // Our change (add, edit, or deletion of a slot that existed in
             // base) wins. Untouched slots keep disk to preserve concurrent
             // additions, edits, and deletions by another writer.
             const QString chosen = (o != b) ? o : d;
             if (!chosen.isEmpty()) {
-                merged[m].insert(slot, chosen);
+                mergedMode.insert(slot, chosen);
             }
+        }
+        if (!mergedMode.isEmpty()) {
+            merged.insert(modeId, std::move(mergedMode));
         }
     }
     return merged;
@@ -1559,12 +1599,9 @@ bool LayoutRegistry::readQuickLayouts()
 {
     const QString path = quickLayoutsFilePath();
     QJsonObject diskRoot;
-    QuickSlotsArray parsed;
+    QuickSlotsMap parsed;
     QList<WrongSetting> wrong;
-    const QuickSlotsArray current{m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)],
-                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)],
-                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)]};
-    const QuickLayoutsRead read = readQuickLayoutsDocument(path, current, diskRoot, parsed, wrong);
+    const QuickLayoutsRead read = readQuickLayoutsDocument(path, m_quickLayoutSlots, diskRoot, parsed, wrong);
     m_quickLayoutsBlankFile = (read == QuickLayoutsRead::Blank);
 
     const bool hasPrior = hasAnySlots(m_quickLayoutSlots) || hasAnySlots(m_baseQuickLayouts);
@@ -1582,9 +1619,7 @@ bool LayoutRegistry::readQuickLayouts()
             return false;
         }
         m_quickLayoutsLoadFailed = false;
-        for (auto& base : m_baseQuickLayouts) {
-            base.clear();
-        }
+        m_baseQuickLayouts.clear();
         Q_EMIT quickLayoutsFileRead({});
         return false;
     case QuickLayoutsRead::Unreadable:
@@ -1600,9 +1635,7 @@ bool LayoutRegistry::readQuickLayouts()
             return false;
         }
         m_quickLayoutsLoadFailed = false;
-        for (auto& base : m_baseQuickLayouts) {
-            base.clear();
-        }
+        m_baseQuickLayouts.clear();
         return false;
     case QuickLayoutsRead::Ok:
         m_quickLayoutsLoadFailed = false;
@@ -1610,24 +1643,14 @@ bool LayoutRegistry::readQuickLayouts()
         break;
     }
 
-    const int snapIdx = slotIndexFor(AssignmentEntry::Snapping);
-    const int tileIdx = slotIndexFor(AssignmentEntry::Autotile);
-    const int scrollIdx = slotIndexFor(AssignmentEntry::Scrolling);
-
-    const bool changed = m_quickLayoutSlots[snapIdx] != parsed[0] || m_quickLayoutSlots[tileIdx] != parsed[1]
-        || m_quickLayoutSlots[scrollIdx] != parsed[2];
-
-    m_baseQuickLayouts[snapIdx] = parsed[0];
-    m_baseQuickLayouts[tileIdx] = parsed[1];
-    m_baseQuickLayouts[scrollIdx] = parsed[2];
+    const bool changed = m_quickLayoutSlots != parsed;
+    m_baseQuickLayouts = parsed;
 
     if (!changed) {
         return false;
     }
 
-    m_quickLayoutSlots[snapIdx] = std::move(parsed[0]);
-    m_quickLayoutSlots[tileIdx] = std::move(parsed[1]);
-    m_quickLayoutSlots[scrollIdx] = std::move(parsed[2]);
+    m_quickLayoutSlots = std::move(parsed);
     return true;
 }
 
@@ -1654,12 +1677,9 @@ bool LayoutRegistry::writeQuickLayouts()
     }
 
     QJsonObject diskRoot;
-    QuickSlotsArray diskSlots;
+    QuickSlotsMap diskSlots;
     QList<WrongSetting> wrong;
-    const QuickSlotsArray current{m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)],
-                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)],
-                                  m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)]};
-    const QuickLayoutsRead read = readQuickLayoutsDocument(path, current, diskRoot, diskSlots, wrong);
+    const QuickLayoutsRead read = readQuickLayoutsDocument(path, m_quickLayoutSlots, diskRoot, diskSlots, wrong);
     if (read == QuickLayoutsRead::Unreadable) {
         m_quickLayoutsLoadFailed = true;
         m_quickLayoutsBlankFile = false;
@@ -1673,34 +1693,29 @@ bool LayoutRegistry::writeQuickLayouts()
         return false;
     }
 
-    const int snapIdx = slotIndexFor(AssignmentEntry::Snapping);
-    const int tileIdx = slotIndexFor(AssignmentEntry::Autotile);
-    const int scrollIdx = slotIndexFor(AssignmentEntry::Scrolling);
-
-    QuickSlotsArray merged;
+    QuickSlotsMap merged;
     if (read == QuickLayoutsRead::Ok) {
-        // Align indices with slotIndexFor (0=Snapping, 1=Autotile, 2=Scrolling).
-        const QHash<int, QString> orderedBase[3] = {m_baseQuickLayouts[snapIdx], m_baseQuickLayouts[tileIdx],
-                                                    m_baseQuickLayouts[scrollIdx]};
-        const QHash<int, QString> orderedOurs[3] = {m_quickLayoutSlots[snapIdx], m_quickLayoutSlots[tileIdx],
-                                                    m_quickLayoutSlots[scrollIdx]};
-        merged = mergeQuickSlots3Way(orderedBase, orderedOurs, diskSlots);
+        merged = mergeQuickSlots3Way(m_baseQuickLayouts, m_quickLayoutSlots, diskSlots);
     } else {
-        merged[0] = m_quickLayoutSlots[snapIdx];
-        merged[1] = m_quickLayoutSlots[tileIdx];
-        merged[2] = m_quickLayoutSlots[scrollIdx];
+        merged = m_quickLayoutSlots;
     }
 
     QDir().mkpath(QFileInfo(path).absolutePath());
     QJsonObject obj = (read == QuickLayoutsRead::Ok) ? diskRoot : QJsonObject{};
     const QJsonObject mergedDocument = quickLayoutsDocument(merged);
+    for (const auto* src : {&diskSlots, &m_baseQuickLayouts}) {
+        for (auto it = src->constBegin(); it != src->constEnd(); ++it) {
+            if (!mergedDocument.contains(it.key())) {
+                obj.remove(it.key());
+            }
+        }
+    }
     for (auto it = mergedDocument.constBegin(); it != mergedDocument.constEnd(); ++it) {
         obj.insert(it.key(), it.value());
     }
     // A wrong value stays in the file for the user, unless this save changes the same slot.
-    const QuickSlotsArray base{m_baseQuickLayouts[snapIdx], m_baseQuickLayouts[tileIdx], m_baseQuickLayouts[scrollIdx]};
-    const QJsonObject before = quickLayoutsDocument(base);
-    const QJsonObject now = quickLayoutsDocument(current);
+    const QJsonObject before = quickLayoutsDocument(m_baseQuickLayouts);
+    const QJsonObject now = quickLayoutsDocument(m_quickLayoutSlots);
     erase_if(wrong, [&before, &now](const WrongSetting& setting) {
         const QJsonObject modeBefore = before.value(setting.path.constFirst()).toObject();
         const QJsonObject modeNow = now.value(setting.path.constFirst()).toObject();
@@ -1729,14 +1744,14 @@ bool LayoutRegistry::writeQuickLayouts()
 
     // Advance the merge baseline to this registry's own in-memory snapshot so
     // subsequent saves before a reload still preserve concurrent disk entries.
-    m_baseQuickLayouts[snapIdx] = m_quickLayoutSlots[snapIdx];
-    m_baseQuickLayouts[tileIdx] = m_quickLayoutSlots[tileIdx];
-    m_baseQuickLayouts[scrollIdx] = m_quickLayoutSlots[scrollIdx];
+    m_baseQuickLayouts = m_quickLayoutSlots;
     m_quickLayoutsBlankFile = false;
     m_writtenQuickLayouts = obj;
 
-    qCInfo(lcZonesLib) << "Saved quickShortcuts: snapping=" << merged[0].size() << "autotile=" << merged[1].size()
-                       << "scrolling=" << merged[2].size();
+    qCInfo(lcZonesLib) << "Saved quickShortcuts: snapping=" << merged.value(QString(QuickSlotsSnappingKey)).size()
+                       << "autotile=" << merged.value(QString(QuickSlotsAutotileKey)).size()
+                       << "scrolling=" << merged.value(QString(QuickSlotsScrollingKey)).size()
+                       << "modes=" << merged.size();
     return true;
 }
 
@@ -1753,10 +1768,11 @@ void LayoutRegistry::loadAssignments()
         Q_EMIT quickLayoutSlotsChanged();
     }
 
-    qCInfo(lcZonesLib) << "Loaded rules=" << m_ruleStore->count() << "quickShortcuts: snapping="
-                       << m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)].size()
-                       << "autotile=" << m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)].size()
-                       << "scrolling=" << m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)].size();
+    qCInfo(lcZonesLib) << "Loaded rules=" << m_ruleStore->count()
+                       << "quickShortcuts: snapping=" << m_quickLayoutSlots.value(QString(QuickSlotsSnappingKey)).size()
+                       << "autotile=" << m_quickLayoutSlots.value(QString(QuickSlotsAutotileKey)).size()
+                       << "scrolling=" << m_quickLayoutSlots.value(QString(QuickSlotsScrollingKey)).size()
+                       << "modes=" << m_quickLayoutSlots.size();
 }
 
 void LayoutRegistry::saveAssignments()

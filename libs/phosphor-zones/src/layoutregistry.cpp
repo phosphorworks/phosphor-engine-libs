@@ -235,13 +235,12 @@ static PhosphorZones::Layout* findLayout(const QVector<PhosphorZones::Layout*>& 
 // Helper: emit layoutAssigned for a single screenId/layoutId pair
 void LayoutRegistry::emitLayoutAssigned(const QString& screenId, int virtualDesktop, const QString& layoutId)
 {
-    // Only Snapping ids name a Layout*. The two engine-owned id shapes carry no
-    // layout entity, so both emit a null pointer. Scrolling is spelled out
-    // rather than left to fall through the UUID parse (which would also yield
-    // null, by accident) so the third mode is visible at the emit site.
-    const bool hasNoLayoutEntity =
-        PhosphorLayout::LayoutId::isAutotile(layoutId) || PhosphorLayout::LayoutId::isScrolling(layoutId);
-    PhosphorZones::Layout* layout = hasNoLayoutEntity ? nullptr : layoutById(QUuid::fromString(layoutId));
+    // Only Snapping ids (unprefixed or "snapping:<payload>") name a Layout*.
+    // Other mode-prefixed ids carry no layout entity and emit a null pointer.
+    const bool isSnappingPrefixed = PhosphorLayout::LayoutId::hasModePrefix(layoutId, PhosphorLayout::ModeId::Snapping);
+    const bool hasNoLayoutEntity = PhosphorLayout::LayoutId::hasModePrefix(layoutId) && !isSnappingPrefixed;
+    const QString lookupId = isSnappingPrefixed ? PhosphorLayout::LayoutId::payloadOf(layoutId) : layoutId;
+    PhosphorZones::Layout* layout = hasNoLayoutEntity ? nullptr : layoutById(QUuid::fromString(lookupId));
     Q_EMIT layoutAssigned(screenId, virtualDesktop, layout);
 }
 
@@ -252,18 +251,22 @@ bool LayoutRegistry::shouldSkipLayoutAssignment(const QString& layoutId, const Q
     if (layoutId.isEmpty()) {
         return true;
     }
-    if (PhosphorLayout::LayoutId::isAutotile(layoutId) || PhosphorLayout::LayoutId::isScrolling(layoutId)
-        || layoutId == PhosphorZones::NoSnappingLayout) {
-        // Autotile ids, the bare scrolling sentinel, and the snapping opt-out
-        // word are valid without a PhosphorZones::Layout* lookup. Skipping any
-        // of them here would be DATA LOSS in the batch path:
-        // applyBatchAssignments clears each context of the family whose entry
-        // this validation refuses, so a rejected Scrolling context — or a
+    const bool isSnappingPrefixed = PhosphorLayout::LayoutId::hasModePrefix(layoutId, PhosphorLayout::ModeId::Snapping);
+    const QString snappingPayload = isSnappingPrefixed ? PhosphorLayout::LayoutId::payloadOf(layoutId) : layoutId;
+    const bool isNonSnappingPrefixed = PhosphorLayout::LayoutId::hasModePrefix(layoutId) && !isSnappingPrefixed
+        && !PhosphorLayout::LayoutId::isScrollingFamily(layoutId);
+    if (isNonSnappingPrefixed || PhosphorLayout::LayoutId::isScrolling(layoutId)
+        || snappingPayload == PhosphorZones::NoSnappingLayout) {
+        // Autotile ids, custom-mode ids, the bare scrolling sentinel, and the
+        // snapping opt-out word are valid without a PhosphorZones::Layout*
+        // lookup. Skipping any of them here would be DATA LOSS in the batch
+        // path: applyBatchAssignments clears each context of the family whose
+        // entry this validation refuses, so a rejected Scrolling context — or a
         // snapping context explicitly set to no layout — would lose its
         // assignment for good on a get->set round trip.
         return false;
     }
-    if (!layoutById(QUuid::fromString(layoutId))) {
+    if (!layoutById(QUuid::fromString(snappingPayload))) {
         qCWarning(lcZonesLib) << "Skipping non-existent layout for" << context << ":" << layoutId;
         return true;
     }
@@ -834,6 +837,54 @@ void LayoutRegistry::setActiveLayoutById(const QUuid& id)
     setActiveLayout(layoutById(id));
 }
 
+std::optional<QString> LayoutRegistry::normalizeQuickSlotLayoutId(const QString& modeId, const QString& layoutId,
+                                                                  bool requireLoadedLayouts) const
+{
+    if (layoutId.isEmpty()) {
+        return QString();
+    }
+    if (modeId == PhosphorLayout::ModeId::Scrolling) {
+        const QUuid parsed = QUuid::fromString(layoutId);
+        if (parsed.isNull()) {
+            qCWarning(lcZonesLib) << "Rejecting malformed template id for quick slot:" << layoutId;
+            return std::nullopt;
+        }
+        if (m_scrollingTemplateStore && !m_scrollingTemplateStore->contains(parsed)) {
+            qCWarning(lcZonesLib) << "Cannot assign non-existent template to quick slot:" << layoutId;
+            return std::nullopt;
+        }
+        return parsed.toString();
+    }
+    if (modeId == PhosphorLayout::ModeId::Snapping || modeId == PhosphorLayout::ModeId::Autotile) {
+        if (PhosphorLayout::LayoutId::isAutotile(layoutId)) {
+            if (PhosphorLayout::LayoutId::extractAlgorithmId(layoutId) == NoTilingAlgorithm) {
+                qCWarning(lcZonesLib) << "Rejecting the reserved opt-out id for quick slot:" << layoutId;
+                return std::nullopt;
+            }
+            return layoutId;
+        }
+        const QUuid parsed = QUuid::fromString(layoutId);
+        if (parsed.isNull()) {
+            qCWarning(lcZonesLib) << "Rejecting malformed layout id for quick slot:" << layoutId;
+            return std::nullopt;
+        }
+        if ((requireLoadedLayouts || !m_layouts.isEmpty()) && !layoutById(parsed)) {
+            qCWarning(lcZonesLib) << "Cannot assign non-existent layout to quick slot:" << layoutId;
+            return std::nullopt;
+        }
+        return parsed.toString();
+    }
+    if ((PhosphorLayout::LayoutId::isAutotile(layoutId)
+         && PhosphorLayout::LayoutId::extractAlgorithmId(layoutId) == NoTilingAlgorithm)
+        || (PhosphorLayout::LayoutId::hasModePrefix(layoutId, modeId)
+            && PhosphorLayout::LayoutId::payloadOfView(layoutId) == NoTilingAlgorithm)) {
+        qCWarning(lcZonesLib) << "Rejecting the reserved opt-out id for quick slot:" << layoutId;
+        return std::nullopt;
+    }
+    const QUuid parsed = QUuid::fromString(layoutId);
+    return parsed.isNull() ? layoutId : parsed.toString();
+}
+
 PhosphorZones::Layout* LayoutRegistry::layoutForShortcut(AssignmentEntry::Mode mode, int number) const
 {
     // Scrolling slots hold ScrollingTemplate ids — a distinct namespace
@@ -842,9 +893,8 @@ PhosphorZones::Layout* LayoutRegistry::layoutForShortcut(AssignmentEntry::Mode m
     if (mode == AssignmentEntry::Scrolling) {
         return nullptr;
     }
-    const auto& slots = m_quickLayoutSlots[slotIndexFor(mode)];
-    if (slots.contains(number)) {
-        const QString& id = slots[number];
+    const QString id = quickLayoutSlot(mode, number);
+    if (!id.isEmpty()) {
         if (PhosphorLayout::LayoutId::isAutotile(id))
             return nullptr;
         return layoutById(QUuid::fromString(id));
@@ -870,7 +920,7 @@ void LayoutRegistry::applyQuickLayout(AssignmentEntry::Mode mode, int number, co
     // shadowing activity-keyed entry). An unset slot is a no-op like the
     // other modes'.
     if (mode == AssignmentEntry::Scrolling) {
-        const QString templateId = m_quickLayoutSlots[slotIndexFor(mode)].value(number);
+        const QString templateId = quickLayoutSlot(mode, number);
         if (templateId.isEmpty()) {
             qCInfo(lcZonesLib) << "Quick slot" << number << "is unset for scrolling — no-op";
             return;
@@ -896,106 +946,80 @@ void LayoutRegistry::applyQuickLayout(AssignmentEntry::Mode mode, int number, co
 
 void LayoutRegistry::setQuickLayoutSlot(AssignmentEntry::Mode mode, int number, const QString& layoutId)
 {
+    setQuickLayoutSlot(modeToWireString(mode), number, layoutId);
+}
+
+void LayoutRegistry::setQuickLayoutSlot(const QString& modeId, int number, const QString& layoutId)
+{
+    if (!PhosphorLayout::ModeId::isValid(modeId)) {
+        qCWarning(lcZonesLib) << "Invalid mode id for quick layout slot:" << modeId;
+        return;
+    }
     if (number < 1 || number > QuickSlotCount) {
         qCWarning(lcZonesLib) << "Invalid quick layout slot number:" << number
                               << qUtf8Printable(QStringLiteral("(must be 1-%1)").arg(QuickSlotCount));
         return;
     }
 
-    auto& slots = m_quickLayoutSlots[slotIndexFor(mode)];
-    QString normalized;
-
-    if (layoutId.isEmpty()) {
-        normalized.clear();
-    } else if (mode == AssignmentEntry::Scrolling) {
-        // Scrolling slots hold native TEMPLATE ids, validated against the
-        // template store (parity with the layoutById check below). Without a
-        // wired store the id is neither validated nor refused (a test-only
-        // configuration): it is stored as-is here, and
-        // applyScrollingTemplateToScreen likewise accepts it at press time,
-        // since its existence check is store-gated too.
-        const QUuid parsed = QUuid::fromString(layoutId);
-        if (parsed.isNull()) {
-            qCWarning(lcZonesLib) << "Rejecting malformed template id for quick slot:" << layoutId;
-            return;
-        }
-        if (m_scrollingTemplateStore && !m_scrollingTemplateStore->contains(parsed)) {
-            qCWarning(lcZonesLib) << "Cannot assign non-existent template to quick slot:" << layoutId;
-            return;
-        }
-        normalized = parsed.toString();
-    } else if (PhosphorLayout::LayoutId::isAutotile(layoutId)) {
-        // The explicit opt-out is not a bindable slot value: a quick slot is
-        // an "apply this layout" binding, the opt-out has its own picker
-        // card, and a press on such a slot was a silent dead press (the
-        // controller's list keys the opt-out by the bare word, so
-        // applyLayoutById("autotile:none") resolves nothing). The snapping
-        // arm below already rejects the bare word through its UUID parse —
-        // this keeps the two families symmetric.
-        if (PhosphorLayout::LayoutId::extractAlgorithmId(layoutId) == NoTilingAlgorithm) {
-            qCWarning(lcZonesLib) << "Rejecting the reserved opt-out id for quick slot:" << layoutId;
-            return;
-        }
-        // Autotile IDs have no corresponding Layout* — accept as-is.
-        normalized = layoutId;
-    } else {
-        // Reject non-UUID garbage up front so a bogus string doesn't
-        // silently slip past layoutById (which would just return null
-        // for a null-parsed UUID and surface as "non-existent layout"
-        // — technically correct but misleading about the real cause).
-        const QUuid parsed = QUuid::fromString(layoutId);
-        if (parsed.isNull()) {
-            qCWarning(lcZonesLib) << "Rejecting malformed layout id for quick slot:" << layoutId;
-            return;
-        }
-        if (!layoutById(parsed)) {
-            qCWarning(lcZonesLib) << "Cannot assign non-existent layout to quick slot:" << layoutId;
-            return;
-        }
-        // Canonical braced spelling, matching the scrolling arm: the
-        // id-keyed slot sweep in purgeLayoutIdFromAssignments compares exact
-        // strings, so a caller's unbraced or upper-case spelling would
-        // survive the delete of the layout it names.
-        normalized = parsed.toString();
-    }
-
-    const bool hadPrevious = slots.contains(number);
-    const QString previousValue = hadPrevious ? slots.value(number) : QString();
-    if (normalized.isEmpty() ? !hadPrevious : (hadPrevious && previousValue == normalized)) {
+    const std::optional<QString> normalized =
+        normalizeQuickSlotLayoutId(modeId, layoutId, /*requireLoadedLayouts=*/true);
+    if (!normalized) {
         return;
     }
 
-    if (normalized.isEmpty()) {
-        slots.remove(number);
+    const QHash<int, QString> previousModeSlots = m_quickLayoutSlots.value(modeId);
+    const bool hadPrevious = previousModeSlots.contains(number);
+    const QString previousValue = hadPrevious ? previousModeSlots.value(number) : QString();
+    if (normalized->isEmpty() ? !hadPrevious : (hadPrevious && previousValue == *normalized)) {
+        return;
+    }
+
+    if (normalized->isEmpty()) {
+        auto it = m_quickLayoutSlots.find(modeId);
+        if (it != m_quickLayoutSlots.end()) {
+            it.value().remove(number);
+            if (it.value().isEmpty()) {
+                m_quickLayoutSlots.erase(it);
+            }
+        }
     } else {
-        slots[number] = normalized;
+        m_quickLayoutSlots[modeId][number] = *normalized;
     }
 
     if (!writeQuickLayouts()) {
-        if (hadPrevious) {
-            slots[number] = previousValue;
+        if (previousModeSlots.isEmpty()) {
+            m_quickLayoutSlots.remove(modeId);
         } else {
-            slots.remove(number);
+            m_quickLayoutSlots.insert(modeId, previousModeSlots);
         }
         return;
     }
 
-    if (normalized.isEmpty()) {
-        qCInfo(lcZonesLib) << "Cleared quick layout slot" << number << "mode=" << mode;
-    } else if (mode == AssignmentEntry::Scrolling) {
-        qCInfo(lcZonesLib) << "Assigned template" << normalized << "to quick slot" << number;
-    } else if (PhosphorLayout::LayoutId::isAutotile(normalized)) {
-        qCInfo(lcZonesLib) << "Assigned autotile layout" << normalized << "to quick slot" << number;
+    if (normalized->isEmpty()) {
+        qCInfo(lcZonesLib) << "Cleared quick layout slot" << number << "mode=" << modeId;
+    } else if (modeId == PhosphorLayout::ModeId::Scrolling) {
+        qCInfo(lcZonesLib) << "Assigned template" << *normalized << "to quick slot" << number;
+    } else if (PhosphorLayout::LayoutId::isAutotile(*normalized)) {
+        qCInfo(lcZonesLib) << "Assigned autotile layout" << *normalized << "to quick slot" << number;
     } else {
-        qCInfo(lcZonesLib) << "Assigned layout" << normalized << "to quick slot" << number;
+        qCInfo(lcZonesLib) << "Assigned layout" << *normalized << "to quick slot" << number << "mode=" << modeId;
     }
     Q_EMIT quickLayoutSlotsChanged();
 }
 
 void LayoutRegistry::setAllQuickLayoutSlots(AssignmentEntry::Mode mode, const QHash<int, QString>& slots)
 {
-    auto& target = m_quickLayoutSlots[slotIndexFor(mode)];
-    const QHash<int, QString> previous = target;
+    setAllQuickLayoutSlots(modeToWireString(mode), slots);
+}
+
+void LayoutRegistry::setAllQuickLayoutSlots(const QString& modeId, const QHash<int, QString>& slots)
+{
+    if (!PhosphorLayout::ModeId::isValid(modeId)) {
+        qCWarning(lcZonesLib) << "Invalid mode id for batch quick layout slots:" << modeId;
+        return;
+    }
+
+    const QHash<int, QString> previous = m_quickLayoutSlots.value(modeId);
     QHash<int, QString> next;
 
     // Set new slots (validate each one)
@@ -1009,75 +1033,39 @@ void LayoutRegistry::setAllQuickLayoutSlots(AssignmentEntry::Mode mode, const QH
         }
 
         if (layoutId.isEmpty()) {
-            // Empty means clear this slot
             continue;
         }
 
-        // Anything that parses as a UUID is stored in its canonical braced
-        // spelling, matching setQuickLayoutSlot: the id-keyed slot sweep in
-        // purgeLayoutIdFromAssignments compares exact strings, so a caller's
-        // unbraced or upper-case spelling would survive the delete of the
-        // layout or template it names. Autotile ids are opaque tokens with no
-        // canonical form and are stored verbatim.
-        QString stored = layoutId;
-
-        if (mode == AssignmentEntry::Scrolling) {
-            // Template-id validation, mirroring setQuickLayoutSlot's
-            // scrolling arm.
-            const QUuid parsed = QUuid::fromString(layoutId);
-            if (parsed.isNull()) {
-                qCWarning(lcZonesLib) << "Skipping malformed template id for quick slot" << number << ":" << layoutId;
-                continue;
-            }
-            if (m_scrollingTemplateStore && !m_scrollingTemplateStore->contains(parsed)) {
-                qCWarning(lcZonesLib) << "Skipping non-existent template for quick slot" << number << ":" << layoutId;
-                continue;
-            }
-            stored = parsed.toString();
-        } else if (PhosphorLayout::LayoutId::isAutotile(layoutId)) {
-            // Mirror setQuickLayoutSlot's refusal of the reserved opt-out id.
-            // A quick slot is an "apply this layout" binding; the opt-out has
-            // its own picker card, and a press on such a slot resolves nothing
-            // (a silent dead press). Accepting it here while the single setter
-            // refuses it let a bus batch write land the exact value the single
-            // setter exists to keep out.
-            if (PhosphorLayout::LayoutId::extractAlgorithmId(layoutId) == NoTilingAlgorithm) {
-                qCWarning(lcZonesLib) << "Batch: skipping the reserved opt-out id for quick slot" << number << ":"
-                                      << layoutId;
-                continue;
-            }
-            // Autotile IDs have no corresponding Layout* — accept as-is.
-        } else {
-            // See setQuickLayoutSlot for the two-step parse/lookup
-            // rationale — catches malformed UUID strings separately
-            // from lookup-miss for clearer diagnostics.
-            const QUuid parsed = QUuid::fromString(layoutId);
-            if (parsed.isNull()) {
-                qCWarning(lcZonesLib) << "Skipping malformed layout id for quick slot" << number << ":" << layoutId;
-                continue;
-            }
-            if (!layoutById(parsed)) {
-                qCWarning(lcZonesLib) << "Skipping non-existent layout for quick slot" << number << ":" << layoutId;
-                continue;
-            }
-            stored = parsed.toString();
+        const std::optional<QString> stored =
+            normalizeQuickSlotLayoutId(modeId, layoutId, /*requireLoadedLayouts=*/true);
+        if (!stored || stored->isEmpty()) {
+            continue;
         }
 
-        next[number] = stored;
-        qCDebug(lcZonesLib) << "Batch: assigned layout" << layoutId << "to quick slot" << number << "mode=" << mode;
+        next[number] = *stored;
+        qCDebug(lcZonesLib) << "Batch: assigned layout" << layoutId << "to quick slot" << number << "mode=" << modeId;
     }
 
     if (next == previous) {
         return;
     }
 
-    target = std::move(next);
+    const int nextSize = next.size();
+    if (next.isEmpty()) {
+        m_quickLayoutSlots.remove(modeId);
+    } else {
+        m_quickLayoutSlots.insert(modeId, std::move(next));
+    }
     if (!writeQuickLayouts()) {
-        target = previous;
+        if (previous.isEmpty()) {
+            m_quickLayoutSlots.remove(modeId);
+        } else {
+            m_quickLayoutSlots.insert(modeId, previous);
+        }
         return;
     }
     Q_EMIT quickLayoutSlotsChanged();
-    qCInfo(lcZonesLib) << "Batch set" << target.size() << "quick layout slots for mode=" << mode;
+    qCInfo(lcZonesLib) << "Batch set" << nextSize << "quick layout slots for mode=" << modeId;
 }
 
 bool LayoutRegistry::applyQuickLayoutSlotEdits(const QList<QuickSlotEdit>& edits)
@@ -1086,59 +1074,42 @@ bool LayoutRegistry::applyQuickLayoutSlotEdits(const QList<QuickSlotEdit>& edits
         return true;
     }
 
-    QHash<int, QString> previous[3] = {m_quickLayoutSlots[0], m_quickLayoutSlots[1], m_quickLayoutSlots[2]};
+    const QHash<QString, QHash<int, QString>> previous = m_quickLayoutSlots;
 
     for (const QuickSlotEdit& edit : edits) {
+        const QString modeId = edit.effectiveModeId();
+        if (!PhosphorLayout::ModeId::isValid(modeId)) {
+            qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: invalid mode id:" << modeId;
+            continue;
+        }
         if (edit.slot < 1 || edit.slot > QuickSlotCount) {
             qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: invalid slot" << edit.slot;
             continue;
         }
-        auto& slots = m_quickLayoutSlots[slotIndexFor(edit.mode)];
         if (edit.layoutId.isEmpty()) {
-            slots.remove(edit.slot);
+            auto it = m_quickLayoutSlots.find(modeId);
+            if (it != m_quickLayoutSlots.end()) {
+                it.value().remove(edit.slot);
+                if (it.value().isEmpty()) {
+                    m_quickLayoutSlots.erase(it);
+                }
+            }
             continue;
         }
-        if (edit.mode == AssignmentEntry::Scrolling) {
-            const QUuid parsed = QUuid::fromString(edit.layoutId);
-            if (parsed.isNull()) {
-                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: malformed template id:" << edit.layoutId;
-                continue;
-            }
-            if (m_scrollingTemplateStore && !m_scrollingTemplateStore->contains(parsed)) {
-                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: unknown template:" << edit.layoutId;
-                continue;
-            }
-            slots[edit.slot] = parsed.toString();
-        } else if (PhosphorLayout::LayoutId::isAutotile(edit.layoutId)) {
-            if (PhosphorLayout::LayoutId::extractAlgorithmId(edit.layoutId) == NoTilingAlgorithm) {
-                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: rejecting opt-out id:" << edit.layoutId;
-                continue;
-            }
-            slots[edit.slot] = edit.layoutId;
-        } else {
-            const QUuid parsed = QUuid::fromString(edit.layoutId);
-            if (parsed.isNull()) {
-                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: malformed layout id:" << edit.layoutId;
-                continue;
-            }
-            if (!m_layouts.isEmpty() && !layoutById(parsed)) {
-                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: unknown layout:" << edit.layoutId;
-                continue;
-            }
-            slots[edit.slot] = parsed.toString();
+        const std::optional<QString> normalized =
+            normalizeQuickSlotLayoutId(modeId, edit.layoutId, /*requireLoadedLayouts=*/false);
+        if (!normalized || normalized->isEmpty()) {
+            continue;
         }
+        m_quickLayoutSlots[modeId][edit.slot] = *normalized;
     }
 
     if (!writeQuickLayouts()) {
-        m_quickLayoutSlots[0] = std::move(previous[0]);
-        m_quickLayoutSlots[1] = std::move(previous[1]);
-        m_quickLayoutSlots[2] = std::move(previous[2]);
+        m_quickLayoutSlots = previous;
         return false;
     }
 
-    const bool changed = m_quickLayoutSlots[0] != previous[0] || m_quickLayoutSlots[1] != previous[1]
-        || m_quickLayoutSlots[2] != previous[2];
-    if (changed) {
+    if (m_quickLayoutSlots != previous) {
         Q_EMIT quickLayoutSlotsChanged();
     }
     return true;

@@ -225,7 +225,9 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
                 // plain clear — the slot is dormant data there, and writing an
                 // opt-out into a mode the context is not in would claim a
                 // choice the user never made.
-                entry.snappingLayout = entry.mode == AssignmentEntry::Snapping ? QString(NoSnappingLayout) : QString();
+                entry.setPayload(QString(PhosphorLayout::ModeId::Snapping),
+                                 entry.effectiveModeId() == PhosphorLayout::ModeId::Snapping ? QString(NoSnappingLayout)
+                                                                                             : QString());
             }
             if (entry.scrollingTemplateLayout == layoutId) {
                 // The reserved word rather than empty, but ONLY where the
@@ -241,8 +243,10 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
                 // A non-Scrolling context keeps the plain clear: the slot is
                 // only a remembered value for a mode this context is not in,
                 // and the user never asked for an opt-out there.
-                entry.scrollingTemplateLayout =
-                    entry.mode == AssignmentEntry::Scrolling ? QString(NoScrollingTemplate) : QString();
+                entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling),
+                                 entry.effectiveModeId() == PhosphorLayout::ModeId::Scrolling
+                                     ? QString(NoScrollingTemplate)
+                                     : QString());
             }
             const ContextDims dims = decodeDims(rule.match);
             // Track the affected (screen, desktop) for the post-update
@@ -272,8 +276,7 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
             // arrives empty: it takes the reserved word above.
             PWR::Rule rebuilt = rule;
             rebuilt.actions = PhosphorEngineRules::ContextRuleBridge::makeAssignmentActions(
-                modeToWireString(entry.mode), entry.snappingLayout, entry.tilingAlgorithm,
-                entry.scrollingTemplateLayout);
+                entry.effectiveModeId(), entry.snappingLayout, entry.tilingAlgorithm, entry.scrollingTemplateLayout);
             kept.append(rebuilt);
             qCDebug(lcZonesLib) << "purgeLayoutIdFromAssignments: rebuilt context rule" << rule.id.toString()
                                 << "— cleared the deleted layout's references, preserved the other slots";
@@ -336,7 +339,7 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
         // for no opt-out, and the sentinel would keep a rule alive that the
         // empty-actions drop below should have taken.
         if (contextRule) {
-            const AssignmentEntry::Mode ruleMode = entryFromRuleMatchActions(rule).mode;
+            const QString ruleModeId = entryFromRuleMatchActions(rule).effectiveModeId();
             // A rule that declares NO engine mode puts none of its slots out
             // of force — the slot it carries IS its assignment, which is why
             // the exact-context lookup admits the shape at all. Keying the
@@ -347,8 +350,8 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
             // whether the rule declares a mode, and fall back to rewriting
             // whichever slot actually names the deleted id.
             const bool declaresMode = hasEngineModeAction(rule);
-            const bool scrollingSlotInForce = declaresMode ? ruleMode == AssignmentEntry::Scrolling : true;
-            const bool snappingSlotInForce = declaresMode ? ruleMode == AssignmentEntry::Snapping : true;
+            const bool scrollingSlotInForce = declaresMode ? ruleModeId == PhosphorLayout::ModeId::Scrolling : true;
+            const bool snappingSlotInForce = declaresMode ? ruleModeId == PhosphorLayout::ModeId::Snapping : true;
             if (scrollingSlotInForce) {
                 for (PWR::RuleAction& action : trimmed.actions) {
                     if (action.type == QLatin1String(PhosphorEngineRules::ActionType::SetScrollingTemplate)
@@ -404,22 +407,24 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
     }
     // Quick slots carry the same ids, so the scrub is not complete until they
     // are swept too — a slot still holding a deleted id would resurrect it on
-    // the next shortcut press. Every mode's array is swept by id: the manual
+    // the next shortcut press. Every mode's slot map is swept by id: the manual
     // layout and native template id namespaces are disjoint UUID sets (the
     // same property the rule walk above relies on), so an id-keyed sweep
-    // across all three arrays cannot touch a live binding of another kind.
-    QHash<int, QString> previousSlots[3];
+    // across all mode maps cannot touch a live binding of another kind.
+    const QHash<QString, QHash<int, QString>> previousSlots = m_quickLayoutSlots;
     bool slotRemoved = false;
-    for (int m = 0; m < 3; ++m) {
-        previousSlots[m] = m_quickLayoutSlots[m];
-        slotRemoved |= m_quickLayoutSlots[m].removeIf([&layoutId](const std::pair<const int&, QString&>& slot) {
+    for (auto it = m_quickLayoutSlots.begin(); it != m_quickLayoutSlots.end();) {
+        slotRemoved |= it.value().removeIf([&layoutId](const std::pair<const int&, QString&>& slot) {
             return slot.second == layoutId;
         }) > 0;
+        if (it.value().isEmpty()) {
+            it = m_quickLayoutSlots.erase(it);
+        } else {
+            ++it;
+        }
     }
     const auto putSlotsBack = [&] {
-        for (int m = 0; m < 3; ++m) {
-            m_quickLayoutSlots[m] = previousSlots[m];
-        }
+        m_quickLayoutSlots = previousSlots;
     };
     // Both files or none. The slots go first: nobody hears of them before the
     // signal below, and a write of the rules announces itself.
@@ -480,8 +485,8 @@ bool LayoutRegistry::assignLayout(const QString& screenId, int virtualDesktop, c
         // entry must NOT bleed its tilingAlgorithm into this narrower rule,
         // so only the rule pinning exactly this tuple seeds the entry.
         AssignmentEntry entry = seedEntryForWrite(screenId, virtualDesktop, activity);
-        entry.mode = AssignmentEntry::Snapping;
-        entry.snappingLayout = layout->id().toString();
+        entry.setModeId(QString(PhosphorLayout::ModeId::Snapping));
+        entry.setPayload(QString(PhosphorLayout::ModeId::Snapping), layout->id().toString());
         // The signal does not depend on a change of the rules. upsertAssignmentRule
         // suppresses a redundant WRITE (no revision bump, no rules.json
         // rewrite, no cache drop), which is the part that was violating
@@ -533,8 +538,12 @@ bool LayoutRegistry::assignLayoutById(const QString& screenId, int virtualDeskto
     // of. fromLayoutId's non-UUID arm stores the word verbatim under Snapping
     // mode (its autotile arm handles "autotile:none" with no help). This is
     // the snapping/autotile write choke point the token's doc names.
-    if (PhosphorLayout::LayoutId::isAutotile(layoutId) || PhosphorLayout::LayoutId::isScrolling(layoutId)
-        || layoutId == NoSnappingLayout) {
+    const bool isSnappingPrefixed = PhosphorLayout::LayoutId::hasModePrefix(layoutId, PhosphorLayout::ModeId::Snapping);
+    const QString snappingPayload = isSnappingPrefixed ? PhosphorLayout::LayoutId::payloadOf(layoutId) : layoutId;
+    const bool isNonSnappingPrefixed = PhosphorLayout::LayoutId::hasModePrefix(layoutId) && !isSnappingPrefixed
+        && !PhosphorLayout::LayoutId::isScrollingFamily(layoutId);
+    if (isNonSnappingPrefixed || PhosphorLayout::LayoutId::isScrolling(layoutId)
+        || snappingPayload == NoSnappingLayout) {
         // Seeded from the EXACT context rule only. Known limitation, stated
         // because the losslessness contract above is easy to over-read: when
         // no exact rule exists yet, an activity-scoped write starts from an
@@ -574,7 +583,7 @@ bool LayoutRegistry::assignLayoutById(const QString& screenId, int virtualDeskto
         // expects of a failed assign. Rewriting to the opt-out word here
         // would turn an internal error into a user-visible "this screen now
         // has no layout".
-        return assignLayout(screenId, virtualDesktop, activity, layoutById(QUuid::fromString(layoutId)));
+        return assignLayout(screenId, virtualDesktop, activity, layoutById(QUuid::fromString(snappingPayload)));
     }
     return true;
 }
@@ -589,7 +598,7 @@ bool LayoutRegistry::assignScrollingTemplate(const QString& screenId, int virtua
     // template on a non-scrolling entry would be dead data the cascade never
     // reads.
     AssignmentEntry entry = seedEntryForWrite(screenId, virtualDesktop, activity);
-    entry.mode = AssignmentEntry::Scrolling;
+    entry.setModeId(QString(PhosphorLayout::ModeId::Scrolling));
     // Three arguments, three stored values: the reserved word stores itself,
     // an empty argument clears the slot so the context inherits the configured
     // default, and anything else is a template id — normalized to the canonical
@@ -601,12 +610,12 @@ bool LayoutRegistry::assignScrollingTemplate(const QString& screenId, int virtua
         // is the read half). Normalizing it would parse to a null QUuid and
         // store an empty field, silently turning "explicitly none" into
         // "inherit the default" — the exact state the user asked not to be in.
-        entry.scrollingTemplateLayout = QString(NoScrollingTemplate);
+        entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling), QString(NoScrollingTemplate));
     } else if (templateId.isEmpty()) {
         // The documented CLEAR form: drop this context's own choice so it
         // inherits the configured default again. Only an empty argument means
         // that — see the unresolvable arm below, which deliberately does not.
-        entry.scrollingTemplateLayout.clear();
+        entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling), QString());
     } else {
         QUuid parsed = QUuid::fromString(templateId);
         // Existence validation against the native template store. Without a
@@ -625,14 +634,14 @@ bool LayoutRegistry::assignScrollingTemplate(const QString& screenId, int virtua
             // Scrolling by construction here (the mode is stamped above).
             qCDebug(lcZonesLib) << "assignScrollingTemplate: unresolvable template" << templateId
                                 << "— storing the explicit no-template word rather than inheriting the default";
-            entry.scrollingTemplateLayout = QString(NoScrollingTemplate);
+            entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling), QString(NoScrollingTemplate));
         } else {
             // Normalized to the canonical braced form at this ONE choke point
             // so every caller (adaptor, controller, registry) stores one
             // spelling. A braceless bus-supplied uuid stored verbatim would
             // defeat the purge's exact string compare on template delete and
             // the upsert no-op guard's byte-wise action compare.
-            entry.scrollingTemplateLayout = parsed.toString();
+            entry.setPayload(QString(PhosphorLayout::ModeId::Scrolling), parsed.toString());
         }
     }
     if (!writeAssignment(screenId, virtualDesktop, activity, entry)) {
@@ -733,7 +742,7 @@ bool LayoutRegistry::setAssignmentEntryDirect(const QString& screenId, int virtu
                         << "tiling=" << entry.tilingAlgorithm << "template=" << entry.scrollingTemplateLayout;
 
     PhosphorZones::Layout* layout = nullptr;
-    if (entry.mode == AssignmentEntry::Snapping && !entry.snappingLayout.isEmpty()) {
+    if (entry.effectiveModeId() == PhosphorLayout::ModeId::Snapping && !entry.snappingLayout.isEmpty()) {
         layout = layoutById(QUuid::fromString(entry.snappingLayout));
     }
     Q_EMIT layoutAssigned(screenId, virtualDesktop, layout);
@@ -882,7 +891,7 @@ PhosphorZones::Layout* LayoutRegistry::layoutForScreen(const QString& screenId, 
         // would hand ungated consumers (zone detection, window drag) zones
         // from a layout the screen is not using. A snap entry with an empty
         // layout id settles the same way.
-        if (entry->mode != AssignmentEntry::Snapping || entry->snappingLayout.isEmpty()) {
+        if (entry->effectiveModeId() != PhosphorLayout::ModeId::Snapping || entry->snappingLayout.isEmpty()) {
             return std::optional<PhosphorZones::Layout*>(nullptr);
         }
         // "Explicitly none" short-circuits BEFORE the default fallback, and
@@ -956,13 +965,13 @@ bool LayoutRegistry::hasEnabledAssignment(const QString& screenId, int virtualDe
 bool LayoutRegistry::hasExplicitSnappingModePin(const QString& sid, int virtualDesktop, const QString& activity,
                                                 const AssignmentEntry& entry) const
 {
-    if (entry.mode != AssignmentEntry::Snapping) {
+    if (entry.effectiveModeId() != PhosphorLayout::ModeId::Snapping) {
         return false;
     }
     // A session switch always states its mode, so a Snapping one is a mode
     // pin in the same way as a saved rule with a SetEngineMode action.
     if (const AssignmentEntry* session = sessionAssignmentFor(sid, virtualDesktop, activity)) {
-        return session->mode == AssignmentEntry::Snapping;
+        return session->effectiveModeId() == PhosphorLayout::ModeId::Snapping;
     }
     // The evaluator skips a rule that is switched off, so it is no pin.
     const QList<PWR::Rule>& rules = m_ruleStore->ruleSet().rules();

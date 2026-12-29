@@ -278,6 +278,12 @@ struct EngineSlot
     /// The writer gives all entries, also when there are none. Not saved, and
     /// no part of the comparison.
     bool hasAllUserFloats = false;
+    /// Mode-private per-window slot payload so future placement modes persist
+    /// custom state without modifying core structs. Omitted from JSON when empty.
+    QJsonObject data;
+    /// Mode-agnostic managed flag for modes whose managed slot state is not one
+    /// of the legacy "snapped"/"tiled" tokens. Omitted from JSON when false.
+    bool managed = false;
 
     /// The place in @p context. A place that was saved while no activity was
     /// known counts for each activity that has none of its own on the desktop.
@@ -363,7 +369,8 @@ struct EngineSlot
     {
         return state == o.state && zoneIds == o.zoneIds && order == o.order && zonesByDesktop == o.zonesByDesktop
             && maximizedToEdges == o.maximizedToEdges && engineDecided == o.engineDecided && userFloat == o.userFloat
-            && placeByContext == o.placeByContext && isUnchosen == o.isUnchosen;
+            && placeByContext == o.placeByContext && isUnchosen == o.isUnchosen && data == o.data
+            && managed == o.managed;
     }
     bool operator!=(const EngineSlot& o) const
     {
@@ -371,7 +378,7 @@ struct EngineSlot
     }
     bool isEmpty() const
     {
-        return state.isEmpty();
+        return state.isEmpty() && data.isEmpty() && !managed;
     }
 };
 
@@ -673,7 +680,7 @@ struct WindowPlacement
         }
         for (auto it = engines.constBegin(); it != engines.constEnd(); ++it) {
             const EngineSlot& s = it.value();
-            if (s.state == stateSnapped() || s.state == stateTiled()) {
+            if (s.managed || s.state == stateSnapped() || s.state == stateTiled()) {
                 return true;
             }
             if (!s.zoneIds.isEmpty() || !s.zonesByDesktop.isEmpty() || (s.order >= 0 && s.state != stateFloating())
@@ -777,7 +784,15 @@ struct WindowPlacement
                 continue;
             }
             QJsonObject so;
-            so[QLatin1String("state")] = s.state;
+            if (!s.state.isEmpty()) {
+                so[QLatin1String("state")] = s.state;
+            }
+            if (s.managed) {
+                so[QLatin1String("managed")] = true;
+            }
+            if (!s.data.isEmpty()) {
+                so[QLatin1String("data")] = s.data;
+            }
             if (!s.zoneIds.isEmpty()) {
                 QJsonArray z;
                 for (const QString& id : s.zoneIds) {
@@ -903,6 +918,10 @@ struct WindowPlacement
             const QJsonObject so = it.value().toObject();
             EngineSlot s;
             s.state = so.value(QLatin1String("state")).toString();
+            s.managed = so.value(QLatin1String("managed")).toBool(false);
+            if (const QJsonValue dataVal = so.value(QLatin1String("data")); dataVal.isObject()) {
+                s.data = dataVal.toObject();
+            }
             for (const QJsonValue& v : so.value(QLatin1String("zoneIds")).toArray()) {
                 const QString z = v.toString();
                 if (!z.isEmpty()) {
@@ -1150,7 +1169,7 @@ inline bool ownRecordLeftScreen(const WindowPlacement& own, const QString& openi
     }
     const bool isOnOtherMonitor = !PhosphorIdentity::VirtualScreenId::samePhysical(own.screenId, openingScreenId);
     return std::ranges::any_of(own.engines, [isOnOtherMonitor](const EngineSlot& slot) {
-        return (!slot.state.isEmpty() && slot.state != WindowPlacement::stateReleased())
+        return (!slot.isEmpty() && slot.state != WindowPlacement::stateReleased())
             || (isOnOtherMonitor && slot.isReleasedWithPlaces());
     });
 }

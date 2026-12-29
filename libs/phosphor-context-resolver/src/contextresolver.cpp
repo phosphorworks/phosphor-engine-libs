@@ -46,7 +46,7 @@ ContextHandle ContextResolver::handleFor(const QString& screenId) const
     handle.screenId = screenId;
     handle.virtualDesktop = m_workspaceState->currentVirtualDesktopForScreen(screenId);
     handle.activity = m_workspaceState->currentActivity();
-    handle.mode = m_modeProvider->modeFor(screenId);
+    handle.setModeId(m_modeProvider->modeIdFor(screenId));
     return handle;
 }
 
@@ -64,21 +64,25 @@ ContextHandle ContextResolver::globalHandle() const
     handle.screenId = QString();
     handle.virtualDesktop = m_workspaceState->currentVirtualDesktop();
     handle.activity = m_workspaceState->currentActivity();
-    handle.mode = m_modeProvider->modeFor(QString());
+    handle.setModeId(m_modeProvider->modeIdFor(QString()));
     return handle;
 }
 
 ContextHandle ContextResolver::handleForMode(const QString& screenId, PhosphorZones::AssignmentEntry::Mode mode) const
 {
+    return handleForModeId(screenId, PhosphorZones::modeToWireString(mode));
+}
+
+ContextHandle ContextResolver::handleForModeId(const QString& screenId, const QString& modeId) const
+{
     // Specialized entry point for handlers that already know the mode
-    // they want — typically an autotile-only shortcut handler. Skips
-    // the mode provider call (the only reason callers would prefer this
-    // overload) but otherwise mirrors handleFor's snapshot semantics.
+    // they want. Skips the mode provider call and otherwise mirrors
+    // handleFor's snapshot semantics.
     ContextHandle handle;
     handle.screenId = screenId;
     handle.virtualDesktop = m_workspaceState->currentVirtualDesktopForScreen(screenId);
     handle.activity = m_workspaceState->currentActivity();
-    handle.mode = mode;
+    handle.setModeId(modeId);
     return handle;
 }
 
@@ -105,7 +109,7 @@ ContextHandle ContextResolver::handleForPersisted(const QString& screenId, int v
     handle.screenId = screenId;
     handle.virtualDesktop = virtualDesktop < 0 ? 0 : virtualDesktop;
     handle.activity = activity;
-    handle.mode = m_modeProvider->modeFor(screenId);
+    handle.setModeId(m_modeProvider->modeIdFor(screenId));
     return handle;
 }
 
@@ -126,13 +130,14 @@ DisabledReason ContextResolver::disabledReason(const ContextHandle& handle) cons
     // monitor-disabled screen never falsely reports as
     // ActivityDisabled. This matches the historical cascade in
     // `core/settings_interfaces.h::contextDisabledReason`.
-    if (m_gateSource->isMonitorDisabled(handle.mode, handle.screenId)) {
+    const QString modeId = handle.effectiveModeId();
+    if (m_gateSource->isMonitorDisabledForMode(modeId, handle.screenId)) {
         return DisabledReason::MonitorDisabled;
     }
-    if (m_gateSource->isDesktopDisabled(handle.mode, handle.screenId, handle.virtualDesktop)) {
+    if (m_gateSource->isDesktopDisabledForMode(modeId, handle.screenId, handle.virtualDesktop)) {
         return DisabledReason::DesktopDisabled;
     }
-    if (m_gateSource->isActivityDisabled(handle.mode, handle.screenId, handle.activity)) {
+    if (m_gateSource->isActivityDisabledForMode(modeId, handle.screenId, handle.activity)) {
         return DisabledReason::ActivityDisabled;
     }
     return DisabledReason::NotDisabled;
@@ -140,7 +145,8 @@ DisabledReason ContextResolver::disabledReason(const ContextHandle& handle) cons
 
 bool ContextResolver::isLocked(const ContextHandle& handle) const
 {
-    return m_gateSource->isContextLocked(handle.mode, handle.screenId, handle.virtualDesktop, handle.activity);
+    return m_gateSource->isContextLockedForMode(handle.effectiveModeId(), handle.screenId, handle.virtualDesktop,
+                                                handle.activity);
 }
 
 } // namespace PhosphorContext

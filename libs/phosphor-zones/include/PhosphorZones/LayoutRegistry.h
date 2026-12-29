@@ -1333,19 +1333,20 @@ public:
 
     // ─── Quick-layout slots (1..9) ────────────────────────────────────────
     //
-    // Quick slots are keyed by tiling mode, one INDEPENDENT array per mode
-    // (see @ref slotIndexFor: Snapping 0, Autotile 1, Scrolling 2). Snapping
-    // slots hold manual-layout UUIDs, Autotile slots hold autotile algorithm
-    // IDs, and Scrolling slots hold native ScrollingTemplate UUIDs. The three
-    // sets are independent so the same Meta+Alt+N can map to a zone layout in
-    // snapping mode, an algorithm in autotile mode, and a template in
-    // scrolling mode. applyQuickLayout's scrolling arm routes its slot id to
-    // applyScrollingTemplateToScreen — the press changes the screen's
-    // template, never the engine.
+    // Quick slots are keyed by canonical ModeId, one INDEPENDENT slot map per
+    // mode (built-in: "snapping", "autotile", "scrolling", plus any custom
+    // mode). Snapping slots hold manual-layout UUIDs, Autotile slots hold
+    // autotile algorithm IDs, and Scrolling slots hold native
+    // ScrollingTemplate UUIDs. The mode maps are independent so the same
+    // Meta+Alt+N can map to a zone layout in snapping mode, an algorithm in
+    // autotile mode, and a template in scrolling mode. applyQuickLayout's
+    // scrolling arm routes its slot id to applyScrollingTemplateToScreen. The
+    // press changes the screen's template, never the engine.
 
-    /// quicklayouts.json top-level keys: one nested slot object per slot
-    /// ARRAY ("snapping", "autotile", "scrolling"). This is the ONLY on-disk
-    /// shape — there is no flat legacy variant.
+    /// quicklayouts.json top-level keys for the built-in modes: one nested
+    /// slot object per ModeId ("snapping", "autotile", "scrolling", plus any
+    /// custom ModeId). This is the ONLY on-disk shape. There is no flat legacy
+    /// variant.
     /// Shared with a consumer's v3→v4 schema migration, which writes the same
     /// nested format, so reader and migration cannot drift.
     static constexpr QLatin1String QuickSlotsSnappingKey{"snapping"};
@@ -1365,15 +1366,24 @@ public:
     Q_INVOKABLE Layout* layoutForShortcut(AssignmentEntry::Mode mode, int number) const;
     Q_INVOKABLE void applyQuickLayout(AssignmentEntry::Mode mode, int number, const QString& screenId);
     void setQuickLayoutSlot(AssignmentEntry::Mode mode, int number, const QString& layoutId);
+    void setQuickLayoutSlot(const QString& modeId, int number, const QString& layoutId);
     void setAllQuickLayoutSlots(AssignmentEntry::Mode mode, const QHash<int, QString>& slots);
+    void setAllQuickLayoutSlots(const QString& modeId, const QHash<int, QString>& slots);
 
     /// One quick-slot change for @ref applyQuickLayoutSlotEdits. An empty
-    /// @c layoutId clears the slot.
+    /// @c layoutId clears the slot. Set @c modeId to target a custom placement
+    /// mode. Leave it empty to use @c mode.
     struct QuickSlotEdit
     {
         AssignmentEntry::Mode mode = AssignmentEntry::Snapping;
         int slot = 0;
         QString layoutId;
+        QString modeId = {};
+
+        QString effectiveModeId() const
+        {
+            return modeId.isEmpty() ? modeToWireString(mode) : modeId;
+        }
     };
 
     /// Apply a batch of quick-slot edits and persist quicklayouts.json once
@@ -1452,7 +1462,25 @@ public:
 
     QHash<int, QString> quickLayoutSlots(AssignmentEntry::Mode mode) const
     {
-        return m_quickLayoutSlots[slotIndexFor(mode)];
+        return quickLayoutSlots(modeToWireString(mode));
+    }
+    QHash<int, QString> quickLayoutSlots(const QString& modeId) const
+    {
+        return m_quickLayoutSlots.value(modeId);
+    }
+    QString quickLayoutSlot(AssignmentEntry::Mode mode, int slot) const
+    {
+        return quickLayoutSlot(modeToWireString(mode), slot);
+    }
+    QString quickLayoutSlot(const QString& modeId, int slot) const
+    {
+        return m_quickLayoutSlots.value(modeId).value(slot);
+    }
+    QStringList quickLayoutSlotModes() const
+    {
+        QStringList modes = m_quickLayoutSlots.keys();
+        modes.sort();
+        return modes;
     }
 
     // ─── Layout cycling ───────────────────────────────────────────────────
@@ -1468,8 +1496,8 @@ public:
     bool applyScrollingTemplateToScreen(const QString& screenId, const QString& templateId);
 
     /// Drop @p id from every assignment rule's @c SetSnappingLayout and
-    /// @c SetScrollingTemplate actions, and from every quick-slot array —
-    /// the id-keyed scrub BOTH deletion flows drive: layout deletion
+    /// @c SetScrollingTemplate actions, and from every quick-slot map.
+    /// Both deletion flows drive this id-keyed scrub: layout deletion
     /// (removeLayout calls it) and native template deletion (the D-Bus delete
     /// verb calls it; the two id namespaces are disjoint UUID sets, so one
     /// walk is exact for both).
@@ -1478,7 +1506,7 @@ public:
     /// rebuilt with only the referencing slots cleared — the mode + remaining
     /// intent survives, preserving mode-toggle losslessness. A rule left with
     /// nothing but a default (Snapping) engine-mode and no payload is dropped
-    /// entirely. The quick-slot sweep spans all three mode arrays (disjoint id
+    /// entirely. The quick-slot sweep spans every mode's slot map (disjoint id
     /// namespaces again) and rewrites quicklayouts.json when it removes
     /// anything. Returns true if an assignment or any quick slot changed. When a
     /// file is not written, nothing changes, the result is false, and
@@ -1680,22 +1708,8 @@ private:
     bool writeQuickLayouts();
     /// The flags of the settings file. The aspect ratio is not one of them.
     bool updateLayoutSettings(const QUuid& id, const LayoutFlags& flags);
-    /// Map a tiling mode to its @ref m_quickLayoutSlots array index — the
-    /// ONE authority every quick-slot entry point (read, apply, shortcut
-    /// lookup, both writers) consults. Scrolling owns its OWN array since
-    /// the native-template pivot: its slots hold ScrollingTemplate ids (a
-    /// distinct UUID namespace from manual layouts), so sharing the
-    /// snapping array would make one slot number mean two different objects
-    /// depending on the pressed screen's mode. A slot press changes the
-    /// template, never the engine. Total function: every mode maps to an
-    /// array index, so callers index unconditionally.
-    static constexpr int slotIndexFor(AssignmentEntry::Mode mode)
-    {
-        if (mode == AssignmentEntry::Autotile) {
-            return 1;
-        }
-        return mode == AssignmentEntry::Scrolling ? 2 : 0;
-    }
+    std::optional<QString> normalizeQuickSlotLayoutId(const QString& modeId, const QString& layoutId,
+                                                      bool requireLoadedLayouts) const;
     Layout* cycleLayoutImpl(const QString& screenId, int direction);
     bool shouldSkipLayoutAssignment(const QString& layoutId, const QString& context) const;
     void emitLayoutAssigned(const QString& screenId, int virtualDesktop, const QString& layoutId);
@@ -2203,14 +2217,13 @@ private:
     QVector<Layout*> m_layouts;
     Layout* m_activeLayout = nullptr;
     Layout* m_previousLayout = nullptr; ///< Active layout before last setActiveLayout (for resnap)
-    /// Quick-layout slots keyed by mode: index 0 = Snapping (zone-layout
-    /// UUIDs), index 1 = Autotile (autotile algorithm IDs), index 2 =
-    /// Scrolling (native ScrollingTemplate UUIDs) — see @ref slotIndexFor,
-    /// the one authority for this mapping. Each maps slot number (1..9) →
-    /// layout / algorithm / template ID.
-    QHash<int, QString> m_quickLayoutSlots[3];
+    /// Quick-layout slots keyed by canonical ModeId ("snapping", "autotile",
+    /// "scrolling", or any custom mode id). Each maps slot number (1..9) to
+    /// layout / algorithm / template / mode-defined preset ID. Modes with no
+    /// assigned slots are omitted.
+    QHash<QString, QHash<int, QString>> m_quickLayoutSlots;
     /// Snapshot of quick-layout slots at the last load or save, for 3-way merge.
-    QHash<int, QString> m_baseQuickLayouts[3];
+    QHash<QString, QHash<int, QString>> m_baseQuickLayouts;
     bool m_quickLayoutsLoadFailed = false;
     /// Whether the last writeQuickLayouts() did not get the lock in time.
     bool m_quickLayoutsLockTimedOut = false;
