@@ -34,6 +34,7 @@ class LayoutRegistry;
 
 namespace PhosphorEngine {
 class IWindowRegistry;
+class PlacementModeRegistry;
 }
 
 // PhosphorRules::RuleEvaluator is included as a member type of
@@ -281,11 +282,18 @@ public:
     /// The daemon's live mode resolver (its ScreenModeRouter, an unclaimed tiling mode downgraded to Snapping).
     /// isActiveOnScreen, isSnapModeScreen, the capture gate and isTilingOutput consult it, so a screen ENTERING a
     /// tiling mode can still presave its snap state, which the raw cascade would refuse. Unset, isActiveOnScreen
-    /// falls back to "not autotile" and the others to the registry's cascade. Clear with {} at teardown.
+    /// falls back to "no other mode active" and the others to the registry's cascade. Clear with {} at teardown.
     using LiveModeResolver = std::function<PhosphorZones::AssignmentEntry::Mode(const QString& screenId)>;
     void setLiveModeResolver(LiveModeResolver resolver)
     {
         m_liveModeResolver = std::move(resolver);
+    }
+
+    /// String-keyed live mode resolver taking precedence over LiveModeResolver.
+    using LiveModeIdResolver = std::function<QString(const QString& screenId)>;
+    void setLiveModeIdResolver(LiveModeIdResolver resolver)
+    {
+        m_liveModeIdResolver = std::move(resolver);
     }
 
     /// The mode the daemon resolves for a (screenId, desktop, activity) context, in view or hidden: readoptParked
@@ -296,6 +304,13 @@ public:
     void setContextModeResolver(ContextModeResolver resolver)
     {
         m_contextModeResolver = std::move(resolver);
+    }
+
+    /// String-keyed context mode resolver taking precedence over ContextModeResolver.
+    using ContextModeIdResolver = std::function<QString(const QString&, int, const QString&)>;
+    void setContextModeIdResolver(ContextModeIdResolver resolver)
+    {
+        m_contextModeIdResolver = std::move(resolver);
     }
 
     /**
@@ -443,6 +458,25 @@ public:
     {
         return QStringLiteral("snap");
     }
+    QString modeId() const override;
+    bool isMasterEnabled() const override;
+    bool shouldClaimContext(const PhosphorEngine::ContextClaimQuery& query) const override;
+    QString formatActiveLayoutId(const QString& payload) const override;
+    std::optional<QString> parseLayoutId(const QString& id) const override;
+    QList<PhosphorEngine::PlacementModePreset> availablePresets(const QString& screenId) const override;
+    bool applyPreset(const QString& screenId, const QString& presetId, bool sessionOnly) override;
+    PhosphorEngine::PlacementModeDragModel dragPolicyForScreen(const QString& screenId) const override;
+    QVariantMap overlayVisualModel(const QString& screenId, const QString& role,
+                                   const QVariantMap& params) const override;
+    QVariantMap describeContextOsd(const QString& screenId, const QString& payload) const override;
+    bool isMaximizedToEdges(const QString& windowId) const override;
+    QVariantMap handoffMetadata(const QString& windowId) const override;
+    QVariantMap invokeModeAction(const QString& actionId, const QVariantMap& params) override;
+    QVariantMap queryModeState(const QString& screenId) const override;
+    bool isWindowFloating(const QString& windowId) const override;
+    QString entryWindowForCrossing(const QString& screenId, const QString& direction) const override;
+    QStringList handoffSourceZones(const QString& windowId) const override;
+    QStringList handoffEntryZones(const QString& screenId, const QString& direction) const override;
     void handoffReceive(const HandoffContext& ctx) override;
     /// Per context: keeps a membership on another desktop still in snapping
     /// mode (the window stays snapped there); forgets the window otherwise.
@@ -557,19 +591,12 @@ public:
                          PhosphorEngine::RestoreReason reason = PhosphorEngine::RestoreReason::Open);
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Autotile engine reference (for isActiveOnScreen routing)
+    // Placement mode registry reference (for isActiveOnScreen fallback routing)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    /**
-     * @brief Set the autotile engine for screen ownership checks
-     *
-     * Read by isActiveOnScreen only when no live mode resolver is wired (unit
-     * tests): there snapping is active wherever AutotileEngine is not. The
-     * daemon wires the resolver, which also answers for scrolling.
-     *
-     * @param engine AutotileEngine instance (not owned; its destroyed signal nulls it)
-     */
-    void setAutotileEngine(PhosphorEngine::IPlacementEngine* engine);
+    /// Set the shared placement mode registry for screen ownership queries
+    /// when no live mode resolver closure is wired. Not owned.
+    void setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry);
 
     /// Attach the daemon's shared window registry. Threaded into every SnapState
     /// (the per-screen stores, the global-scalar holder, and any created later)
@@ -662,7 +689,7 @@ public:
     /// Re-file every membership keyed on monitor @p oldPhysicalId (its virtual screens too) under the same key on
     /// @p newPhysicalId, desktop, activity and zone kept: an EDID twin's identifier flip (F189), after the WTS facade
     /// rewrote the screen values. Nothing is released. Reached through the WTS resolver seam.
-    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId);
+    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId) override;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Current-context feed (ScreenContextTracker)
@@ -774,7 +801,7 @@ public:
     // Float facade over the per-screen stores (the daemon's float resolver/writer/lister route here).
     bool isFloating(const QString& windowId) const;
     void setFloating(const QString& windowId, bool floating);
-    QStringList floatingWindows() const;
+    QStringList floatingWindows() const override;
 
     /// The no-match float-default terminal of resolveWindowRestore for a caller
     /// outside it. No in-tree caller since the tile-defer channel was removed
@@ -1335,12 +1362,11 @@ private:
     // member are part of the installed class's ABI.
     PhosphorZones::IZoneDetector* m_zoneDetector = nullptr;
     PhosphorEngine::IVirtualDesktopManager* m_virtualDesktopManager = nullptr;
-    QPointer<QObject> m_autotileEngineObj;
-    PhosphorEngine::IPlacementEngine* m_autotileEngineTyped = nullptr;
+    QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
     IZoneAdjacencyResolver* m_zoneAdjacencyResolver = nullptr;
     // QObject identity of m_zoneAdjacencyResolver, kept so a replacement can
     // disconnect the previous resolver's destroyed guard (a stale guard firing
-    // later would null the LIVE replacement). Mirrors m_autotileEngineObj.
+    // later would null the LIVE replacement).
     QPointer<QObject> m_zoneAdjacencyResolverObj;
     PhosphorEngine::ICrossSurfaceResolver* m_crossSurfaceResolver = nullptr;
     // Typed navigation-state provider — replaces the opaque QObject* m_wta
@@ -1496,7 +1522,11 @@ private:
     DesktopNumbersPredicate m_desktopNumbersPredicate{};
     bool m_movesFromRecord = false; ///< While moveFromRecordedPlaces() runs the move.
     bool m_isReceivingHandoff = false; ///< While handoffReceive() gives a window its zone.
+    bool isLiveModeSnapping(const QString& screenId) const;
+    bool isContextModeSnapping(const QString& screenId, int desktop, const QString& activity) const;
+
     LiveModeResolver m_liveModeResolver{};
+    LiveModeIdResolver m_liveModeIdResolver{};
     FloatPredicate m_floatPredicate{};
     UnfloatFallbackPredicate m_unfloatFallbackPredicate{};
     PlacementZonesResolver m_placementZonesResolver{};
@@ -1506,6 +1536,7 @@ private:
     ExclusionAdmission m_exclusionAdmission{};
     std::unique_ptr<SnapPendingCarries> m_pendingCarries; // created by the first carry left for a hidden context
     ContextModeResolver m_contextModeResolver{};
+    ContextModeIdResolver m_contextModeIdResolver{};
     // Every activity setCurrentActivity has put this engine in, less the ones
     // pruneStatesForActivities removed: the only activities another engine can
     // have placed a window on every activity in while the daemon ran. The

@@ -12,6 +12,7 @@
 // Complete type needed for the nested IPlacementEngine::LayoutSupport enum
 // consumed by setCurrentLayoutSupport below.
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorLayoutApi/LayoutPreview.h>
 // Layout must be COMPLETE here, not forward-declared: the layoutApplied signal
 // below carries a PhosphorZones::Layout*, and moc's metatype registration asks
@@ -37,10 +38,6 @@ class ITileAlgorithmRegistry;
 namespace PhosphorZones {
 class LayoutRegistry;
 class ScrollingTemplateStore;
-}
-
-namespace PhosphorEngine {
-class PlacementEngineBase;
 }
 
 namespace PhosphorEngineRuntime {
@@ -117,6 +114,10 @@ public:
      * @return true if layout was applied successfully
      */
     Q_INVOKABLE bool applyLayoutById(const QString& layoutId);
+
+    /// Apply a built-in snapping, autotile, or scrolling-template layout by ID
+    /// even while the active screen currently runs a custom placement mode.
+    bool applyBuiltInLayoutById(const QString& layoutId);
 
     /**
      * @brief Apply layout by index (0-based)
@@ -267,6 +268,11 @@ public:
      */
     void setAutotileLayoutSource(PhosphorLayout::ILayoutSource* source);
 
+    /// Inject the placement mode registry so custom placement modes can expose
+    /// and apply their presets through this controller. Pass nullptr during
+    /// teardown.
+    void setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry);
+
 Q_SIGNALS:
     /**
      * @brief Emitted when a manual layout is applied (for OSD)
@@ -292,6 +298,10 @@ Q_SIGNALS:
     /// which the three apply signals above trigger for their families.
     void noLayoutApplied(const QString& screenId);
 
+    /// Emitted when a non-built-in placement mode preset is applied via
+    /// applyEntry() / applyPreset().
+    void modePresetApplied(const QString& modeId, const QString& presetId, const QString& screenId);
+
     /**
      * @brief Emitted when the current layout ID changes.
      *
@@ -308,7 +318,8 @@ private:
     /**
      * @brief Apply a unified layout preview
      */
-    bool applyEntry(const PhosphorLayout::LayoutPreview& preview);
+    bool applyEntry(const PhosphorLayout::LayoutPreview& preview, bool allowCustomMode = true);
+    QVector<PhosphorLayout::LayoutPreview> buildBuiltInLayouts(int desktop) const;
 
     /**
      * @brief Update the current layout ID, emitting currentLayoutIdChanged
@@ -333,13 +344,17 @@ private:
      */
     void ensureTemplateStoreSubscription() const;
 
+    PhosphorEngine::PlacementEngineBase* activeCustomModeEngine(const QString& screenId) const;
+
     QPointer<PhosphorZones::LayoutRegistry> m_layoutManager;
     QPointer<Settings> m_settings;
     QPointer<PhosphorScreens::ScreenManager> m_screenManager;
     PhosphorTiles::ITileAlgorithmRegistry* m_algorithmRegistry = nullptr; ///< Borrowed; outlives controller
     QPointer<PhosphorEngine::PlacementEngineBase> m_autotileEngine; ///< Auto-nulls if engine destroyed first
+    QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
     PhosphorLayout::ILayoutSource* m_autotileLayoutSource = nullptr; ///< Borrowed; outlives controller (optional)
     QMetaObject::Connection m_autotileSourceConnection; ///< contentsChanged subscription on m_autotileLayoutSource
+    QMetaObject::Connection m_modeRegistryConnection; ///< registryChanged subscription on m_modeRegistry
 
     QString m_currentLayoutId;
     QString m_currentScreenName;

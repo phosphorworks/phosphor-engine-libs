@@ -401,10 +401,7 @@ SnapEngine::RequestedPlaces SnapEngine::placesForRequest(const QString& rawWindo
     if (const auto record = m_windowTracker ? m_windowTracker->placementStore().peekExact(windowId) : std::nullopt;
         record && reason == PhosphorEngine::RestoreReason::Open
         && (!isSnapModeScreen(screenId)
-            || (m_layoutManager
-                && m_layoutManager->modeForScreen(screenId, restoreDesktopFor(windowId, *record, screenId),
-                                                  currentActivity())
-                    != PhosphorZones::AssignmentEntry::Mode::Snapping))) {
+            || !isContextModeSnapping(screenId, restoreDesktopFor(windowId, *record, screenId), currentActivity()))) {
         forgetDeclinedZones(windowId, screenId);
     }
     const auto own = recordToTake(windowId);
@@ -514,10 +511,7 @@ bool SnapEngine::holdOutOfView(const QString& rawWindowId, const QString& screen
     const PhosphorEngine::PlacementStateKey target{screenId, restoreDesktopFor(windowId, *own, screenId),
                                                    currentActivity()};
     if (std::ranges::contains(places, target, &RecordedPlaces::value_type::first) && isSnapModeScreen(screenId)
-        && span.coversKey(target)
-        && (!m_layoutManager
-            || m_layoutManager->modeForScreen(screenId, target.desktop, target.activity)
-                == PhosphorZones::AssignmentEntry::Mode::Snapping)) {
+        && span.coversKey(target) && isContextModeSnapping(screenId, target.desktop, target.activity)) {
         return false;
     }
     takePlaces(windowId, places, span);
@@ -560,9 +554,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     // below), whatever activity the record was captured under. (No layout
     // manager → permissive, matching the unit-test path.)
     const auto screenIsSnapping = [&](const QString& rec, int desktop) {
-        return !m_layoutManager
-            || m_layoutManager->modeForScreen(rec, desktop, currentActivity())
-            == PhosphorZones::AssignmentEntry::Mode::Snapping;
+        return isContextModeSnapping(rec, desktop, currentActivity());
     };
     const auto recordedSnapScreenIsSnapping = [&](const WindowPlacement& p) {
         if (p.slotFor(WindowPlacement::snapEngineId()).state != WindowPlacement::stateSnapped()) {
@@ -670,10 +662,8 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     // short-circuit exists to prevent. Scoped to the FLOAT terminals: a
     // matched SnapToZone rule names its own zone and is left to the routing
     // it asked for.
-    const bool routedIntoForeignMode = m_layoutManager && openDesktop >= 1
-        && openDesktop != currentVirtualDesktopForScreen(screenId)
-        && m_layoutManager->modeForScreen(screenId, openDesktop, currentActivity())
-            != PhosphorZones::AssignmentEntry::Mode::Snapping;
+    const bool routedIntoForeignMode = openDesktop >= 1 && openDesktop != currentVirtualDesktopForScreen(screenId)
+        && !isContextModeSnapping(screenId, openDesktop, currentActivity());
     // The lineage snapshot the size restore gates on, taken before take()
     // can re-bind a FIFO-matched sibling record under this uuid.
     const bool placedBefore = m_windowTracker && placedByPreviousLineage(m_windowTracker->placementStore(), windowId);
@@ -949,9 +939,8 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
             const bool hasOldZone = slot.placeByContext.isEmpty() && slot.zonesByDesktop.contains(restoreDesktop);
             // Its snapped window does not take the zone along from a desktop that tiles.
             const bool leftOtherMode = isOwnRecord && windowNow && !isWindowIn(*windowNow, recorded)
-                && slot.placeByContext.isEmpty() && slot.state == WindowPlacement::stateSnapped() && m_layoutManager
-                && m_layoutManager->modeForScreen(restoreScreen, recorded.desktop, recorded.activity)
-                    != PhosphorZones::AssignmentEntry::Mode::Snapping;
+                && slot.placeByContext.isEmpty() && slot.state == WindowPlacement::stateSnapped()
+                && !isContextModeSnapping(restoreScreen, recorded.desktop, recorded.activity);
             const bool isFreeHere = !place && !hasOldZone && (hasPlaces || leftOtherMode || hasNoPlaceLeft);
             QStringList restoreZones;
             if (place) {
@@ -1306,8 +1295,7 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     // placement there.
     if (m_layoutManager) {
         const int dt = currentVirtualDesktopForScreen(screenId);
-        if (m_layoutManager->modeForScreen(screenId, dt, currentActivity())
-            != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+        if (!isContextModeSnapping(screenId, dt, currentActivity())) {
             qCDebug(PhosphorSnapEngine::lcSnapEngine)
                 << "resolveWindowRestore:" << windowId << "caller screen" << screenId
                 << "is non-snap-mode — skipping empty/last zone fallbacks";
@@ -1414,16 +1402,7 @@ QString SnapEngine::currentActivity() const
 
 bool SnapEngine::isSnapModeScreen(const QString& screenId) const
 {
-    // The mode the screen RUNS when the daemon wired the router: a configured
-    // tiling mode whose engine is off runs snapping (F112).
-    if (m_liveModeResolver) {
-        return m_liveModeResolver(screenId) == PhosphorZones::AssignmentEntry::Mode::Snapping;
-    }
-    // Permissive without a layout manager, matching resolveWindowRestore's
-    // ownership gate (the unit-test path).
-    return !m_layoutManager
-        || m_layoutManager->modeForScreen(screenId, currentVirtualDesktopForScreen(screenId), currentActivity())
-        == PhosphorZones::AssignmentEntry::Mode::Snapping;
+    return isLiveModeSnapping(screenId);
 }
 
 bool SnapEngine::snappingSwitchedOff() const
@@ -1499,23 +1478,11 @@ std::optional<PhosphorEngine::WindowPlacement> SnapEngine::capturePlacementAtDes
         // float/zone restore on return to snapping would have nothing to
         // read. Once the tiling engine claims the screen the resolver
         // reports the tiling mode and the frozen-memory refusal applies.
-        if (gateDesktop >= 1 && m_layoutManager) {
-            // Explicit-desktop gate (the cross-desktop handoff): the question
-            // is whether the DESTINATION context is snapping, which the live
-            // resolver cannot answer — its signature is screen-only, so it
-            // reports the visible desktop's mode.
-            if (m_layoutManager->modeForScreen(effScreen, gateDesktop, currentActivity())
-                != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+        if (gateDesktop >= 1) {
+            if (!isContextModeSnapping(effScreen, gateDesktop, currentActivity())) {
                 return std::nullopt;
             }
-        } else if (m_liveModeResolver) {
-            if (m_liveModeResolver(effScreen) != PhosphorZones::AssignmentEntry::Mode::Snapping) {
-                return std::nullopt;
-            }
-        } else if (m_layoutManager
-                   && m_layoutManager->modeForScreen(effScreen, currentVirtualDesktopForScreen(effScreen),
-                                                     currentActivity())
-                       != PhosphorZones::AssignmentEntry::Mode::Snapping) {
+        } else if (!isLiveModeSnapping(effScreen)) {
             return std::nullopt;
         }
     }
@@ -1737,15 +1704,19 @@ bool SnapEngine::tryOverflowMove(const QString& windowId, const QString& screenI
     };
 
     const auto modeFor = [&](const QString& candScreen, int candDesktop) -> PhosphorEngine::OverflowSurfaceMode {
-        const auto m = m_contextModeResolver ? m_contextModeResolver(candScreen, candDesktop, activity)
-                                             : m_layoutManager->modeForScreen(candScreen, candDesktop, activity);
-        if (m == PhosphorZones::AssignmentEntry::Mode::Autotile) {
-            return PhosphorEngine::OverflowSurfaceMode::Autotile;
+        if (isContextModeSnapping(candScreen, candDesktop, activity)) {
+            return PhosphorEngine::OverflowSurfaceMode::Snapping;
         }
-        if (m == PhosphorZones::AssignmentEntry::Mode::Scrolling) {
+        const QString modeId = m_contextModeIdResolver
+            ? m_contextModeIdResolver(candScreen, candDesktop, activity)
+            : (m_contextModeResolver
+                   ? PhosphorZones::AssignmentEntry::wireStringForMode(
+                         m_contextModeResolver(candScreen, candDesktop, activity))
+                   : m_layoutManager->assignmentEntryForScreen(candScreen, candDesktop, activity).effectiveModeId());
+        if (modeId == PhosphorLayout::ModeId::Scrolling) {
             return PhosphorEngine::OverflowSurfaceMode::Scrolling;
         }
-        return PhosphorEngine::OverflowSurfaceMode::Snapping;
+        return PhosphorEngine::OverflowSurfaceMode::Autotile;
     };
 
     const auto hasFreeZone = [&](const QString& candScreen, int candDesktop) -> bool {
@@ -1778,8 +1749,8 @@ bool SnapEngine::tryOverflowMove(const QString& windowId, const QString& screenI
         for (const QString& candScreen : otherScreens) {
             const int candDesktop = currentVirtualDesktopForScreen(candScreen);
             const auto candMode = modeFor(candScreen, candDesktop);
-            const bool room =
-                (candMode == PhosphorEngine::OverflowSurfaceMode::Snapping) && hasFreeZone(candScreen, candDesktop);
+            const bool room = isContextModeSnapping(candScreen, candDesktop, activity)
+                && (candMode == PhosphorEngine::OverflowSurfaceMode::Snapping) && hasFreeZone(candScreen, candDesktop);
             query.screenCandidates.append(PhosphorEngine::OverflowCandidate{
                 .screenId = candScreen,
                 .desktop = candDesktop,
@@ -1799,8 +1770,8 @@ bool SnapEngine::tryOverflowMove(const QString& windowId, const QString& screenI
         query.desktopCandidates.reserve(otherDesktops.size());
         for (int candDesktop : otherDesktops) {
             const auto candMode = modeFor(screenId, candDesktop);
-            const bool room =
-                (candMode == PhosphorEngine::OverflowSurfaceMode::Snapping) && hasFreeZone(screenId, candDesktop);
+            const bool room = isContextModeSnapping(screenId, candDesktop, activity)
+                && (candMode == PhosphorEngine::OverflowSurfaceMode::Snapping) && hasFreeZone(screenId, candDesktop);
             query.desktopCandidates.append(PhosphorEngine::OverflowCandidate{
                 .screenId = screenId,
                 .desktop = candDesktop,

@@ -19,11 +19,73 @@
 #include <PhosphorEngineRuntime/SettingsInterfaces.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <QGuiApplication>
 #include <QTimer>
 
 namespace PhosphorEngineRuntime {
+
+namespace {
+
+PhosphorProtocol::DragPolicy computeDragPolicyOverEngines(const ISettings* settings,
+                                                          const QList<const PhosphorEngine::IPlacementEngine*>& engines,
+                                                          bool hasSnappingEngine, const QString& windowId,
+                                                          const QString& screenId,
+                                                          const PhosphorContext::IContextResolver* resolver,
+                                                          bool reorderMode, bool activeLayoutSuppressed)
+{
+    PhosphorProtocol::DragPolicy policy;
+    policy.screenId = screenId;
+
+    if (resolver && !screenId.isEmpty() && resolver->isDisabled(resolver->handleFor(screenId))) {
+        policy.bypassReason = PhosphorProtocol::DragBypassReason::ContextDisabled;
+        return policy;
+    }
+
+    if (!screenId.isEmpty()) {
+        for (const PhosphorEngine::IPlacementEngine* engine : engines) {
+            if (!engine || !engine->isActiveOnScreen(screenId)) {
+                continue;
+            }
+            const PhosphorEngine::PlacementModeDragModel model = engine->dragPolicyForScreen(screenId);
+            if (model == PhosphorEngine::PlacementModeDragModel::ZoneOverlay) {
+                continue;
+            }
+            if (model == PhosphorEngine::PlacementModeDragModel::Passthrough) {
+                policy.bypassReason = PhosphorProtocol::DragBypassReason::SnappingDisabled;
+                return policy;
+            }
+            policy.bypassReason = PhosphorProtocol::DragBypassReason::EngineOwnedScreen;
+            policy.captureGeometry = true;
+            policy.grabKeyboard = reorderMode;
+            if (!windowId.isEmpty() && !reorderMode) {
+                policy.immediateFloatOnStart = engine->isWindowTracked(windowId);
+            }
+            return policy;
+        }
+    }
+
+    if (!hasSnappingEngine || (settings && !settings->snappingEnabled())) {
+        policy.bypassReason = PhosphorProtocol::DragBypassReason::SnappingDisabled;
+        return policy;
+    }
+
+    if (activeLayoutSuppressed) {
+        policy.bypassReason = PhosphorProtocol::DragBypassReason::LayoutSuppressed;
+        return policy;
+    }
+
+    policy.streamDragMoved = true;
+    policy.showOverlay = true;
+    policy.grabKeyboard = true;
+    policy.captureGeometry = true;
+    policy.bypassReason = PhosphorProtocol::DragBypassReason::None;
+    return policy;
+}
+
+} // namespace
 
 PhosphorProtocol::DragPolicy DragResolver::computeDragPolicy(const ISettings* settings,
                                                              const PhosphorEngine::IPlacementEngine* autotileEngine,
@@ -32,136 +94,35 @@ PhosphorProtocol::DragPolicy DragResolver::computeDragPolicy(const ISettings* se
                                                              const PhosphorContext::IContextResolver* resolver,
                                                              bool reorderMode, bool activeLayoutSuppressed)
 {
-    PhosphorProtocol::DragPolicy policy;
-    policy.screenId = screenId;
-
-    // Order matters — strongest disables checked first so the reason string
-    // is stable regardless of which conditions coincide.
-
-    // 1) Disabled context (activity / desktop / monitor excluded in settings).
-    //    Dead drag: no overlay, no cursor stream, no float transition.
-    //
-    //    Use `handleFor(screenId)` (live mode) — NOT `handleForMode(..., Snapping)`.
-    //    The disable lists are per-mode, so the right question is "is THIS
-    //    screen's current mode disabled?", not "is Snapping disabled here?".
-    //    Hard-coding Snapping would have routed an autotile-mode screen with
-    //    Snapping-disabled-but-Autotile-enabled into the dead-drag branch
-    //    instead of the EngineOwnedScreen bypass below, hiding the autotile
-    //    placement behavior the user actually configured.
-    if (resolver && !screenId.isEmpty() && resolver->isDisabled(resolver->handleFor(screenId))) {
-        policy.bypassReason = PhosphorProtocol::DragBypassReason::ContextDisabled;
-        return policy;
+    QList<const PhosphorEngine::IPlacementEngine*> engines;
+    if (autotileEngine) {
+        engines.append(autotileEngine);
     }
+    if (scrollEngine) {
+        engines.append(scrollEngine);
+    }
+    return computeDragPolicyOverEngines(settings, engines, /*hasSnappingEngine=*/true, windowId, screenId, resolver,
+                                        reorderMode, activeLayoutSuppressed);
+}
 
-    // 2) Autotile screen — the autotile engine owns window placement. The
-    //    plugin applies handleDragToFloat immediately if the window is
-    //    currently tiled, so the user sees the free-floating size restored
-    //    during the interactive move (not deferred to drop).
-    //
-    //    In Reorder mode (Krohnkite-style drag-to-swap), the plugin must
-    //    NOT float the window on drag-start — the daemon tracks the cursor
-    //    across calculated zones via drag-insert preview and reorders the
-    //    window within its stack on drop instead. Clear immediateFloatOnStart
-    //    so both the effect fast path and its async reply handler skip the
-    //    handleDragToFloat call.
-    if (autotileEngine && !screenId.isEmpty() && autotileEngine->isActiveOnScreen(screenId)) {
-        policy.bypassReason = PhosphorProtocol::DragBypassReason::EngineOwnedScreen;
-        policy.captureGeometry = true; // preserve pre-autotile size for unfloat restore
-        // GRAB THE KEYBOARD, but only in reorder mode: here the Reorder drag
-        // behavior, on the scrolling branch below its always re-insert.
-        // Escape has to reach the daemon to cancel the preview, and without a
-        // grab it reaches KWin's MoveResizeFilter instead and aborts the whole
-        // move.
-        //
-        // Scoped to reorderMode rather than every engine drag because the
-        // reorder latch keeps the preview on from drag start with nothing
-        // held (see dragMoved), while in HOLD mode releasing the trigger
-        // already cancels the preview and lets the drag continue. Under
-        // always re-insert a held keep-out trigger is a second exit (#1162),
-        // but only where the user has bound one, so Escape still has to work.
-        // A grab swallows every key for the drag's duration, so it is not
-        // worth taking where a cheaper exit always exists. Tiling's always
-        // re-insert does NOT reach here as reorderMode (effectiveReorderMode
-        // reads the drag behavior only), so under the Float behavior its
-        // preview runs with nothing held and takes no grab.
-        //
-        // This is the premise that expired: skipping the grab on engine
-        // screens was correct when an engine drag had no overlay and no
-        // cancellable state ("the drag proceeds freely", c5f6c6739, Feb 2026).
-        // Drag-insert previews and the drop indicator gave it both.
-        policy.grabKeyboard = reorderMode;
-        // reorderMode is resolved by the caller (effectiveReorderMode): a matched
-        // context SetDragBehavior rule wins over the global setting for this screen.
-        if (!windowId.isEmpty() && !reorderMode) {
-            policy.immediateFloatOnStart = autotileEngine->isWindowTracked(windowId);
+PhosphorProtocol::DragPolicy DragResolver::computeDragPolicy(const ISettings* settings,
+                                                             const PhosphorEngine::PlacementModeRegistry* modeRegistry,
+                                                             const QString& windowId, const QString& screenId,
+                                                             const PhosphorContext::IContextResolver* resolver,
+                                                             bool reorderMode, bool activeLayoutSuppressed)
+{
+    QList<const PhosphorEngine::IPlacementEngine*> engines;
+    bool hasSnapping = true;
+    if (modeRegistry) {
+        const auto nonFallback = modeRegistry->nonFallbackEngines();
+        engines.reserve(nonFallback.size());
+        for (const PhosphorEngine::PlacementEngineBase* engine : nonFallback) {
+            engines.append(engine);
         }
-        return policy;
+        hasSnapping = modeRegistry->engine(QString(PhosphorLayout::ModeId::Snapping)) != nullptr;
     }
-
-    // 2b) Scrolling screen — same engine-owns-placement bypass as autotile
-    //     (the wire reason is shared; the effect treats it as "engine-managed
-    //     screen"). Without this branch a drag on a scrolling screen fell
-    //     through to the SNAP pipeline — cursor streaming, keyboard grab,
-    //     zone detection, and an ApplySnap drop against a snap layout the
-    //     screen does not run.
-    //
-    //     reorderMode here is scrolling's "always re-insert" (the
-    //     AlwaysActive sentinel in its drag-insert trigger list, resolved by
-    //     the caller via effectiveDragReorderModeFor): the strip runs a
-    //     drag-insert preview, so the effect must not float the tile being
-    //     reordered — same contract as the autotile branch above. Otherwise
-    //     a tracked window floats immediately: drag-to-float, reposition,
-    //     and a held trigger re-inserts (or unfloat restores the column
-    //     slot).
-    if (scrollEngine && !screenId.isEmpty() && scrollEngine->isActiveOnScreen(screenId)) {
-        policy.bypassReason = PhosphorProtocol::DragBypassReason::EngineOwnedScreen;
-        policy.captureGeometry = true;
-        // See the autotile branch above for why the grab is scoped to
-        // reorder mode, here always re-insert, rather than taken for every
-        // engine drag.
-        policy.grabKeyboard = reorderMode;
-        if (!windowId.isEmpty() && !reorderMode) {
-            policy.immediateFloatOnStart = scrollEngine->isWindowTracked(windowId);
-        }
-        return policy;
-    }
-
-    // 3) Top-level snapping disabled. Dead drag on any non-autotile screen —
-    //    the user configured the tool with snap mode off. beginDrag still
-    //    returns a policy so endDrag can clean up consistently.
-    if (settings && !settings->snappingEnabled()) {
-        policy.bypassReason = PhosphorProtocol::DragBypassReason::SnappingDisabled;
-        return policy;
-    }
-
-    // 4) No active zone layout on this screen: the default-layout assignment
-    //    is suppressed for this context (SuppressDefaultLayoutAssignment, or a
-    //    per-context override). Dead drag — the drag path's per-tick layout
-    //    resolution (resolveLayoutForScreen) falls back to the GLOBAL default
-    //    layout for an unassigned screen, so without this gate a drag on such
-    //    a screen hit-tests and snaps into zones the screen was never
-    //    assigned, while the overlay layer (which consults the suppress-aware
-    //    predicate) correctly shows nothing there (#724).
-    if (activeLayoutSuppressed) {
-        policy.bypassReason = PhosphorProtocol::DragBypassReason::LayoutSuppressed;
-        return policy;
-    }
-
-    // 5) Snap path — canonical case. Plugin streams cursor updates, daemon
-    //    runs overlay / zone detection / snap assist. Activation-trigger
-    //    gating still happens locally in the plugin against the current
-    //    modifier state (input-event optimization, not policy).
-    //    An EMPTY screenId lands here BY INTENT: every gate above requires a
-    //    resolved screen, so the least-information start defaults to the
-    //    full pipeline rather than a dead drag, and updateDragCursor's
-    //    per-tick recompute corrects the policy the moment a real cursor
-    //    screen resolves.
-    policy.streamDragMoved = true;
-    policy.showOverlay = true;
-    policy.grabKeyboard = true;
-    policy.captureGeometry = true;
-    policy.bypassReason = PhosphorProtocol::DragBypassReason::None;
-    return policy;
+    return computeDragPolicyOverEngines(settings, engines, hasSnapping, windowId, screenId, resolver, reorderMode,
+                                        activeLayoutSuppressed);
 }
 
 bool DragResolver::resolveReorderMode(const PhosphorZones::LayoutRegistry* layoutManager, const ISettings* settings,
@@ -346,18 +307,26 @@ PhosphorProtocol::DragPolicy DragResolver::beginDrag(const QString& windowId, in
     // dragInsertClientSize). Read here, at the drag's start, before any
     // preview begin can detach a scroll tile, and stored by both branches
     // after their resetDragState, which clears it.
-    const bool startManaged = (m_windowTracking && !m_windowTracking->getZoneForWindow(windowId).isEmpty())
-        || (m_autotileEngine && m_autotileEngine->isWindowTiled(windowId))
-        || (m_scrollEngine && m_scrollEngine->isWindowTiled(windowId));
+    bool startManaged = m_windowTracking && !m_windowTracking->getZoneForWindow(windowId).isEmpty();
+    if (!startManaged) {
+        for (const PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+            if (engine && engine->isWindowTiled(windowId)) {
+                startManaged = true;
+                break;
+            }
+        }
+    }
 
     // Resolve once and reuse: the autotile arm runs a full context rule
     // resolve, and the reorder latch below needs the same answer.
     // Must come AFTER the trigger-cache parse — the scrolling arm reads the
     // parsed scrolling cache for its AlwaysActive sentinel.
     const bool startReorderMode = effectiveDragReorderModeFor(startScreenId);
-    PhosphorProtocol::DragPolicy policy =
-        computeDragPolicy(m_settings, m_autotileEngine, m_scrollEngine, windowId, startScreenId, m_contextResolver,
-                          startReorderMode, isActiveLayoutSuppressedForScreen(startScreenId));
+    PhosphorProtocol::DragPolicy policy = m_modeRegistry
+        ? computeDragPolicy(m_settings, m_modeRegistry.data(), windowId, startScreenId, m_contextResolver,
+                            startReorderMode, isActiveLayoutSuppressedForScreen(startScreenId))
+        : computeDragPolicy(m_settings, m_autotileEngine, m_scrollEngine, windowId, startScreenId, m_contextResolver,
+                            startReorderMode, isActiveLayoutSuppressedForScreen(startScreenId));
     if (policy.bypassReason == PhosphorProtocol::DragBypassReason::EngineOwnedScreen && m_dropProxies.count() > 0) {
         policy.streamDragMoved = true;
     }
@@ -389,10 +358,7 @@ PhosphorProtocol::DragPolicy DragResolver::beginDrag(const QString& windowId, in
             m_overlayService->setScrollDropIndicatorWindowOverrides(dropIndicatorOverrides);
         }
         // Bypass twin of dragStarted's excluded-window selector suppression.
-        {
-            auto* snapEngine = m_windowTracking ? m_windowTracking->snapEngine() : nullptr;
-            m_dragWindowExcludedFromSelector = snapEngine && snapEngine->isWindowExcludedByRule(windowId);
-        }
+        m_dragWindowExcludedFromSelector = isWindowExcludedFromSelector(windowId);
         m_originalGeometry = QRect(frameX, frameY, frameWidth, frameHeight);
         m_originalFrameFillsOutput = windowFillsOutput(windowId);
         m_dragStartManaged = startManaged;
@@ -476,10 +442,7 @@ PhosphorProtocol::DragPolicy DragResolver::beginDrag(const QString& windowId, in
     // activateSnapDragIfNeeded consults it, so an Exclude-ruled window's
     // pending drag is not pointlessly promoted for a popup the very next
     // tick would refuse.
-    {
-        auto* snapEngine = m_windowTracking ? m_windowTracking->snapEngine() : nullptr;
-        m_dragWindowExcludedFromSelector = snapEngine && snapEngine->isWindowExcludedByRule(windowId);
-    }
+    m_dragWindowExcludedFromSelector = isWindowExcludedFromSelector(windowId);
     m_pendingSnapDragGeometry = QRect(frameX, frameY, frameWidth, frameHeight);
     m_pendingSnapDragFillsOutput = windowFillsOutput(windowId);
     m_pendingSnapDragWasSnapped = m_windowTracking && !m_windowTracking->getZoneForWindow(windowId).isEmpty();
@@ -598,9 +561,10 @@ bool DragResolver::activateSnapDragIfNeeded(int modifiers, int mouseButtons, int
             && m_contextResolver->isDisabled(m_contextResolver->handleFor(screenId));
         PhosphorEngine::IPlacementEngine* engine = dragInsertEngineFor(screenId);
         if (engine && !disabled) {
-            insertActivation = anyTriggerHeld(engine == m_scrollEngine ? m_cachedScrollingDragInsertTriggers
-                                                                       : m_cachedAutotileDragInsertTriggers,
-                                              mods, mouseButtons);
+            const bool isScroll = engine->modeId() == PhosphorLayout::ModeId::Scrolling;
+            insertActivation =
+                anyTriggerHeld(isScroll ? m_cachedScrollingDragInsertTriggers : m_cachedAutotileDragInsertTriggers,
+                               mods, mouseButtons);
         }
         if (!insertActivation && !disabled && !screenId.isEmpty() && m_dropProxies.count() > 0) {
             insertActivation =
@@ -889,6 +853,18 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
     // from a mid-drag screen crossing dies with the drag.
     switch (bypassReason) {
     case PhosphorProtocol::DragBypassReason::EngineOwnedScreen: {
+        const QString releaseScreenForModel = resolveScreenAt(QPointF(cursorX, cursorY)).screenId;
+        if (const PhosphorEngine::IPlacementEngine* releaseEngine = activeManagedEngineFor(releaseScreenForModel);
+            releaseEngine
+            && releaseEngine->dragPolicyForScreen(releaseScreenForModel)
+                == PhosphorEngine::PlacementModeDragModel::Passthrough) {
+            cancelDragInsertIfActive();
+            clearScrollDropIndicator();
+            outcome.action = PhosphorProtocol::DragOutcome::NoOp;
+            hideOverlayAndSelector();
+            resetDragState();
+            return outcome;
+        }
         // Drag-insert: if a preview is live ON THE RELEASE SCREEN (autotile
         // stack or scroll strip), commit it so the window takes its picked
         // slot on the next retile. The owning engine controls final
@@ -932,7 +908,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
                 : nullptr;
             bool keptOut = false;
             if (startEngine) {
-                const bool onScrolling = startEngine == m_scrollEngine;
+                const bool onScrolling = startEngine->modeId() == PhosphorLayout::ModeId::Scrolling;
                 const QVector<ParsedTrigger>& triggers =
                     onScrolling ? m_cachedScrollingDragInsertTriggers : m_cachedAutotileDragInsertTriggers;
                 // The caches stay empty without settings, so the sentinel test
@@ -1002,7 +978,14 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
                 const QString held = engine ? engine->screenForTrackedWindow(windowId) : QString();
                 return !held.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(held, releaseScreenId);
             };
-            if (m_windowTracking && (isHeldElsewhere(m_autotileEngine) || isHeldElsewhere(m_scrollEngine))) {
+            bool heldElsewhere = false;
+            for (const PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+                if (isHeldElsewhere(engine)) {
+                    heldElsewhere = true;
+                    break;
+                }
+            }
+            if (m_windowTracking && heldElsewhere) {
                 m_windowTracking->releaseLeftScreens(windowId, releaseScreenId, nullptr);
             }
             if (tileSize) {
@@ -1134,9 +1117,11 @@ void DragResolver::updateDragCursor(const QString& windowId, int cursorX, int cu
         // a value that would be discarded.
         PhosphorEngine::IPlacementEngine* cursorEngine = dragInsertEngineFor(cursorScreenId);
         const bool reorderMode = cursorEngine && effectiveDragReorderModeFor(cursorScreenId);
-        PhosphorProtocol::DragPolicy candidate =
-            computeDragPolicy(m_settings, m_autotileEngine, m_scrollEngine, windowId, cursorScreenId, m_contextResolver,
-                              reorderMode, isActiveLayoutSuppressedForScreen(cursorScreenId));
+        PhosphorProtocol::DragPolicy candidate = m_modeRegistry
+            ? computeDragPolicy(m_settings, m_modeRegistry.data(), windowId, cursorScreenId, m_contextResolver,
+                                reorderMode, isActiveLayoutSuppressedForScreen(cursorScreenId))
+            : computeDragPolicy(m_settings, m_autotileEngine, m_scrollEngine, windowId, cursorScreenId,
+                                m_contextResolver, reorderMode, isActiveLayoutSuppressedForScreen(cursorScreenId));
         if (candidate.bypassReason == PhosphorProtocol::DragBypassReason::EngineOwnedScreen
             && m_dropProxies.count() > 0) {
             candidate.streamDragMoved = true;

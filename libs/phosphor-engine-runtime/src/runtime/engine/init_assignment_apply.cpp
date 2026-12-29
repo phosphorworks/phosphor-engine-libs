@@ -13,6 +13,7 @@
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include "runtime/engine/helpers.h"
 
+#include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 
@@ -40,7 +41,7 @@ namespace PhosphorEngineRuntime {
 void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScreenIdsList)
 {
     const QSet<QString> changedScreenIds(changedScreenIdsList.begin(), changedScreenIdsList.end());
-    if (!m_snapEngine || !m_windowTracker || !m_screenManager || !m_layoutManager) {
+    if (!m_windowTracker || !m_screenManager || !m_layoutManager) {
         // Refresh the snapshot even when the resnap work below cannot run.
         // The tail of this function calls diffActiveAssignments, which is what
         // republishes each screen's active layout to the KWin effect, and the
@@ -78,6 +79,7 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
     {
         QString screenId;
         PhosphorZones::AssignmentEntry::Mode mode;
+        QString modeId;
         QString algoId;
         DisabledReason disabled = DisabledReason::NotDisabled;
         int desktop = 0;
@@ -87,6 +89,8 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
         // this context), and the OSD must explain that rather than
         // announce the fallback snapping layout.
         PhosphorZones::AssignmentEntry::Mode declaredMode = PhosphorZones::AssignmentEntry::Snapping;
+        QString declaredModeId;
+        QString assignmentId;
         // Resolved scrolling template for this context, empty on every other
         // mode (the resolver is mode-gated). Carried so the announce loop can
         // advance m_lastAnnouncedTemplateByScreen without re-resolving.
@@ -98,13 +102,16 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
         bool templateOnly = false;
     };
     QVector<ScreenOsd> osdEntries;
+    const QString fallbackModeId =
+        m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString(PhosphorLayout::ModeId::Snapping);
     const QStringList effectiveIds = m_screenManager->effectiveScreenIds();
     for (const QString& screenId : effectiveIds) {
         // Per-output virtual desktops (#648): each screen resolves its own desktop.
         const int desktop = currentDesktopForScreen(screenId);
         const QString assignmentId = m_layoutManager->assignmentIdForScreen(screenId, desktop, activity);
+        const QString modeId = currentModeIdFor(screenId);
         const PhosphorZones::AssignmentEntry::Mode mode = currentModeFor(screenId);
-        if (mode == PhosphorZones::AssignmentEntry::Autotile || mode == PhosphorZones::AssignmentEntry::Scrolling) {
+        if (!modeId.isEmpty() && modeId != fallbackModeId) {
             engineManagedScreens.insert(screenId);
         }
         // Only show OSD for screens that actually changed.
@@ -130,10 +137,11 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
         const QString algoId = PhosphorLayout::LayoutId::isAutotile(assignmentId)
             ? PhosphorLayout::LayoutId::extractAlgorithmId(assignmentId)
             : QString();
-        const PhosphorZones::AssignmentEntry::Mode declared = PhosphorLayout::LayoutId::isScrolling(assignmentId)
-            ? PhosphorZones::AssignmentEntry::Scrolling
-            : (PhosphorLayout::LayoutId::isAutotile(assignmentId) ? PhosphorZones::AssignmentEntry::Autotile
-                                                                  : PhosphorZones::AssignmentEntry::Snapping);
+        const QString declaredModeId =
+            m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity).effectiveModeId();
+        const PhosphorZones::AssignmentEntry::Mode declared =
+            PhosphorZones::AssignmentEntry::modeForWireString(declaredModeId)
+                .value_or(PhosphorZones::AssignmentEntry::Snapping);
         // Template-only detection: this screen's last announced card was a
         // scrolling one, and the resolved template has changed since. A screen
         // absent from the announce map (fresh screen, first apply, or a card of
@@ -155,7 +163,8 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
             const auto announcedIt = m_lastAnnouncedTemplateByScreen.constFind(screenId);
             templateOnly = announcedIt != m_lastAnnouncedTemplateByScreen.constEnd() && *announcedIt != templateId;
         }
-        osdEntries.append({screenId, mode, algoId, why, desktop, declared, templateId, templateOnly});
+        osdEntries.append({screenId, mode, modeId, algoId, why, desktop, declared, declaredModeId, assignmentId,
+                           templateId, templateOnly});
     }
 
     // Resnap only the snapping-mode screens whose assignments actually changed.
@@ -225,21 +234,26 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
         // The assigned mode is off for all screens. This goes first, because
         // osd.disabled is about the snapping that then runs. A screen without an
         // assignment did not ask for snapping.
-        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        const bool isBuiltInMode = PhosphorZones::AssignmentEntry::modeForWireString(osd.modeId).has_value();
+        const bool isBuiltInDeclared =
+            PhosphorZones::AssignmentEntry::modeForWireString(osd.declaredModeId).has_value();
         const bool hasNoLayoutByChoice = m_layoutManager->snappingLayoutForScreen(osd.screenId, osd.desktop, activity)
             == PhosphorZones::NoSnappingLayout;
-        const bool asksForSnapping = osd.mode == Mode::Snapping && osd.declaredMode == Mode::Snapping
-            && !hasNoLayoutByChoice && !isCurrentContextLockedForMode(osd.screenId, osd.mode)
-            && isSnappingAssigned(osd.screenId, osd.desktop);
-        const bool lacksItsMode = osd.declaredMode != Mode::Snapping && osd.mode != osd.declaredMode;
-        if ((asksForSnapping || lacksItsMode) && !modeEnabled(osd.declaredMode)) {
-            showModeOffOsd(osd.screenId, osd.declaredMode);
+        const bool asksForSnapping = osd.modeId == PhosphorLayout::ModeId::Snapping
+            && osd.declaredModeId == PhosphorLayout::ModeId::Snapping && !hasNoLayoutByChoice
+            && !isCurrentContextLockedForMode(osd.screenId, osd.mode) && isSnappingAssigned(osd.screenId, osd.desktop);
+        const bool lacksItsMode =
+            osd.declaredModeId != PhosphorLayout::ModeId::Snapping && osd.modeId != osd.declaredModeId;
+        if ((asksForSnapping || lacksItsMode) && !modeEnabledById(osd.declaredModeId)) {
+            if (isBuiltInDeclared) {
+                showModeOffOsd(osd.screenId, osd.declaredMode);
+            }
             continue;
         }
         // Tiling without an algorithm, and the caller of this apply tells it. This goes
         // first, because osd.disabled is about the snapping that then runs.
-        if (!m_layoutService->announcesMissingLayout() && osd.declaredMode == Mode::Autotile
-            && osd.mode != osd.declaredMode
+        if (!m_layoutService->announcesMissingLayout() && osd.declaredModeId == PhosphorLayout::ModeId::Autotile
+            && osd.modeId != osd.declaredModeId
             && contextDisabledReason(m_settings.get(), osd.declaredMode, osd.screenId, osd.desktop, activity)
                 == DisabledReason::NotDisabled) {
             continue;
@@ -262,15 +276,13 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
             showNotAssignedOsd(osd.screenId);
             continue;
         }
-        // Downgraded: the assignment declares scrolling/autotile but
-        // the router runs snapping because that mode is disabled for
-        // this context. The resolver probe above asked the DOWNGRADED
-        // mode and missed, so re-probe the declared mode's own lists
-        // and explain — announcing the fallback snap layout here is
-        // the misannouncement showOsdForScreens guards against.
-        if (osd.declaredMode != osd.mode && osd.declaredMode != PhosphorZones::AssignmentEntry::Snapping) {
-            const DisabledReason declaredWhy =
-                contextDisabledReason(m_settings.get(), osd.declaredMode, osd.screenId, osd.desktop, activity);
+        // Downgraded: the assignment declares a non-snapping mode but the
+        // router runs another mode because the declared mode is disabled for
+        // this context.
+        if (osd.declaredModeId != osd.modeId && osd.declaredModeId != PhosphorLayout::ModeId::Snapping) {
+            const DisabledReason declaredWhy = isBuiltInDeclared
+                ? contextDisabledReason(m_settings.get(), osd.declaredMode, osd.screenId, osd.desktop, activity)
+                : DisabledReason::NotDisabled;
             if (declaredWhy != DisabledReason::NotDisabled) {
                 showContextDisabledOsd(osd.screenId, osd.desktop, activity, declaredWhy);
             } else {
@@ -280,7 +292,7 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
         }
         // Snapping without a layout: the assignment has none, and there is no default one. The end of tiling in the
         // settings can leave such an assignment. A choice of "no layout", also as the default one, needs no text.
-        if (osd.mode == Mode::Snapping && modeEnabled(osd.mode) && !hasNoLayoutByChoice
+        if (osd.modeId == PhosphorLayout::ModeId::Snapping && modeEnabled(osd.mode) && !hasNoLayoutByChoice
             && !isCurrentContextLockedForMode(osd.screenId, osd.mode)
             && !m_layoutManager->layoutForScreen(osd.screenId, osd.desktop, activity)
             && (m_settings->defaultLayoutId() != PhosphorZones::NoSnappingLayout
@@ -288,20 +300,21 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
             showNotAssignedOsd(osd.screenId);
             continue;
         }
-        if (isCurrentContextLockedForMode(osd.screenId, osd.mode)) {
+        const bool isLocked = isBuiltInMode
+            ? isCurrentContextLockedForMode(osd.screenId, osd.mode)
+            : (m_contextResolver
+               && m_contextResolver->isLocked(m_contextResolver->handleForModeId(osd.screenId, osd.modeId)));
+        if (isLocked) {
             // Only a snapping screen has a layout the lock badge can
-            // sit on. Autotile and scrolling screens would get a
-            // fallback SNAP layout's zones drawn under the badge,
-            // announcing zones the mode does not have, so they take
-            // the text card instead.
-            if (osd.mode == PhosphorZones::AssignmentEntry::Snapping) {
+            // sit on. Autotile, scrolling, and custom modes take the text card.
+            if (osd.modeId == PhosphorLayout::ModeId::Snapping && snapEngine()) {
                 showLockedPreviewOsd(osd.screenId);
             } else {
                 showLockedOsd(osd.screenId);
             }
         } else if (!isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, osd.screenId)) {
             continue;
-        } else if (osd.mode == PhosphorZones::AssignmentEntry::Scrolling) {
+        } else if (osd.modeId == PhosphorLayout::ModeId::Scrolling) {
             // The ledger advance lives inside showScrollingModeOsd /
             // showScrollingTemplateOsd (the funnels EVERY scrolling-card
             // producer routes through), not here — recording only on this
@@ -326,11 +339,10 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
                     m_lastAnnouncedTemplateByScreen.insert(osd.screenId, QString());
                 }
             } else {
-                // The mode switch itself is the OSD content (mirrors
-                // cheatsheetModeString's three-way handling).
+                // The mode switch itself is the OSD content.
                 showScrollingModeOsd(osd.screenId, OsdTrigger::LayoutSwitch);
             }
-        } else if (osd.mode == PhosphorZones::AssignmentEntry::Autotile) {
+        } else if (osd.modeId == PhosphorLayout::ModeId::Autotile) {
             if (osd.algoId == PhosphorZones::NoTilingAlgorithm) {
                 // Explicit per-context opt-out: the screen is in autotile
                 // mode with no algorithm ON PURPOSE, so nothing tiles and no
@@ -356,12 +368,20 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
                 qCWarning(lcDaemon) << "Assignment apply: autotile screen has no algorithm id, no OSD shown screen="
                                     << osd.screenId << "desktop=" << osd.desktop;
             }
-        } else {
+        } else if (osd.modeId == PhosphorLayout::ModeId::Snapping && snapEngine()) {
             // Per-output virtual desktops (#648): each screen resolves
             // its own desktop, captured with the entry above.
             PhosphorZones::Layout* layout = m_layoutManager->layoutForScreen(osd.screenId, osd.desktop, activity);
             if (layout)
                 showLayoutOsd(layout, osd.screenId);
+        } else if (!osd.modeId.isEmpty() && !shouldSuppressOsd(osd.screenId) && m_overlayService) {
+            if (const PhosphorEngine::PlacementEngineBase* modeEngine = engine(osd.modeId)) {
+                const QString payload = modeEngine->parseLayoutId(osd.assignmentId).value_or(QString());
+                const QVariantMap desc = modeEngine->describeContextOsd(osd.screenId, payload);
+                if (!desc.isEmpty()) {
+                    m_overlayService->showModeOsd(desc, osd.screenId);
+                }
+            }
         }
     }
 

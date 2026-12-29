@@ -1464,7 +1464,7 @@ public:
     // ═══════════════════════════════════════════════════════════════════════════
 
     // Autotiling — PhosphorConfig::Store-backed.
-    bool autotileEnabled() const;
+    bool autotileEnabled() const override;
     void setAutotileEnabled(bool enabled);
     QString defaultAutotileAlgorithm() const override;
     void setDefaultAutotileAlgorithm(const QString& algorithm) override;
@@ -1696,7 +1696,7 @@ public:
     // VALUE is the exception: its clamp is kind-aware and lives in the
     // hand-written setter below.
     // ═══════════════════════════════════════════════════════════════════════════
-    bool scrollingEnabled() const;
+    bool scrollingEnabled() const override;
     void setScrollingEnabled(bool enabled);
     int scrollingCenterFocusedColumn() const override;
     void setScrollingCenterFocusedColumn(int mode);

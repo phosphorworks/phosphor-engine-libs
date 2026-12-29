@@ -53,18 +53,19 @@
 #define HANDLE_AUTOTILE_ONLY(name, engineCall)                                                                         \
     void EngineRuntime::handle##name()                                                                                 \
     {                                                                                                                  \
-        if (!m_autotileEngine || !m_autotileEngine->isEnabled())                                                       \
+        auto* const tileEngine = autotileEngine();                                                                     \
+        if (!tileEngine || !tileEngine->isEnabled())                                                                   \
             return;                                                                                                    \
         const QString screenId = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);                      \
         if (screenId.isEmpty() || !m_screenModeRouter || !m_screenModeRouter->isAutotileMode(screenId))                \
             return;                                                                                                    \
         if (isFocusedContextGatedForMode(screenId, PhosphorZones::AssignmentEntry::Autotile))                          \
             return;                                                                                                    \
-        if (!m_autotileEngine->isActiveOnScreen(screenId))                                                             \
+        if (!tileEngine->isActiveOnScreen(screenId))                                                                   \
             return;                                                                                                    \
-        const PhosphorEngine::IPlacementState* tilingState = m_autotileEngine->stateForScreen(screenId);               \
+        const PhosphorEngine::IPlacementState* tilingState = tileEngine->stateForScreen(screenId);                     \
         if (!tilingState || tilingState->tiledWindowCount() == 0)                                                      \
             return;                                                                                                    \
-        m_autotileEngine->setActiveScreenHint(screenId);                                                               \
-        m_autotileEngine->engineCall;                                                                                  \
+        tileEngine->setActiveScreenHint(screenId);                                                                     \
+        tileEngine->engineCall;                                                                                        \
     }

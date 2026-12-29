@@ -22,7 +22,9 @@
 
 #include <PhosphorContext/ContextResolver.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
@@ -64,88 +66,40 @@ void EngineRuntime::initializeAutotile()
     }
     m_autotileShortcutConnections.clear();
 
-    // Connect autotile engine signals
-    if (m_autotileEngine) {
-        // Autotile engine signals → OSD (use display name, not algorithm ID)
-        // Show OSD when algorithm changes (not on every retile — tilingChanged
-        // fires for float, swap, window open/close, etc. which is too noisy)
-        connect(m_autotileEngine.get(), &PlacementEngineBase::algorithmChanged, this,
-                [this](const QString& algorithmId) {
-                    // Suppress during startup, while m_running is false: an algorithm
-                    // switch then must not race finalizeStartup(), the authoritative
-                    // startup-OSD path (gated on showOsdOnDesktopSwitch via
-                    // showOsdForAllScreens). Letting this handler also fire would both
-                    // double-queue an OSD on the focused screen AND leak past
-                    // showOsdOnDesktopSwitch=false, since this branch gates only on
-                    // showOsdOnLayoutSwitch.
-                    //
-                    // Also gate on isAnyScreenAutotile(): an algorithm switch with no
-                    // screen in autotile mode is not worth an OSD (the global default
-                    // can change from settings while every screen snaps or scrolls).
-                    if (m_running && isAnyScreenAutotile() && m_overlayService) {
-                        QString screenId;
-                        if (m_autotileEngine) {
-                            screenId = m_autotileEngine->activeScreen();
-                        }
-                        if (screenId.isEmpty() && m_unifiedLayoutController) {
-                            screenId = m_unifiedLayoutController->currentScreenName();
-                        }
-                        if (screenId.isEmpty() && m_windowTracker) {
-                            screenId = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
-                        }
-                        // Trigger gate AFTER the screen resolve so the
-                        // SetOsdEnabled rule's force-ON half can consult the
-                        // context (the plain toggle read used to sit in the
-                        // outer condition, before a screen was known). The
-                        // screen resolve is the price of that and cannot move;
-                        // the registry lookup below can, so it sits past the
-                        // gate and costs nothing when the OSD is off.
-                        if (isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, screenId)) {
-                            auto* algo = m_algorithmRegistry ? m_algorithmRegistry->algorithm(algorithmId) : nullptr;
-                            const QString displayName = algo ? algo->name() : algorithmId;
-                            showAlgorithmOsdDeferred(algorithmId, displayName, screenId);
-                        }
-                    }
-                });
+    // Connect autotile engine signals when the autotile plugin is loaded.
+    if (auto* const tileEngine = autotileEngine()) {
+        connect(tileEngine, &PlacementEngineBase::algorithmChanged, this, [this](const QString& algorithmId) {
+            if (m_running && isAnyScreenAutotile() && m_overlayService) {
+                QString screenId;
+                if (const auto* tile = autotileEngine()) {
+                    screenId = tile->activeScreen();
+                }
+                if (screenId.isEmpty() && m_unifiedLayoutController) {
+                    screenId = m_unifiedLayoutController->currentScreenName();
+                }
+                if (screenId.isEmpty() && m_windowTracker) {
+                    screenId = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
+                }
+                if (isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, screenId)) {
+                    auto* algo = m_algorithmRegistry ? m_algorithmRegistry->algorithm(algorithmId) : nullptr;
+                    const QString displayName = algo ? algo->name() : algorithmId;
+                    showAlgorithmOsdDeferred(algorithmId, displayName, screenId);
+                }
+            }
+        });
 
-        // Sync autotile float state and show OSD when a window is floated/unfloated
-        connect(m_autotileEngine.get(), &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
+        connect(tileEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingChanged, this,
                 &EngineRuntime::syncAutotileFloatState);
-
-        // Passive float state sync for a float the engine takes on its own (a
-        // Float rule or a restored float at insert). Routes to
-        // a handler that updates WTS bookkeeping without calling
-        // applyGeometryForFloat — the window already has a valid position and
-        // must not be teleported to a stored pre-tile rect.
-        connect(m_autotileEngine.get(), &PhosphorEngine::PlacementEngineBase::windowFloatingStateSynced, this,
+        connect(tileEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingStateSynced, this,
                 &EngineRuntime::syncAutotileFloatStatePassive);
-
-        // Batch overflow float handler: overflow windows are included in the
-        // windowsTileRequested D-Bus signal with "floating" flag, so the effect
-        // handles geometry restore directly. Here we only update daemon-side
-        // WTS state without emitting per-window D-Bus signals.
-        connect(m_autotileEngine.get(), &PhosphorEngine::PlacementEngineBase::windowsBatchFloated, this,
+        connect(tileEngine, &PhosphorEngine::PlacementEngineBase::windowsBatchFloated, this,
                 &EngineRuntime::syncAutotileBatchFloatState);
+    }
 
-        // Per-mode float state: when autotile releases windows back to snap mode:
-        // 1. Clear autotile-originated floats (overflow + user-float-in-autotile) —
-        //    autotile floats don't persist into snap mode. The autotile slot in each
-        //    window's placement record was snapshotted at release (setAutotileScreens)
-        //    so re-entry restores from it.
-        // 2. Restore snap-mode floats from each window's placement record (snap slot),
-        //    captured when the screen last left snapping — the single source of truth.
-        // Must check isModeSpecificFloated BEFORE clearing the marker.
-        connect(m_autotileEngine.get(), &PlacementEngineBase::windowsReleased, this,
-                [this](const QStringList& windowIds, const QSet<QString>& releasedScreenIds) {
-                    handleEngineWindowsReleased(m_autotileEngine.get(), windowIds, releasedScreenIds);
-                });
-
-        // ═══════════════════════════════════════════════════════════════════════════
-        // Autotile Shortcut Signals
-        // ═══════════════════════════════════════════════════════════════════════════
-
-        m_autotileShortcutConnections << connect(m_shortcutManager.get(), &ShortcutManager::toggleAutotileRequested,
-                                                 this, &EngineRuntime::handleTilingModeToggle);
+    // Mode toggle and autotile shortcuts. Mode toggle runs even when autotile is absent.
+    m_autotileShortcutConnections << connect(m_shortcutManager.get(), &ShortcutManager::toggleAutotileRequested, this,
+                                             &EngineRuntime::handleTilingModeToggle);
+    if (autotileEngine()) {
         m_autotileShortcutConnections << connect(m_shortcutManager.get(), &ShortcutManager::focusMasterRequested, this,
                                                  [this]() {
                                                      handleFocusMaster();
@@ -282,14 +236,15 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     // sibling gates (isFocusedContextGated and friends): a toggle
     // during the teardown window must not act ungated (the
     // wasAutotile branch below derefs the engine).
-    if (!m_contextResolver || !m_autotileEngine) {
+    if (!m_contextResolver) {
         return std::unexpected(Fault::NotSaved);
     }
-    const auto currentMode = currentModeFor(screenId);
+    const QString currentModeId = currentModeIdFor(screenId);
+    const auto currentBuiltIn = PhosphorZones::AssignmentEntry::modeForWireString(currentModeId);
     const DisabledReason why = toDaemonDisabledReason(
-        m_contextResolver->disabledReason(m_contextResolver->handleForMode(screenId, currentMode)));
+        m_contextResolver->disabledReason(m_contextResolver->handleForModeId(screenId, currentModeId)));
     // A desktop that is off hides an activity that is off, and the key does not turn the activity on.
-    const bool isActivityOff = m_settings->isActivityDisabled(currentMode, screenId, activity);
+    const bool isActivityOff = currentBuiltIn && m_settings->isActivityDisabled(*currentBuiltIn, screenId, activity);
     if (why == DisabledReason::MonitorDisabled || isActivityOff) {
         const bool isScreenOff = why == DisabledReason::MonitorDisabled;
         showContextDisabledOsd(screenId, desktop, activity,
@@ -297,71 +252,79 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
         return std::unexpected(isScreenOff ? Fault::ScreenOff : Fault::ActivityOff);
     }
 
-    // Three-mode cycle: Snapping → Tiling → Scrolling → Snapping.
-    // currentMode is the router-resolved answer from above, so an
-    // unclaimed/downgraded scrolling context cycles from Snapping,
-    // matching what the user actually sees on screen.
+    // Cycle over all registered placement modes in registry order.
     using Mode = PhosphorZones::AssignmentEntry::Mode;
-    const auto nextInCycle = [](Mode m) {
-        switch (m) {
-        case Mode::Snapping:
-            return Mode::Autotile;
-        case Mode::Autotile:
-            return Mode::Scrolling;
-        case Mode::Scrolling:
-            return Mode::Snapping;
+    QStringList cycleOrder;
+    if (snappingAutotilePair) {
+        cycleOrder = {QString(PhosphorLayout::ModeId::Snapping), QString(PhosphorLayout::ModeId::Autotile)};
+    } else if (m_modeRegistry && !m_modeRegistry->isEmpty()) {
+        cycleOrder = m_modeRegistry->modeIds();
+    } else {
+        cycleOrder = {QString(PhosphorLayout::ModeId::Snapping), QString(PhosphorLayout::ModeId::Autotile),
+                      QString(PhosphorLayout::ModeId::Scrolling)};
+    }
+    if (cycleOrder.isEmpty()) {
+        return std::unexpected(Fault::ModeOff);
+    }
+    const auto nextInCycle = [&cycleOrder](const QString& id) -> QString {
+        const qsizetype idx = cycleOrder.indexOf(id);
+        if (idx < 0) {
+            return cycleOrder.first();
         }
-        return Mode::Snapping;
+        return cycleOrder.at((idx + 1) % cycleOrder.size());
     };
-    // Feature gate: only cycle INTO a mode whose master switch is
-    // on (EngineRuntime::modeEnabled, shared with the cheatsheet's show gate so the
-    // two cannot disagree about what "enabled" means). Disabled modes are
-    // skipped, so with scrolling off the cycle degrades to the historical
-    // two-state flip; with every other mode off the toggle only shows why.
-    // The pair (Control.toggleAutotileForScreen) flips snapping and autotile
-    // only, scrolling going to autotile, and only shows why when the target's
-    // master switch is off.
-    Mode target = snappingAutotilePair ? (currentMode == Mode::Autotile ? Mode::Snapping : Mode::Autotile)
-                                       : nextInCycle(currentMode);
+
+    QString targetId = snappingAutotilePair
+        ? (currentModeId == PhosphorLayout::ModeId::Autotile ? QString(PhosphorLayout::ModeId::Snapping)
+                                                             : QString(PhosphorLayout::ModeId::Autotile))
+        : nextInCycle(currentModeId);
     // A mode that is off for this screen or activity counts as off too. Saved now, it would start later, when the user
     // turns it on again.
     std::optional<std::pair<Mode, Fault>> offHere;
-    const auto canUse = [&](Mode mode) {
-        if (!modeEnabled(mode)) {
+    const auto canUse = [&](const QString& candidateId) {
+        if (!modeEnabledById(candidateId)) {
             return false;
         }
-        const std::optional<Fault> fault = m_layoutService->widerOffEntry(mode, screenId, activity);
-        if (fault && !offHere) {
-            offHere.emplace(mode, *fault);
+        if (const auto builtIn = PhosphorZones::AssignmentEntry::modeForWireString(candidateId)) {
+            const std::optional<Fault> fault = m_layoutService->widerOffEntry(*builtIn, screenId, activity);
+            if (fault && !offHere) {
+                offHere.emplace(*builtIn, *fault);
+            }
+            return !fault;
         }
-        return !fault;
+        return true;
     };
-    while (!snappingAutotilePair && target != currentMode && !canUse(target)) {
-        target = nextInCycle(target);
+    while (!snappingAutotilePair && targetId != currentModeId && !canUse(targetId)) {
+        targetId = nextInCycle(targetId);
     }
     const bool isDesktopOff = why == DisabledReason::DesktopDisabled;
-    if ((target == currentMode && !isDesktopOff) || !canUse(target)) {
+    if ((targetId == currentModeId && !isDesktopOff) || !canUse(targetId)) {
         if (offHere) {
             return refuseModeByKey(screenId, offHere->first, offHere->second);
         }
         // No other mode is on. The reason is about the one that comes next.
-        return refuseModeByKey(screenId, snappingAutotilePair ? target : nextInCycle(currentMode), Fault::ModeOff);
+        const QString nextId = snappingAutotilePair ? targetId : nextInCycle(currentModeId);
+        const Mode nextMode = PhosphorZones::AssignmentEntry::modeForWireString(nextId).value_or(Mode::Snapping);
+        return refuseModeByKey(screenId, nextMode, Fault::ModeOff);
     }
+    const std::optional<Mode> targetBuiltIn = PhosphorZones::AssignmentEntry::modeForWireString(targetId);
     // The key turns a desktop on, as a choice of the mode in a shell does. The end of "off" is saved, so the mode is
     // saved too, also with "This session only".
-    if (isDesktopOff || m_settings->isDesktopDisabled(target, screenId, desktop)) {
-        return chooseModeByKey(screenId, desktop, activity, target);
+    if (targetBuiltIn && (isDesktopOff || m_settings->isDesktopDisabled(*targetBuiltIn, screenId, desktop))) {
+        return chooseModeByKey(screenId, desktop, activity, *targetBuiltIn);
     }
 
     // A rule of the user goes before a saved assignment, but not before one for the session.
-    PhosphorZones::LayoutRegistry::AssignmentUpdate update;
-    update.screenId = screenId;
-    update.virtualDesktop = desktop;
-    update.activity = activity;
-    update.entry.mode = target;
-    if (!m_layoutManager->sessionLayoutSwitchActive()
-        && m_layoutManager->modeAfterSaving(update, screenId, activity) != target) {
-        return refuseModeByKey(screenId, target, Fault::ModeRule);
+    if (targetBuiltIn) {
+        PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+        update.screenId = screenId;
+        update.virtualDesktop = desktop;
+        update.activity = activity;
+        update.entry.setModeId(targetId);
+        if (!m_layoutManager->sessionLayoutSwitchActive()
+            && m_layoutManager->modeAfterSaving(update, screenId, activity) != *targetBuiltIn) {
+            return refuseModeByKey(screenId, *targetBuiltIn, Fault::ModeRule);
+        }
     }
 
     // Set the screen context so applyEntry knows which screen to assign
@@ -393,13 +356,13 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
 
     bool applied = false;
     bool lacksAlgorithm = false;
-    const bool wasAutotile = (currentMode == Mode::Autotile);
-    const bool wasScrolling = (currentMode == Mode::Scrolling);
-    const bool toSnapping = (target == Mode::Snapping);
+    const bool wasAutotile = (currentModeId == PhosphorLayout::ModeId::Autotile);
+    const bool wasScrolling = (currentModeId == PhosphorLayout::ModeId::Scrolling);
+    const bool toSnapping = (targetId == PhosphorLayout::ModeId::Snapping);
     const QScopedValueRollback<std::optional<QStringList>> zonesBeforeTileOrder(
         m_zonesBeforeTileOrder, wasAutotile && toSnapping ? std::optional(QStringList()) : std::nullopt);
-    qCInfo(lcDaemon) << "Mode toggle: currentAssignment=" << currentAssignment
-                     << "currentMode=" << static_cast<int>(currentMode) << "target=" << static_cast<int>(target);
+    qCInfo(lcDaemon) << "Mode toggle: currentAssignment=" << currentAssignment << "currentModeId=" << currentModeId
+                     << "targetId=" << targetId;
 
     // Capture autotile window order BEFORE layout switch destroys PhosphorTiles::TilingState.
     // Merge (not replace) into m_lastEngineOrders so other desktops' saved
@@ -417,7 +380,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
         // for it — an unconditional remove here would erase the order saved
         // when the screen last left a real algorithm, and a later return to
         // one would reseed from the zone-ordered fallback instead.
-        if (m_autotileEngine->stateForScreen(screenId)) {
+        if (auto* const tileEngine = autotileEngine(); tileEngine && tileEngine->stateForScreen(screenId)) {
             m_lastEngineOrders.remove(TilingStateKey{screenId, desktop, activity});
         }
         for (auto it = currentOrders.constBegin(); it != currentOrders.constEnd(); ++it) {
@@ -445,7 +408,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             // Silent on purpose — the None-pick posture — but the surfaces
             // the apply signals normally refresh still need their nudges.
             PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentWriteSeed(screenId, desktop, activity);
-            entry.mode = Mode::Snapping;
+            entry.setModeId(QString(PhosphorLayout::ModeId::Snapping));
             entry.snappingLayout = QString(PhosphorZones::NoSnappingLayout);
             // Re-resolve the sibling slot with the same empty-activity
             // widening the scrolling arm uses. Resolution is per slot
@@ -480,7 +443,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
                 }
             }
         } else if (!layoutId.isEmpty()) {
-            applied = m_unifiedLayoutController->applyLayoutById(layoutId);
+            applied = m_unifiedLayoutController->applyBuiltInLayoutById(layoutId);
         }
         // Fallback when snappingLayout is empty (fresh install) or stale
         // (layout was deleted). Use the active layout or first available layout.
@@ -490,10 +453,10 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
                 fallback = m_layoutManager->layouts().first();
             }
             if (fallback) {
-                applied = m_unifiedLayoutController->applyLayoutById(fallback->id().toString());
+                applied = m_unifiedLayoutController->applyBuiltInLayoutById(fallback->id().toString());
             }
         }
-    } else if (target == Mode::Autotile) {
+    } else if (targetId == PhosphorLayout::ModeId::Autotile) {
         // Pre-save snap-float state before autotile entry so rapid
         // toggles don't lose snap-mode floats. Scoped to the toggled
         // screen — windows floating on other screens are unaffected.
@@ -536,7 +499,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             // below, this state is a choice the user made, whether per
             // context or globally, not a prompt to assign something.
             PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentWriteSeed(screenId, desktop, activity);
-            entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+            entry.setModeId(QString(PhosphorLayout::ModeId::Autotile));
             entry.tilingAlgorithm = QString(PhosphorZones::NoTilingAlgorithm);
             // Sibling-slot widening, mirroring the scrolling arm (and the
             // snapping-None twin above): without it a "none" resolved from
@@ -580,7 +543,8 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             // must stay above the resolve, though — it has to run while the
             // screen still resolves Snapping for the snap slot to record.
             seedAutotileOrderForScreen(screenId);
-            applied = m_unifiedLayoutController->applyLayoutById(PhosphorLayout::LayoutId::makeAutotileId(algoId));
+            applied =
+                m_unifiedLayoutController->applyBuiltInLayoutById(PhosphorLayout::LayoutId::makeAutotileId(algoId));
         } else {
             // Suppressed with no explicitly-assigned algorithm: switch the
             // context to autotile mode WITHOUT an algorithm so it selects the
@@ -599,7 +563,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             // regardless — this arm is only reached when the resolved algorithm
             // is empty, so the seeded tilingAlgorithm is empty too.
             PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentWriteSeed(screenId, desktop, activity);
-            entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+            entry.setModeId(QString(PhosphorLayout::ModeId::Autotile));
             applied = m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
             if (applied) {
                 // The mode is saved, but nothing is assigned to tile with, so
@@ -619,7 +583,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
                 }
             }
         }
-    } else {
+    } else if (targetId == PhosphorLayout::ModeId::Scrolling) {
         // → Scrolling. The mode IS the assignment (the strip has
         // no layout entity), so like the bare-autotile arm this is
         // a direct entry write — applyLayoutById has nothing to
@@ -638,7 +602,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
         // uses. The two sibling slots below are still re-resolved because their
         // resolvers widen past the exact context (empty-activity fallback).
         PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentWriteSeed(screenId, desktop, activity);
-        entry.mode = Mode::Scrolling;
+        entry.setModeId(QString(PhosphorLayout::ModeId::Scrolling));
         entry.snappingLayout = m_layoutManager->snappingLayoutForScreen(screenId, desktop, activity);
         if (entry.snappingLayout.isEmpty() && !activity.isEmpty()) {
             entry.snappingLayout = m_layoutManager->snappingLayoutForScreen(screenId, desktop, QString());
@@ -668,6 +632,37 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
                 m_overlayService->hideSnapAssist();
             }
         }
+    } else {
+        // Custom registered mode: preserve built-in slots and switch modeId directly.
+        PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentWriteSeed(screenId, desktop, activity);
+        entry.setModeId(targetId);
+        entry.snappingLayout = m_layoutManager->snappingLayoutForScreen(screenId, desktop, activity);
+        if (entry.snappingLayout.isEmpty() && !activity.isEmpty()) {
+            entry.snappingLayout = m_layoutManager->snappingLayoutForScreen(screenId, desktop, QString());
+        }
+        entry.tilingAlgorithm = m_layoutManager->tilingAlgorithmForScreen(screenId, desktop, activity);
+        if (entry.tilingAlgorithm.isEmpty() && !activity.isEmpty()) {
+            entry.tilingAlgorithm = m_layoutManager->tilingAlgorithmForScreen(screenId, desktop, QString());
+        }
+        entry.scrollingTemplateLayout = m_layoutManager->scrollingTemplateLayoutForScreen(screenId, desktop, activity);
+        if (entry.scrollingTemplateLayout.isEmpty() && !activity.isEmpty()) {
+            entry.scrollingTemplateLayout =
+                m_layoutManager->scrollingTemplateLayoutForScreen(screenId, desktop, QString());
+        }
+        applied = m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
+        if (applied) {
+            refreshCheatsheetIfVisible();
+            if (isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, screenId) && !shouldSuppressOsd(screenId)
+                && m_overlayService) {
+                if (const PhosphorEngine::PlacementEngineBase* eng = engine(targetId)) {
+                    m_overlayService->showModeOsd(eng->describeContextOsd(screenId, entry.payloadFor(targetId)),
+                                                  screenId);
+                }
+            }
+            if (m_overlayService) {
+                m_overlayService->hideSnapAssist();
+            }
+        }
     }
 
     // If apply failed (e.g. layout was deleted), restore the correct filter
@@ -679,13 +674,13 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     } else {
         updateLayoutFilter();
         // The screen does not tile, so the order for its first tile is not for a later one.
-        if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get());
-            tile && target == Mode::Autotile) {
+        if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine());
+            tile && targetId == PhosphorLayout::ModeId::Autotile) {
             tile->clearPendingInitialOrder(screenId);
         }
     }
     if (layoutSwitch.wasSaveRefused()) {
-        return refuseModeByKey(screenId, target, Fault::NotSaved);
+        return refuseModeByKey(screenId, targetBuiltIn.value_or(Mode::Snapping), Fault::NotSaved);
     }
 
     // Resnap autotiled windows into the new manual layout's zones using
@@ -698,7 +693,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     // pre-autotile floating geometry from the release of their tile
     // (handleEngineWindowsReleased). buildAutotileRestoreEntries gives it to
     // those that the release left.
-    auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
     if (wasAutotile && !toSnapping) {
         // Autotile → Scrolling: the released windows re-enter the
         // strip, so replaying the preserved snap-ZONE half would
@@ -706,7 +701,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
         // windows' snap state stays in the unified record for a
         // later scrolling→snapping flip to restore.
         m_pendingSnapFloatRestores.clear();
-    } else if (wasScrolling) {
+    } else if (wasScrolling || (!wasAutotile && currentModeId != PhosphorLayout::ModeId::Snapping)) {
         // Scrolling → anywhere. The scroll release inside
         // applyLayoutById reaches handleEngineWindowsReleased, which
         // appends snap-ZONE entries that the updateEngineScreens tail
@@ -773,7 +768,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             m_pendingSnapFloatRestores.clear();
         }
     } else if (wasAutotile && (!applied || !concreteSnap)) {
-        if (applied && m_snapEngine) {
+        if (applied && snapEngine()) {
             qCWarning(lcDaemon) << "Snap engine is not a SnapEngine — autotile→snap resnap skipped";
         }
         // The resnap path below is what normally consumes the
@@ -936,11 +931,11 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
         concreteSnap->emitBatchedResnap(allResnapEntries);
     }
     if (!applied) {
-        qCWarning(lcDaemon) << "Mode toggle: no layout for the mode" << static_cast<int>(target) << "on" << screenId;
-        return refuseModeByKey(screenId, target, Fault::NoLayout);
+        qCWarning(lcDaemon) << "Mode toggle: no layout for the mode" << targetId << "on" << screenId;
+        return refuseModeByKey(screenId, targetBuiltIn.value_or(Mode::Snapping), Fault::NoLayout);
     }
     if (lacksAlgorithm) {
-        return refuseModeByKey(screenId, target, Fault::NoLayout);
+        return refuseModeByKey(screenId, targetBuiltIn.value_or(Mode::Snapping), Fault::NoLayout);
     }
     return {};
 }

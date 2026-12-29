@@ -67,18 +67,15 @@ int WindowTracker::unminimizeUnfloatGraceMs() const
     return m_unminimizeUnfloatGraceMs;
 }
 
-WindowTracker::MinimizeScreenMode WindowTracker::minimizeModeForScreen(const QString& screenId) const
+QString WindowTracker::minimizeModeForScreen(const QString& screenId) const
 {
     if (screenId.isEmpty()) {
-        return MinimizeScreenMode::Snapping;
+        return QString(PhosphorLayout::ModeId::Snapping);
     }
-    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId)) {
-        return MinimizeScreenMode::Autotile;
+    if (const PhosphorEngine::PlacementEngineBase* engine = engineOnScreen(screenId)) {
+        return engine->modeId();
     }
-    if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId)) {
-        return MinimizeScreenMode::Scrolling;
-    }
-    return MinimizeScreenMode::Snapping;
+    return QString(PhosphorLayout::ModeId::Snapping);
 }
 
 QString WindowTracker::resolveScreenForMinimize(const QString& windowId) const
@@ -91,28 +88,19 @@ QString WindowTracker::resolveScreenForMinimize(const QString& windowId) const
 }
 
 bool WindowTracker::isWindowFloatingInMode(const QString& shadowId, const QString& screenId,
-                                           MinimizeScreenMode mode) const
+                                           const QString& modeId) const
 {
     if (shadowId.isEmpty()) {
         return false;
     }
-    if (mode == MinimizeScreenMode::Autotile) {
-        if (!m_autotileEngine) {
+    if (!modeId.isEmpty() && modeId != PhosphorLayout::ModeId::Snapping) {
+        const PhosphorEngine::PlacementEngineBase* const engine = engineForModeId(modeId);
+        if (!engine) {
             return false;
         }
-        return m_autotileEngine->isWindowTracked(shadowId) && !m_autotileEngine->isWindowTiled(shadowId)
+        return engine->isWindowTracked(shadowId) && !engine->isWindowTiled(shadowId)
             && (screenId.isEmpty()
-                || PhosphorScreens::ScreenIdentity::screensMatch(m_autotileEngine->screenForTrackedWindow(shadowId),
-                                                                 screenId));
-    }
-    if (mode == MinimizeScreenMode::Scrolling) {
-        if (!m_scrollEngine) {
-            return false;
-        }
-        return m_scrollEngine->isWindowTracked(shadowId) && !m_scrollEngine->isWindowTiled(shadowId)
-            && (screenId.isEmpty()
-                || PhosphorScreens::ScreenIdentity::screensMatch(m_scrollEngine->screenForTrackedWindow(shadowId),
-                                                                 screenId));
+                || PhosphorScreens::ScreenIdentity::screensMatch(engine->screenForTrackedWindow(shadowId), screenId));
     }
     if (m_cachedSnapEngine) {
         return m_cachedSnapEngine->isFloating(shadowId);
@@ -120,8 +108,7 @@ bool WindowTracker::isWindowFloatingInMode(const QString& shadowId, const QStrin
     return m_service && m_service->isWindowFloating(shadowId);
 }
 
-bool WindowTracker::isWindowManagedForMinimize(const QString& windowId, const QString& screenId,
-                                               MinimizeScreenMode mode)
+bool WindowTracker::isWindowManagedForMinimize(const QString& windowId, const QString& screenId, const QString& modeId)
 {
     if (windowId.isEmpty() || screenId.isEmpty() || !m_service) {
         return false;
@@ -132,17 +119,9 @@ bool WindowTracker::isWindowManagedForMinimize(const QString& windowId, const QS
     if (m_contextResolver && m_contextResolver->isDisabled(m_contextResolver->handleFor(screenId))) {
         return false;
     }
-    if (mode == MinimizeScreenMode::Autotile) {
-        if (m_autotileEngine
-            && PhosphorScreens::ScreenIdentity::screensMatch(m_autotileEngine->heldScreenForWindow(windowId),
-                                                             screenId)) {
-            return true;
-        }
-        return isWindowEligibleForTilingInternal(windowId, screenId, /*ignoreMinimized=*/true);
-    }
-    if (mode == MinimizeScreenMode::Scrolling) {
-        if (m_scrollEngine
-            && PhosphorScreens::ScreenIdentity::screensMatch(m_scrollEngine->heldScreenForWindow(windowId), screenId)) {
+    if (!modeId.isEmpty() && modeId != PhosphorLayout::ModeId::Snapping) {
+        const PhosphorEngine::PlacementEngineBase* const engine = engineForModeId(modeId);
+        if (engine && PhosphorScreens::ScreenIdentity::screensMatch(engine->heldScreenForWindow(windowId), screenId)) {
             return true;
         }
         return isWindowEligibleForTilingInternal(windowId, screenId, /*ignoreMinimized=*/true);
@@ -246,9 +225,13 @@ void WindowTracker::pruneMinimizeFloatState(const QSet<QString>& aliveInstances)
 void WindowTracker::noteSuspendedPlace(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
                                        const PhosphorEngine::PlacementStateKey& key)
 {
-    PhosphorEngine::PlacementEngineBase* const holder = engine == m_autotileEngine.data() ? m_autotileEngine.data()
-        : engine == m_scrollEngine.data()                                                 ? m_scrollEngine.data()
-                                                                                          : nullptr;
+    PhosphorEngine::PlacementEngineBase* holder = nullptr;
+    for (PhosphorEngine::PlacementEngineBase* candidate : registeredEngines()) {
+        if (candidate && candidate != m_snapEngine.data() && candidate == engine) {
+            holder = candidate;
+            break;
+        }
+    }
     const QString shadowId = shadowWindowId(windowId);
     const PhosphorEngine::IPlacementState* const state =
         holder ? std::as_const(*holder).stateForContext(key.screenId, key.desktop, key.activity) : nullptr;
@@ -365,7 +348,7 @@ void WindowTracker::endMinimizeOffView(const QString& windowId, const QString& s
 bool WindowTracker::hasPlaceOnlyOutOfView(const PhosphorEngine::IPlacementEngine* engine, const QString& windowId,
                                           const QString& screenId) const
 {
-    if (!engine || (engine != m_autotileEngine.data() && engine != m_scrollEngine.data()) || !m_windowRegistry
+    if (!engine || engine == m_snapEngine.data() || !m_windowRegistry
         || !m_windowRegistry->contains(PhosphorIdentity::WindowId::extractInstanceId(windowId))
         || !engine->heldScreenForWindow(windowId).isEmpty()) {
         return false;
@@ -456,18 +439,18 @@ void WindowTracker::commitMinimizeFloat(const QString& windowId, const QString& 
             && !PhosphorScreens::ScreenIdentity::screensMatch(currentScreenId, expectedScreenId))) {
         return;
     }
-    const MinimizeScreenMode mode = minimizeModeForScreen(currentScreenId);
-    if (isWindowFloatingInMode(shadowId, currentScreenId, mode)) {
+    const QString modeId = minimizeModeForScreen(currentScreenId);
+    if (isWindowFloatingInMode(shadowId, currentScreenId, modeId)) {
         return;
     }
-    if (!isWindowManagedForMinimize(shadowId, currentScreenId, mode)) {
+    if (!isWindowManagedForMinimize(shadowId, currentScreenId, modeId)) {
         return;
     }
-    m_minimizeSuspensionRecords.insert(shadowId, MinimizeSuspensionRecord{currentScreenId, mode});
+    m_minimizeSuspensionRecords.insert(shadowId, MinimizeSuspensionRecord{currentScreenId, modeId});
     m_service->markSuspensionFloat(shadowId);
     qCInfo(lcDbusWindow) << "Minimize policy: floating minimized window" << shadowId << "on" << currentScreenId;
     setWindowFloatingForScreen(shadowId, currentScreenId, true);
-    if (!isWindowFloatingInMode(shadowId, currentScreenId, mode)) {
+    if (!isWindowFloatingInMode(shadowId, currentScreenId, modeId)) {
         m_minimizeSuspensionRecords.remove(shadowId);
         m_service->clearSuspensionFloat(shadowId);
     }
@@ -515,16 +498,16 @@ void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
         m_minimizeSuspensionRecords.remove(shadowId);
         return;
     }
-    const MinimizeScreenMode mode = minimizeModeForScreen(currentScreenId);
+    const QString modeId = minimizeModeForScreen(currentScreenId);
     // The window keeps a place that it had, for example as a full screen tile.
     const PhosphorEngine::PlacementEngineBase* const engine = engineOnScreen(currentScreenId);
     const bool isHeld =
         engine && PhosphorScreens::ScreenIdentity::screensMatch(engine->heldScreenForWindow(shadowId), currentScreenId);
-    const bool isTiling = mode == MinimizeScreenMode::Autotile || mode == MinimizeScreenMode::Scrolling;
+    const bool isTiling = !modeId.isEmpty() && modeId != PhosphorLayout::ModeId::Snapping;
     // A window without a suspended place in view floated there before the minimize, for example by a rule.
     const auto heldKey = isHeld ? engine->heldKeyForWindow(shadowId) : std::nullopt;
     const bool isSuspendedHere = heldKey && isSuspendedPlace(shadowId, engine->engineId(), *heldKey);
-    if (isTiling && isHeld && !isSuspendedHere && isWindowFloatingInMode(shadowId, currentScreenId, mode)) {
+    if (isTiling && isHeld && !isSuspendedHere && isWindowFloatingInMode(shadowId, currentScreenId, modeId)) {
         m_service->clearSuspensionFloat(shadowId);
         m_minimizeSuspensionRecords.remove(shadowId);
         return;
@@ -578,11 +561,11 @@ void WindowTracker::handleMinimizeStateChanged(const QString& windowId, bool min
             return;
         }
         const QString screenId = resolveScreenForMinimize(shadowId);
-        const MinimizeScreenMode mode = minimizeModeForScreen(screenId);
-        if (isWindowFloatingInMode(shadowId, screenId, mode)) {
+        const QString modeId = minimizeModeForScreen(screenId);
+        if (isWindowFloatingInMode(shadowId, screenId, modeId)) {
             return;
         }
-        if (!isWindowManagedForMinimize(shadowId, screenId, mode)) {
+        if (!isWindowManagedForMinimize(shadowId, screenId, modeId)) {
             return;
         }
         if (atAppear || m_minimizeFloatDebounceMs <= 0) {
@@ -619,11 +602,11 @@ void WindowTracker::handleMinimizeStateChanged(const QString& windowId, bool min
     cancelPendingUnminimizeTimer(shadowId);
 
     const QString currentScreenId = resolveScreenForMinimize(shadowId);
-    const MinimizeScreenMode currentMode = minimizeModeForScreen(currentScreenId);
+    const QString currentModeId = minimizeModeForScreen(currentScreenId);
     const auto recIt = m_minimizeSuspensionRecords.constFind(shadowId);
     const bool contextChanged = (recIt == m_minimizeSuspensionRecords.constEnd())
         || !PhosphorScreens::ScreenIdentity::screensMatch(recIt->screenId, currentScreenId)
-        || recIt->mode != currentMode;
+        || recIt->modeId != currentModeId;
     if (contextChanged || m_unminimizeUnfloatGraceMs <= 0) {
         commitUnminimizeUnfloat(shadowId);
         return;

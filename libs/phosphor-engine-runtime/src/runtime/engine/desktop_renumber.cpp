@@ -188,7 +188,7 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
                 placements->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
             }
         }
-        if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get())) {
+        if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine())) {
             scroll->remapRestoredStripStash(remap);
         }
         qCInfo(lcDaemon) << "Virtual desktops renumbered while the daemon was down, list read late:" << remap.oldCount()
@@ -278,11 +278,8 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // numbers are still the old ones, then moves the rest with their desktops
     // (IPlacementEngine::remapDesktops). Snap's also moves every engine's
     // per-desktop zones in the placement records.
-    for (PhosphorEngine::PlacementEngineBase* engine :
-         {m_autotileEngine.get(), m_snapEngine.get(), m_scrollEngine.get()}) {
-        if (engine) {
-            engine->remapDesktops(remap);
-        }
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        engine->remapDesktops(remap);
     }
     if (m_windowTracker) {
         m_windowTracker->remapSuspendedPlaces(remap);
@@ -413,11 +410,7 @@ void EngineRuntime::onDesktopCountChanged(int newCount)
     // filter for anything past the new count and prune, avoiding the
     // arbitrary upper bound of the old newCount+20 sweep. All THREE engines
     // carry their own stores, so prune each.
-    for (PhosphorEngine::PlacementEngineBase* engine :
-         {m_autotileEngine.get(), m_snapEngine.get(), m_scrollEngine.get()}) {
-        if (!engine) {
-            continue;
-        }
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
         const QSet<int> active = engine->desktopsWithActiveState();
         for (int d : active) {
             if (d > newCount) {
@@ -467,11 +460,8 @@ void EngineRuntime::onActivitiesChanged()
 
     // All three engines carry their own per-(screen,desktop,activity) stores,
     // so prune removed activities from each.
-    for (PhosphorEngine::PlacementEngineBase* engine :
-         {m_autotileEngine.get(), m_snapEngine.get(), m_scrollEngine.get()}) {
-        if (engine) {
-            engine->pruneStatesForActivities(activities);
-        }
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        engine->pruneStatesForActivities(activities);
     }
     // After the engines, whose teardown records the windows.
     if (PhosphorPlacement::WindowTrackingService* const service =

@@ -286,8 +286,12 @@ bool DragResolver::aimAcrossScreens(const QString& windowId, int x, int y, int m
     const auto holds = [&windowId](const PhosphorEngine::IPlacementEngine* engine) {
         return engine && !engine->heldScreenForWindow(windowId).isEmpty();
     };
-    return !holds(m_autotileEngine) && !holds(m_scrollEngine)
-        && !(preview
+    for (const PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (holds(engine)) {
+            return false;
+        }
+    }
+    return !(preview
              && PhosphorScreens::ScreenIdentity::screensMatch(preview->dragInsertPreviewScreenId(), release.screenId));
 }
 

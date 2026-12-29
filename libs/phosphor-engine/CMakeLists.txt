@@ -83,7 +83,11 @@ endif()
 add_library(PhosphorEngine SHARED
     include/PhosphorEngine/CenteredResize.h
     include/PhosphorEngine/DesktopRemap.h
+    include/PhosphorEngine/IPlacementModePlugin.h
     include/PhosphorEngine/PlacementEngineBase.h
+    include/PhosphorEngine/PlacementModeDescriptor.h
+    include/PhosphorEngine/PlacementModeRegistry.h
+    include/PhosphorEngine/PlacementModeServices.h
     include/PhosphorEngine/GapResolution.h
     include/PhosphorEngine/InteractiveResize.h
     include/PhosphorEngine/LayerFocusSwitch.h
@@ -104,6 +108,7 @@ add_library(PhosphorEngine SHARED
     src/LayerFocusSwitch.cpp
     src/OverflowTarget.cpp
     src/PlacementEngineBase.cpp
+    src/PlacementModeRegistry.cpp
     src/ScreenContextTracker.cpp
     src/TouchpadGestures.cpp
     src/WindowPlacementStore.cpp

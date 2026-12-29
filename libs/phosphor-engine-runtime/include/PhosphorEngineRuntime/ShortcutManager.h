@@ -5,11 +5,15 @@
 
 #include "phosphorengineruntime_export.h"
 
+#include <PhosphorEngine/PlacementModeDescriptor.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorShortcuts/IAdhocRegistrar.h>
 
+#include <QHash>
 #include <QKeySequence>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantList>
 #include <QVector>
@@ -108,6 +112,13 @@ public:
     {
         m_workspaceHost = host;
     }
+
+    /// Registry whose mode plugins contribute shortcut specifications and handle
+    /// dispatched mode actions. Must be set before registerShortcuts().
+    void setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry);
+
+    /// Screen resolver used when dispatching a plugin mode shortcut action.
+    void setModeActionScreenResolver(std::function<QString()> resolver);
 
 public:
     /**
@@ -514,6 +525,10 @@ private:
 
     QVector<Entry> m_entries;
     QVector<PendingAdhocOp> m_pendingAdhocOps;
+    QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
+    std::function<QString()> m_modeActionScreenResolver;
+    QHash<QString, PhosphorEngine::PlacementModeShortcutSpec> m_pluginShortcuts;
+    QHash<QString, int> m_pluginShortcutOrder;
 
     bool m_registrationInProgress = false;
     bool m_settingsDirty = false;

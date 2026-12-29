@@ -26,18 +26,20 @@ PhosphorProtocol::WindowStateEntry WindowTracker::stateRowFor(const QString& win
     // says nothing about where the window is. Else any engine tracking it.
     PhosphorEngine::PlacementEngineBase* tiling = nullptr;
     QString tilingScreen;
-    const std::array<PhosphorEngine::PlacementEngineBase*, 2> tilingEngines{m_autotileEngine.data(),
-                                                                            m_scrollEngine.data()};
-    for (PhosphorEngine::PlacementEngineBase* engine : tilingEngines) {
-        const QString held = engine ? engine->heldScreenForWindow(windowId) : QString();
+    const QList<PhosphorEngine::PlacementEngineBase*> engines = registeredEngines();
+    for (PhosphorEngine::PlacementEngineBase* engine : engines) {
+        if (!engine || engine == m_snapEngine.data()) {
+            continue;
+        }
+        const QString held = engine->heldScreenForWindow(windowId);
         if (!held.isEmpty()) {
             tiling = engine;
             tilingScreen = held;
             break;
         }
     }
-    for (PhosphorEngine::PlacementEngineBase* engine : tilingEngines) {
-        if (!tiling && engine && engine->isWindowTracked(windowId)) {
+    for (PhosphorEngine::PlacementEngineBase* engine : engines) {
+        if (!tiling && engine && engine != m_snapEngine.data() && engine->isWindowTracked(windowId)) {
             tiling = engine;
             tilingScreen = engine->screenForTrackedWindow(windowId);
         }
@@ -46,8 +48,9 @@ PhosphorProtocol::WindowStateEntry WindowTracker::stateRowFor(const QString& win
         const auto snapKey = m_snapEngine ? m_snapEngine->heldKeyForWindow(windowId) : std::nullopt;
         const bool snapPlaces = snapKey
             && (!m_layoutManager
-                || m_layoutManager->modeForScreen(snapKey->screenId, snapKey->desktop, snapKey->activity)
-                    == PhosphorZones::AssignmentEntry::Mode::Snapping);
+                || m_layoutManager->assignmentEntryForScreen(snapKey->screenId, snapKey->desktop, snapKey->activity)
+                        .effectiveModeId()
+                    == PhosphorLayout::ModeId::Snapping);
         if (!snapPlaces) {
             return PhosphorProtocol::WindowStateEntry{
                 windowId,
@@ -96,12 +99,20 @@ PhosphorProtocol::WindowStateList WindowTracker::getAllWindowStates()
     }
     // m_shellWindowFacts holds a row for every registered window, keyed by its
     // canonical id; WindowRegistry has no walk over every id.
-    if (m_autotileEngine || m_scrollEngine) {
+    QList<PhosphorEngine::PlacementEngineBase*> nonSnapEngines;
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (engine && engine != m_snapEngine.data()) {
+            nonSnapEngines.append(engine);
+        }
+    }
+    if (!nonSnapEngines.isEmpty()) {
         for (auto it = m_shellWindowFacts.cbegin(); it != m_shellWindowFacts.cend(); ++it) {
             const QString& windowId = it.key();
-            if ((m_autotileEngine && m_autotileEngine->isWindowTracked(windowId))
-                || (m_scrollEngine && m_scrollEngine->isWindowTracked(windowId))) {
-                allWindowIds.insert(windowId);
+            for (const PhosphorEngine::PlacementEngineBase* engine : std::as_const(nonSnapEngines)) {
+                if (engine->isWindowTracked(windowId)) {
+                    allWindowIds.insert(windowId);
+                    break;
+                }
             }
         }
     }

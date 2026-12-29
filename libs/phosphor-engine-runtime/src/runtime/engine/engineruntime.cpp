@@ -307,6 +307,7 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     m_idleSourceFactory = std::move(platform.idleSource);
     m_publishCurveRegistry = std::move(platform.publishCurveRegistry);
     m_liveMinSizeReports = platform.liveMinSizeReports;
+    m_modePluginsOverride = std::move(platform.modePlugins);
     // Install the layout screen-id resolver before any Daemon-owned machinery
     // starts loading layouts. First-call ensures the once-only install runs
     // exactly once across all Daemon constructions in the process; subsequent
@@ -498,6 +499,21 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     // states land together, rather than the static going live against
     // an empty registry for the brief window before loaders run.
     setupAnimationProfiles();
+}
+
+QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> EngineRuntime::defaultBuiltInModePlugins()
+{
+    return PhosphorEngineRuntime::defaultBuiltInModePlugins();
+}
+
+QList<PhosphorEngine::PlacementEngineBase*> EngineRuntime::registeredEngines() const
+{
+    return m_modeRegistry ? m_modeRegistry->engines() : QList<PhosphorEngine::PlacementEngineBase*>{};
+}
+
+QList<PhosphorEngine::PlacementEngineBase*> EngineRuntime::nonFallbackEngines() const
+{
+    return m_modeRegistry ? m_modeRegistry->nonFallbackEngines() : QList<PhosphorEngine::PlacementEngineBase*>{};
 }
 
 EngineRuntime::~EngineRuntime()

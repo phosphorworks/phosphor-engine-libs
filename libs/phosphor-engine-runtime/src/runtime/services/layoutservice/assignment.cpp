@@ -373,7 +373,9 @@ bool LayoutService::isPlacementOff(PhosphorZones::AssignmentEntry::Mode mode, co
     if (running != Mode::Snapping) {
         return isDisabled(running);
     }
-    return isDisabled(Mode::Snapping) || (isDisabled(mode) && !m_settings->snappingEnabled());
+    const bool snappingOff =
+        m_isModeEnabled ? !m_isModeEnabled(Mode::Snapping) : (m_settings && !m_settings->snappingEnabled());
+    return isDisabled(Mode::Snapping) || (isDisabled(mode) && snappingOff);
 }
 
 QString LayoutService::getSnappingLayoutForScreenDesktop(const QString& screenId, int virtualDesktop)

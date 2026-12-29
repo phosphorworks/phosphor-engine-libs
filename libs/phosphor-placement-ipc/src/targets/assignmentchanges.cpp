@@ -292,8 +292,9 @@ std::optional<QString> knownLayout(const EngineRuntime& engine, AssignmentEntry:
             return std::nullopt;
         }
         const QString algorithm = PhosphorLayout::LayoutId::extractAlgorithmId(id);
-        return engine.autotileService()->availableAlgorithms().contains(algorithm) ? std::optional(algorithm)
-                                                                                   : std::nullopt;
+        return engine.autotileService() && engine.autotileService()->availableAlgorithms().contains(algorithm)
+            ? std::optional(algorithm)
+            : std::nullopt;
     }
     const QUuid uuid = QUuid::fromString(id);
     const LayoutRegistry* const layouts = engine.layoutManager();
@@ -344,14 +345,14 @@ Outcome<void> applySlot(const EngineRuntime& engine, AssignmentEntry::Mode mode,
     const auto refused = [](const QString& message, const QString& reason) {
         return std::unexpected(Refusal{.code = QString(Error::Refused), .message = message, .reason = reason});
     };
+    if (!isModeOn(engine, screen, mode)) {
+        return refused(QStringLiteral("the user turned the mode '%1' on '%2' off").arg(modeName(mode), screen),
+                       QStringLiteral("mode_disabled"));
+    }
     const std::optional<QString> layout = knownLayout(engine, mode, id);
     if (!layout) {
         return refused(QStringLiteral("the layout '%1' of the number %2 is gone").arg(id).arg(slot),
                        QStringLiteral("no_layout"));
-    }
-    if (!isModeOn(engine, screen, mode)) {
-        return refused(QStringLiteral("the user turned the mode '%1' on '%2' off").arg(modeName(mode), screen),
-                       QStringLiteral("mode_disabled"));
     }
     const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
     if (contexts->isLocked(contexts->handleFor(screen))) {

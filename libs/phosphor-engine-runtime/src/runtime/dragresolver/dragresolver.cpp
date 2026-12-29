@@ -35,6 +35,8 @@
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 
 namespace PhosphorEngineRuntime {
@@ -233,27 +235,106 @@ QStringList DragResolver::zoneIdsToStringList(const QVector<QUuid>& ids)
     return result;
 }
 
+QList<PhosphorEngine::IPlacementEngine*> DragResolver::managedEngines() const
+{
+    QList<PhosphorEngine::IPlacementEngine*> out;
+    if (m_modeRegistry) {
+        const auto list = m_modeRegistry->nonFallbackEngines();
+        out.reserve(list.size());
+        for (PhosphorEngine::PlacementEngineBase* engine : list) {
+            out.append(engine);
+        }
+        return out;
+    }
+    if (m_autotileEngine) {
+        out.append(m_autotileEngine);
+    }
+    if (m_scrollEngine) {
+        out.append(m_scrollEngine);
+    }
+    return out;
+}
+
+QList<PhosphorEngine::IPlacementEngine*> DragResolver::allEngines() const
+{
+    QList<PhosphorEngine::IPlacementEngine*> out;
+    if (m_modeRegistry) {
+        const auto list = m_modeRegistry->engines();
+        out.reserve(list.size());
+        for (PhosphorEngine::PlacementEngineBase* engine : list) {
+            out.append(engine);
+        }
+        return out;
+    }
+    if (m_scrollEngine) {
+        out.append(m_scrollEngine);
+    }
+    if (m_autotileEngine) {
+        out.append(m_autotileEngine);
+    }
+    if (m_windowTracking && m_windowTracking->snapEngine()) {
+        out.append(m_windowTracking->snapEngine());
+    }
+    return out;
+}
+
+PhosphorEngine::IPlacementEngine* DragResolver::activeManagedEngineFor(const QString& screenId) const
+{
+    if (screenId.isEmpty()) {
+        return nullptr;
+    }
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (engine && engine->isActiveOnScreen(screenId)) {
+            return engine;
+        }
+    }
+    return nullptr;
+}
+
+bool DragResolver::suppressesOverlayFor(const QString& screenId) const
+{
+    const PhosphorEngine::IPlacementEngine* engine = activeManagedEngineFor(screenId);
+    return engine && engine->dragPolicyForScreen(screenId) != PhosphorEngine::PlacementModeDragModel::ZoneOverlay;
+}
+
+bool DragResolver::hasSnappingEngine() const
+{
+    return !m_modeRegistry || m_modeRegistry->engine(QString(PhosphorLayout::ModeId::Snapping)) != nullptr;
+}
+
+PhosphorEngine::IPlacementEngine* DragResolver::dragInsertSelectorEngineFor(const QString& screenId) const
+{
+    if (screenId.isEmpty()) {
+        return nullptr;
+    }
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (engine && engine->isActiveOnScreen(screenId) && engine->providesDragInsertSelector()) {
+            return engine;
+        }
+    }
+    return nullptr;
+}
+
 PhosphorEngine::IPlacementEngine* DragResolver::dragInsertEngineFor(const QString& screenId) const
 {
     if (screenId.isEmpty()) {
         return nullptr;
     }
-    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId)) {
-        return m_autotileEngine;
-    }
-    if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId)) {
-        return m_scrollEngine;
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (engine && engine->isActiveOnScreen(screenId)
+            && engine->dragPolicyForScreen(screenId) == PhosphorEngine::PlacementModeDragModel::DragInsert) {
+            return engine;
+        }
     }
     return nullptr;
 }
 
 PhosphorEngine::IPlacementEngine* DragResolver::dragInsertPreviewEngine() const
 {
-    if (m_autotileEngine && m_autotileEngine->hasDragInsertPreview()) {
-        return m_autotileEngine;
-    }
-    if (m_scrollEngine && m_scrollEngine->hasDragInsertPreview()) {
-        return m_scrollEngine;
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (engine && engine->hasDragInsertPreview()) {
+            return engine;
+        }
     }
     return nullptr;
 }
@@ -263,14 +344,10 @@ QSize DragResolver::dragInsertAdoptedMinSize(const QString& windowId) const
     if (windowId.isEmpty()) {
         return {};
     }
-    const std::array<PhosphorEngine::IPlacementEngine*, 3> engines = {
-        m_scrollEngine, m_autotileEngine, m_windowTracking ? m_windowTracking->snapEngine() : nullptr};
-    for (PhosphorEngine::IPlacementEngine* engine : engines) {
+    for (PhosphorEngine::IPlacementEngine* engine : allEngines()) {
         if (!engine) {
             continue;
         }
-        // A one-axis minimum (e.g. 0x400) is still a minimum: test each
-        // axis, not QSize::isEmpty(), which reads any zero axis as empty.
         const QSize min = engine->windowMinimumSize(windowId);
         if (min.width() > 0 || min.height() > 0) {
             return min;
@@ -333,17 +410,14 @@ bool DragResolver::effectiveDragReorderModeFor(const QString& screenId) const
     if (screenId.isEmpty()) {
         return false;
     }
-    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId)) {
+    const PhosphorEngine::IPlacementEngine* engine = activeManagedEngineFor(screenId);
+    if (!engine) {
+        return false;
+    }
+    if (engine->modeId() == PhosphorLayout::ModeId::Autotile) {
         return effectiveReorderMode(screenId);
     }
-    if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId)) {
-        // Scrolling's "always re-insert" is the AlwaysActive sentinel in its
-        // trigger list — no DragBehavior enum, no rule resolve. Read from
-        // the per-drag parsed cache (populated unconditionally by beginDrag,
-        // ahead of every consumer). A sentinel paired with a mouse button is
-        // NOT unconditional — anyTriggerHeld ANDs the button in per tick, so
-        // treating it as always-on here would make policy and per-tick
-        // behavior disagree; only the bare sentinel means "always".
+    if (engine->modeId() == PhosphorLayout::ModeId::Scrolling) {
         return hasBareAlwaysActive(m_cachedScrollingDragInsertTriggers);
     }
     return false;
@@ -371,13 +445,10 @@ void DragResolver::cancelDragInsertIfActive()
     // autotile additionally ignores a true flag when the interactive-drag
     // mark names a different window than the preview.
     const bool dragStillActive = isDragSessionActive();
-    // At most one engine holds a preview, but sweep both — a stale second
-    // preview would otherwise be unreachable by every cleanup path.
-    if (m_autotileEngine && m_autotileEngine->hasDragInsertPreview()) {
-        m_autotileEngine->cancelDragInsertPreview(dragStillActive);
-    }
-    if (m_scrollEngine && m_scrollEngine->hasDragInsertPreview()) {
-        m_scrollEngine->cancelDragInsertPreview(dragStillActive);
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (engine && engine->hasDragInsertPreview()) {
+            engine->cancelDragInsertPreview(dragStillActive);
+        }
     }
     clearDropProxyTargetCache();
     clearScrollDropIndicator();
@@ -417,11 +488,10 @@ void DragResolver::cancelStaleDragInsertPreviews()
     // means the old move ended; a compositor reconnect; a pending drag's
     // exit), but the dead session's ids can still be populated and would
     // derive a phantom "still active".
-    if (m_autotileEngine && m_autotileEngine->hasDragInsertPreview()) {
-        m_autotileEngine->cancelDragInsertPreview(/*dragStillActive=*/false);
-    }
-    if (m_scrollEngine && m_scrollEngine->hasDragInsertPreview()) {
-        m_scrollEngine->cancelDragInsertPreview(/*dragStillActive=*/false);
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (engine && engine->hasDragInsertPreview()) {
+            engine->cancelDragInsertPreview(/*dragStillActive=*/false);
+        }
     }
     clearDropProxyTargetCache();
     clearScrollDropIndicator();
@@ -435,11 +505,10 @@ void DragResolver::setEngineInteractiveDragWindow(const QString& windowId)
     // mark. The cursor's CURRENT screen is deliberately not consulted — a
     // drag can cross engines, and the mark must already be in place on the
     // engine the cursor arrives at.
-    if (m_autotileEngine) {
-        m_autotileEngine->setInteractiveDragWindow(windowId);
-    }
-    if (m_scrollEngine) {
-        m_scrollEngine->setInteractiveDragWindow(windowId);
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (engine) {
+            engine->setInteractiveDragWindow(windowId);
+        }
     }
     // The tracking adaptor's settled-frame memory skips the dragged window the
     // same way: its frames are where the user moves it, not a managed frame.
@@ -471,11 +540,10 @@ void DragResolver::cancelDragInsertPreviewsForScreen(const QString& screenId)
     // switches and output removals that can land mid-drag, and the cancel
     // retile must not resize the window still in the user's hand.
     const bool dragStillActive = isDragSessionActive();
-    if (affected(m_autotileEngine)) {
-        m_autotileEngine->cancelDragInsertPreview(dragStillActive);
-    }
-    if (affected(m_scrollEngine)) {
-        m_scrollEngine->cancelDragInsertPreview(dragStillActive);
+    for (PhosphorEngine::IPlacementEngine* engine : managedEngines()) {
+        if (affected(engine)) {
+            engine->cancelDragInsertPreview(dragStillActive);
+        }
     }
     // Clear the indicator on the departing output regardless of whether any
     // engine cancel ran above. The engine may have self-canceled its own
@@ -638,17 +706,15 @@ bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QSt
         // of floating windows free, not to veto an aimed drop. dragMoved's
         // own begin carries no tiled gate either, since a held trigger is
         // aimed too.
-        if (popupOwns && !windowId.isEmpty() && scrollSelectorScreen(releaseScreenId)
-            && m_scrollEngine->beginDragInsertPreview(windowId, releaseScreenId)) {
-            // Captured BEFORE the commit: a cross-engine adoption releases
-            // the source engine's tracking as a commit side effect, and the
-            // minimum has to be read while the source still remembers it.
+        PhosphorEngine::IPlacementEngine* selectorEngine = dragInsertSelectorEngineFor(releaseScreenId);
+        if (popupOwns && !windowId.isEmpty() && selectorEngine
+            && selectorEngine->beginDragInsertPreview(windowId, releaseScreenId)) {
             const QSize adoptedMin = dragInsertAdoptedMinSize(windowId);
-            m_scrollEngine->setDragInsertClientSize(dragInsertClientSize());
-            m_scrollEngine->updateDragInsertPreview(popupTarget);
-            m_scrollEngine->commitDragInsertPreview();
+            selectorEngine->setDragInsertClientSize(dragInsertClientSize());
+            selectorEngine->updateDragInsertPreview(popupTarget);
+            selectorEngine->commitDragInsertPreview();
             if (adoptedMin.width() > 0 || adoptedMin.height() > 0) {
-                m_scrollEngine->windowMinSizeUpdated(windowId, adoptedMin.width(), adoptedMin.height());
+                selectorEngine->windowMinSizeUpdated(windowId, adoptedMin.width(), adoptedMin.height());
             }
             m_overlayService->clearSelectedZone();
             clearScrollDropIndicator();

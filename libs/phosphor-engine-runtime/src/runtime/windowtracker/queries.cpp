@@ -160,13 +160,21 @@ QString WindowTracker::screenOfStripPlace(const QString& windowId) const
     // A column that floats keeps this frame until its host moves it.
     auto held = m_scrollEngine->heldKeyForWindow(shadowId);
     QString screenId;
-    if (const auto suspended = m_minimizeSuspensionRecords.constFind(shadowId);
-        !held && suspended != m_minimizeSuspensionRecords.cend() && suspended->mode == MinimizeScreenMode::Scrolling) {
+    if (const auto suspended = m_minimizeSuspensionRecords.constFind(shadowId); !held
+        && suspended != m_minimizeSuspensionRecords.cend() && suspended->modeId == PhosphorLayout::ModeId::Scrolling) {
         // The screen can have a new mode since the minimize, or the window a zone on another one.
         screenId = suspended->screenId;
-        held = m_autotileEngine ? m_autotileEngine->heldKeyForWindow(shadowId) : std::nullopt;
-        if (!held && m_snapEngine && m_service->isWindowSnapped(shadowId)) {
-            held = m_snapEngine->heldKeyForWindow(shadowId);
+        for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            if (!engine || engine == m_scrollEngine.data()) {
+                continue;
+            }
+            if (engine == m_snapEngine.data() && !m_service->isWindowSnapped(shadowId)) {
+                continue;
+            }
+            if (auto found = engine->heldKeyForWindow(shadowId)) {
+                held = found;
+                break;
+            }
         }
     }
     if (held) {
@@ -220,14 +228,11 @@ QString WindowTracker::lastActiveScreenName() const
                 return tracked;
             }
         }
-        if (m_autotileEngine) {
-            const QString held = m_autotileEngine->heldScreenForWindow(m_lastActiveWindowId);
-            if (!held.isEmpty()) {
-                return held;
+        for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            if (!engine || engine == m_snapEngine.data()) {
+                continue;
             }
-        }
-        if (m_scrollEngine) {
-            const QString held = m_scrollEngine->heldScreenForWindow(m_lastActiveWindowId);
+            const QString held = engine->heldScreenForWindow(m_lastActiveWindowId);
             if (!held.isEmpty()) {
                 return held;
             }

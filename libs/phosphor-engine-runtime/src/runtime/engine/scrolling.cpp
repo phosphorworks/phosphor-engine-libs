@@ -47,47 +47,23 @@ void EngineRuntime::captureScrollingOrders(const QSet<QString>& scrollingScreens
     // capture phase (capture-all → seed-all → apply-all), BEFORE either
     // engine seeds, so a same-pass scrolling→autotile flip replays the
     // column order as tiles and the reverse replays tiles as columns.
-    if (!m_scrollEngine) {
+    auto* const sEngine = scrollEngine();
+    if (!sEngine) {
         return;
     }
     const QString activity = currentActivity();
-    const QSet<QString> currentScrollScreens = m_scrollEngine->activeScreens();
+    const QSet<QString> currentScrollScreens = sEngine->activeScreens();
     for (const QString& screenId : currentScrollScreens - scrollingScreens) {
-        // The non-creating state gate the autotile capture carries, and for
-        // its exact documented corruption: a per-output desktop switch runs
-        // setCurrentDesktopForScreen BEFORE this capture, so the read below
-        // resolves through the NEW desktop's key — usually empty — and the
-        // store then filed that empty order under the new desktop, wiping
-        // whatever it had saved from an earlier toggle. No state for the
-        // screen's current context means there is nothing true to capture.
-        // (Both stateForScreen overloads are non-creating; this is the
-        // autotile twin's exact shape.)
-        if (!m_scrollEngine->stateForScreen(screenId)) {
+        if (!sEngine->stateForScreen(screenId)) {
             continue;
         }
         const int desktop = currentDesktopForScreen(screenId);
-        // Same sticky-pin gate as the autotile twin, which carries the full
-        // reasoning: an engine-side pin can make the engine read one desktop's
-        // state while this capture files it under another's key. Compares the
-        // PIN specifically, so a screen the two sides merely label differently
-        // keeps its own key. The order goes to the pinned desktop.
-        if (const int pinned = m_scrollEngine->stickyPinnedDesktopForScreen(screenId);
-            pinned != 0 && pinned != desktop) {
-            m_lastEngineOrders[TilingStateKey{screenId, pinned, activity}] =
-                m_scrollEngine->managedWindowOrder(screenId);
+        if (const int pinned = sEngine->stickyPinnedDesktopForScreen(screenId); pinned != 0 && pinned != desktop) {
+            m_lastEngineOrders[TilingStateKey{screenId, pinned, activity}] = sEngine->managedWindowOrder(screenId);
             continue;
         }
-        // Stored UNCONDITIONALLY, empty included. An empty order must
-        // overwrite a stale non-empty entry from an earlier toggle, or
-        // re-entry resurrects windows that have since closed or left the
-        // screen as columns. (The autotile capture documents the same rule;
-        // its mode-toggle caller additionally pre-clears the toggled screen's
-        // key, which this path has no equivalent of.)
-        m_lastEngineOrders[TilingStateKey{screenId, desktop, activity}] = m_scrollEngine->managedWindowOrder(screenId);
-        // Focus travels with the order (the autotile twin does the same), so
-        // a scrolling→autotile→scrolling round trip hands the view back on
-        // the window the user left it on.
-        m_transitionFocusSeed.insert(screenId, m_scrollEngine->managedFocusedWindow(screenId));
+        m_lastEngineOrders[TilingStateKey{screenId, desktop, activity}] = sEngine->managedWindowOrder(screenId);
+        m_transitionFocusSeed.insert(screenId, sEngine->managedFocusedWindow(screenId));
     }
 }
 
@@ -95,30 +71,25 @@ SeedScope EngineRuntime::seedScopeFor(const QString& screenId, int desktop) cons
 {
     return SeedScope{screenId, desktop, [this](const QString& windowId) {
                          const QRect frame = m_windowTracker ? m_windowTracker->frameGeometry(windowId) : QRect();
-                         return seedWindowScreen(windowId, {m_autotileEngine.get(), m_scrollEngine.get()},
-                                                 m_snapEngine.get(), frame, m_screenManager.get());
+                         QList<const PhosphorEngine::IPlacementEngine*> managed;
+                         const auto nonFallback = nonFallbackEngines();
+                         managed.reserve(nonFallback.size());
+                         for (const PhosphorEngine::PlacementEngineBase* eng : nonFallback) {
+                             managed.append(eng);
+                         }
+                         return seedWindowScreen(windowId, managed, snapEngine(), frame, m_screenManager.get());
                      }};
 }
 
 void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens)
 {
-    if (!m_scrollEngine || !m_layoutManager || !m_settings) {
+    auto* const sEngine = scrollEngine();
+    if (!sEngine || !m_layoutManager || !m_settings) {
         return;
     }
     const QString activity = currentActivity();
 
-    // Seed order for screens ENTERING scrolling from a captured order — the
-    // deterministic mode-transition contract shared with autotile via
-    // m_lastEngineOrders. Leaving-screen capture already ran in
-    // captureScrollingOrders (the shared capture phase in
-    // updateEngineScreens).
-    //
-    // Loop-invariant, so resolved once: the seed's admission rule is the same
-    // as the autotile twin's — float is per mode, so non-minimized entries
-    // always seed (a snap-mode float must not make the window unmanageable as
-    // a strip column); minimized entries stay as placeholders except
-    // user-floated-then-minimized ones. See filterEngineSeedOrder's doc.
-    const QSet<QString> currentScrollScreens = m_scrollEngine->activeScreens();
+    const QSet<QString> currentScrollScreens = sEngine->activeScreens();
     const QSet<QString> enteringScreens = scrollingScreens - currentScrollScreens;
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker ? m_windowTracker->service() : nullptr;
     if (!enteringScreens.isEmpty()) {
@@ -150,7 +121,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // Once for each switch: a seed takes the focus seed of the strip away.
         for (const QString& screenId : scrollingScreens& currentScrollScreens) {
             const TilingStateKey key{screenId, currentDesktopForScreen(screenId), activity};
-            if (m_scrolledContexts.value(screenId) != key && !m_scrollEngine->stateForScreen(screenId)) {
+            if (m_scrolledContexts.value(screenId) != key && !sEngine->stateForScreen(screenId)) {
                 seededScreens.insert(screenId);
             }
         }
@@ -178,14 +149,14 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
             continue;
         }
         // A strip that kept its windows has its order. A seed would stay for a window that leaves and comes back.
-        if (!m_scrollEngine->managedWindowOrder(screenId).isEmpty()) {
+        if (!sEngine->managedWindowOrder(screenId).isEmpty()) {
             continue;
         }
         QStringList order = it.value();
         filterEngineSeedOrder(order, wts, wts->windowRegistry(), PhosphorEngine::WindowPlacement::scrollingEngineId(),
                               seedScopeFor(screenId, desktop));
         if (!order.isEmpty()) {
-            m_scrollEngine->setInitialWindowOrder(screenId, order);
+            sEngine->setInitialWindowOrder(screenId, order);
         }
     }
 
@@ -227,7 +198,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
     // out-of-band caller must either pass activeScreens() or go through
     // updateEngineScreens.
     for (const QString& screenId : enteringScreens) {
-        m_scrollEngine->setInitialFocusedWindow(screenId, m_transitionFocusSeed.take(screenId));
+        sEngine->setInitialFocusedWindow(screenId, m_transitionFocusSeed.take(screenId));
     }
 
     // Four-tier precedence, collapsed daemon-side exactly like autotile's
@@ -491,7 +462,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // sibling desktop is holding. An empty map gives this context the
         // global settings, and it does not borrow those of the desktop in
         // view while it is hidden.
-        m_scrollEngine->applyPerScreenConfig(screenId, overrides);
+        sEngine->applyPerScreenConfig(screenId, overrides);
         // The tab indicator's PAINT params (style, gaps, corner radius, the
         // three colors and the five label-font fields) go to the KWin effect,
         // which draws the pills: it layers them over its global
@@ -633,64 +604,32 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // early once no screen caps.
         m_scrollingService->setScrollFocusScrollBlockedWindows(scrollFocusScrollBlockedWindows());
     }
-    m_scrollEngine->setActiveScreens(scrollingScreens);
+    sEngine->setActiveScreens(scrollingScreens);
 
-    // Screens LEAVING scrolling drop their override entries too — otherwise a
-    // stale map is replayed on re-entry before any rule change re-resolves it.
-    // AFTER setActiveScreens: clearPerScreenConfig schedules a retile for the
-    // screen it clears, and a departing screen is no longer in the engine's
-    // live set by now, so the schedule is refused instead of queueing a no-op.
     for (const QString& screenId : currentScrollScreens - scrollingScreens) {
-        m_scrollEngine->clearPerScreenConfig(screenId);
-        // The overlay's PAINT overrides need the same treatment for the same
-        // reason — they are the other half of the same context resolve, and a
-        // screen that left scrolling would otherwise keep them until it
-        // re-entered and something re-resolved.
+        sEngine->clearPerScreenConfig(screenId);
         if (m_overlayService) {
-            // The drop indicator holds no cached strip and does not replay, so
-            // dropping the map is enough.
             m_overlayService->setScrollDropIndicatorOverrides(screenId, {});
         }
-        // And the effect's tab paint overrides for the departed screen: the
-        // pills it painted there are gone with the strip, and a stale map
-        // would color the next strip this screen hosts.
         if (m_tilingService) {
             m_tilingService->setScrollTabPaintOverrides(screenId, {});
         }
     }
 
-    // setActiveScreens retiles only ADDED screens on a changed set (the
-    // identical-set branch retiles everything itself). Force a retile for
-    // every already-active screen so a rule save that changes GAP rules on a
-    // screen whose overrides map did not move still applies live — gaps
-    // resolve through the context-gap provider at retile time, never through
-    // the overrides diff. Mirrors the load-bearing autotile loop in
-    // updateEngineScreens; scheduleRetileForScreen coalesces, so the
-    // identical-set overlap costs nothing.
-    // LOAD-BEARING dependency: this gate is only correct because
-    // ScrollEngine::setActiveScreens' identical-set branch
-    // (engine_core.cpp, screens == m_scrollingScreens) retiles every screen
-    // itself. If that branch ever stops retiling, this gate must be
-    // dropped (scheduleRetileForScreen coalesces, so dropping it is cheap).
-    // The autotile twin has no identical-set retile to lean on, so it runs
-    // on every pass regardless of whether the set changed, gated only on
-    // skipping the screens setActiveScreens just added.
     if (scrollingScreens != currentScrollScreens) {
         for (const QString& screenId : (scrollingScreens & currentScrollScreens)) {
-            m_scrollEngine->scheduleRetileForScreen(screenId);
+            sEngine->scheduleRetileForScreen(screenId);
         }
     }
 }
 
 QStringList EngineRuntime::scrollFocusScrollBlockedWindows() const
 {
-    // The fast path, and the one that runs on every relayout with the shipped
-    // defaults: no screen caps, so nothing is refused and the engine is never
-    // asked.
-    if (m_scrollFfmMaxScrollPercent.isEmpty() || !m_scrollEngine) {
+    const auto* const sEngine = scrollEngine();
+    if (m_scrollFfmMaxScrollPercent.isEmpty() || !sEngine) {
         return {};
     }
-    const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
+    const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(sEngine);
     if (!scroll) {
         return {};
     }
@@ -744,8 +683,13 @@ void EngineRuntime::publishScrollFocusScrollBlocks()
 ///    would be redundant rather than protective.
 bool EngineRuntime::stripIsVerticalForScreen(const QString& screenId) const
 {
-    const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
-    return scroll && scroll->stripAxisForScreen(screenId).isVertical();
+    const auto* const sEngine = scrollEngine();
+    if (!sEngine) {
+        return false;
+    }
+    return sEngine->overlayVisualModel(screenId, QStringLiteral("stripAxisUnchecked"), {})
+        .value(QStringLiteral("vertical"))
+        .toBool();
 }
 
 } // namespace PhosphorEngineRuntime

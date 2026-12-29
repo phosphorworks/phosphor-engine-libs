@@ -24,6 +24,7 @@
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorSnapEngine/PlacementDirective.h>
@@ -543,8 +544,8 @@ bool WindowTracker::isFirstTilingPlacement(const PhosphorProtocol::WindowOpenedE
     // for the next save. It can also hold the window in a context that is not
     // in view. The snap channel does not read this: its first pass applies the
     // rule for a snapping screen after a tiling engine took the window.
-    for (const PhosphorEngine::PlacementEngineBase* const engine : {m_autotileEngine.data(), m_scrollEngine.data()}) {
-        if (engine && engine->heldKeyForWindow(entry.windowId)) {
+    for (const PhosphorEngine::PlacementEngineBase* const engine : registeredEngines()) {
+        if (engine && engine != m_snapEngine.data() && engine->heldKeyForWindow(entry.windowId)) {
             return false;
         }
     }
@@ -575,6 +576,20 @@ PhosphorZones::AssignmentEntry::Mode WindowTracker::runningModeFor(const QString
     }
     return m_layoutManager ? m_layoutManager->modeForScreen(screenId, desktop, activity)
                            : PhosphorZones::AssignmentEntry::Snapping;
+}
+
+QString WindowTracker::runningModeIdFor(const QString& screenId, int desktop, const QString& activity) const
+{
+    if (m_contextModeIdResolver) {
+        return m_contextModeIdResolver(screenId, desktop, activity);
+    }
+    if (m_contextModeResolver) {
+        return PhosphorZones::AssignmentEntry::wireStringForMode(m_contextModeResolver(screenId, desktop, activity));
+    }
+    if (m_layoutManager) {
+        return m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity).effectiveModeId();
+    }
+    return m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString(PhosphorLayout::ModeId::Snapping);
 }
 
 QString WindowTracker::workspaceLandingScreen(const QString& windowId, const QString& currentScreenId,
@@ -816,10 +831,11 @@ bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QStrin
     }
     PhosphorSnapEngine::SnapEngine* snap = snapEngine();
     PhosphorEngine::PlacementEngineBase* tiling = nullptr;
-    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(landed)) {
-        tiling = m_autotileEngine.data();
-    } else if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(landed)) {
-        tiling = m_scrollEngine.data();
+    for (PhosphorEngine::PlacementEngineBase* const engine : registeredEngines()) {
+        if (engine && engine != m_snapEngine.data() && engine->isActiveOnScreen(landed)) {
+            tiling = engine;
+            break;
+        }
     }
     if (tiling) {
         // The open float terminal's snap float on the spawn screen goes (F448),
@@ -1031,10 +1047,11 @@ QString WindowTracker::applyOpenRoutingForTiling(const QString& windowId, const 
     // it on the configured answer would hand the open to an engine that does
     // not run there, leaving it unclaimed with an output-move marker armed for
     // a move no engine places.
-    const auto targetMode =
-        runningModeFor(target, destDesktop, m_layoutManager ? m_layoutManager->currentActivity() : QString());
-    if (targetMode != PhosphorZones::AssignmentEntry::Mode::Autotile
-        && targetMode != PhosphorZones::AssignmentEntry::Mode::Scrolling) {
+    const QString targetModeId =
+        runningModeIdFor(target, destDesktop, m_layoutManager ? m_layoutManager->currentActivity() : QString());
+    PhosphorEngine::PlacementEngineBase* const targetEngine = engineForModeId(targetModeId);
+    if (targetModeId.isEmpty() || targetModeId == PhosphorLayout::ModeId::Snapping
+        || (targetEngine && targetEngine == m_snapEngine.data())) {
         qCDebug(lcDbusWindow) << "applyOpenRoutingForTiling: route target" << target
                               << "does not run a tiling-family mode, not redirecting" << windowId;
         return QString();
@@ -1054,9 +1071,7 @@ QString WindowTracker::applyOpenRoutingForTiling(const QString& windowId, const 
         return QString();
     }
     qCInfo(lcDbusWindow) << "applyOpenRoutingForTiling: routing" << windowId << "to engine-managed screen" << target;
-    announceOutputMove(windowId, target, screenId,
-                       targetMode == PhosphorZones::AssignmentEntry::Mode::Autotile ? m_autotileEngine.data()
-                                                                                    : m_scrollEngine.data());
+    announceOutputMove(windowId, target, screenId, targetEngine);
     return target;
 }
 

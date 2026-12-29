@@ -3,7 +3,9 @@
 
 #include <PhosphorEngineRuntime/EngineRouting.h>
 
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorLayoutApi/ModeId.h>
 
 namespace PhosphorEngineRuntime::EngineRouting {
 
@@ -11,10 +13,6 @@ Mode windowEngineMode(const Inputs& inputs, const QString& windowId, const QStri
 {
     QString screenId = screenOverride;
     if (screenId.isEmpty()) {
-        // A tiling hold in view wins over the screen snap has on record,
-        // which goes stale when the window moves while tiled (F113). Only a
-        // hold in the context in view counts: a background desktop's tile of
-        // a multi-desktop window says nothing about who owns it here.
         if (inputs.autotileHeldScreen && !inputs.autotileHeldScreen(windowId).isEmpty()) {
             return PhosphorZones::AssignmentEntry::Autotile;
         }
@@ -26,21 +24,37 @@ Mode windowEngineMode(const Inputs& inputs, const QString& windowId, const QStri
         }
     }
     if (!screenId.isEmpty() && inputs.configuredMode) {
-        // Resolved at the WINDOW's own desktop and activity, not the screen's
-        // current ones: reading through the screen's current context made the
-        // answer flip when a per-output desktop or activity switch crossed a
-        // snap/autotile mode boundary, with no float broadcast to follow it.
         const WindowPlace place = inputs.placeOnScreen ? inputs.placeOnScreen(windowId, screenId) : WindowPlace{};
-        // In view, the mode the screen RUNS: a configured mode whose engine
-        // is off (a master switch, a context that disables it) runs
-        // snapping, and float reads and writes must go there (F112).
         if (place.inView && inputs.liveMode) {
             return inputs.liveMode(screenId);
         }
         return inputs.configuredMode(screenId, place.desktop, place.activity);
     }
-    // No screen and no hold: snapping, the no-context fallback.
     return PhosphorZones::AssignmentEntry::Snapping;
+}
+
+QString windowEngineModeId(const ModeRoutingInputs& inputs, const QString& windowId, const QString& screenOverride)
+{
+    QString screenId = screenOverride;
+    if (screenId.isEmpty()) {
+        if (inputs.heldModeId) {
+            const QString held = inputs.heldModeId(windowId);
+            if (!held.isEmpty()) {
+                return held;
+            }
+        }
+        if (inputs.trackedScreen) {
+            screenId = inputs.trackedScreen(windowId);
+        }
+    }
+    if (!screenId.isEmpty() && inputs.configuredModeId) {
+        const WindowPlace place = inputs.placeOnScreen ? inputs.placeOnScreen(windowId, screenId) : WindowPlace{};
+        if (place.inView && inputs.liveModeId) {
+            return inputs.liveModeId(screenId);
+        }
+        return inputs.configuredModeId(screenId, place.desktop, place.activity);
+    }
+    return inputs.fallbackModeId;
 }
 
 QString engineIdForMode(Mode mode)
@@ -54,6 +68,28 @@ QString engineIdForMode(Mode mode)
         break;
     }
     return QString(PhosphorEngine::WindowPlacement::snapEngineId());
+}
+
+QString engineIdForModeId(const QString& modeId, const PhosphorEngine::PlacementModeRegistry* registry)
+{
+    if (registry && !modeId.isEmpty()) {
+        if (const PhosphorEngine::PlacementEngineBase* engine = registry->engine(modeId)) {
+            const QString id = engine->engineId();
+            if (!id.isEmpty()) {
+                return id;
+            }
+        }
+    }
+    if (modeId == PhosphorLayout::ModeId::Snapping) {
+        return QString(PhosphorEngine::WindowPlacement::snapEngineId());
+    }
+    if (modeId == PhosphorLayout::ModeId::Autotile) {
+        return QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+    }
+    if (modeId == PhosphorLayout::ModeId::Scrolling) {
+        return QString(PhosphorEngine::WindowPlacement::scrollingEngineId());
+    }
+    return modeId;
 }
 
 QStringList ownedFloatingWindows(QStringList candidates, const std::function<bool(const QString&)>& isFloating)

@@ -432,7 +432,7 @@ public:
      * contexts of disconnected outputs stay as they are. The daemon calls
      * this before anything resolves the new id.
      */
-    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId);
+    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId) override;
 
     /**
      * @brief Get the current virtual desktop tracked by the engine
@@ -609,6 +609,23 @@ public:
     {
         return PhosphorEngine::WindowPlacement::autotileEngineId();
     }
+    QString modeId() const override;
+    bool isMasterEnabled() const override;
+    bool shouldClaimContext(const PhosphorEngine::ContextClaimQuery& query) const override;
+    QString formatActiveLayoutId(const QString& payload) const override;
+    std::optional<QString> parseLayoutId(const QString& id) const override;
+    QList<PhosphorEngine::PlacementModePreset> availablePresets(const QString& screenId) const override;
+    bool applyPreset(const QString& screenId, const QString& presetId, bool sessionOnly) override;
+    PhosphorEngine::PlacementModeDragModel dragPolicyForScreen(const QString& screenId) const override;
+    QVariantMap overlayVisualModel(const QString& screenId, const QString& role,
+                                   const QVariantMap& params) const override;
+    QVariantMap describeContextOsd(const QString& screenId, const QString& payload) const override;
+    QVariantMap handoffMetadata(const QString& windowId) const override;
+    QVariantMap invokeModeAction(const QString& actionId, const QVariantMap& params) override;
+    QVariantMap queryModeState(const QString& screenId) const override;
+    bool isWindowFloating(const QString& windowId) const override;
+    QStringList floatingWindows() const override;
+    int handoffSlotIndex(const QString& screenId, const QString& windowId) const override;
     void handoffReceive(const HandoffContext& ctx) override;
     void handoffRelease(const QString& windowId) override;
     QString screenForTrackedWindow(const QString& windowId) const override
@@ -859,7 +876,7 @@ public:
 
     /// Whether the window is maximized to the edges (see toggleMaximizeToEdges). Also true for a tile whose maximize
     /// comes back with the next layout in view, after a float that ended out of view.
-    bool isMaximizedToEdges(const QString& windowId) const;
+    bool isMaximizedToEdges(const QString& windowId) const override;
 
     /// Take @p windowId maximized to the edges when a tiling state of this
     /// engine next takes it in. For a window that another engine had
@@ -868,12 +885,12 @@ public:
     /// workspace
     /// (WindowTracker::moveWindowToOwnWorkspace). From then on the state ends
     /// as toggleMaximizeToEdges says.
-    void maximizeToEdgesOnArrival(const QString& windowId);
+    void maximizeToEdgesOnArrival(const QString& windowId) override;
     /// Drop the maximize that maximizeToEdgesOnArrival kept for @p windowId
     /// while no state of this engine holds the window. A window that this
     /// engine tracks, or that is away from it on its own workspace
     /// (holdForOwnWorkspace), keeps its maximize.
-    void dropMaximizeOnArrival(const QString& windowId);
+    void dropMaximizeOnArrival(const QString& windowId) override;
 
     /// PlacementEngineBase: hold the window's place in its tiling order and its
     /// maximize to edges across a trip to an own workspace. The window's
@@ -1116,7 +1133,7 @@ public:
     /// target): the tiled window at @p screenId's entry edge facing the source
     /// for a crossing arriving in @p direction — the swap partner. Empty when
     /// the screen has no tiled windows.
-    QString entryWindowForCrossing(const QString& screenId, const QString& direction) const;
+    QString entryWindowForCrossing(const QString& screenId, const QString& direction) const override;
     /// The RAW window-order index of @p windowId on @p screenId (current desktop;
     /// counts floats, matching TilingState::addWindow), or -1 when not present —
     /// lets the daemon land a swap counterpart in the same slot the departing

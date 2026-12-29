@@ -5,11 +5,14 @@
 
 #include "placementipcfixture.h"
 
+#include <PhosphorEngine/IPlacementModePlugin.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/PlacementModeDescriptor.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorTileEngine/AutotileModePlugin.h>
 
 #include <QDir>
 #include <QFile>
@@ -29,6 +32,185 @@ QString codeOf(const IpcReply& reply)
 {
     return reply.isError() ? reply.errorCode : QString();
 }
+
+class IpcCustomEngine final : public PhosphorEngine::PlacementEngineBase
+{
+    Q_OBJECT
+public:
+    explicit IpcCustomEngine(QObject* parent = nullptr)
+        : PhosphorEngine::PlacementEngineBase(parent)
+    {
+    }
+
+    QString modeId() const override
+    {
+        return QStringLiteral("monocle");
+    }
+    QString engineId() const override
+    {
+        return QStringLiteral("monocle");
+    }
+    bool isEnabled() const noexcept override
+    {
+        return !m_screens.isEmpty();
+    }
+    bool isActiveOnScreen(const QString& screenId) const override
+    {
+        return m_screens.contains(screenId);
+    }
+    QSet<QString> activeScreens() const override
+    {
+        return m_screens;
+    }
+    void setActiveScreens(const QSet<QString>& screens) override
+    {
+        m_screens = screens;
+    }
+    bool shouldClaimContext(const PhosphorEngine::ContextClaimQuery& query) const override
+    {
+        return !query.contextDisabled && query.assignedModeId == QLatin1String("monocle");
+    }
+    void windowOpened(const QString& windowId, const QString& screenId, int, int) override
+    {
+        if (!m_screens.contains(screenId)) {
+            return;
+        }
+        m_windowScreens.insert(windowId, screenId);
+        if (!m_windows.contains(windowId)) {
+            m_windows.append(windowId);
+        }
+    }
+    void windowClosed(const QString& windowId) override
+    {
+        m_windowScreens.remove(windowId);
+        m_windows.removeAll(windowId);
+        m_floats.remove(windowId);
+    }
+    void windowFocused(const QString& windowId, const QString&) override
+    {
+        m_focused = windowId;
+    }
+    bool isWindowTracked(const QString& windowId) const override
+    {
+        return m_windowScreens.contains(windowId);
+    }
+    bool isWindowFloating(const QString& windowId) const override
+    {
+        return m_floats.contains(windowId);
+    }
+    QString heldScreenForWindow(const QString& windowId) const override
+    {
+        return m_windowScreens.value(windowId);
+    }
+    void toggleWindowFloat(const QString& windowId, const QString& screenId) override
+    {
+        setWindowFloat(windowId, !m_floats.contains(windowId), screenId);
+    }
+    void setWindowFloat(const QString& windowId, bool floating, const QString& screenId) override
+    {
+        if (!m_windowScreens.contains(windowId)) {
+            return;
+        }
+        if (floating) {
+            m_floats.insert(windowId);
+        } else {
+            m_floats.remove(windowId);
+        }
+        Q_EMIT windowFloatingChanged(windowId, floating,
+                                     screenId.isEmpty() ? m_windowScreens.value(windowId) : screenId);
+    }
+    void focusInDirection(const QString&, const PhosphorEngine::NavigationContext& ctx) override
+    {
+        for (const QString& candidate : std::as_const(m_windows)) {
+            if (candidate != ctx.windowId && m_windowScreens.value(candidate) == ctx.screenId) {
+                m_focused = candidate;
+                Q_EMIT activateWindowRequested(candidate);
+                return;
+            }
+        }
+        Q_EMIT navigationFeedback(false, QStringLiteral("focus"), QStringLiteral("no_target"), QString(), QString(),
+                                  ctx.screenId);
+    }
+    void moveFocusedInDirection(const QString&, const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void swapFocusedInDirection(const QString&, const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void moveFocusedToPosition(int, const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void rotateWindows(bool, const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void reapplyLayout(const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void retile(const QString&) override
+    {
+        ++m_retileCount;
+    }
+    void snapAllWindows(const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void cycleFocus(bool, const PhosphorEngine::NavigationContext& ctx) override
+    {
+        focusInDirection(QStringLiteral("next"), ctx);
+    }
+    void pushToEmptyZone(const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void restoreFocusedWindow(const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void toggleFocusedFloat(const PhosphorEngine::NavigationContext&) override
+    {
+    }
+    void saveState() override
+    {
+    }
+    void loadState() override
+    {
+    }
+    PhosphorEngine::IPlacementState* stateForScreen(const QString&) override
+    {
+        return nullptr;
+    }
+    const PhosphorEngine::IPlacementState* stateForScreen(const QString&) const override
+    {
+        return nullptr;
+    }
+
+    int m_retileCount = 0;
+
+private:
+    QSet<QString> m_screens;
+    QHash<QString, QString> m_windowScreens;
+    QStringList m_windows;
+    QSet<QString> m_floats;
+    QString m_focused;
+};
+
+class IpcCustomModePlugin final : public PhosphorEngine::IPlacementModePlugin
+{
+public:
+    PhosphorEngine::PlacementModeDescriptor descriptor() const override
+    {
+        PhosphorEngine::PlacementModeDescriptor desc;
+        desc.id = QStringLiteral("monocle");
+        desc.apiVersion = PhosphorEngine::PlacementModeDescriptor::CurrentApiVersion;
+        desc.name = QStringLiteral("Monocle");
+        desc.order = 40;
+        desc.layoutIdPrefix = QStringLiteral("monocle:");
+        return desc;
+    }
+
+    std::unique_ptr<PhosphorEngine::PlacementEngineBase> createEngine(const PhosphorEngine::PlacementModeServices&,
+                                                                      QObject* parent = nullptr) const override
+    {
+        return std::make_unique<IpcCustomEngine>(parent);
+    }
+};
 
 class TestPlacementIpcWrites : public Fixture
 {
@@ -1039,6 +1221,232 @@ private Q_SLOTS:
         QVERIFY(m_client->connectToServer(m_dir->filePath(QStringLiteral("c.sock"))));
         QCOMPARE(codeOf(call(Target::Daemon, QStringLiteral("report"))), QStringLiteral("NOT_SUPPORTED"));
         QVERIFY(!currentStatus()->capabilities.contains(Capability::SupportReport));
+    }
+
+    void modeAvailabilityAndCustomMode()
+    {
+        // Stop the fixture runtime so sub-cases do not share config files or
+        // file watchers with it.
+        m_client.reset();
+        m_host.reset();
+        m_router.reset();
+        if (m_runtime) {
+            m_runtime->stop();
+            m_runtime.reset();
+        }
+
+        const auto isolateXdg = [this](const QString& subDir) -> bool {
+            const QString base = QDir(m_dir->path()).filePath(subDir);
+            for (const char* const name : {"CONFIG", "DATA", "STATE", "CACHE"}) {
+                const QString path = QDir(base).filePath(QString::fromLatin1(name));
+                if (!QDir().mkpath(path)) {
+                    return false;
+                }
+                const QByteArray variable = QByteArray("XDG_") + name + "_HOME";
+                qputenv(variable.constData(), path.toUtf8());
+            }
+            return true;
+        };
+
+        const auto buildRuntime =
+            [](QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> plugins) -> std::unique_ptr<EngineRuntime> {
+            EngineRuntime::Platform platform;
+            platform.layerShell = std::make_unique<StubLayerShellTransport>();
+            platform.physicalScreens = std::make_unique<FakePhysicalScreenSource>(QVector<PhysicalScreen>{
+                {.name = QStringLiteral("DP-1"),
+                 .identifier = kScreenA,
+                 .geometry = QRect(0, 0, 2560, 1440),
+                 .qscreen = nullptr},
+            });
+            platform.desktops = std::make_unique<FakeVirtualDesktopBackend>(2);
+            platform.useGeometrySensors = false;
+            platform.modePlugins = std::move(plugins);
+            auto runtime = std::make_unique<EngineRuntime>(std::move(platform));
+            if (!runtime->init()) {
+                return nullptr;
+            }
+            runtime->start();
+            QCoreApplication::processEvents();
+            return runtime;
+        };
+
+        struct ScopedIpcSession
+        {
+            std::unique_ptr<PlacementIpcHost> host;
+            IpcRouter router;
+            IpcClient client;
+
+            bool open(EngineRuntime& runtime, const QString& sockPath)
+            {
+                host = std::make_unique<PlacementIpcHost>(&runtime, HostOptions{});
+                host->setSessionLocked(false);
+                return host->registerOn(router) && router.start(sockPath) && client.connectToServer(sockPath);
+            }
+        };
+
+        const auto syncCall = [](IpcClient& client, const QString& target, const QString& fn,
+                                 const QJsonArray& args = {}) {
+            std::optional<IpcReply> answer;
+            client.call(target, fn, args, [&answer](const IpcReply& reply) {
+                answer = reply;
+            });
+            if (!QTest::qWaitFor([&answer] {
+                    return answer.has_value();
+                })) {
+                qFatal("no IPC answer");
+            }
+            return *answer;
+        };
+
+        // Case 1: Zero registered modes returns REFUSED (mode_unavailable) instead of crashing.
+        {
+            QVERIFY(isolateXdg(QStringLiteral("case-zero")));
+            std::unique_ptr<EngineRuntime> zeroRuntime = buildRuntime({});
+            QVERIFY(zeroRuntime != nullptr);
+            ScopedIpcSession session;
+            QVERIFY(session.open(*zeroRuntime, m_dir->filePath(QStringLiteral("zero.sock"))));
+
+            const IpcReply snapAll =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("snapAll"), {kScreenA});
+            QCOMPARE(reasonOf(snapAll), QStringLiteral("mode_unavailable"));
+            const IpcReply resnap =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("resnap"), {kScreenA});
+            QCOMPARE(reasonOf(resnap), QStringLiteral("mode_unavailable"));
+            const IpcReply retile =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("retile"), {kScreenA});
+            QCOMPARE(reasonOf(retile), QStringLiteral("mode_unavailable"));
+            const IpcReply toggle =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("toggleTiling"), {kScreenA});
+            QCOMPARE(reasonOf(toggle), QStringLiteral("mode_unavailable"));
+            const IpcReply status = syncCall(session.client, QString(Target::Placement), QStringLiteral("status"));
+            QVERIFY(!status.isError());
+            QCOMPARE(status.result.toObject().value(QLatin1StringView("tilingEnabled")).toBool(), false);
+            QCOMPARE(status.result.toObject().value(QLatin1StringView("scrollingEnabled")).toBool(), false);
+            QVERIFY(!zeroRuntime->modeEnabled(Mode::Snapping));
+            QVERIFY(!zeroRuntime->modeEnabled(Mode::Autotile));
+            QVERIFY(!zeroRuntime->modeEnabled(Mode::Scrolling));
+
+            zeroRuntime->stop();
+        }
+
+        // Case 2: Omitted snapping mode refuses resnap/snapAll and reports accurate modeEnabled flags.
+        {
+            QVERIFY(isolateXdg(QStringLiteral("case-nosnap")));
+            QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> noSnapPlugins;
+            noSnapPlugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
+            std::unique_ptr<EngineRuntime> noSnapRuntime = buildRuntime(std::move(noSnapPlugins));
+            QVERIFY(noSnapRuntime != nullptr);
+            ScopedIpcSession session;
+            QVERIFY(session.open(*noSnapRuntime, m_dir->filePath(QStringLiteral("nosnap.sock"))));
+
+            PhosphorZones::AssignmentEntry snapEntry;
+            snapEntry.mode = Mode::Snapping;
+            noSnapRuntime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), snapEntry);
+            QCoreApplication::processEvents();
+
+            const IpcReply resnap =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("resnap"), {kScreenA});
+            QCOMPARE(reasonOf(resnap), QStringLiteral("mode_unavailable"));
+
+            PhosphorZones::AssignmentEntry autoEntry;
+            autoEntry.mode = Mode::Autotile;
+            autoEntry.tilingAlgorithm = QStringLiteral("bsp");
+            noSnapRuntime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), autoEntry);
+            QCoreApplication::processEvents();
+
+            const IpcReply snapAll =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("snapAll"), {kScreenA});
+            QCOMPARE(codeOf(snapAll), QStringLiteral("WRONG_MODE"));
+            const IpcReply retile =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("retile"), {kScreenA});
+            QVERIFY2(!retile.isError(), qPrintable(retile.errorMessage));
+            const IpcReply status = syncCall(session.client, QString(Target::Placement), QStringLiteral("status"));
+            QVERIFY(!status.isError());
+            QCOMPARE(status.result.toObject().value(QLatin1StringView("tilingEnabled")).toBool(), true);
+            QCOMPARE(status.result.toObject().value(QLatin1StringView("scrollingEnabled")).toBool(), false);
+            QVERIFY(!noSnapRuntime->modeEnabled(Mode::Snapping));
+            QVERIFY(noSnapRuntime->modeEnabled(Mode::Autotile));
+            QVERIFY(!noSnapRuntime->modeEnabled(Mode::Scrolling));
+
+            noSnapRuntime->stop();
+        }
+
+        // Case 3: Custom fourth mode rejects snapping-only and toggleTiling verbs,
+        // while retile and mode-agnostic verbs (setFloating, focusDirection) succeed.
+        {
+            QVERIFY(isolateXdg(QStringLiteral("case-custom")));
+            auto plugins = EngineRuntime::defaultBuiltInModePlugins();
+            plugins.append(std::make_shared<IpcCustomModePlugin>());
+            std::unique_ptr<EngineRuntime> customRuntime = buildRuntime(std::move(plugins));
+            QVERIFY(customRuntime != nullptr);
+            PhosphorZones::AssignmentEntry monocleEntry;
+            monocleEntry.setModeId(QStringLiteral("monocle"));
+            customRuntime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), monocleEntry);
+            QCoreApplication::processEvents();
+
+            auto* customEngine = qobject_cast<IpcCustomEngine*>(customRuntime->engine(QStringLiteral("monocle")));
+            QVERIFY(customEngine != nullptr);
+
+            ScopedIpcSession session;
+            QVERIFY(session.open(*customRuntime, m_dir->filePath(QStringLiteral("custom.sock"))));
+
+            const IpcReply snapAll =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("snapAll"), {kScreenA});
+            QCOMPARE(codeOf(snapAll), QStringLiteral("WRONG_MODE"));
+            QVERIFY(snapAll.errorMessage.contains(QLatin1StringView("monocle")));
+
+            const IpcReply resnap =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("resnap"), {kScreenA});
+            QCOMPARE(codeOf(resnap), QStringLiteral("WRONG_MODE"));
+
+            const IpcReply toggle =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("toggleTiling"), {kScreenA});
+            QCOMPARE(codeOf(toggle), QStringLiteral("WRONG_MODE"));
+            QVERIFY(toggle.errorMessage.contains(QLatin1StringView("monocle")));
+
+            const IpcReply retile =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("retile"), {kScreenA});
+            QVERIFY2(!retile.isError(), qPrintable(retile.errorMessage));
+            QCOMPARE(customEngine->m_retileCount, 1);
+
+            // Seed two tracked windows on kScreenA and verify mode-agnostic verbs work.
+            namespace Key = PhosphorProtocol::Service::WindowMetadataKey;
+            const auto seedWindow = [&](const QString& instId, const QString& fullId, int x) {
+                QVariantMap ext;
+                ext.insert(QString(Key::PositionX), x);
+                ext.insert(QString(Key::PositionY), 100);
+                ext.insert(QString(Key::Width), 800);
+                ext.insert(QString(Key::Height), 600);
+                customRuntime->windowTracker()->setWindowMetadata(
+                    instId, QStringLiteral("app"), QStringLiteral("app"), instId, QString(), 100, 1, QString(),
+                    static_cast<int>(PhosphorProtocol::WindowType::Normal), ext);
+                customRuntime->windowTracker()->setFrameGeometry(fullId, x, 100, 800, 600);
+                customEngine->windowOpened(fullId, kScreenA, 0, 0);
+            };
+            const QString w1 = QStringLiteral("app|m-1");
+            const QString w2 = QStringLiteral("app|m-2");
+            seedWindow(QStringLiteral("m-1"), w1, 100);
+            seedWindow(QStringLiteral("m-2"), w2, 950);
+            customRuntime->windowTracker()->windowActivated(w1, kScreenA);
+            QCoreApplication::processEvents();
+
+            const IpcReply floatOn =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("setFloating"), {w1, true});
+            QVERIFY2(!floatOn.isError(), qPrintable(floatOn.errorMessage));
+            QVERIFY(customRuntime->windowTracker()->isWindowFloating(w1));
+
+            const IpcReply floatOff =
+                syncCall(session.client, QString(Target::Placement), QStringLiteral("setFloating"), {w1, false});
+            QVERIFY2(!floatOff.isError(), qPrintable(floatOff.errorMessage));
+            QVERIFY(!customRuntime->windowTracker()->isWindowFloating(w1));
+
+            const IpcReply focusRight = syncCall(session.client, QString(Target::Placement),
+                                                 QStringLiteral("focusDirection"), {QStringLiteral("right"), kScreenA});
+            QVERIFY2(!focusRight.isError(), qPrintable(focusRight.errorMessage));
+            QCOMPARE(focusRight.result.toObject().value(QLatin1StringView("windowId")).toString(), w2);
+
+            customRuntime->stop();
+        }
     }
 
 private:

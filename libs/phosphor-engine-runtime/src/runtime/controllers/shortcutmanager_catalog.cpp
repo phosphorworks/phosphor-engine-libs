@@ -771,10 +771,11 @@ QVector<QVariantMap> ShortcutManager::catalogRows() const
         return rows;
     }
     rows.reserve(m_entries.size());
+    QHash<QString, int> pluginCategoryOrder;
     // One row per cataloged id. @p description is the registration
     // description, the label when the catalog carries no shorter one.
-    const auto appendRow = [this, &rows](const QString& id, const QString& description, int rowOrderOverride) {
-        const CatalogMeta meta = catalogMetaForId(id);
+    const auto appendRow = [this, &rows, &pluginCategoryOrder](const QString& id, const QString& description,
+                                                               int rowOrderOverride) {
         QStringList triggers = m_registry->effectiveTriggers(id);
         // Normalize to PortableText where the string parses as a key
         // sequence. KGlobalAccel read-back is PortableText already, but the
@@ -790,6 +791,29 @@ QVector<QVariantMap> ShortcutManager::catalogRows() const
                 t = parsed.toString(QKeySequence::PortableText);
             }
         }
+        if (const auto pluginIt = m_pluginShortcuts.constFind(id); pluginIt != m_pluginShortcuts.constEnd()) {
+            const PhosphorEngine::PlacementModeShortcutSpec& spec = pluginIt.value();
+            const QString category = !spec.category.isEmpty() ? spec.category : RuntimeI18n::tr("Plugin");
+            auto catIt = pluginCategoryOrder.constFind(category);
+            if (catIt == pluginCategoryOrder.constEnd()) {
+                catIt = pluginCategoryOrder.insert(category, 17 + static_cast<int>(pluginCategoryOrder.size()));
+            }
+            QVariantMap row;
+            row.insert(QStringLiteral("id"), id);
+            row.insert(QStringLiteral("label"), !spec.label.isEmpty() ? spec.label : description);
+            row.insert(QStringLiteral("description"), spec.description);
+            row.insert(QStringLiteral("templatesDescription"), spec.description);
+            row.insert(QStringLiteral("category"), category);
+            row.insert(QStringLiteral("categoryOrder"), catIt.value());
+            row.insert(QStringLiteral("rowOrder"),
+                       rowOrderOverride >= 0 ? rowOrderOverride : m_pluginShortcutOrder.value(id, 0));
+            row.insert(QStringLiteral("triggers"), triggers);
+            row.insert(QStringLiteral("assigned"), !triggers.isEmpty());
+            row.insert(QStringLiteral("mode"), !spec.modeScope.isEmpty() ? spec.modeScope : QStringLiteral("all"));
+            rows.push_back(row);
+            return;
+        }
+        const CatalogMeta meta = catalogMetaForId(id);
         QVariantMap row;
         row.insert(QStringLiteral("id"), id);
         row.insert(QStringLiteral("label"),

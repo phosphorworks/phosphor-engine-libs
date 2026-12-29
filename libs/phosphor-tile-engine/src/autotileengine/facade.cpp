@@ -16,6 +16,9 @@
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorEngine/PerScreenKeys.h>
+#include <PhosphorLayoutApi/LayoutId.h>
+#include <PhosphorLayoutApi/ModeId.h>
+#include <PhosphorTileEngine/IAutotileSettings.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -35,6 +38,7 @@
 #include <QScopeGuard>
 #include <QScreen>
 #include <QTimer>
+
 #include <QVarLengthArray>
 #include <algorithm>
 #include <cmath>
@@ -584,6 +588,267 @@ const PhosphorEngine::IPlacementState* AutotileEngine::stateForContext(const QSt
     // The pin comes first, as in currentKeyForScreen(): the desktop can still have an empty state of its own.
     const int stateDesktop = m_context.hasStickyPin(screenId) ? m_context.stickyPinnedDesktop(screenId) : desktop;
     return m_states.stateForKey(TilingStateKey{screenId, stateDesktop, activity});
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Modular placement mode hooks
+// ═══════════════════════════════════════════════════════════════════════════════
+
+QString AutotileEngine::modeId() const
+{
+    return QString(PhosphorLayout::ModeId::Autotile);
+}
+
+bool AutotileEngine::isMasterEnabled() const
+{
+    auto* settings = qobject_cast<PhosphorEngine::IAutotileSettings*>(engineSettings());
+    return !settings || settings->autotileEnabled();
+}
+
+bool AutotileEngine::shouldClaimContext(const PhosphorEngine::ContextClaimQuery& query) const
+{
+    if (!isMasterEnabled() || query.contextDisabled || query.assignedModeId != PhosphorLayout::ModeId::Autotile) {
+        return false;
+    }
+    if (query.assignedPayload == PhosphorZones::NoTilingAlgorithm) {
+        return false;
+    }
+    if (query.assignedPayload.isEmpty()) {
+        auto* settings = qobject_cast<PhosphorEngine::IAutotileSettings*>(engineSettings());
+        if (query.defaultSuppressed
+            || (settings && settings->defaultAutotileAlgorithm() == PhosphorZones::NoTilingAlgorithm)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString AutotileEngine::formatActiveLayoutId(const QString& payload) const
+{
+    return PhosphorLayout::LayoutId::makeAutotileId(payload);
+}
+
+std::optional<QString> AutotileEngine::parseLayoutId(const QString& id) const
+{
+    if (!PhosphorLayout::LayoutId::isAutotile(id)) {
+        return std::nullopt;
+    }
+    return PhosphorLayout::LayoutId::extractAlgorithmId(id);
+}
+
+QList<PhosphorEngine::PlacementModePreset> AutotileEngine::availablePresets(const QString& screenId) const
+{
+    Q_UNUSED(screenId)
+    QList<PhosphorEngine::PlacementModePreset> presets;
+    if (!m_algorithmRegistry) {
+        return presets;
+    }
+    const QStringList ids = m_algorithmRegistry->availableAlgorithms();
+    presets.reserve(ids.size() + 1);
+    for (const QString& algoId : ids) {
+        const PhosphorTiles::TilingAlgorithm* algo = m_algorithmRegistry->algorithm(algoId);
+        presets.append(PhosphorEngine::PlacementModePreset{
+            .id = PhosphorLayout::LayoutId::makeAutotileId(algoId),
+            .name = algo ? algo->name() : algoId,
+            .description = algo ? algo->description() : QString(),
+            .icon = QStringLiteral("view-split-left-right"),
+            .isNone = false,
+            .metadata = {{QStringLiteral("algorithmId"), algoId}},
+        });
+    }
+    presets.append(PhosphorEngine::PlacementModePreset{
+        .id = PhosphorLayout::LayoutId::makeAutotileId(QString(PhosphorZones::NoTilingAlgorithm)),
+        .name = QStringLiteral("None"),
+        .description = {},
+        .icon = {},
+        .isNone = true,
+        .metadata = {{QStringLiteral("algorithmId"), QString(PhosphorZones::NoTilingAlgorithm)}},
+    });
+    return presets;
+}
+
+bool AutotileEngine::applyPreset(const QString& screenId, const QString& presetId, bool sessionOnly)
+{
+    if (screenId.isEmpty()) {
+        return false;
+    }
+    if (PhosphorLayout::LayoutId::hasModePrefix(presetId) && !PhosphorLayout::LayoutId::isAutotile(presetId)) {
+        return false;
+    }
+    const QString algoId = PhosphorLayout::LayoutId::isAutotile(presetId)
+        ? PhosphorLayout::LayoutId::extractAlgorithmId(presetId)
+        : presetId;
+    if (algoId.isEmpty()) {
+        return false;
+    }
+    if (algoId != PhosphorZones::NoTilingAlgorithm && m_algorithmRegistry
+        && !m_algorithmRegistry->hasAlgorithm(algoId)) {
+        return false;
+    }
+    const QString wireId = PhosphorLayout::LayoutId::makeAutotileId(algoId);
+    if (m_layoutManager) {
+        const int desktop = m_layoutManager->currentVirtualDesktopForScreen(screenId);
+        const QString activity = m_layoutManager->currentActivity();
+        if (sessionOnly) {
+            PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+            update.screenId = screenId;
+            update.virtualDesktop = desktop;
+            update.activity = activity;
+            update.entry = m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity);
+            update.entry.setModeId(QString(PhosphorLayout::ModeId::Autotile));
+            update.entry.setPayload(QString(PhosphorLayout::ModeId::Autotile), algoId);
+            m_layoutManager->setSessionAssignmentEntries({update});
+        } else if (!m_layoutManager->assignLayoutById(screenId, desktop, activity, wireId)) {
+            return false;
+        }
+        if (algoId != PhosphorZones::NoTilingAlgorithm && isActiveOnScreen(screenId)) {
+            retile(screenId);
+        }
+        return true;
+    }
+    if (sessionOnly || algoId == PhosphorZones::NoTilingAlgorithm) {
+        return false;
+    }
+    setAlgorithm(algoId);
+    return true;
+}
+
+PhosphorEngine::PlacementModeDragModel AutotileEngine::dragPolicyForScreen(const QString& screenId) const
+{
+    return isActiveOnScreen(screenId) ? PhosphorEngine::PlacementModeDragModel::DragInsert
+                                      : PhosphorEngine::PlacementModeDragModel::Passthrough;
+}
+
+QVariantMap AutotileEngine::overlayVisualModel(const QString& screenId, const QString& role,
+                                               const QVariantMap& params) const
+{
+    Q_UNUSED(params)
+    QVariantMap result;
+    result.insert(QStringLiteral("modeId"), modeId());
+    result.insert(QStringLiteral("role"), role);
+    result.insert(QStringLiteral("active"), isActiveOnScreen(screenId));
+    result.insert(QStringLiteral("algorithmId"), effectiveAlgorithmId(screenId));
+    if (const auto* state = stateForScreen(screenId)) {
+        result.insert(QStringLiteral("tiledWindowCount"), state->tiledWindowCount());
+    }
+    return result;
+}
+
+QVariantMap AutotileEngine::describeContextOsd(const QString& screenId, const QString& payload) const
+{
+    const QString algoId = !payload.isEmpty() ? payload : effectiveAlgorithmId(screenId);
+    const PhosphorTiles::TilingAlgorithm* algo = m_algorithmRegistry ? m_algorithmRegistry->algorithm(algoId) : nullptr;
+    return {
+        {QStringLiteral("modeId"), modeId()},
+        {QStringLiteral("screenId"), screenId},
+        {QStringLiteral("kind"), QStringLiteral("algorithm")},
+        {QStringLiteral("id"), PhosphorLayout::LayoutId::makeAutotileId(algoId)},
+        {QStringLiteral("algorithmId"), algoId},
+        {QStringLiteral("title"), algo ? algo->name() : algoId},
+    };
+}
+
+QVariantMap AutotileEngine::handoffMetadata(const QString& windowId) const
+{
+    const QString screenId = screenForTrackedWindow(windowId);
+    return {
+        {QStringLiteral("modeId"), modeId()},
+        {QStringLiteral("engineId"), engineId()},
+        {QStringLiteral("screenId"), screenId},
+        {QStringLiteral("tracked"), isWindowTracked(windowId)},
+        {QStringLiteral("tiled"), isWindowTiled(windowId)},
+        {QStringLiteral("floating"), isWindowFloatingInAutotile(windowId)},
+        {QStringLiteral("maximizedToEdges"), isMaximizedToEdges(windowId)},
+        {QStringLiteral("slotIndex"), screenId.isEmpty() ? -1 : windowOrderIndexForWindow(screenId, windowId)},
+    };
+}
+
+QVariantMap AutotileEngine::invokeModeAction(const QString& actionId, const QVariantMap& params)
+{
+    const QString screenId = params.value(QStringLiteral("screenId")).toString();
+    if (!screenId.isEmpty()) {
+        setActiveScreenHint(screenId);
+    }
+    if (actionId == QLatin1String("increaseMasterRatio")) {
+        qreal delta = effectiveSplitRatioStep(screenId);
+        if (params.contains(QStringLiteral("delta"))) {
+            bool ok = false;
+            const qreal parsed = params.value(QStringLiteral("delta")).toReal(&ok);
+            if (!ok || !std::isfinite(parsed)) {
+                return {{QStringLiteral("handled"), false}};
+            }
+            delta = parsed;
+        }
+        increaseMasterRatio(delta);
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("decreaseMasterRatio")) {
+        qreal delta = effectiveSplitRatioStep(screenId);
+        if (params.contains(QStringLiteral("delta"))) {
+            bool ok = false;
+            const qreal parsed = params.value(QStringLiteral("delta")).toReal(&ok);
+            if (!ok || !std::isfinite(parsed)) {
+                return {{QStringLiteral("handled"), false}};
+            }
+            delta = parsed;
+        }
+        decreaseMasterRatio(delta);
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("increaseMasterCount")) {
+        increaseMasterCount();
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("decreaseMasterCount")) {
+        decreaseMasterCount();
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("focusMaster")) {
+        focusMaster();
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("swapFocusedWithMaster")) {
+        swapFocusedWithMaster();
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("retile")) {
+        retile(screenId);
+        return {{QStringLiteral("handled"), true}};
+    }
+    if (actionId == QLatin1String("setAlgorithm")) {
+        const QString algoId = params.value(QStringLiteral("algorithmId")).toString();
+        if (!algoId.isEmpty()) {
+            setAlgorithm(algoId);
+            return {{QStringLiteral("handled"), true}};
+        }
+    }
+    return {{QStringLiteral("handled"), false}};
+}
+
+QVariantMap AutotileEngine::queryModeState(const QString& screenId) const
+{
+    QVariantMap state = IPlacementEngine::queryModeState(screenId);
+    state.insert(QStringLiteral("algorithmId"), effectiveAlgorithmId(screenId));
+    if (const auto* s = stateForScreen(screenId)) {
+        state.insert(QStringLiteral("tiledWindowCount"), s->tiledWindowCount());
+        state.insert(QStringLiteral("floatingWindowCount"), s->floatingWindows().size());
+    }
+    return state;
+}
+
+bool AutotileEngine::isWindowFloating(const QString& windowId) const
+{
+    return isWindowFloatingInAutotile(windowId);
+}
+
+QStringList AutotileEngine::floatingWindows() const
+{
+    return allFloatingWindows();
+}
+
+int AutotileEngine::handoffSlotIndex(const QString& screenId, const QString& windowId) const
+{
+    return windowOrderIndexForWindow(screenId, windowId);
 }
 
 } // namespace PhosphorTileEngine

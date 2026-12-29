@@ -378,7 +378,7 @@ void EngineRuntime::initializeWorkspaces()
                 const QString stripScreen = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
                 using Refusal = PhosphorScrollEngine::ScrollEngine::FocusedColumnRefusal;
                 Refusal reason = Refusal::NotScrolling;
-                auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
+                auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine());
                 const QStringList column = scroll ? scroll->focusedColumnWindows(stripScreen, &reason) : QStringList();
                 if (column.isEmpty()) {
                     QString text;
@@ -635,8 +635,11 @@ void EngineRuntime::initializeWorkspaces()
     // store keys by. Empty means "cannot vouch" and the controller skips the
     // check.
     controller->setWindowScreenResolver([this](const QString& windowId) -> QString {
-        const PhosphorEngine::PlacementEngineBase* const engines[] = {m_scrollEngine.get(), m_autotileEngine.get(),
-                                                                      m_snapEngine.get()};
+        QList<PhosphorEngine::PlacementEngineBase*> engines = nonFallbackEngines();
+        if (auto* const fallback =
+                m_modeRegistry ? m_modeRegistry->engine(m_modeRegistry->fallbackModeId()) : nullptr) {
+            engines.append(fallback);
+        }
         for (const auto* engine : engines) {
             if (engine) {
                 const QString held = engine->heldScreenForWindow(windowId);
@@ -684,10 +687,10 @@ void EngineRuntime::initializeWorkspaces()
     // record names only windows that actually move.
     controller->setColumnStashHandler(
         [this](const QString& stripScreenId, const QStringList& windowIds, int targetDesktop) {
-            auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
+            auto* scroll = scrollEngine();
             if (!scroll || !m_windowTracker
-                || routedModeForContext(stripScreenId, targetDesktop, currentActivity())
-                    != PhosphorZones::AssignmentEntry::Mode::Scrolling) {
+                || routedModeIdForContext(stripScreenId, targetDesktop, currentActivity())
+                    != PhosphorLayout::ModeId::Scrolling) {
                 return false;
             }
             return m_windowTracker->stashScrollColumnForWorkspaceMove(stripScreenId, windowIds, targetDesktop);
@@ -713,15 +716,16 @@ void EngineRuntime::initializeWorkspaces()
         if (!meta) {
             return state;
         }
-        auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
-        auto* tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get());
-        const bool scrollTiled = scroll && scroll->isWindowTiled(instanceId);
-        const bool tileTiled = tile && tile->isWindowTiled(instanceId);
-        state.fullscreen =
-            meta->isFullscreen.value_or(false) && !(scrollTiled && scroll->isWindowedFullscreen(instanceId));
-        // Borderless: no decoration and the frame exactly one screen, the rule
-        // kde-fullscreen-spaces uses for borderless games. Not for a window
-        // that is fullscreen already, which the fullscreen arm covers.
+        const PhosphorEngine::PlacementEngineBase* tiledEngine = nullptr;
+        for (const PhosphorEngine::PlacementEngineBase* eng : nonFallbackEngines()) {
+            if (eng->isWindowTiled(instanceId)) {
+                tiledEngine = eng;
+                break;
+            }
+        }
+        const bool engineWindowedFullscreen = tiledEngine
+            && tiledEngine->handoffMetadata(instanceId).value(QStringLiteral("windowedFullscreen")).toBool();
+        state.fullscreen = meta->isFullscreen.value_or(false) && !engineWindowedFullscreen;
         if (!meta->isFullscreen.value_or(false) && !meta->hasDecoration.value_or(true) && meta->width && meta->height
             && meta->positionX && meta->positionY && m_screenManager) {
             const QRect frame(*meta->positionX, *meta->positionY, *meta->width, *meta->height);
@@ -732,10 +736,8 @@ void EngineRuntime::initializeWorkspaces()
                 }
             }
         }
-        if (scrollTiled) {
-            state.maximized = scroll->isMaximizedToEdges(instanceId);
-        } else if (tileTiled) {
-            state.maximized = tile->isMaximizedToEdges(instanceId);
+        if (tiledEngine) {
+            state.maximized = tiledEngine->isMaximizedToEdges(instanceId);
         } else {
             state.maximized = meta->isMaximized.value_or(false);
         }
@@ -749,11 +751,7 @@ void EngineRuntime::initializeWorkspaces()
     controller->setOwnWorkspaceHoldHandler(
         [this](const QString& instanceId, WorkspaceController::OwnWorkspaceHoldChange change) {
             using Change = WorkspaceController::OwnWorkspaceHoldChange;
-            for (PhosphorEngine::PlacementEngineBase* engine :
-                 {m_scrollEngine.get(), m_autotileEngine.get(), m_snapEngine.get()}) {
-                if (!engine) {
-                    continue;
-                }
+            for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
                 switch (change) {
                 case Change::Hold:
                     engine->holdForOwnWorkspace(instanceId);
@@ -780,11 +778,7 @@ void EngineRuntime::initializeWorkspaces()
         // the virtual screens on it.
         const QStringList screens =
             m_screenManager ? m_screenManager->virtualScreenIdsFor(screenId) : QStringList{screenId};
-        for (PhosphorEngine::PlacementEngineBase* engine :
-             {m_scrollEngine.get(), m_autotileEngine.get(), m_snapEngine.get()}) {
-            if (!engine) {
-                continue;
-            }
+        for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
             for (const QString& virtualScreenId : screens) {
                 engine->prepareReveal(virtualScreenId, desktop);
             }
@@ -793,21 +787,17 @@ void EngineRuntime::initializeWorkspaces()
     controller->setOwnWorkspaceHoldCodec(
         [this](const QString& instanceId) {
             QJsonObject holds;
-            for (PhosphorEngine::PlacementEngineBase* engine :
-                 {m_scrollEngine.get(), m_autotileEngine.get(), m_snapEngine.get()}) {
-                if (engine) {
-                    const QJsonObject hold = engine->ownWorkspaceHoldJson(instanceId);
-                    if (!hold.isEmpty()) {
-                        holds[engine->engineId()] = hold;
-                    }
+            for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+                const QJsonObject hold = engine->ownWorkspaceHoldJson(instanceId);
+                if (!hold.isEmpty()) {
+                    holds[engine->engineId()] = hold;
                 }
             }
             return holds;
         },
         [this](const QString& instanceId, const QJsonObject& holds) {
-            for (PhosphorEngine::PlacementEngineBase* engine :
-                 {m_scrollEngine.get(), m_autotileEngine.get(), m_snapEngine.get()}) {
-                if (engine && holds.contains(engine->engineId())) {
+            for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+                if (holds.contains(engine->engineId())) {
                     engine->restoreOwnWorkspaceHold(instanceId, holds.value(engine->engineId()).toObject());
                 }
             }
@@ -825,15 +815,13 @@ void EngineRuntime::initializeWorkspaces()
     // the daemon, so the controller reads the window again when an engine's
     // own maximize changes. Queued: the engines emit from inside a layout
     // pass, and the controller's answer is a move that hands the window off.
-    for (PhosphorEngine::PlacementEngineBase* engine : {m_scrollEngine.get(), m_autotileEngine.get()}) {
-        if (engine) {
-            connect(
-                engine, &PhosphorEngine::PlacementEngineBase::windowMaximizedToEdgesChanged, wiring,
-                [controller](const QString& windowId, bool) {
-                    controller->noteWindowStateChanged(PhosphorIdentity::WindowId::extractInstanceId(windowId));
-                },
-                Qt::QueuedConnection);
-        }
+    for (PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
+        connect(
+            engine, &PhosphorEngine::PlacementEngineBase::windowMaximizedToEdgesChanged, wiring,
+            [controller](const QString& windowId, bool) {
+                controller->noteWindowStateChanged(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+            },
+            Qt::QueuedConnection);
     }
     if (m_windowTracker) {
         connect(m_windowTracker, &WindowTracker::activeWindowChanged, wiring, [controller](const QString& windowId) {

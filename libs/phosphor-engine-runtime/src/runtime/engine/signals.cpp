@@ -63,7 +63,8 @@ void EngineRuntime::initializeUnifiedController()
     // constructor's init list states (daemon.cpp).
     m_unifiedLayoutController =
         std::make_unique<UnifiedLayoutController>(m_layoutManager.get(), m_settings.get(), m_screenManager.get(),
-                                                  m_algorithmRegistry.get(), m_autotileEngine.get(), nullptr);
+                                                  m_algorithmRegistry.get(), autotileEngine(), nullptr);
+    m_unifiedLayoutController->setModeRegistry(m_modeRegistry.get());
 
     // Share the daemon's bundle-owned autotile source with the controller
     // so its internal layout cache's autotile half is populated from the
@@ -327,9 +328,9 @@ void EngineRuntime::connectLayoutSignals()
                 // because the daemon can't process incoming tiling requests until the
                 // OSD handler returns.
                 const QString osdScreenId = m_unifiedLayoutController->currentScreenName();
-                if (isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, osdScreenId) && m_autotileEngine
-                    && m_overlayService) {
-                    showAlgorithmOsdDeferred(m_autotileEngine->algorithmId(), algorithmName, osdScreenId);
+                if (auto* const tileEngine = autotileEngine();
+                    isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, osdScreenId) && tileEngine && m_overlayService) {
+                    showAlgorithmOsdDeferred(tileEngine->algorithmId(), algorithmName, osdScreenId);
                 }
             });
 
@@ -356,6 +357,23 @@ void EngineRuntime::connectLayoutSignals()
     connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::layoutApplied, this, onApplied);
     connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::scrollingTemplateApplied, this, onApplied);
     connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::autotileApplied, this, onApplied);
+    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::modePresetApplied, this,
+            [this, onApplied](const QString& modeId, const QString& presetId, const QString& screenId) {
+                if (m_overlayService && m_overlayService->isSnapAssistVisible()) {
+                    m_overlayService->hideSnapAssist();
+                }
+                if (m_running && isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, screenId) && !shouldSuppressOsd(screenId)
+                    && m_overlayService) {
+                    const PhosphorEngine::PlacementEngineBase* eng = engine(modeId);
+                    if (eng) {
+                        const QVariantMap desc = eng->describeContextOsd(screenId, presetId);
+                        if (!desc.isEmpty()) {
+                            m_overlayService->showModeOsd(desc, screenId);
+                        }
+                    }
+                }
+                onApplied();
+            });
 
     // The generic None press (explicit no-layout opt-out on a
     // snapping/autotile context). No OSD card — the None-pick silent posture
@@ -414,10 +432,17 @@ void EngineRuntime::connectOverlaySignals()
             // scrolling — both place windows themselves). Router-first with
             // the engine-set fallback for the (wiring-bug-only) null case.
             if (!effectiveScreenId.isEmpty()) {
-                const bool engineOwned = m_screenModeRouter
-                    ? !m_screenModeRouter->isSnapMode(effectiveScreenId)
-                    : (isAutotileScreen(effectiveScreenId)
-                       || (m_scrollEngine && m_scrollEngine->isActiveOnScreen(effectiveScreenId)));
+                bool engineOwned = false;
+                if (m_screenModeRouter) {
+                    engineOwned = !m_screenModeRouter->isSnapMode(effectiveScreenId);
+                } else {
+                    for (const PhosphorEngine::PlacementEngineBase* eng : nonFallbackEngines()) {
+                        if (eng->isActiveOnScreen(effectiveScreenId)) {
+                            engineOwned = true;
+                            break;
+                        }
+                    }
+                }
                 if (engineOwned) {
                     // No move will be requested, so the usual dismissal wire
                     // (windowZoneChanged → snap-assist dismiss) never fires —
@@ -443,8 +468,8 @@ void EngineRuntime::connectOverlaySignals()
             if (m_windowTracker && m_windowTracker->service()) {
                 const QString sourceScreen = m_windowTracker->service()->screenForWindow(windowId);
                 if (!sourceScreen.isEmpty() && sourceScreen != effectiveScreenId) {
-                    for (PhosphorEngine::PlacementEngineBase* engine : {m_autotileEngine.get(), m_scrollEngine.get()}) {
-                        if (engine && engine->isActiveOnScreen(sourceScreen) && engine->isWindowTracked(windowId)) {
+                    for (PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
+                        if (engine->isActiveOnScreen(sourceScreen) && engine->isWindowTracked(windowId)) {
                             engine->windowClosed(windowId);
                             // A LIVE window released here gets no
                             // WindowTracking.windowClosed, so the scroll
@@ -697,32 +722,19 @@ void EngineRuntime::syncAutotileFloatState(const QString& windowId, bool floatin
     // signals, so a queued-connection delivery that lands after
     // m_autotileEngine.reset() (shutdown window) would otherwise deref
     // a freed pointer. Mirrors the windowsReleased connect block above.
-    if (!m_autotileEngine || !m_snapEngine) {
+    auto* const tileEngine = autotileEngine();
+    if (!tileEngine) {
         return;
     }
     if (m_windowTracker) {
         PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
         if (floating) {
             m_windowTracker->syncWindowFloating(windowId, true);
-            m_autotileEngine->markModeSpecificFloated(windowId);
-            // The snap-mode pre-float home goes, on the desktop this screen
-            // shows and on every other screen. Here it is stale, unless the
-            // window floats in snapping too (each mode has its state). On another
-            // screen the window has moved away from it, and a window that moves
-            // forgets the zone it floated from: keeping it threw the window back
-            // across on the next unfloat there. This screen's other desktops
-            // and activities keep theirs: a window on several desktops, or a
-            // sticky one, has a snap home on each, and a float in view must not
-            // take the others (the float is per mode and per context).
+            tileEngine->markModeSpecificFloated(windowId);
             wts->clearPreFloatZoneExceptHiddenContexts(windowId, screenId);
         } else {
-            // The window's snap-mode float (if any) already lives in its placement
-            // record's snap slot — captured at the mode-switch snapshot / save time —
-            // so there is no parallel saved-float set to update here. The record is
-            // the single source of truth and drives the float restore on return to
-            // snapping (see windowsReleased).
             m_windowTracker->syncWindowFloating(windowId, false);
-            clearFloatMarker(*m_autotileEngine, tileFloats(*m_autotileEngine), windowId);
+            clearFloatMarker(*tileEngine, engineFloats(*tileEngine), windowId);
         }
     }
     // NOTE: Do NOT call unsnapForFloat() here — it destroys the window's
@@ -759,22 +771,19 @@ void EngineRuntime::syncAutotileFloatStatePassive(const QString& windowId, bool 
     //
     // Null-guard the engines for the same shutdown-window reason as
     // syncAutotileFloatState above.
-    if (!m_autotileEngine || !m_windowTracker) {
+    auto* const tileEngine = autotileEngine();
+    if (!tileEngine || !m_windowTracker) {
         return;
     }
-    // The change is on a desktop out of view, and another engine has the window
-    // in view: that engine's float is the one that the tracker tells of.
-    if (m_tilingService && m_tilingService->isHeldInViewByOtherEngine(windowId, m_autotileEngine.get())) {
+    if (m_tilingService && m_tilingService->isHeldInViewByOtherEngine(windowId, tileEngine)) {
         if (floating) {
-            m_autotileEngine->markModeSpecificFloated(windowId);
+            tileEngine->markModeSpecificFloated(windowId);
         } else {
-            clearFloatMarker(*m_autotileEngine, tileFloats(*m_autotileEngine), windowId);
+            clearFloatMarker(*tileEngine, engineFloats(*tileEngine), windowId);
         }
         return;
     }
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
-    // The Tiling channel never hears this edge: its dedup memory goes, so the
-    // next active float edge there goes out (F593).
     if (m_tilingService) {
         m_tilingService->forgetFloatBroadcast(windowId);
         if (floating) {
@@ -783,25 +792,14 @@ void EngineRuntime::syncAutotileFloatStatePassive(const QString& windowId, bool 
     }
     if (floating) {
         m_windowTracker->syncWindowFloating(windowId, true);
-        m_autotileEngine->markModeSpecificFloated(windowId);
-        // The snap-mode pre-float home goes, as in syncAutotileFloatState.
+        tileEngine->markModeSpecificFloated(windowId);
         wts->clearPreFloatZoneExceptHiddenContexts(windowId, screenId);
     } else {
-        // Snap-mode float persists in the placement record's snap slot (single
-        // source of truth); nothing to save into a parallel set here.
         m_windowTracker->syncWindowFloating(windowId, false);
-        clearFloatMarker(*m_autotileEngine, tileFloats(*m_autotileEngine), windowId);
+        clearFloatMarker(*tileEngine, engineFloats(*tileEngine), windowId);
     }
-    // What the other engines hold of the window off the screen autotile has it on
-    // is stale memory (memory_clears_on_move). What they hold on that screen's
-    // other desktops is not: a float toggle, a refusal relay or an engine-side
-    // unfloat moves no ownership (F579, F603). Gated on the engine's own
-    // membership (isWindowTracked, not the raw key a phantom can leave), so a
-    // refusal for a window it does not hold releases nothing. After the float
-    // write, so the leave's float close-out cannot pre-empt this edge.
-    if (m_autotileEngine->isWindowTracked(windowId)) {
-        m_windowTracker->releaseLeftScreens(windowId, m_autotileEngine->screenForTrackedWindow(windowId),
-                                            m_autotileEngine.get());
+    if (tileEngine->isWindowTracked(windowId)) {
+        m_windowTracker->releaseLeftScreens(windowId, tileEngine->screenForTrackedWindow(windowId), tileEngine);
     }
     // Deliberately no applyGeometryForFloat and no navigation OSD — this is
     // a silent sync of engine↔WTS state, not a user-visible float action.
@@ -812,23 +810,22 @@ void EngineRuntime::syncScrollFloatStatePassive(const QString& windowId, bool fl
     // Scroll twin of syncAutotileFloatStatePassive; see the header for why the
     // engine routes its own-initiative float transitions here instead of
     // through windowFloatingChanged.
-    if (!m_scrollEngine || !m_windowTracker) {
+    auto* const sEngine = scrollEngine();
+    if (!sEngine || !m_windowTracker) {
         return;
     }
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
     if (!wts) {
         return;
     }
-    // As in syncAutotileFloatStatePassive.
-    if (m_tilingService && m_tilingService->isHeldInViewByOtherEngine(windowId, m_scrollEngine.get())) {
+    if (m_tilingService && m_tilingService->isHeldInViewByOtherEngine(windowId, sEngine)) {
         if (floating) {
-            m_scrollEngine->markModeSpecificFloated(windowId);
+            sEngine->markModeSpecificFloated(windowId);
         } else {
-            clearFloatMarker(*m_scrollEngine, scrollFloats(*m_scrollEngine), windowId);
+            clearFloatMarker(*sEngine, engineFloats(*sEngine), windowId);
         }
         return;
     }
-    // As in syncAutotileFloatStatePassive (F593).
     if (m_tilingService) {
         m_tilingService->forgetFloatBroadcast(windowId);
         if (floating) {
@@ -837,23 +834,16 @@ void EngineRuntime::syncScrollFloatStatePassive(const QString& windowId, bool fl
     }
     if (floating) {
         m_windowTracker->syncWindowFloating(windowId, true);
-        m_scrollEngine->markModeSpecificFloated(windowId);
-        // The snap-mode pre-float home goes, as in syncAutotileFloatState.
+        sEngine->markModeSpecificFloated(windowId);
         wts->clearPreFloatZoneExceptHiddenContexts(windowId, screenId);
     } else {
         m_windowTracker->syncWindowFloating(windowId, false);
-        // A release-time hold clear (announceReleasedFullscreenHolds) arrives
-        // for a window the engine no longer tracks. Its mode-specific marker
-        // is an INPUT to handleEngineWindowsReleased, which runs right after,
-        // so only a still-tracked window's marker is cleared here.
-        if (m_scrollEngine->isWindowTracked(windowId)) {
-            clearFloatMarker(*m_scrollEngine, scrollFloats(*m_scrollEngine), windowId);
+        if (sEngine->isWindowTracked(windowId)) {
+            clearFloatMarker(*sEngine, engineFloats(*sEngine), windowId);
         }
     }
-    // Scroll twin of the autotile handler's release (F579, F603).
-    if (m_scrollEngine->isWindowTracked(windowId)) {
-        m_windowTracker->releaseLeftScreens(windowId, m_scrollEngine->screenForTrackedWindow(windowId),
-                                            m_scrollEngine.get());
+    if (sEngine->isWindowTracked(windowId)) {
+        m_windowTracker->releaseLeftScreens(windowId, sEngine->screenForTrackedWindow(windowId), sEngine);
     }
     // Deliberately no applyGeometryForFloat and no navigation OSD.
 }
@@ -862,30 +852,15 @@ void EngineRuntime::syncAutotileBatchFloatState(const QStringList& windowIds, co
 {
     // Symmetric null-guard with syncAutotileFloatState — shutdown-window
     // queued connections shouldn't deref freed engine pointers.
-    if (!m_autotileEngine || !m_windowTracker) {
+    auto* const tileEngine = autotileEngine();
+    if (!tileEngine || !m_windowTracker) {
         return;
     }
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
     for (const QString& windowId : windowIds) {
-        // Update WTS state directly (not adaptor syncWindowFloating: its extra
-        // windowStateChanged/placement-capture side emissions are wrong for a
-        // batch the effect already applied), but DO route the broadcast
-        // bookkeeping through the relay chokepoint. Skipping it left
-        // m_broadcastFloating at not-floating for a batch-floated window, so
-        // the next genuine unfloat broadcast hit false==false in the gate and
-        // was suppressed — stranding the effect's float cache exactly like
-        // the silent flips this contract exists to prevent. The relay's
-        // windowFloatingChanged emission is redundant for the effect (its
-        // float-cache write no-ops, already floating from the
-        // windowsTileRequested batch) and the rest of its handler is
-        // convergent: a coalesced rule reconcile re-resolving to the same
-        // state, idempotent snap-tracking clears, at most a raise of the
-        // already-floated window. Overflow floats are rare, so the spare
-        // signal is the price of a single-owner last-broadcast contract.
         wts->setWindowFloating(windowId, true);
         m_windowTracker->relayWindowFloatingChanged(windowId, true, screenId);
-        m_autotileEngine->markModeSpecificFloated(windowId);
-        // The snap-mode pre-float home goes, as in the single-window handler.
+        tileEngine->markModeSpecificFloated(windowId);
         wts->clearPreFloatZoneExceptHiddenContexts(windowId, screenId);
     }
     if (!windowIds.isEmpty() && navigationOsdAllowed(screenId)) {

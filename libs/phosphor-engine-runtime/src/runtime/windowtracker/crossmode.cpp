@@ -18,15 +18,16 @@
 
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/Layout.h>
@@ -78,11 +79,8 @@ QString zoneWithSameOrdinal(PhosphorZones::LayoutRegistry* layouts, PhosphorSnap
 bool sourceMaximized(PhosphorEngine::PlacementEngineBase* source, const PhosphorEngine::WindowRegistry* registry,
                      const QString& windowId)
 {
-    if (const auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(source)) {
-        return scroll->isMaximizedToEdges(windowId);
-    }
-    if (const auto* tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(source)) {
-        return tile->isMaximizedToEdges(windowId);
+    if (source && source->modeId() != PhosphorLayout::ModeId::Snapping) {
+        return source->isMaximizedToEdges(windowId);
     }
     if (!registry) {
         return false;
@@ -110,13 +108,56 @@ PhosphorEngine::PlacementEngineBase* WindowTracker::engineForMode(PhosphorZones:
 {
     switch (mode) {
     case PhosphorZones::AssignmentEntry::Autotile:
-        return m_autotileEngine.data();
+        return engineForModeId(QString(PhosphorLayout::ModeId::Autotile));
     case PhosphorZones::AssignmentEntry::Scrolling:
-        return m_scrollEngine.data();
+        return engineForModeId(QString(PhosphorLayout::ModeId::Scrolling));
     case PhosphorZones::AssignmentEntry::Snapping:
+        return engineForModeId(QString(PhosphorLayout::ModeId::Snapping));
+    }
+    return nullptr;
+}
+
+PhosphorEngine::PlacementEngineBase* WindowTracker::engineForModeId(const QString& modeId) const
+{
+    if (m_modeRegistry && !modeId.isEmpty()) {
+        return m_modeRegistry->engine(modeId);
+    }
+    if (modeId == PhosphorLayout::ModeId::Autotile) {
+        return m_autotileEngine.data();
+    }
+    if (modeId == PhosphorLayout::ModeId::Scrolling) {
+        return m_scrollEngine.data();
+    }
+    if (modeId == PhosphorLayout::ModeId::Snapping) {
         return m_snapEngine.data();
     }
     return nullptr;
+}
+
+QList<PhosphorEngine::PlacementEngineBase*> WindowTracker::registeredEngines() const
+{
+    QList<PhosphorEngine::PlacementEngineBase*> out;
+    if (m_modeRegistry) {
+        const auto nonFallback = m_modeRegistry->nonFallbackEngines();
+        out.reserve(m_modeRegistry->engines().size());
+        for (PhosphorEngine::PlacementEngineBase* engine : nonFallback) {
+            out.append(engine);
+        }
+        const QString fb = m_modeRegistry->fallbackModeId();
+        if (!fb.isEmpty()) {
+            if (PhosphorEngine::PlacementEngineBase* fbEngine = m_modeRegistry->engine(fb)) {
+                out.append(fbEngine);
+            }
+        }
+        return out;
+    }
+    for (PhosphorEngine::PlacementEngineBase* engine :
+         {m_scrollEngine.data(), m_autotileEngine.data(), m_snapEngine.data()}) {
+        if (engine) {
+            out.append(engine);
+        }
+    }
+    return out;
 }
 
 void WindowTracker::handleCrossModeMove(const QString& windowId, const QString& targetScreenId, int targetDesktop,
@@ -170,11 +211,10 @@ void WindowTracker::moveWindowToWorkspaceImpl(const QString& rawWindowId, const 
     // workspace kept for an arrival that did not come: the window was not
     // adopted there, and it must not open maximized in a later context.
     if (!ownWorkspaceTrip) {
-        if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.data())) {
-            tile->dropMaximizeOnArrival(windowId);
-        }
-        if (auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.data())) {
-            scroll->dropMaximizeOnArrival(windowId);
+        for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+            if (engine) {
+                engine->dropMaximizeOnArrival(windowId);
+            }
         }
     }
 
@@ -191,8 +231,7 @@ void WindowTracker::moveWindowToWorkspaceImpl(const QString& rawWindowId, const 
     // receive must re-home the window there rather than on the desktop in
     // view. 0 for a window held in the context its screen shows.
     int backgroundDesktop = 0;
-    const std::array<PhosphorEngine::PlacementEngineBase*, 3> engines = {m_scrollEngine.data(), m_autotileEngine.data(),
-                                                                         m_snapEngine.data()};
+    const QList<PhosphorEngine::PlacementEngineBase*> engines = registeredEngines();
     for (PhosphorEngine::PlacementEngineBase* engine : engines) {
         if (!engine) {
             continue;
@@ -271,11 +310,9 @@ void WindowTracker::moveWindowToWorkspaceImpl(const QString& rawWindowId, const 
             const QString screen =
                 workspaceLandingScreen(windowId, liveScreenOrMetadataScreenForWindow(windowId), targetScreenId);
             PhosphorEngine::PlacementEngineBase* const targetEngine =
-                engineForMode(runningModeFor(screen, targetDesktop, m_layoutManager->currentActivity()));
-            if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
-                tile->maximizeToEdgesOnArrival(windowId);
-            } else if (auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {
-                scroll->maximizeToEdgesOnArrival(windowId);
+                engineForModeId(runningModeIdFor(screen, targetDesktop, m_layoutManager->currentActivity()));
+            if (targetEngine) {
+                targetEngine->maximizeToEdgesOnArrival(windowId);
             }
         }
         // The output leg matters here too: a move-workspace-to-monitor rider
@@ -388,7 +425,7 @@ void WindowTracker::stashScrollStripsForWorkspaceMove(const QStringList& rawWind
         }
         const QString landing = workspaceLandingScreen(windowId, sourceStrip, targetScreenId);
         if (landing.isEmpty() || PhosphorScreens::ScreenIdentity::screensMatch(landing, sourceStrip)
-            || runningModeFor(landing, targetDesktop, activity) != PhosphorZones::AssignmentEntry::Scrolling) {
+            || runningModeIdFor(landing, targetDesktop, activity) != PhosphorLayout::ModeId::Scrolling) {
             continue;
         }
         const QString key = pairKey(sourceStrip, landing);
@@ -510,8 +547,8 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
     // not run on that context.
     const int effectiveDesktop = targetDesktop > 0 ? targetDesktop : currentDesktopForScreen(targetScreenId);
     const QString activity = m_layoutManager->currentActivity();
-    const PhosphorZones::AssignmentEntry::Mode targetMode = runningModeFor(targetScreenId, effectiveDesktop, activity);
-    PhosphorEngine::PlacementEngineBase* targetEngine = engineForMode(targetMode);
+    const QString targetModeId = runningModeIdFor(targetScreenId, effectiveDesktop, activity);
+    PhosphorEngine::PlacementEngineBase* targetEngine = engineForModeId(targetModeId);
     if (!targetEngine || (targetEngine == sourceEngine && !allowSameEngine)) {
         // Target engine unavailable, or not actually cross-mode. The workspace
         // verb passes allowSameEngine: onto a tiling (autotile or scrolling)
@@ -580,7 +617,7 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
     //   - monitor crossing (current desktop): handoffReceive tiles / snaps it now;
     //   - cross-desktop onto a SNAP desktop: snap handoffReceive honors toDesktop
     //     (assigns the zone on the target desktop + off-desktop geometry).
-    const bool reactiveDesktopArrival = targetMode != PhosphorZones::AssignmentEntry::Snapping && targetDesktop > 0;
+    const bool reactiveDesktopArrival = targetModeId != PhosphorLayout::ModeId::Snapping && targetDesktop > 0;
     // A window moved to a tiling engine leaves its own fullscreen first: the
     // tile batch that places it would bail on a fullscreen surface, and the
     // reactive desktop arrival places nothing at all (F526, F551). A snap
@@ -624,7 +661,7 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
         // A vertical crossing ("up"/"down" between stacked monitors) has no
         // strip edge to enter from; insertIndex stays -1 and the window
         // appends at the right end, same as "left".
-        if (targetMode == PhosphorZones::AssignmentEntry::Scrolling && direction == QLatin1String("right")) {
+        if (targetModeId == PhosphorLayout::ModeId::Scrolling && direction == QLatin1String("right")) {
             ctx.insertIndex = 0;
         }
         // An autotile target's handoffReceive also announces the arrival's
@@ -682,13 +719,9 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
         // release ends unless that engine runs the destination too (its own
         // hold keeps it). The first tiling of the destination would end a
         // compositor maximize (a snapped window).
-        if (wire.ownWorkspaceTrip && targetEngine != sourceEngine
+        if (wire.ownWorkspaceTrip && targetEngine && targetEngine != sourceEngine
             && sourceMaximized(sourceEngine, m_windowRegistry.data(), windowId)) {
-            if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
-                tile->maximizeToEdgesOnArrival(windowId);
-            } else if (auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {
-                scroll->maximizeToEdgesOnArrival(windowId);
-            }
+            targetEngine->maximizeToEdgesOnArrival(windowId);
         }
         sourceEngine->handoffRelease(windowId);
         if (sourceEngine == m_snapEngine.data()) {
@@ -735,9 +768,8 @@ void WindowTracker::handleCrossModeFocus(const QString& targetScreenId, const QS
     // CURRENT desktop — the same resolution handleCrossModeMove uses with
     // targetDesktop == 0.
     const QString activity = m_layoutManager->currentActivity();
-    const PhosphorZones::AssignmentEntry::Mode targetMode =
-        m_layoutManager->modeForScreen(targetScreenId, currentDesktopForScreen(targetScreenId), activity);
-    PhosphorEngine::PlacementEngineBase* targetEngine = engineForMode(targetMode);
+    const QString targetModeId = runningModeIdFor(targetScreenId, currentDesktopForScreen(targetScreenId), activity);
+    PhosphorEngine::PlacementEngineBase* targetEngine = engineForModeId(targetModeId);
     if (!targetEngine || targetEngine == sourceEngine) {
         // Either the engine is absent, or the raw mode cascade answered the
         // SOURCE's own mode — which happens for a context-DISABLED neighbor,
@@ -757,17 +789,7 @@ void WindowTracker::handleCrossModeFocus(const QString& targetScreenId, const QS
     // vocabulary. It is the per-engine resolution handleCrossModeSwap uses
     // for its partner, except that a scroll target can also give a window out
     // of view, which the focus then scrolls to.
-    QString target;
-    if (auto* autotileTarget = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
-        target = autotileTarget->entryWindowForCrossing(targetScreenId, direction);
-    } else if (auto* scrollTarget = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {
-        target = scrollTarget->focusEntryForCrossing(targetScreenId, direction);
-    } else if (auto* snapTarget = qobject_cast<PhosphorSnapEngine::SnapEngine*>(targetEngine)) {
-        const QString entryZone = snapTarget->entryZoneForCrossing(direction, targetScreenId);
-        if (!entryZone.isEmpty()) {
-            target = snapTarget->windowInZoneOnScreen(entryZone, targetScreenId);
-        }
-    }
+    const QString target = targetEngine->focusEntryForCrossing(targetScreenId, direction);
     if (target.isEmpty()) {
         return; // empty entry edge — handled stays false, emitter reports no_target
     }
@@ -794,10 +816,10 @@ void WindowTracker::handleCrossModeSwap(const QString& windowId, const QString& 
     }
 
     const QString activity = m_layoutManager->currentActivity();
-    const PhosphorZones::AssignmentEntry::Mode targetMode =
-        m_layoutManager->modeForScreen(targetScreenId, currentDesktopForScreen(targetScreenId), activity);
-    const bool targetIsAutotile = targetMode == PhosphorZones::AssignmentEntry::Autotile;
-    PhosphorEngine::PlacementEngineBase* targetEngine = engineForMode(targetMode);
+    const QString targetModeId =
+        m_layoutManager->assignmentEntryForScreen(targetScreenId, currentDesktopForScreen(targetScreenId), activity)
+            .effectiveModeId();
+    PhosphorEngine::PlacementEngineBase* targetEngine = engineForModeId(targetModeId);
     if (!targetEngine || targetEngine == sourceEngine) {
         return; // target engine unavailable, or not actually cross-mode
     }
@@ -806,60 +828,21 @@ void WindowTracker::handleCrossModeSwap(const QString& windowId, const QString& 
         return;
     }
 
-    // ── Resolve the swap partner: the target surface's entry-edge window facing
-    //    the source, and the slot the focused window will land in (the partner's
-    //    slot). ──
-    QString partner;
-    QStringList focusedLandingZones; // F's landing on a SNAP target (the entry zone)
-    int focusedLandingIndex = -1; // F's landing on an AUTOTILE target (partner's index)
-    if (targetIsAutotile) {
-        if (auto* autotileTarget = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
-            partner = autotileTarget->entryWindowForCrossing(targetScreenId, direction);
-            if (!partner.isEmpty()) {
-                focusedLandingIndex = autotileTarget->windowOrderIndexForWindow(targetScreenId, partner);
-            }
-        }
-    } else if (auto* scrollTarget = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {
-        partner = scrollTarget->entryWindowForCrossing(targetScreenId, direction);
-        if (!partner.isEmpty()) {
-            // Scroll landing slots are COLUMN indices; the scroll engine's
-            // handoffReceive consumes insertIndex in that unit.
-            focusedLandingIndex = scrollTarget->columnIndexForWindow(targetScreenId, partner);
-        }
-    } else if (auto* snapTarget = qobject_cast<PhosphorSnapEngine::SnapEngine*>(targetEngine)) {
-        const QString entryZone = snapTarget->entryZoneForCrossing(direction, targetScreenId);
-        if (!entryZone.isEmpty()) {
-            focusedLandingZones = QStringList{entryZone};
-            partner = snapTarget->windowInZoneOnScreen(entryZone, targetScreenId);
-        }
-    }
+    // Resolve the swap partner and landing slot via polymorphic engine hooks.
+    const QString partner = targetEngine->entryWindowForCrossing(targetScreenId, direction);
+    const QStringList focusedLandingZones = targetEngine->handoffEntryZones(targetScreenId, direction);
+    const int focusedLandingIndex = !partner.isEmpty() ? targetEngine->handoffSlotIndex(targetScreenId, partner) : -1;
 
-    // No partner (empty entry slot) → a plain one-way cross-mode move. The
-    // impl, not the slot: the slot recovers its source from sender(), which
-    // only survives here because this is a nested slot invocation — passing
-    // the engine explicitly keeps the degrade valid from any context.
+    // No partner (empty entry slot) degrades to a plain one-way cross-mode move.
     if (partner.isEmpty()) {
         crossModeMoveImpl(sourceEngine, windowId, targetScreenId, targetDesktop, direction,
                           /*allowSameEngine=*/false, WorkspaceMoveWire{});
         return;
     }
 
-    // ── Capture the partner's landing on the SOURCE: the focused window's vacated
-    //    slot. Captured BEFORE any relinquish so the indices/zones are still live. ──
-    QStringList partnerLandingZones; // partner's landing on a SNAP source (F's zone)
-    int partnerLandingIndex = -1; // partner's landing on an AUTOTILE source (F's index)
-    if (sourceEngine == m_autotileEngine.data()) {
-        if (auto* autotileSource = qobject_cast<PhosphorTileEngine::AutotileEngine*>(sourceEngine)) {
-            partnerLandingIndex = autotileSource->windowOrderIndexForWindow(sourceScreen, windowId);
-        }
-    } else if (auto* scrollSource = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(sourceEngine)) {
-        partnerLandingIndex = scrollSource->columnIndexForWindow(sourceScreen, windowId);
-    } else if (auto* snapSource = qobject_cast<PhosphorSnapEngine::SnapEngine*>(sourceEngine)) {
-        const QString fZone = snapSource->zoneForWindow(windowId);
-        if (!fZone.isEmpty()) {
-            partnerLandingZones = QStringList{fZone};
-        }
-    }
+    // Capture the partner's landing slot on the source before relinquishing.
+    const QStringList partnerLandingZones = sourceEngine->handoffSourceZones(windowId);
+    const int partnerLandingIndex = sourceEngine->handoffSlotIndex(sourceScreen, windowId);
 
     // (The one-shot output-move markers are armed at the TAIL of this
     // function, after the receives, and only for windows the destination
@@ -935,11 +918,10 @@ void WindowTracker::handleCrossModeSwap(const QString& windowId, const QString& 
     // screen the window is bound for: a receive it refuses re-homes the window
     // where it was, which never asked it to leave fullscreen. Sent before the
     // receives, because an autotile receive retiles synchronously.
-    if (!qobject_cast<PhosphorSnapEngine::SnapEngine*>(targetEngine)
-        && targetEngine->isActiveOnScreen(targetScreenId)) {
+    if (targetEngine->modeId() != PhosphorLayout::ModeId::Snapping && targetEngine->isActiveOnScreen(targetScreenId)) {
         Q_EMIT fullscreenHandBackRequested(windowId);
     }
-    if (!qobject_cast<PhosphorSnapEngine::SnapEngine*>(sourceEngine) && sourceEngine->isActiveOnScreen(sourceScreen)) {
+    if (sourceEngine->modeId() != PhosphorLayout::ModeId::Snapping && sourceEngine->isActiveOnScreen(sourceScreen)) {
         Q_EMIT fullscreenHandBackRequested(partner);
     }
     // (Both placements: an autotile receiver's handoffReceive also announces

@@ -14,6 +14,7 @@
 #include <PhosphorEngineRuntime/TilingService.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/AssignmentEntry.h>
@@ -132,9 +133,10 @@ int currentDesktop(const EngineRuntime& engine, const QString& screen)
 PhosphorZones::Layout* shownLayout(const EngineRuntime& engine, const QString& screen)
 {
     PhosphorZones::LayoutRegistry* const layouts = engine.layoutManager();
+    const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
     const int desktop = currentDesktop(engine, screen);
     const QString activity = layouts->currentActivity();
-    if (engine.screenModeRouter()->modeFor(screen) != AssignmentEntry::Snapping
+    if (!router || router->modeIdFor(screen) != PhosphorLayout::ModeId::Snapping
         || layouts->isContextActiveLayoutSuppressed(screen, desktop, activity)) {
         return nullptr;
     }

@@ -88,6 +88,7 @@ if(NOT COMMAND phosphor_install_targets)
 endif()
 add_library(PhosphorTileEngine SHARED
     include/PhosphorTileEngine/AutotileEngine.h
+    include/PhosphorTileEngine/AutotileModePlugin.h
     include/PhosphorTileEngine/AutotileEngineTypes.h
     include/PhosphorTileEngine/AutotileConfig.h
     include/PhosphorTileEngine/NavigationController.h
@@ -95,6 +96,7 @@ add_library(PhosphorTileEngine SHARED
     include/PhosphorTileEngine/PerScreenConfigResolver.h
     include/PhosphorTileEngine/IAutotileSettings.h
     src/AutotileEngine.cpp
+    src/AutotileModePlugin.cpp
     src/autotileengine/engine_internal.h
     src/autotileengine/core.cpp
     src/autotileengine/context.cpp

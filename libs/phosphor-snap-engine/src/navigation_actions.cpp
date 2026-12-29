@@ -302,9 +302,7 @@ bool SnapEngine::tryCrossDesktopFocus(const QString& focusedWindowId, const QStr
     // That desktop's own store in the current activity, on a snapping desktop
     // only: a tiling desktop's windows are another engine's (F225).
     const QString activity = currentActivity();
-    if (m_layoutManager
-        && m_layoutManager->modeForScreen(screenId, targetDesktop, activity)
-            != PhosphorZones::AssignmentEntry::Snapping) {
+    if (!isContextModeSnapping(screenId, targetDesktop, activity)) {
         return false;
     }
     const SnapState* target =
@@ -508,8 +506,7 @@ bool SnapEngine::tryCrossDesktopMove(const QString& windowId, const QString& dir
     // invariant. This mirrors the neighbor-tiling gate installed in
     // SnapEngine::ensureTargetResolver, where testing for Autotile alone was
     // itself the shipped bug.
-    if (m_layoutManager->modeForScreen(screenId, targetDesktop, currentActivity())
-        != PhosphorZones::AssignmentEntry::Snapping) {
+    if (!isContextModeSnapping(screenId, targetDesktop, currentActivity())) {
         // Deliberately do NOT touch SnapState / the placement store here: the
         // daemon's handleCrossModeMove resolves this engine as the source and
         // calls handoffRelease(windowId) on it, vacating the snap zone before the

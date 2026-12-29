@@ -38,25 +38,19 @@ void EngineRuntime::renameScreenEverywhere(const QString& oldId, const QString& 
     // per-screen settings. The caller holds the settings signals until the
     // per-output desktop has moved as well (Settings::beginScreenRename).
     //
-    // The engines first: the tiling and scrolling states of every desktop and
-    // activity of the output. The snap engine's state moved already, through the
-    // window tracking service, which hears of the flip first.
-    if (auto* autotile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get())) {
-        autotile->renameScreen(oldId, newId);
-    }
-    if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get())) {
-        scroll->renameScreen(oldId, newId);
+    // Rename per-screen state across all non-fallback engines.
+    // SnapEngine moves through WindowTrackingService, which receives the rename first.
+    for (PhosphorEngine::PlacementEngineBase* engine : nonFallbackEngines()) {
+        engine->renameScreen(oldId, newId);
     }
     if (m_windowTracker) {
         m_windowTracker->renameSuspendedPlaces(oldId, newId);
     }
-    // The orders saved for a return to tiling or scrolling, the screen sets
-    // of the last updateEngineScreens and the memos of what was last resolved
-    // per screen.
     renameScreenKeys(m_lastEngineOrders, oldId, newId);
     renameScreenKeys(m_transitionFocusSeed, oldId, newId);
-    renameScreenKeys(m_derivedAutotileScreens, oldId, newId);
-    renameScreenKeys(m_derivedScrollingScreens, oldId, newId);
+    for (auto it = m_derivedScreensByModeId.begin(); it != m_derivedScreensByModeId.end(); ++it) {
+        renameScreenKeys(it.value(), oldId, newId);
+    }
     renameScreenKeys(m_scrollFfmMaxScrollPercent, oldId, newId);
     renameScreenKeys(m_lastTiledCountByScreen, oldId, newId);
     renameScreenKeys(m_lastAnnouncedTemplateByScreen, oldId, newId);

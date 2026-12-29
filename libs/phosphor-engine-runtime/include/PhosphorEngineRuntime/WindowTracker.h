@@ -14,6 +14,7 @@
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorEngine/InteractiveResize.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorSnapEngine/INavigationStateProvider.h>
 #include <PhosphorSnapEngine/PlacementDirective.h>
@@ -187,6 +188,17 @@ public:
     void setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
                     PhosphorEngine::PlacementEngineBase* autotileEngine,
                     PhosphorEngine::PlacementEngineBase* scrollEngine);
+
+    /// Disconnect every wired engine, clear engine predicates and evacuee touch
+    /// watches, and release all engine and mode-registry borrows.
+    void clearEngines();
+
+    /// Inject the placement mode registry so cross-mode routing and engine
+    /// queries operate across all registered modes. Pass nullptr at shutdown.
+    void setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry)
+    {
+        m_modeRegistry = registry;
+    }
 
     /// The frozen-snapshot resolver for the disable gates, late-bound like
     /// setEngines (it is constructed after this adaptor); nullptr at shutdown.
@@ -1065,6 +1077,7 @@ public:
     /// included (EngineRuntime::runningModeForContext). Unset, the configured mode answers (F1122).
     void setContextModeResolver(
         std::function<PhosphorZones::AssignmentEntry::Mode(const QString&, int, const QString&)> resolver);
+    void setContextModeIdResolver(std::function<QString(const QString&, int, const QString&)> resolver);
     /// An evacuee that could not be adopted floating when its output went away, arriving on the output it
     /// landed on in a mode that owes it the float: floated there now. Taken once on any arrival. True when floated.
     bool adoptPendingEvacueeFloat(const QString& windowId, const QString& screenId);
@@ -2091,6 +2104,7 @@ private:
     /// included), falling back to the configured mode when none is injected.
     PhosphorZones::AssignmentEntry::Mode runningModeFor(const QString& screenId, int desktop,
                                                         const QString& activity) const;
+    QString runningModeIdFor(const QString& screenId, int desktop, const QString& activity) const;
 
     /// The screen a workspace move or route lands @p windowId on, given the
     /// workspace's owner monitor (a PHYSICAL id from the workspace map): the
@@ -2258,6 +2272,8 @@ private:
      * fourth mode (or engine) is added in one place.
      */
     PhosphorEngine::PlacementEngineBase* engineForMode(PhosphorZones::AssignmentEntry::Mode mode) const;
+    PhosphorEngine::PlacementEngineBase* engineForModeId(const QString& modeId) const;
+    QList<PhosphorEngine::PlacementEngineBase*> registeredEngines() const;
 
 private Q_SLOTS:
 
@@ -2603,6 +2619,7 @@ private:
     std::function<void(const QString&, const QString&)> m_windowLeftScreenHook;
     std::function<PhosphorZones::AssignmentEntry::Mode(const QString&, int, const QString&)>
         m_contextModeResolver; ///< setContextModeResolver
+    std::function<QString(const QString&, int, const QString&)> m_contextModeIdResolver; ///< setContextModeIdResolver
     QJsonObject m_loadedScrollStripState;
     QStringList m_knownDesktopIds;
     QString m_knownActivity;
@@ -2615,9 +2632,12 @@ private:
     QPointer<PhosphorEngine::PlacementEngineBase> m_snapEngine;
     QPointer<PhosphorEngine::PlacementEngineBase> m_autotileEngine;
     QPointer<PhosphorEngine::PlacementEngineBase> m_scrollEngine;
+    QList<QPointer<PhosphorEngine::PlacementEngineBase>> m_wiredCustomEngines;
+    QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
     QPointer<PhosphorSnapEngine::SnapEngine> m_cachedSnapEngine;
     QPointer<PhosphorTileEngine::AutotileEngine> m_cachedAutotileEngine;
     QPointer<PhosphorScrollEngine::ScrollEngine> m_cachedScrollEngine;
+    void disconnectEngines();
     bool m_layoutRemovalPending = false; ///< layoutRemoved .. layoutsChanged
 
     // Central dispatcher: adaptor methods route lifecycle / resnap /
@@ -2763,6 +2783,7 @@ private:
     bool m_startupLeaveSweepDone = false; // True once pruneStaleWindows ran its once-per-daemon leave release
 
     // Evacuee park helpers (evacuees.cpp).
+    void clearEvacueeTouches();
     void wireEvacueeTouches();
     void noteEvacueeTouched(const QString& windowId, const QString& placedOnScreen);
     void dropEvacueeParks(const QString& windowId);
@@ -2818,24 +2839,19 @@ private:
                             const PhosphorEngine::IPlacementEngine* arrival);
 
     // Engine-managed minimize-to-float and unminimize-to-unfloat policy (minimize.cpp).
-    enum class MinimizeScreenMode {
-        Snapping,
-        Autotile,
-        Scrolling,
-    };
     struct MinimizeSuspensionRecord
     {
         QString screenId;
-        MinimizeScreenMode mode = MinimizeScreenMode::Snapping;
+        QString modeId;
     };
-    MinimizeScreenMode minimizeModeForScreen(const QString& screenId) const;
+    QString minimizeModeForScreen(const QString& screenId) const;
     QString resolveScreenForMinimize(const QString& windowId) const;
-    bool isWindowFloatingInMode(const QString& shadowId, const QString& screenId, MinimizeScreenMode mode) const;
+    bool isWindowFloatingInMode(const QString& shadowId, const QString& screenId, const QString& modeId) const;
     TilingEligibilityVerdict evaluateTilingEligibility(const QString& windowId, const QString& screenId,
                                                        bool ignoreMinimized, bool ignoreContext = false);
     bool isWindowEligibleForTilingInternal(const QString& windowId, const QString& screenId, bool ignoreMinimized,
                                            bool ignoreContext = false);
-    bool isWindowManagedForMinimize(const QString& windowId, const QString& screenId, MinimizeScreenMode mode);
+    bool isWindowManagedForMinimize(const QString& windowId, const QString& screenId, const QString& modeId);
     void cancelPendingMinimizeTimer(const QString& shadowId);
     void cancelPendingUnminimizeTimer(const QString& shadowId);
     void clearMinimizeFloatState(const QString& windowId);

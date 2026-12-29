@@ -243,25 +243,27 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
     // assignment flips). Every engine is still tried (first non-null wins), so the
     // mode pick is just ordering insurance — SnapEngine::capturePlacement is itself
     // gated to return nullopt on autotile-mode screens.
-    PhosphorEngine::PlacementEngineBase* primary = m_snapEngine.data();
-    PhosphorEngine::PlacementEngineBase* secondary = m_autotileEngine.data();
-    if (m_autotileEngine && m_service->isWindowInAutotileMode(windowId)) {
-        std::swap(primary, secondary);
+    QList<PhosphorEngine::PlacementEngineBase*> ordered;
+    const QList<PhosphorEngine::PlacementEngineBase*> allEngines = registeredEngines();
+    ordered.reserve(allEngines.size());
+    // Prefer any non-fallback engine holding the window in view first.
+    for (PhosphorEngine::PlacementEngineBase* eng : allEngines) {
+        if (eng && eng != m_snapEngine.data() && !eng->heldScreenForWindow(windowId).isEmpty()) {
+            ordered.append(eng);
+        }
     }
-    // The scrolling engine joins the capture chain the same way. Its
-    // capturePlacement returns nullopt for untracked windows, so trying it
-    // FIRST when it holds the window is the same ordering insurance the
-    // autotile swap above provides (snap would otherwise claim the window
-    // as a stale floated record). Held IN VIEW: a background desktop's
-    // column of a multi-desktop window snapped here must not capture first,
-    // or its snap slot is never recorded (F361).
-    PhosphorEngine::PlacementEngineBase* scrollFirst = nullptr;
-    if (m_scrollEngine && !m_scrollEngine->heldScreenForWindow(windowId).isEmpty()) {
-        scrollFirst = m_scrollEngine.data();
+    if (m_autotileEngine && m_service->isWindowInAutotileMode(windowId) && !ordered.contains(m_autotileEngine.data())) {
+        ordered.append(m_autotileEngine.data());
     }
-    PhosphorEngine::PlacementEngineBase* engines[] = {scrollFirst, primary, secondary,
-                                                      scrollFirst ? nullptr : m_scrollEngine.data()};
-    for (PhosphorEngine::PlacementEngineBase* e : engines) {
+    if (m_snapEngine && !ordered.contains(m_snapEngine.data())) {
+        ordered.append(m_snapEngine.data());
+    }
+    for (PhosphorEngine::PlacementEngineBase* eng : allEngines) {
+        if (eng && !ordered.contains(eng)) {
+            ordered.append(eng);
+        }
+    }
+    for (PhosphorEngine::PlacementEngineBase* e : std::as_const(ordered)) {
         if (!e) {
             continue;
         }
@@ -576,18 +578,19 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
 
     // The closed window's open claim goes with it.
     m_service->placementStore().releaseOpenClaim(windowId);
-    if (m_cachedSnapEngine) {
-        m_cachedSnapEngine->clearOverflowTracking(windowId);
-    }
-    if (m_autotileEngine) {
-        m_autotileEngine->clearOverflowTracking(windowId);
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (engine) {
+            engine->clearOverflowTracking(windowId);
+        }
     }
     forgetReleasedEngineFloat(windowId);
     // A closed window has nothing left to return to an output.
     dropEvacueeParks(windowId);
-    // Scrolling can have granted it a place that it did not take. Such a window has no entry any more.
-    if (m_scrollEngine) {
-        m_scrollEngine->dropParked(shadowWindowId(windowId), QString(), 0, QString());
+    // Non-snap engines can have granted it a parked place that it did not take.
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (engine && engine != m_snapEngine.data()) {
+            engine->dropParked(shadowWindowId(windowId), QString(), 0, QString());
+        }
     }
 
     // Capture the window's final live placement before teardown drops the
@@ -1218,21 +1221,16 @@ void WindowTracker::notifyWindowResized(const QString& windowId, int oldX, int o
     // stored intent; autotile reflows the tree. Route to the engine holding
     // the window IN VIEW: a hidden desktop's column of a multi-desktop window
     // would otherwise take the resize meant for the tiles in view (F361).
-    if (m_scrollEngine) {
-        const QString scrollScreen = m_scrollEngine->heldScreenForWindow(windowId);
-        if (!scrollScreen.isEmpty()) {
-            m_scrollEngine->onWindowResized(windowId, oldFrame, newFrame, scrollScreen);
+    for (PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (!engine || engine == m_snapEngine.data()) {
+            continue;
+        }
+        const QString screenId = engine->heldScreenForWindow(windowId);
+        if (!screenId.isEmpty()) {
+            engine->onWindowResized(windowId, oldFrame, newFrame, screenId);
             return;
         }
     }
-    if (!m_autotileEngine) {
-        return;
-    }
-    const QString screenId = m_autotileEngine->heldScreenForWindow(windowId);
-    if (screenId.isEmpty()) {
-        return;
-    }
-    m_autotileEngine->onWindowResized(windowId, oldFrame, newFrame, screenId);
 }
 
 std::optional<PhosphorEngine::ResizeSessionHandle>

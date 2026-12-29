@@ -24,6 +24,7 @@
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
@@ -213,8 +214,9 @@ bool WindowTracker::isOnSnappingDesktop(const PhosphorProtocol::WindowStateEntry
         return true;
     }
     const auto isSnapping = [this, &window](int number) {
-        return m_layoutManager->modeForScreen(window.screenId, number, m_layoutManager->currentActivity())
-            == PhosphorZones::AssignmentEntry::Snapping;
+        return m_layoutManager->assignmentEntryForScreen(window.screenId, number, m_layoutManager->currentActivity())
+                   .effectiveModeId()
+            == PhosphorLayout::ModeId::Snapping;
     };
     if (desktop > 0) {
         return isSnapping(desktop);
@@ -261,18 +263,23 @@ void WindowTracker::noteWindowCloses(const QString& windowId)
 
 bool WindowTracker::isHeldByEngine(const QString& windowId) const
 {
-    return (m_autotileEngine && m_autotileEngine->isWindowTracked(windowId))
-        || (m_scrollEngine && m_scrollEngine->isWindowTracked(windowId))
-        || (m_service
-            && (m_service->snappedWindows().contains(windowId) || m_service->floatingWindows().contains(windowId)));
+    for (const PhosphorEngine::PlacementEngineBase* engine : registeredEngines()) {
+        if (engine != m_snapEngine.data() && engine->isWindowTracked(windowId)) {
+            return true;
+        }
+    }
+    return m_service
+        && (m_service->snappedWindows().contains(windowId) || m_service->floatingWindows().contains(windowId));
 }
 
 bool WindowTracker::isSnappingScreen(const QString& screenId) const
 {
     return m_layoutManager
-        && m_layoutManager->modeForScreen(screenId, currentDesktopForScreen(screenId),
+        && m_layoutManager
+               ->assignmentEntryForScreen(screenId, currentDesktopForScreen(screenId),
                                           m_layoutManager->currentActivity())
-        == PhosphorZones::AssignmentEntry::Snapping;
+               .effectiveModeId()
+        == PhosphorLayout::ModeId::Snapping;
 }
 
 QString WindowTracker::freeWindowScreen(const QString& windowId) const

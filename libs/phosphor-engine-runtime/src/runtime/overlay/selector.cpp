@@ -62,7 +62,9 @@ bool OverlayService::selectorEnabledForScreen(const QString& screenId) const
     // that is a "pick could not be committed" gate no SetDragSelectorEnabled
     // rule may override. Strip screens are exempt for the adaptor's reason
     // too: their drop commits through the scroll engine, not a snap.
-    const bool masterAllowed = stripScreen || !m_settings || m_settings->snappingEnabled();
+    const bool hasSnappingEngine =
+        !m_modeRegistry || m_modeRegistry->engine(QString(PhosphorLayout::ModeId::Snapping)) != nullptr;
+    const bool masterAllowed = stripScreen || (hasSnappingEngine && (!m_settings || m_settings->snappingEnabled()));
     if (!m_layoutManager) {
         return toggle && masterAllowed;
     }

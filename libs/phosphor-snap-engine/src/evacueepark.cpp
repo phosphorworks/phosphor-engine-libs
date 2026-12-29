@@ -197,11 +197,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
         // "Snapping" is the mode the context runs, as the daemon resolves it
         // (a tiling assignment with tiling off or disabled there snaps, an
         // opt-out tiling context does not), not its raw assignment (F1137).
-        const auto runningMode = m_contextModeResolver
-            ? m_contextModeResolver(screen, desktop, activity)
-            : (m_layoutManager ? m_layoutManager->modeForScreen(screen, desktop, activity)
-                               : PhosphorZones::AssignmentEntry::Mode::Snapping);
-        if (runningMode != PhosphorZones::AssignmentEntry::Mode::Snapping || !snapsInContext(key)
+        if (!isContextModeSnapping(screen, desktop, activity) || !snapsInContext(key)
             || isWindowExcluded(windowId, screen)) {
             keepForLater(key, ctx);
             continue;

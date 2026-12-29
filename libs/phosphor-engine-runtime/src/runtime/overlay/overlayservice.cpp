@@ -15,6 +15,8 @@
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/Zone.h>
 #include <PhosphorContext/IContextResolver.h>
+#include <PhosphorEngine/PlacementModeRegistry.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorEngineRuntime/LayoutPreviewSerialize.h>
 #include <PhosphorEngineRuntime/UnifiedLayoutList.h>
@@ -732,10 +734,43 @@ PhosphorZones::Layout* OverlayService::resolveScreenLayout(QScreen* screen) cons
     return resolveScreenLayout(PhosphorScreens::ScreenIdentity::identifierFor(screen));
 }
 
+void OverlayService::setModeRegistry(const PhosphorEngine::PlacementModeRegistry* registry)
+{
+    m_modeRegistry = registry;
+}
+
+QVariantMap OverlayService::overlayVisualModelForScreen(const QString& screenId, const QString& role,
+                                                        const QVariantMap& params) const
+{
+    if (!m_modeRegistry || screenId.isEmpty()) {
+        return {};
+    }
+    const PhosphorEngine::PlacementEngineBase* engine = m_modeRegistry->activeEngineForScreen(screenId);
+    return engine ? engine->overlayVisualModel(screenId, role, params) : QVariantMap{};
+}
+
+QVariantMap OverlayService::describeContextOsdForScreen(const QString& screenId, const QString& payload) const
+{
+    if (!m_modeRegistry || screenId.isEmpty()) {
+        return {};
+    }
+    const PhosphorEngine::PlacementEngineBase* engine = m_modeRegistry->activeEngineForScreen(screenId);
+    return engine ? engine->describeContextOsd(screenId, payload) : QVariantMap{};
+}
+
 bool OverlayService::isSnappingContextInactive(const QString& screenId) const
 {
     if (isSnappingContextDisabled(screenId)) {
         return true;
+    }
+    if (m_modeRegistry) {
+        if (!m_modeRegistry->engine(QString(PhosphorLayout::ModeId::Snapping))) {
+            return true;
+        }
+        if (const PhosphorEngine::PlacementEngineBase* active = m_modeRegistry->activeEngineForScreen(screenId);
+            active && active->modeId() != PhosphorLayout::ModeId::Snapping) {
+            return true;
+        }
     }
     const int virtualDesktop = currentVirtualDesktopForScreen(screenId);
     if (!m_layoutManager) {
@@ -810,6 +845,17 @@ QString OverlayService::activeLayoutIdForScreen(const QString& screenId) const
         const int virtualDesktop = currentVirtualDesktopForScreen(screenId);
         const QString assignmentId =
             m_layoutManager->assignmentIdForScreen(screenId, virtualDesktop, m_currentActivity);
+        if (m_modeRegistry) {
+            if (const PhosphorEngine::PlacementEngineBase* active = m_modeRegistry->activeEngineForScreen(screenId);
+                active && active->modeId() != PhosphorLayout::ModeId::Snapping
+                && active->modeId() != PhosphorLayout::ModeId::Autotile
+                && active->modeId() != PhosphorLayout::ModeId::Scrolling) {
+                if (const auto parsed = active->parseLayoutId(assignmentId)) {
+                    return active->formatActiveLayoutId(*parsed);
+                }
+                return assignmentId;
+            }
+        }
         if (PhosphorLayout::LayoutId::isAutotile(assignmentId)
             && (!m_autotileActiveResolver || m_autotileActiveResolver(screenId))) {
             // Live-gated like the Templates arm below, and for the same
@@ -1036,42 +1082,32 @@ OverlayService::LayoutIncludeFlags OverlayService::resolvePerScreenLayoutInclude
     if (!m_layoutManager || resolvedId.isEmpty()) {
         return flags;
     }
+    if (m_modeRegistry) {
+        if (const PhosphorEngine::PlacementEngineBase* active = m_modeRegistry->activeEngineForScreen(resolvedId)) {
+            const QString modeId = active->modeId();
+            if (modeId != PhosphorLayout::ModeId::Snapping && modeId != PhosphorLayout::ModeId::Autotile
+                && modeId != PhosphorLayout::ModeId::Scrolling) {
+                flags.manual = false;
+                flags.autotile = false;
+                flags.templates = (active->layoutSupport() == PhosphorEngine::LayoutSupport::Templates);
+                return flags;
+            }
+        }
+    }
     const QString assignmentId = m_layoutManager->assignmentIdForScreen(
         resolvedId, currentVirtualDesktopForScreen(resolvedId), m_currentActivity);
     if (PhosphorLayout::LayoutId::isAutotile(assignmentId)
         && (!m_autotileActiveResolver || m_autotileActiveResolver(resolvedId))) {
-        // Gated on the LIVE resolver for the same reason the Templates arm
-        // below is: the router downgrades an autotile assignment to snapping
-        // when the tiling engine does not own the screen (master switch off,
-        // Autotile axis context-disabled), and such a screen falls through to
-        // the manual arm — the list its live snapping path actually uses.
-        // Without the gate the picker drew ALGORITHM cards on a screen whose
-        // controller list held manual layouts, so every visible card was a
-        // dead press. An unwired resolver trusts the assignment id.
         flags.manual = false;
         flags.autotile = true;
         flags.templates = false;
     } else if (PhosphorLayout::LayoutId::isScrolling(assignmentId)
                && (!m_layoutSupportResolver || m_layoutSupportResolver(resolvedId) == LayoutSupportTemplates)) {
-        // The live Templates arm: since the native-template pivot a
-        // scrolling screen's picker offers TEMPLATE cards only (manual
-        // layouts are not templates, algorithms never were). Gated on the
-        // LIVE resolver, not the raw assignment id: a downgraded scrolling
-        // screen (master switch off, Scrolling axis context-disabled)
-        // answers Placement and falls through to the manual arm below,
-        // which is the list its live snapping path actually uses. Same
-        // shape as isSnappingContextInactive / activeLayoutIdForScreen.
-        //
-        // An unwired resolver trusts the scrolling assignment id and still
-        // yields template cards: the pre-injection default must not blank a
-        // scrolling picker. buildLayoutsList and visibleLayoutCount take their
-        // aspect-filter skip from this flag rather than re-reading the
-        // resolver, so both polarities are decided here, once.
         flags.manual = false;
         flags.autotile = false;
         flags.templates = true;
     } else {
-        flags.manual = true;
+        flags.manual = !m_modeRegistry || m_modeRegistry->engine(QString(PhosphorLayout::ModeId::Snapping)) != nullptr;
         flags.autotile = false;
         flags.templates = false;
     }
@@ -1085,6 +1121,29 @@ QVariantList OverlayService::buildLayoutsList(const QString& screenId, QSize aut
     // for the identity id and rows for the raw name.
     QString resolvedId;
     const auto inc = resolvePerScreenLayoutInclude(screenId, &resolvedId);
+    if (m_modeRegistry && !resolvedId.isEmpty()) {
+        if (const PhosphorEngine::PlacementEngineBase* active = m_modeRegistry->activeEngineForScreen(resolvedId)) {
+            const QString modeId = active->modeId();
+            if (modeId != PhosphorLayout::ModeId::Snapping && modeId != PhosphorLayout::ModeId::Autotile
+                && modeId != PhosphorLayout::ModeId::Scrolling) {
+                if (active->layoutSupport() == PhosphorEngine::LayoutSupport::None) {
+                    return {};
+                }
+                const QList<PhosphorEngine::PlacementModePreset> presets = active->availablePresets(resolvedId);
+                QVector<PhosphorLayout::LayoutPreview> entries;
+                entries.reserve(presets.size());
+                for (const PhosphorEngine::PlacementModePreset& preset : presets) {
+                    PhosphorLayout::LayoutPreview preview;
+                    preview.id = preset.id;
+                    preview.displayName = preset.name;
+                    preview.description = preset.description;
+                    preview.isScrollingTemplate = (active->layoutSupport() == PhosphorEngine::LayoutSupport::Templates);
+                    entries.append(std::move(preview));
+                }
+                return PhosphorEngineRuntime::toVariantList(entries);
+            }
+        }
+    }
     // Aspect filtering is a placement heuristic (does this zone layout fit
     // this screen shape); on a Templates screen the same layouts are a
     // SIZING vocabulary, where a portrait-classed column layout is a
@@ -1187,6 +1246,18 @@ int OverlayService::visibleLayoutCount(const QString& screenId) const
     // wherever the cursor was during the drag.
     QString resolvedId;
     const auto inc = resolvePerScreenLayoutInclude(screenId, &resolvedId);
+    if (m_modeRegistry && !resolvedId.isEmpty()) {
+        if (const PhosphorEngine::PlacementEngineBase* active = m_modeRegistry->activeEngineForScreen(resolvedId)) {
+            const QString modeId = active->modeId();
+            if (modeId != PhosphorLayout::ModeId::Snapping && modeId != PhosphorLayout::ModeId::Autotile
+                && modeId != PhosphorLayout::ModeId::Scrolling) {
+                if (active->layoutSupport() == PhosphorEngine::LayoutSupport::None) {
+                    return 0;
+                }
+                return static_cast<int>(active->availablePresets(resolvedId).size());
+            }
+        }
+    }
     // Ordering doesn't affect count - skip custom order for performance.
     // Same gate/rows id agreement as buildLayoutsList, including the
     // Templates-screen aspect-filter skip read off the include flags.

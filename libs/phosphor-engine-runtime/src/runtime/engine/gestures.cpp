@@ -139,7 +139,7 @@ void EngineRuntime::dispatchGestureAction(const QString& screenId, int modeInt, 
         if (requestedMode != PlacementMode::Scroll && requestedMode != PlacementMode::None) {
             return;
         }
-        auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
+        auto* scroll = scrollEngine();
         if (!scroll || !m_screenModeRouter->isScrollingMode(targetScreen)) {
             return;
         }
@@ -147,48 +147,52 @@ void EngineRuntime::dispatchGestureAction(const QString& screenId, int modeInt, 
             return;
         }
         scroll->setActiveScreenHint(targetScreen);
+        const auto invokeScroll = [&](const QString& actionId, QVariantMap params = {}) {
+            params.insert(QStringLiteral("screenId"), targetScreen);
+            scroll->invokeModeAction(actionId, params);
+        };
         switch (action) {
         case GestureAction::ScrollFocusPrevious:
-            scroll->focusColumnByDelta(navDir ? delta : -1, targetScreen);
+            invokeScroll(QStringLiteral("focusColumnByDelta"), {{QStringLiteral("delta"), navDir ? delta : -1}});
             return;
         case GestureAction::ScrollFocusNext:
-            scroll->focusColumnByDelta(navDir ? delta : 1, targetScreen);
+            invokeScroll(QStringLiteral("focusColumnByDelta"), {{QStringLiteral("delta"), navDir ? delta : 1}});
             return;
         case GestureAction::ScrollMoveColumnPrevious:
-            scroll->moveColumnByDelta(navDir ? delta : -1, targetScreen);
+            invokeScroll(QStringLiteral("moveColumnByDelta"), {{QStringLiteral("delta"), navDir ? delta : -1}});
             return;
         case GestureAction::ScrollMoveColumnNext:
-            scroll->moveColumnByDelta(navDir ? delta : 1, targetScreen);
+            invokeScroll(QStringLiteral("moveColumnByDelta"), {{QStringLiteral("delta"), navDir ? delta : 1}});
             return;
         case GestureAction::ScrollFocusWindowPrevious:
-            scroll->focusWindowByCrossDelta(navDir ? delta : -1, targetScreen);
+            invokeScroll(QStringLiteral("focusWindowByCrossDelta"), {{QStringLiteral("delta"), navDir ? delta : -1}});
             return;
         case GestureAction::ScrollFocusWindowNext:
-            scroll->focusWindowByCrossDelta(navDir ? delta : 1, targetScreen);
+            invokeScroll(QStringLiteral("focusWindowByCrossDelta"), {{QStringLiteral("delta"), navDir ? delta : 1}});
             return;
         case GestureAction::ScrollCycleTabs:
-            scroll->cycleTab(delta, targetScreen);
+            invokeScroll(QStringLiteral("cycleTab"), {{QStringLiteral("delta"), delta}});
             return;
         case GestureAction::ScrollConsumeOrExpel:
-            scroll->consumeOrExpelWindow(delta, targetScreen);
+            invokeScroll(QStringLiteral("consumeOrExpelWindow"), {{QStringLiteral("delta"), delta}});
             return;
         case GestureAction::ScrollSwapColumn:
-            scroll->swapColumnByDelta(delta, targetScreen);
+            invokeScroll(QStringLiteral("swapColumnByDelta"), {{QStringLiteral("delta"), delta}});
             return;
         case GestureAction::ScrollFocusFirst:
-            scroll->focusColumnFirst(targetScreen);
+            invokeScroll(QStringLiteral("focusColumnFirst"));
             return;
         case GestureAction::ScrollFocusLast:
-            scroll->focusColumnLast(targetScreen);
+            invokeScroll(QStringLiteral("focusColumnLast"));
             return;
         case GestureAction::ScrollCycleWidthNarrower:
-            scroll->cycleColumnPresetWidth(-1, targetScreen);
+            invokeScroll(QStringLiteral("cycleColumnPresetWidth"), {{QStringLiteral("delta"), -1}});
             return;
         case GestureAction::ScrollCycleWidthWider:
-            scroll->cycleColumnPresetWidth(1, targetScreen);
+            invokeScroll(QStringLiteral("cycleColumnPresetWidth"), {{QStringLiteral("delta"), 1}});
             return;
         case GestureAction::ScrollToggleMaximizeColumn:
-            scroll->toggleMaximizeColumn(targetScreen);
+            invokeScroll(QStringLiteral("toggleMaximizeColumn"));
             return;
         case GestureAction::ScrollToggleFloat:
             dispatchFloat();
@@ -236,28 +240,31 @@ void EngineRuntime::dispatchGestureAction(const QString& screenId, int modeInt, 
             }
             return;
         case GestureAction::TileMoveToMaster:
-            if (m_autotileEngine && m_autotileEngine->isEnabled() && m_autotileEngine->isActiveOnScreen(targetScreen)
+            if (auto* const tileEngine = autotileEngine(); tileEngine && tileEngine->isEnabled()
+                && tileEngine->isActiveOnScreen(targetScreen)
                 && !isFocusedContextGatedForMode(targetScreen, PhosphorZones::AssignmentEntry::Autotile)) {
                 const auto ctx = buildContext(/*placesWindow=*/true);
-                const PhosphorEngine::IPlacementState* tilingState = m_autotileEngine->stateForScreen(targetScreen);
+                const PhosphorEngine::IPlacementState* tilingState = tileEngine->stateForScreen(targetScreen);
                 if (ctx && tilingState && tilingState->tiledWindowCount() > 0) {
-                    m_autotileEngine->setActiveScreenHint(targetScreen);
-                    m_autotileEngine->swapFocusedWithMaster();
+                    tileEngine->setActiveScreenHint(targetScreen);
+                    tileEngine->swapFocusedWithMaster();
                 }
             }
             return;
         case GestureAction::TileDecreaseMasterRatio:
-            if (m_autotileEngine && m_autotileEngine->isEnabled() && m_autotileEngine->isActiveOnScreen(targetScreen)
+            if (auto* const tileEngine = autotileEngine(); tileEngine && tileEngine->isEnabled()
+                && tileEngine->isActiveOnScreen(targetScreen)
                 && !isFocusedContextGatedForMode(targetScreen, PhosphorZones::AssignmentEntry::Autotile)) {
-                m_autotileEngine->setActiveScreenHint(targetScreen);
-                m_autotileEngine->decreaseMasterRatio(m_autotileEngine->effectiveSplitRatioStep(targetScreen));
+                tileEngine->setActiveScreenHint(targetScreen);
+                tileEngine->decreaseMasterRatio(tileEngine->effectiveSplitRatioStep(targetScreen));
             }
             return;
         case GestureAction::TileIncreaseMasterRatio:
-            if (m_autotileEngine && m_autotileEngine->isEnabled() && m_autotileEngine->isActiveOnScreen(targetScreen)
+            if (auto* const tileEngine = autotileEngine(); tileEngine && tileEngine->isEnabled()
+                && tileEngine->isActiveOnScreen(targetScreen)
                 && !isFocusedContextGatedForMode(targetScreen, PhosphorZones::AssignmentEntry::Autotile)) {
-                m_autotileEngine->setActiveScreenHint(targetScreen);
-                m_autotileEngine->increaseMasterRatio(m_autotileEngine->effectiveSplitRatioStep(targetScreen));
+                tileEngine->setActiveScreenHint(targetScreen);
+                tileEngine->increaseMasterRatio(tileEngine->effectiveSplitRatioStep(targetScreen));
             }
             return;
         case GestureAction::TileToggleMonocle: {
@@ -306,7 +313,7 @@ void EngineRuntime::dispatchGestureAction(const QString& screenId, int modeInt, 
         if (requestedMode != PlacementMode::Snap && requestedMode != PlacementMode::None) {
             return;
         }
-        if (currentModeFor(targetScreen) != PhosphorZones::AssignmentEntry::Snapping) {
+        if (!snapEngine() || currentModeIdFor(targetScreen) != PhosphorLayout::ModeId::Snapping) {
             return;
         }
         auto* nav = engineForScreen();
@@ -347,7 +354,7 @@ void EngineRuntime::dispatchGestureAction(const QString& screenId, int modeInt, 
             }
             return;
         case GestureAction::SnapToggleOverlay:
-            if (m_settings && m_settings->snappingEnabled()
+            if (modeEnabled(PhosphorZones::AssignmentEntry::Snapping)
                 && !isFocusedContextGatedForMode(targetScreen, PhosphorZones::AssignmentEntry::Snapping)) {
                 if (m_overlayService && m_overlayService->isVisible()) {
                     hideOverlay();

@@ -38,7 +38,16 @@ bool EngineRuntime::isAutotileScreen(const QString& screenId) const
     if (m_screenModeRouter) {
         return m_screenModeRouter->isAutotileMode(screenId);
     }
-    return m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId);
+    const auto* tileEngine = autotileEngine();
+    return tileEngine && tileEngine->isActiveOnScreen(screenId);
+}
+
+QString EngineRuntime::currentModeIdFor(const QString& screenId) const
+{
+    if (m_screenModeRouter) {
+        return m_screenModeRouter->modeIdFor(screenId);
+    }
+    return m_modeRegistry ? m_modeRegistry->fallbackModeId() : QString();
 }
 
 PhosphorZones::AssignmentEntry::Mode EngineRuntime::currentModeFor(const QString& screenId) const
@@ -46,8 +55,6 @@ PhosphorZones::AssignmentEntry::Mode EngineRuntime::currentModeFor(const QString
     if (m_screenModeRouter) {
         return m_screenModeRouter->modeFor(screenId);
     }
-    // Same Snapping fallback DaemonScreenModeAdapter applies — see
-    // contextresolverwiring.cpp.
     return PhosphorZones::AssignmentEntry::Snapping;
 }
 
@@ -57,17 +64,8 @@ PhosphorEngine::IPlacementEngine::LayoutSupport EngineRuntime::layoutSupportForS
         if (const auto* engine = m_screenModeRouter->engineFor(screenId)) {
             return engine->layoutSupport();
         }
+        return PhosphorEngine::IPlacementEngine::LayoutSupport::None;
     }
-    // Only the null-ROUTER case (the shutdown window) reaches this line:
-    // engineFor's mode switch is exhaustive over ctor-checked engine
-    // pointers and never returns nullptr for a routed screen (the inner
-    // check above is cheap defense, not a contract). Fall back to
-    // Placement — same Snapping fallback as currentModeFor, and snap's
-    // layouts are placement layouts. Note the four null-router fallbacks
-    // in this file deliberately differ: isAutotileScreen probes the live
-    // engine, currentModeFor answers Snapping, this answers Placement and
-    // dragInsertSelectorForScreen answers false — each is the safe default
-    // for its own consumers.
     return PhosphorEngine::IPlacementEngine::LayoutSupport::Placement;
 }
 
@@ -452,7 +450,8 @@ HANDLE_AUTOTILE_ONLY(FocusMaster, focusMaster())
 // focused window (refusesDraggedWindow).
 void EngineRuntime::handleSwapWithMaster()
 {
-    if (!m_autotileEngine || !m_autotileEngine->isEnabled())
+    auto* const tileEngine = autotileEngine();
+    if (!tileEngine || !tileEngine->isEnabled())
         return;
     const QString screenId = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
     if (screenId.isEmpty() || !m_screenModeRouter || !m_screenModeRouter->isAutotileMode(screenId))
@@ -462,48 +461,30 @@ void EngineRuntime::handleSwapWithMaster()
     if (m_windowTracker
         && refusesDraggedWindow(m_windowTracker, m_windowTracker->lastActiveWindowId(), "SwapWithMaster"))
         return;
-    if (!m_autotileEngine->isActiveOnScreen(screenId))
+    if (!tileEngine->isActiveOnScreen(screenId))
         return;
-    const PhosphorEngine::IPlacementState* tilingState = m_autotileEngine->stateForScreen(screenId);
+    const PhosphorEngine::IPlacementState* tilingState = tileEngine->stateForScreen(screenId);
     if (!tilingState || tilingState->tiledWindowCount() == 0)
         return;
-    m_autotileEngine->setActiveScreenHint(screenId);
-    m_autotileEngine->swapFocusedWithMaster();
+    tileEngine->setActiveScreenHint(screenId);
+    tileEngine->swapFocusedWithMaster();
 }
 void EngineRuntime::handleIncreaseMasterRatio()
 {
-    if (!m_autotileEngine || !m_autotileEngine->isEnabled())
+    auto* const tileEngine = autotileEngine();
+    if (!tileEngine || !tileEngine->isEnabled())
         return;
     const QString screenId = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
     if (screenId.isEmpty() || !isAutotileScreen(screenId))
         return;
     if (isFocusedContextGatedForMode(screenId, PhosphorZones::AssignmentEntry::Autotile))
         return;
-    // Set the engine's active-screen hint before the parameterless engine
-    // call — the engine's NavigationController resolves the target screen
-    // from `m_activeScreen`, falling back to the first entry of
-    // `m_autotileScreens` (hash-ordered) when the hint is unset. Without
-    // the hint, a Meta+Plus on screen B with B's last focus event stale
-    // would silently bump screen A's master ratio. The
-    // HANDLE_AUTOTILE_ONLY macro sets this hint for every other autotile
-    // shortcut; these two handlers exist out-of-line only to thread the
-    // per-screen `effectiveSplitRatioStep`, so they must replicate the
-    // hint-setting the macro does — and, for the same reason, the
-    // membership gate below it.
-    //
-    // isAutotileScreen above is the ROUTER's answer, which is Autotile for an
-    // explicit algorithm opt-out too — but updateEngineScreens leaves such a
-    // screen out of the engine set, the hint is only honored for a member, and
-    // NavigationController would otherwise fall back to the first
-    // (hash-ordered) entry of that set and move an unrelated screen's ratio.
-    // Membership, not "has a TilingState": a member with no tiled windows yet
-    // still gets the engine's own feedback instead of silence.
-    if (!m_autotileEngine->isActiveOnScreen(screenId)) {
+    if (!tileEngine->isActiveOnScreen(screenId)) {
         return;
     }
-    m_autotileEngine->setActiveScreenHint(screenId);
-    const qreal step = m_autotileEngine->effectiveSplitRatioStep(screenId);
-    m_autotileEngine->increaseMasterRatio(step);
+    tileEngine->setActiveScreenHint(screenId);
+    const qreal step = tileEngine->effectiveSplitRatioStep(screenId);
+    tileEngine->increaseMasterRatio(step);
 }
 
 QString EngineRuntime::focusedScreenId() const
@@ -530,152 +511,101 @@ QString EngineRuntime::focusedScreenId() const
 
 void EngineRuntime::handleDecreaseMasterRatio()
 {
-    if (!m_autotileEngine || !m_autotileEngine->isEnabled())
+    auto* const tileEngine = autotileEngine();
+    if (!tileEngine || !tileEngine->isEnabled())
         return;
     const QString screenId = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
     if (screenId.isEmpty() || !isAutotileScreen(screenId))
         return;
     if (isFocusedContextGatedForMode(screenId, PhosphorZones::AssignmentEntry::Autotile))
         return;
-    // See handleIncreaseMasterRatio for the active-screen-hint and
-    // membership rationale.
-    if (!m_autotileEngine->isActiveOnScreen(screenId)) {
+    if (!tileEngine->isActiveOnScreen(screenId)) {
         return;
     }
-    m_autotileEngine->setActiveScreenHint(screenId);
-    const qreal step = m_autotileEngine->effectiveSplitRatioStep(screenId);
-    m_autotileEngine->decreaseMasterRatio(step);
+    tileEngine->setActiveScreenHint(screenId);
+    const qreal step = tileEngine->effectiveSplitRatioStep(screenId);
+    tileEngine->decreaseMasterRatio(step);
 }
 HANDLE_AUTOTILE_ONLY(IncreaseMasterCount, increaseMasterCount())
 HANDLE_AUTOTILE_ONLY(DecreaseMasterCount, decreaseMasterCount())
 
 void EngineRuntime::handleRetile()
 {
-    // Mode-neutral: the one Retile chord re-applies whichever layout the
-    // focused screen is on. A null focused screen (no resolvable focus) is a
-    // silent no-op in EVERY arm, NOT a fallthrough to the legacy engine-global
-    // retile. Without this, a user with no focused window — all windows
-    // minimized, or focus lost mid-session — would trigger a global retile
-    // across every autotile screen, ignoring the per-screen disable cascade.
     const QString focusedScreen = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
     if (focusedScreen.isEmpty()) {
         return;
     }
-    // Scrolling arm: every column back to the context's default width and
-    // display, every window back to the even split. Gated on the SCROLLING
-    // cascade, the way the autotile arm below gates on its own, and ahead of
-    // the autotile enabled check: a scrolling screen must re-flow whether or
-    // not any autotile screen exists in the session. The engine's own verb
-    // handles the empty-strip case (no_windows) and the OSD.
-    if (currentModeFor(focusedScreen) == PhosphorZones::AssignmentEntry::Scrolling) {
-        // The member is held as the engine base; the scrolling verbs live on
-        // the concrete type, the same cast scrolling_init.cpp's resolver does.
-        auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
+    const QString modeId = currentModeIdFor(focusedScreen);
+    if (modeId == PhosphorLayout::ModeId::Scrolling) {
+        auto* scroll = scrollEngine();
         if (!scroll || isFocusedContextGatedForMode(focusedScreen, PhosphorZones::AssignmentEntry::Scrolling)) {
             return;
         }
-        // Membership, not just the router's verdict: the engine's screen
-        // resolver falls back to ANOTHER scrolling screen for an id it does
-        // not own (the same transient the master-ratio handlers guard
-        // against above), and a retile landing on the wrong monitor with
-        // that monitor's OSD is worse than a silent press.
         if (!scroll->isActiveOnScreen(focusedScreen)) {
             return;
         }
-        scroll->resetStripToDefaults(focusedScreen);
+        scroll->invokeModeAction(QStringLiteral("resetStripToDefaults"), {{QStringLiteral("screenId"), focusedScreen}});
         return;
     }
-    if (!m_autotileEngine || !m_autotileEngine->isEnabled()) {
+    if (modeId == PhosphorLayout::ModeId::Autotile) {
+        auto* const tileEngine = autotileEngine();
+        if (!tileEngine || !tileEngine->isEnabled()) {
+            return;
+        }
+        if (!isAutotileScreen(focusedScreen)) {
+            return;
+        }
+        if (isFocusedContextGatedForMode(focusedScreen, PhosphorZones::AssignmentEntry::Autotile)) {
+            return;
+        }
+        if (!tileEngine->stateForScreen(focusedScreen)) {
+            return;
+        }
+        tileEngine->retile();
+        if (navigationOsdAllowed(focusedScreen)) {
+            m_overlayService->showNavigationOsd(true, QStringLiteral("retile"), QStringLiteral("retiled"), QString(),
+                                                QString(), focusedScreen);
+        }
         return;
     }
-    // Mirror every sister handler (HANDLE_AUTOTILE_ONLY in macros.h and
-    // the master-ratio handlers): silently no-op when the focused screen
-    // isn't in autotile mode OR when its autotile-mode disable cascade
-    // trips. retile() itself is engine-global, but a user firing the
-    // shortcut from a Snapping screen (or from an autotile-disabled
-    // context) expects "nothing happens on the screen I'm focused on", not
-    // "every other autotile screen retiles". Fail closed on a null resolver
-    // — matches the rest of this file (handleSnap, handleFloat,
-    // master-ratio handlers); the resolver is null only inside the tiny
-    // shutdown window where every navigation handler should be silently
-    // inert anyway.
-    if (!isAutotileScreen(focusedScreen)) {
-        return;
-    }
-    if (isFocusedContextGatedForMode(focusedScreen, PhosphorZones::AssignmentEntry::Autotile)) {
-        return;
-    }
-    // An autotile-classified screen the engine holds no state for (the
-    // explicit algorithm opt-out, or a transient window) has nothing to
-    // retile: the engine-global retile() iterates active screens and would
-    // no-op for it, and the success card below would claim a retile that
-    // never happened on the screen the user fired from.
-    if (!m_autotileEngine->stateForScreen(focusedScreen)) {
-        return;
-    }
-    m_autotileEngine->retile();
-    if (navigationOsdAllowed(focusedScreen)) {
-        // focusedScreen is guaranteed non-empty here — the early-return
-        // above the retile call rejects the empty case.
-        m_overlayService->showNavigationOsd(true, QStringLiteral("retile"), QStringLiteral("retiled"), QString(),
-                                            QString(), focusedScreen);
+    if (modeId != PhosphorLayout::ModeId::Snapping && !modeId.isEmpty()) {
+        auto* customEngine = engine(modeId);
+        if (!customEngine || !customEngine->isEnabled() || !customEngine->isActiveOnScreen(focusedScreen)
+            || isFocusedContextGated(focusedScreen)) {
+            return;
+        }
+        customEngine->retile();
     }
 }
 
 void EngineRuntime::resnapIfManualMode()
 {
-    if (!m_snapEngine) {
+    if (!snapEngine()) {
         return;
     }
-    // Only skip resnap when the current screen is engine-managed.
-    // Per-desktop assignments mean some screens can be engine-managed while
-    // others are manual — a global check would block manual resnaps.
     QSet<QString> switchedScreens;
     if (m_unifiedLayoutController) {
         const QString screenId = m_unifiedLayoutController->currentScreenName();
         if (screenId.isEmpty()) {
-            return; // No screen context — can't determine mode, skip resnap
-        }
-        if (m_autotileEngine && isAutotileScreen(screenId)) {
-            return; // This screen is autotile — engine handles retile
-        }
-        if (currentModeFor(screenId) == PhosphorZones::AssignmentEntry::Scrolling) {
-            // A template apply changes only the strip's preset vocabulary;
-            // no window placement moved, so there is nothing to resnap.
             return;
         }
-        // Only the switched screen: the other screens' layouts did not move,
-        // and resnapping them collapsed their spans (F474).
+        if (currentModeIdFor(screenId) != PhosphorLayout::ModeId::Snapping) {
+            return;
+        }
         switchedScreens.insert(screenId);
     }
-    // One switch helper for every layout-switch caller: populate, resnap
-    // silently, prune and relay what the switch could not carry.
     if (m_windowTracker) {
-        // Exclude EVERY engine-managed screen, not just autotile: the
-        // resnap's only mode gate is this exclude set, and resnapping a
-        // scroll-owned screen would reposition strip windows to stale zone
-        // rects (the KCM twin in init_engines.cpp builds the same union).
         QSet<QString> engineManagedScreens;
         if (m_screenModeRouter && m_screenManager) {
-            const auto parts = m_screenModeRouter->partitionByMode(m_screenManager->effectiveScreenIds());
-            engineManagedScreens = QSet<QString>(parts.autotile.begin(), parts.autotile.end());
-            engineManagedScreens.unite(QSet<QString>(parts.scrolling.begin(), parts.scrolling.end()));
+            const auto byMode = m_screenModeRouter->partitionByModeId(m_screenManager->effectiveScreenIds());
+            for (auto it = byMode.constBegin(); it != byMode.constEnd(); ++it) {
+                if (it.key() != PhosphorLayout::ModeId::Snapping) {
+                    engineManagedScreens.unite(QSet<QString>(it.value().begin(), it.value().end()));
+                }
+            }
         }
-        // Restrict the resnap to the current virtual desktop. Cycle/picker /
-        // zone-selector all change a single (screen, desktop, activity)
-        // assignment — without the desktop filter the resnap would also
-        // physically reposition windows on other desktops to the
-        // just-cycled layout's zones, which the user perceives as
-        // "every desktop got the same layout".
-        // Use the `EngineRuntime::currentDesktop()` helper (defined in
-        // osd.cpp) for the null-safe VDM read — the same pattern used
-        // by every daemon-side site that needs the current desktop
-        // (autotile.cpp, signals.cpp, osd.cpp, start.cpp).
         m_windowTracker->resnapScreensToTheirLayouts(engineManagedScreens, switchedScreens, currentDesktop());
     }
-    // Restore snap-float positions for windows the picker/cycle just released
-    // from autotile — the resnap above (buffer-based) cannot cover floating
-    // windows. See the helper for why only the float half is emitted here.
     emitPendingSnapFloatRestoresForResnapBuffer();
 }
 
@@ -699,12 +629,15 @@ void EngineRuntime::emitPendingSnapFloatRestoresForResnapBuffer(bool preserveZon
     // handleEngineWindowsReleased re-reads on the return trip. Holding here
     // only has to stop the replay landing in the wrong mode.
     const auto snapOwnsEntryScreen = [this](const ZoneAssignmentEntry& e) {
+        if (!snapEngine()) {
+            return false;
+        }
         if (e.targetScreenId.isEmpty()) {
             return true; // unscreened: historical permissive path
         }
         // Router-backed (downgrades disabled modes to Snapping) — the same
         // verdict every shortcut dispatch uses.
-        return currentModeFor(e.targetScreenId) == PhosphorZones::AssignmentEntry::Snapping;
+        return currentModeIdFor(e.targetScreenId) == PhosphorLayout::ModeId::Snapping;
     };
     QVector<ZoneAssignmentEntry> floatEntries;
     QVector<ZoneAssignmentEntry> heldFloatEntries;
@@ -750,12 +683,12 @@ void EngineRuntime::emitPendingSnapFloatRestoresForResnapBuffer(bool preserveZon
     if (m_entersActivity) {
         restate(floatEntries);
     }
-    if (!m_snapEngine) {
+    if (!snapEngine()) {
         qCWarning(lcDaemon) << "emitPendingSnapFloatRestoresForResnapBuffer: dropping" << floatEntries.size()
                             << "snap-float restores — no snap engine to apply them";
         return;
     }
-    if (auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get())) {
+    if (auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine())) {
         concreteSnap->emitBatchedResnap(floatEntries);
     } else {
         qCWarning(lcDaemon) << "emitPendingSnapFloatRestoresForResnapBuffer: dropping" << floatEntries.size()
@@ -797,12 +730,12 @@ void EngineRuntime::flushPendingSnapZoneRestores()
     if (m_entersActivity) {
         restate(zoneEntries);
     }
-    if (!m_snapEngine) {
+    if (!snapEngine()) {
         qCWarning(lcDaemon) << "flushPendingSnapZoneRestores: dropping" << zoneEntries.size()
                             << "snap-zone restores — no snap engine to apply them";
         return;
     }
-    auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
     if (!concreteSnap) {
         qCWarning(lcDaemon) << "flushPendingSnapZoneRestores: dropping" << zoneEntries.size()
                             << "snap-zone restores — snap engine is not a SnapEngine";
