@@ -916,7 +916,7 @@ int32_t SplitTree::splitSlotOwningEdge(const QString& windowId, Edge edge) const
 // Mutations — Insert
 // =============================================================================
 
-void SplitTree::splitLeafSlot(int32_t leafSlot, const QString& newId, qreal ratio)
+void SplitTree::splitLeafSlot(int32_t leafSlot, const QString& newId, qreal ratio, bool newFirst)
 {
     Q_ASSERT(isSlotAlive(leafSlot));
     if (!isSlotAlive(leafSlot)) {
@@ -938,26 +938,108 @@ void SplitTree::splitLeafSlot(int32_t leafSlot, const QString& newId, qreal rati
         (existingLeafPos >= 0) ? m_leafHashes[static_cast<size_t>(existingLeafPos)] : qHash(existingId);
     const size_t newHash = qHash(newId);
 
-    // Allocate the first child without appending to m_leafSlots and reuse leafSlot's entry in place.
-    const int32_t firstSlot = allocateSlot(existingId, existingHash, leafSlot, false);
-    const int32_t secondSlot = allocateSlot(newId, newHash, leafSlot, true);
+    // Allocate the existing-window child without appending to m_leafSlots and reuse leafSlot's entry in place.
+    const int32_t existingChildSlot = allocateSlot(existingId, existingHash, leafSlot, false);
+    const int32_t newChildSlot = allocateSlot(newId, newHash, leafSlot, true);
 
     if (existingLeafPos >= 0) {
-        m_leafSlots[static_cast<size_t>(existingLeafPos)] = static_cast<uint32_t>(firstSlot);
-        m_slotToLeafIdx[static_cast<size_t>(firstSlot)] = existingLeafPos;
+        m_leafSlots[static_cast<size_t>(existingLeafPos)] = static_cast<uint32_t>(existingChildSlot);
+        m_slotToLeafIdx[static_cast<size_t>(existingChildSlot)] = existingLeafPos;
         m_slotToLeafIdx[leafIdx] = -1;
     } else {
         const auto pos = static_cast<int32_t>(m_leafSlots.size());
-        m_leafSlots.push_back(static_cast<uint32_t>(firstSlot));
+        m_leafSlots.push_back(static_cast<uint32_t>(existingChildSlot));
         m_leafHashes.push_back(existingHash);
-        m_slotToLeafIdx[static_cast<size_t>(firstSlot)] = pos;
+        m_slotToLeafIdx[static_cast<size_t>(existingChildSlot)] = pos;
     }
 
     m_windowIds[leafIdx].clear();
     m_flags[leafIdx] = FlagAlive | (horizontal ? FlagHorizontal : uint8_t{0});
     m_splitRatios[leafIdx] = normalizeInitialRatio(ratio);
-    m_firstChild[leafIdx] = firstSlot;
-    m_secondChild[leafIdx] = secondSlot;
+    m_firstChild[leafIdx] = newFirst ? newChildSlot : existingChildSlot;
+    m_secondChild[leafIdx] = newFirst ? existingChildSlot : newChildSlot;
+
+    invalidateLegacyView();
+}
+
+void SplitTree::wrapNodeSlot(int32_t targetSlot, const QString& newId, qreal ratio, bool newFirst)
+{
+    Q_ASSERT(isSlotAlive(targetSlot));
+    if (!isSlotAlive(targetSlot)) {
+        return;
+    }
+    if (isSlotLeaf(targetSlot)) {
+        splitLeafSlot(targetSlot, newId, ratio, newFirst);
+        return;
+    }
+
+    const auto targetIdx = static_cast<size_t>(targetSlot);
+    const int32_t oldParentSlot = m_parent[targetIdx];
+    if (targetSlot != m_rootSlot && !isSlotAlive(oldParentSlot)) {
+        Q_ASSERT(isSlotAlive(oldParentSlot));
+        qCWarning(PhosphorTiles::lcTilesLib)
+            << "SplitTree::wrapNodeSlot: target node is not the root and has no live parent";
+        return;
+    }
+    const bool targetHorizontal = (m_flags[targetIdx] & FlagHorizontal) != 0;
+
+    ensureSlotCapacity(2, 1);
+
+    bool horizontal = m_rootSplitHorizontal;
+    if (isSlotAlive(oldParentSlot)) {
+        horizontal = (m_flags[static_cast<size_t>(oldParentSlot)] & FlagHorizontal) == 0;
+    }
+
+    const int32_t newInternalSlot = allocateSlot(QString{}, 0, oldParentSlot, false);
+    const int32_t newLeafSlot = allocateSlot(newId, qHash(newId), newInternalSlot, true);
+
+    const auto internalIdx = static_cast<size_t>(newInternalSlot);
+    m_flags[internalIdx] = FlagAlive | (horizontal ? FlagHorizontal : uint8_t{0});
+    m_splitRatios[internalIdx] = normalizeInitialRatio(ratio);
+    m_firstChild[internalIdx] = newFirst ? newLeafSlot : targetSlot;
+    m_secondChild[internalIdx] = newFirst ? targetSlot : newLeafSlot;
+    m_parent[targetIdx] = newInternalSlot;
+
+    if (targetSlot == m_rootSlot) {
+        m_rootSlot = newInternalSlot;
+    } else {
+        const auto pIdx = static_cast<size_t>(oldParentSlot);
+        if (m_firstChild[pIdx] == targetSlot) {
+            m_firstChild[pIdx] = newInternalSlot;
+        } else {
+            m_secondChild[pIdx] = newInternalSlot;
+        }
+    }
+
+    // Flip split axes in the wrapped subtree only when its root matches the new parent's axis.
+    if (targetHorizontal == horizontal) {
+        struct Frame
+        {
+            int32_t slot;
+            int depth;
+        };
+        std::array<Frame, kMaxDfsStack> stack;
+        int top = 0;
+        stack[top++] = Frame{targetSlot, 0};
+        while (top > 0) {
+            const Frame cur = stack[--top];
+            if (!isSlotAlive(cur.slot) || isSlotLeaf(cur.slot) || cur.depth > MaxRuntimeTreeDepth) {
+                continue;
+            }
+            const auto idx = static_cast<size_t>(cur.slot);
+            m_flags[idx] ^= FlagHorizontal;
+            const int32_t first = m_firstChild[idx];
+            const int32_t second = m_secondChild[idx];
+            if (top + 2 <= kMaxDfsStack) {
+                if (isSlotAlive(second) && !isSlotLeaf(second)) {
+                    stack[top++] = Frame{second, cur.depth + 1};
+                }
+                if (isSlotAlive(first) && !isSlotLeaf(first)) {
+                    stack[top++] = Frame{first, cur.depth + 1};
+                }
+            }
+        }
+    }
 
     invalidateLegacyView();
 }
@@ -1043,7 +1125,47 @@ void SplitTree::insertAtPosition(const QString& windowId, int position, qreal in
         return;
     }
 
-    splitLeafSlot(target, windowId, initialRatio);
+    splitLeafSlot(target, windowId, initialRatio, /*newFirst=*/true);
+}
+
+void SplitTree::insertAtPositionAndDepth(const QString& windowId, int position, int targetDepth, qreal initialRatio,
+                                         bool newFirst)
+{
+    const auto ready = prepareInsert(windowId);
+    if (ready != InsertReady::Proceed) {
+        return;
+    }
+
+    const int anchorIndex = newFirst ? position : (position - 1);
+    const int32_t target = leafSlotAtIndex(anchorIndex);
+    if (target < 0) {
+        insertAtEndImpl(windowId, initialRatio);
+        return;
+    }
+
+    int curDepth = 0;
+    for (int32_t probe = m_parent[static_cast<size_t>(target)]; isSlotAlive(probe) && curDepth <= MaxRuntimeTreeDepth;
+         probe = m_parent[static_cast<size_t>(probe)]) {
+        ++curDepth;
+    }
+
+    const int clampedTarget = std::max(0, targetDepth);
+    int32_t wrapSlot = target;
+    while (wrapSlot != m_rootSlot && curDepth > clampedTarget) {
+        const int32_t parentSlot = m_parent[static_cast<size_t>(wrapSlot)];
+        if (!isSlotAlive(parentSlot)) {
+            break;
+        }
+        const auto pIdx = static_cast<size_t>(parentSlot);
+        const int32_t spineChild = newFirst ? m_firstChild[pIdx] : m_secondChild[pIdx];
+        if (spineChild != wrapSlot) {
+            break;
+        }
+        wrapSlot = parentSlot;
+        --curDepth;
+    }
+
+    wrapNodeSlot(wrapSlot, windowId, initialRatio, newFirst);
 }
 
 // =============================================================================

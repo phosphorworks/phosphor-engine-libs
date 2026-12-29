@@ -254,11 +254,25 @@ public:
     void insertAtEnd(const QString& windowId, qreal initialRatio = 0.0);
 
     /**
-     * @brief Insert a window by splitting the leaf at a given depth-first position.
+     * @brief Insert a window at a given depth-first position by splitting the leaf there.
      *
-     * If position < 0 or position >= leafCount, falls back to insertAtEnd.
+     * Places the new window before the existing leaf at @p position so the tree's
+     * leaf order matches the insertion index. If position < 0 or position >= leafCount,
+     * falls back to insertAtEnd.
      */
     void insertAtPosition(const QString& windowId, int position, qreal initialRatio = 0.0);
+
+    /**
+     * @brief Insert a window by wrapping the subtree on the matching spine at @p targetDepth.
+     *
+     * When @p newFirst is true, walks up from @p position while each node is a first child
+     * deeper than @p targetDepth. When @p newFirst is false, walks up from @p position - 1
+     * while each node is a second child deeper than @p targetDepth. Wraps that subtree in a
+     * new split with @p windowId on the requested side and keeps leaf order at @p position.
+     * Alternates split axes below the new split. Falls back to insertAtEnd when out of range.
+     */
+    void insertAtPositionAndDepth(const QString& windowId, int position, int targetDepth, qreal initialRatio = 0.0,
+                                  bool newFirst = true);
 
     /**
      * @brief Remove a window, collapsing its parent and promoting its sibling.
@@ -385,7 +399,8 @@ private:
     int32_t rightmostLeafSlot(int32_t startSlot) const noexcept;
     int countSubtreeLeaves(int32_t startSlot) const noexcept;
     int32_t splitSlotOwningEdge(const QString& windowId, Edge edge) const noexcept;
-    void splitLeafSlot(int32_t leafSlot, const QString& newId, qreal ratio);
+    void splitLeafSlot(int32_t leafSlot, const QString& newId, qreal ratio, bool newFirst = false);
+    void wrapNodeSlot(int32_t targetSlot, const QString& newId, qreal ratio, bool newFirst = true);
 
     InsertReady prepareInsert(const QString& windowId);
     void insertAtEndImpl(const QString& windowId, qreal initialRatio);

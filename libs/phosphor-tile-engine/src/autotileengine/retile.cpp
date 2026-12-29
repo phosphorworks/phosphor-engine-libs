@@ -238,6 +238,8 @@ void AutotileEngine::swapWindows(const QString& rawId1, const QString& rawId2)
     }
 
     if (state->swapWindowsById(windowId1, windowId2)) {
+        dropWaitingSplitShare(key1, windowId1);
+        dropWaitingSplitShare(key1, windowId2);
         retileContextAfterChange(key1);
     }
 }
@@ -251,7 +253,9 @@ void AutotileEngine::promoteToMaster(const QString& rawWindowId)
     }
 
     if (state->moveToTiledPosition(windowId, 0)) {
-        retileContextAfterChange(m_states.keyForWindow(windowId));
+        const TilingStateKey key = m_states.keyForWindow(windowId);
+        clearWaitingSplitShares(key);
+        retileContextAfterChange(key);
     }
 }
 
@@ -268,7 +272,9 @@ void AutotileEngine::demoteFromMaster(const QString& rawWindowId)
     const int currentPos = state->tiledWindowIndex(windowId);
 
     if (currentPos >= 0 && currentPos < masterCount && state->moveToTiledPosition(windowId, masterCount)) {
-        retileContextAfterChange(m_states.keyForWindow(windowId));
+        const TilingStateKey key = m_states.keyForWindow(windowId);
+        clearWaitingSplitShares(key);
+        retileContextAfterChange(key);
     }
 }
 

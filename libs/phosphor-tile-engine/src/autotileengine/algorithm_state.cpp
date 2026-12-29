@@ -41,6 +41,8 @@
 #include <QVarLengthArray>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 
 namespace PhosphorTileEngine {
 
@@ -242,6 +244,9 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
     // what the old one or the user left there. A state that runs an algorithm of its own keeps all of it. This comes
     // before algorithmChanged, so that a listener sees consistent state.
     m_configResolver->applyGlobalAlgorithmChange();
+    if (newAlgo && !newAlgo->supportsMemory()) {
+        noteGlobalSplitMemoryCleared();
+    }
 
     Q_EMIT algorithmChanged(m_algorithmId);
 
@@ -490,17 +495,38 @@ void AutotileEngine::restoreStashedSplitTree(const TilingStateKey& key, Phosphor
         return;
     }
     const PhosphorTiles::SplitTree* const tree = it->second.splitTree.get();
-    // The tree must describe THIS state's tiled windows, no more and no less.
-    // Anything else means the window set moved while the state was gone, and a
-    // tree that disagrees with the order would make the next syncTreeInsert
-    // index against a layout that is not there.
+    // The stashed tree must match this state's tiled windows and their order.
+    // Any mismatch means the layout changed while the state was gone.
+    // Restoring a mismatched tree would route resizes to the wrong split.
     const QStringList leaves = tree->leafOrder();
     const QStringList tiled = state->tiledWindows();
-    if (leaves.size() != tiled.size()
-        || QSet<QString>(leaves.begin(), leaves.end()) != QSet<QString>(tiled.begin(), tiled.end())) {
+    if (leaves != tiled) {
         qCDebug(PhosphorTileEngine::lcTileEngine)
-            << "Not restoring stashed split tree for" << key.screenId << "desktop" << key.desktop << "- describes"
-            << leaves.size() << "windows but the state holds" << tiled.size();
+            << "Not restoring stashed split tree for" << key.screenId << "desktop" << key.desktop
+            << "- stashed leaf order (" << leaves.size() << "windows) does not match live tiled order (" << tiled.size()
+            << "windows)";
+        // Clear the stashed tree once the live layout diverges from a strict prefix/subsequence of leaves,
+        // so a stale tree cannot fire after later edits.
+        bool isStrictInOrderSubsequence = tiled.size() < leaves.size();
+        if (isStrictInOrderSubsequence) {
+            qsizetype leafIdx = 0;
+            for (const QString& wid : tiled) {
+                while (leafIdx < leaves.size() && leaves.at(leafIdx) != wid) {
+                    ++leafIdx;
+                }
+                if (leafIdx == leaves.size()) {
+                    isStrictInOrderSubsequence = false;
+                    break;
+                }
+                ++leafIdx;
+            }
+        }
+        if (!isStrictInOrderSubsequence) {
+            it->second.splitTree.reset();
+            if (it->second.scriptState.isEmpty() && !it->second.tuning.hasValues()) {
+                m_scriptStateStash.erase(it);
+            }
+        }
         return;
     }
     // Replaces rather than fills a gap. TilingState::addWindow lazily creates a
@@ -523,6 +549,16 @@ void AutotileEngine::restoreStashedSplitTree(const TilingStateKey& key, Phosphor
     }
 }
 
+bool AutotileEngine::algorithmSupportsMemory(const QString& algorithmId) const
+{
+    if (algorithmId.isEmpty()) {
+        return false;
+    }
+    auto* const registry = algorithmRegistry();
+    const PhosphorTiles::TilingAlgorithm* const algorithm = registry ? registry->algorithm(algorithmId) : nullptr;
+    return algorithm && algorithm->supportsMemory();
+}
+
 bool AutotileEngine::canShareSplitTree(const QString& from, const QString& to) const
 {
     auto* const registry = algorithmRegistry();
@@ -535,6 +571,11 @@ bool AutotileEngine::canShareSplitTree(const QString& from, const QString& to) c
 
 void AutotileEngine::settleStash(const TilingStateKey& key, const PhosphorTiles::TuningSource& now)
 {
+    if (auto* const registry = algorithmRegistry(); registry) {
+        if (const auto* const nowAlgo = registry->algorithm(now.algorithmId); nowAlgo && !nowAlgo->supportsMemory()) {
+            noteSplitMemoryCleared(key);
+        }
+    }
     const auto it = m_scriptStateStash.find(key);
     if (it == m_scriptStateStash.end()) {
         return;
@@ -555,6 +596,9 @@ void AutotileEngine::settleStash(const TilingStateKey& key, const PhosphorTiles:
     // Mirrors what the live wipe does to a state on the same change: the bag
     // always goes, the tree only when the two algorithms cannot share it.
     if (!it->second.splitTree || !canShareSplitTree(tuning.source.algorithmId, now.algorithmId)) {
+        if (!canShareSplitTree(tuning.source.algorithmId, now.algorithmId)) {
+            noteSplitMemoryCleared(key);
+        }
         m_scriptStateStash.erase(it);
         return;
     }
@@ -593,6 +637,18 @@ QSet<int> AutotileEngine::desktopsWithActiveState() const
             }
         }
         for (auto it = m_evacueePark->grants.cbegin(); it != m_evacueePark->grants.cend(); ++it) {
+            out.insert(it.key().desktop);
+        }
+        for (auto it = m_evacueePark->waitingShares.cbegin(); it != m_evacueePark->waitingShares.cend(); ++it) {
+            out.insert(it.key().desktop);
+        }
+        for (auto it = m_evacueePark->appliedDepths.cbegin(); it != m_evacueePark->appliedDepths.cend(); ++it) {
+            out.insert(it.key().desktop);
+        }
+        for (auto it = m_evacueePark->stashedShares.cbegin(); it != m_evacueePark->stashedShares.cend(); ++it) {
+            out.insert(it.key().desktop);
+        }
+        for (auto it = m_evacueePark->memoryResetEpoch.cbegin(); it != m_evacueePark->memoryResetEpoch.cend(); ++it) {
             out.insert(it.key().desktop);
         }
     }
@@ -703,6 +759,18 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
         m_evacueePark->grants.removeIf([removedDesktop](const auto& entry) {
             return entry.key().desktop == removedDesktop;
         });
+        m_evacueePark->waitingShares.removeIf([removedDesktop](const auto& entry) {
+            return entry.key().desktop == removedDesktop;
+        });
+        m_evacueePark->appliedDepths.removeIf([removedDesktop](const auto& entry) {
+            return entry.key().desktop == removedDesktop;
+        });
+        m_evacueePark->stashedShares.removeIf([removedDesktop](const auto& entry) {
+            return entry.key().desktop == removedDesktop;
+        });
+        m_evacueePark->memoryResetEpoch.removeIf([removedDesktop](const auto& entry) {
+            return entry.key().desktop == removedDesktop;
+        });
     }
     m_stashedOrders.removeIf([removedDesktop](const auto& entry) {
         return entry.key().desktop == removedDesktop;
@@ -753,6 +821,10 @@ void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
     m_userTunedMasterCount.remove(key);
     m_minFitCaps.remove(key);
     m_overflow.dropContexts(isReleased);
+    if (m_evacueePark) {
+        m_evacueePark->waitingShares.remove(key);
+        m_evacueePark->appliedDepths.remove(key);
+    }
     // No release tells of a window that another desktop holds, so its float marker ends here with its last float.
     const QStringList floats = allFloatingWindows();
     released.removeIf([&](const QString& windowId) {
@@ -850,6 +922,15 @@ void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId
     });
     if (m_evacueePark) {
         m_evacueePark->grants.removeIf([&matches](const auto& entry) {
+            return matches(entry.key().screenId);
+        });
+        m_evacueePark->waitingShares.removeIf([&matches](const auto& entry) {
+            return matches(entry.key().screenId);
+        });
+        m_evacueePark->appliedDepths.removeIf([&matches](const auto& entry) {
+            return matches(entry.key().screenId);
+        });
+        m_evacueePark->stashedShares.removeIf([&matches](const auto& entry) {
             return matches(entry.key().screenId);
         });
     }
@@ -978,6 +1059,18 @@ void AutotileEngine::pruneStatesForActivities(const QStringList& validActivities
             outIt = contexts.isEmpty() ? m_evacueePark->byOutput.erase(outIt) : std::next(outIt);
         }
         m_evacueePark->grants.removeIf([&valid](const auto& entry) {
+            return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
+        });
+        m_evacueePark->waitingShares.removeIf([&valid](const auto& entry) {
+            return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
+        });
+        m_evacueePark->appliedDepths.removeIf([&valid](const auto& entry) {
+            return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
+        });
+        m_evacueePark->stashedShares.removeIf([&valid](const auto& entry) {
+            return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
+        });
+        m_evacueePark->memoryResetEpoch.removeIf([&valid](const auto& entry) {
             return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
         });
     }

@@ -9,7 +9,10 @@
 #include <PhosphorTileEngine/AutotileEngine.h>
 
 #include <PhosphorTileEngine/PerScreenConfigResolver.h>
+#include <PhosphorTiles/AutotileConstants.h>
+#include <PhosphorTiles/ITileAlgorithmRegistry.h>
 #include <PhosphorTiles/SplitTree.h>
+#include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/Manager.h>
@@ -17,8 +20,14 @@
 #include "tileenginelogging.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <utility>
 
 namespace PhosphorTileEngine {
 
@@ -62,20 +71,154 @@ int parkedPosition(const ParkedTileContext& ctx, const QString& windowId)
     return saved != ctx.savedPositions.cend() ? *saved : static_cast<int>(ctx.order.indexOf(windowId));
 }
 
-/// Copies tuning, script state and split tree from @p src into @p dst where @p dst
+/// Captures each leaf window's share of its parent split node in @p tree.
+QHash<QString, ParkedSplitShare> captureSplitShares(const PhosphorTiles::SplitTree& tree, quint64 epoch)
+{
+    QHash<QString, ParkedSplitShare> shares;
+    const PhosphorTiles::SplitNodeHandle root = tree.rootHandle();
+    if (!root.isValid() || tree.isLeaf(root)) {
+        return shares;
+    }
+    struct Frame
+    {
+        PhosphorTiles::SplitNodeHandle handle;
+        int depth;
+    };
+    constexpr int kMaxStack = PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth + 4;
+    std::array<Frame, kMaxStack> stack;
+    int top = 0;
+    stack[top++] = Frame{root, 0};
+    while (top > 0) {
+        const Frame cur = stack[--top];
+        if (!cur.handle.isValid() || cur.depth > PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth) {
+            continue;
+        }
+        if (tree.isLeaf(cur.handle)) {
+            continue;
+        }
+        const qreal ratio = tree.splitRatio(cur.handle);
+        const PhosphorTiles::SplitNodeHandle first = tree.firstChild(cur.handle);
+        const PhosphorTiles::SplitNodeHandle second = tree.secondChild(cur.handle);
+        if (second.isValid()) {
+            if (tree.isLeaf(second)) {
+                const QString wid = tree.windowId(second);
+                if (!wid.isEmpty()) {
+                    shares.insert(wid, ParkedSplitShare{ratio, cur.depth, false, epoch});
+                }
+            } else if (top < kMaxStack) {
+                stack[top++] = Frame{second, cur.depth + 1};
+            }
+        }
+        if (first.isValid()) {
+            if (tree.isLeaf(first)) {
+                const QString wid = tree.windowId(first);
+                if (!wid.isEmpty()) {
+                    shares.insert(wid, ParkedSplitShare{ratio, cur.depth, true, epoch});
+                }
+            } else if (top < kMaxStack) {
+                stack[top++] = Frame{first, cur.depth + 1};
+            }
+        }
+    }
+    return shares;
+}
+
+quint64 effectiveMemoryResetEpoch(const TileEvacueePark& park, const TilingStateKey& key, bool ownAlgorithm)
+{
+    const quint64 keyEpoch = park.memoryResetEpoch.value(key, 0);
+    return ownAlgorithm ? keyEpoch : std::max(keyEpoch, park.globalMemoryResetEpoch);
+}
+
+void pruneExpiredShares(QHash<QString, ParkedSplitShare>& shares, quint64 minEpoch)
+{
+    if (minEpoch == 0) {
+        return;
+    }
+    shares.removeIf([minEpoch](const auto& entry) {
+        return entry.value().epoch < minEpoch;
+    });
+}
+
+void stashSingleParkedSplitShare(TileEvacueePark& park, const KeptTuning& tuning,
+                                 QHash<QString, ParkedSplitShare>& splitShares, const QString& windowId,
+                                 const TilingStateKey& key,
+                                 const std::function<bool(const QString&, const QString&)>& canShare)
+{
+    const auto shareIt = splitShares.find(windowId);
+    if (shareIt == splitShares.end()) {
+        return;
+    }
+    const ParkedSplitShare share = shareIt.value();
+    splitShares.erase(shareIt);
+    if (share.epoch < effectiveMemoryResetEpoch(park, key, tuning.source.ownAlgorithm)) {
+        return;
+    }
+    auto it = park.stashedShares.find(key);
+    if (it == park.stashedShares.end()) {
+        StashedSplitShares fresh;
+        fresh.algorithmId = tuning.source.algorithmId;
+        fresh.ownAlgorithm = tuning.source.ownAlgorithm;
+        fresh.shares.insert(windowId, share);
+        park.stashedShares.insert(key, std::move(fresh));
+    } else {
+        const bool compatible = it->algorithmId.isEmpty() || tuning.source.algorithmId.isEmpty()
+            || (canShare && canShare(tuning.source.algorithmId, it->algorithmId));
+        if (compatible) {
+            if (it->algorithmId.isEmpty() && !tuning.source.algorithmId.isEmpty()) {
+                it->algorithmId = tuning.source.algorithmId;
+                it->ownAlgorithm = tuning.source.ownAlgorithm;
+            }
+            if (!it->shares.contains(windowId)) {
+                it->shares.insert(windowId, share);
+            }
+        }
+    }
+}
+
+void stashParkedSplitShares(TileEvacueePark& park, const KeptTuning& tuning,
+                            QHash<QString, ParkedSplitShare>& splitShares, const TilingStateKey& key,
+                            const std::function<bool(const QString&, const QString&)>& canShare)
+{
+    if (splitShares.isEmpty()) {
+        return;
+    }
+    pruneExpiredShares(splitShares, effectiveMemoryResetEpoch(park, key, tuning.source.ownAlgorithm));
+    if (splitShares.isEmpty()) {
+        return;
+    }
+    auto it = park.stashedShares.find(key);
+    if (it == park.stashedShares.end()) {
+        StashedSplitShares fresh;
+        fresh.algorithmId = tuning.source.algorithmId;
+        fresh.ownAlgorithm = tuning.source.ownAlgorithm;
+        fresh.shares = std::move(splitShares);
+        park.stashedShares.insert(key, std::move(fresh));
+    } else {
+        const bool compatible = it->algorithmId.isEmpty() || tuning.source.algorithmId.isEmpty()
+            || (canShare && canShare(tuning.source.algorithmId, it->algorithmId));
+        if (compatible) {
+            if (it->algorithmId.isEmpty() && !tuning.source.algorithmId.isEmpty()) {
+                it->algorithmId = tuning.source.algorithmId;
+                it->ownAlgorithm = tuning.source.ownAlgorithm;
+            }
+            for (auto shareIt = splitShares.cbegin(); shareIt != splitShares.cend(); ++shareIt) {
+                if (!it->shares.contains(shareIt.key())) {
+                    it->shares.insert(shareIt.key(), shareIt.value());
+                }
+            }
+        }
+        splitShares.clear();
+    }
+}
+
+/// Copies tuning and script state from @p src into @p dst where @p dst
 /// carries none of its own and the algorithms are compatible.
-void mergeTuning(KeptTuning& dstTuning, QJsonObject& dstScriptState,
-                 std::shared_ptr<PhosphorTiles::SplitTree>& dstSplitTree, const KeptTuning& srcTuning,
-                 const QJsonObject& srcScriptState, std::shared_ptr<PhosphorTiles::SplitTree>& srcSplitTree,
-                 const std::function<bool(const QString&, const QString&)>& canShare = {})
+void mergeTuning(KeptTuning& dstTuning, QJsonObject& dstScriptState, const KeptTuning& srcTuning,
+                 const QJsonObject& srcScriptState)
 {
     const bool bothNamed = !dstTuning.source.algorithmId.isEmpty() && !srcTuning.source.algorithmId.isEmpty();
     const bool sameAlgo = !bothNamed || dstTuning.source.algorithmId == srcTuning.source.algorithmId;
     if (!sameAlgo) {
-        if (!dstSplitTree && srcSplitTree && canShare
-            && canShare(srcTuning.source.algorithmId, dstTuning.source.algorithmId)) {
-            dstSplitTree = std::move(srcSplitTree);
-        }
         return;
     }
     if (dstTuning.source.algorithmId.isEmpty() && !srcTuning.source.algorithmId.isEmpty()) {
@@ -92,28 +235,38 @@ void mergeTuning(KeptTuning& dstTuning, QJsonObject& dstScriptState,
     if (dstScriptState.isEmpty() && !srcScriptState.isEmpty()) {
         dstScriptState = srcScriptState;
     }
-    if (!dstSplitTree && srcSplitTree) {
-        dstSplitTree = std::move(srcSplitTree);
-    }
 }
 
 /// Merges @p older into @p contexts (searching the first @p matchCount entries).
 /// A window already present in @p contexts keeps its newer place. Missing tuning
-/// and split tree are preserved from @p older.
+/// and per-window split shares for still-waiting windows are preserved from @p older.
 void mergeWaitingContext(QVector<ParkedTileContext>& contexts, ParkedTileContext older, quint64 parkNumber,
-                         qsizetype matchCount, const std::function<bool(const QString&, const QString&)>& canShare = {})
+                         qsizetype matchCount, const std::function<bool(const QString&, const QString&)>& canShare = {},
+                         const TileEvacueePark* park = nullptr)
 {
+    const quint64 minEpoch = park ? effectiveMemoryResetEpoch(*park, older.key, older.tuning.source.ownAlgorithm) : 0;
     const auto end = contexts.begin() + matchCount;
     const auto now = std::find_if(contexts.begin(), end, [&older](const ParkedTileContext& ctx) {
         return ctx.key == older.key;
     });
     if (now == end) {
         older.parkNumber = parkNumber;
+        pruneExpiredShares(older.splitShares, minEpoch);
         contexts.append(std::move(older));
         return;
     }
-    mergeTuning(now->tuning, now->scriptState, now->splitTree, older.tuning, older.scriptState, older.splitTree,
-                canShare);
+    mergeTuning(now->tuning, now->scriptState, older.tuning, older.scriptState);
+    const bool sharesCompatible = now->tuning.source.algorithmId.isEmpty() || older.tuning.source.algorithmId.isEmpty()
+        || (canShare && canShare(older.tuning.source.algorithmId, now->tuning.source.algorithmId));
+    const auto copyWaitingShare = [&](const QString& windowId) {
+        if (!sharesCompatible) {
+            return;
+        }
+        if (const auto share = older.splitShares.constFind(windowId);
+            share != older.splitShares.cend() && share->epoch >= minEpoch) {
+            now->splitShares.insert(windowId, *share);
+        }
+    };
     // From the last one, so that each window goes before its next neighbor.
     for (qsizetype i = older.order.size() - 1; i >= 0; --i) {
         const QString& windowId = older.order.at(i);
@@ -140,6 +293,7 @@ void mergeWaitingContext(QVector<ParkedTileContext>& contexts, ParkedTileContext
         if (const auto min = older.minSizes.constFind(windowId); min != older.minSizes.cend()) {
             now->minSizes.insert(windowId, *min);
         }
+        copyWaitingShare(windowId);
     }
     // Any pending window that was absent from older.order still gets preserved.
     for (const QString& windowId : std::as_const(older.pending)) {
@@ -162,17 +316,19 @@ void mergeWaitingContext(QVector<ParkedTileContext>& contexts, ParkedTileContext
         if (const auto min = older.minSizes.constFind(windowId); min != older.minSizes.cend()) {
             now->minSizes.insert(windowId, *min);
         }
+        copyWaitingShare(windowId);
     }
 }
 
 /// Puts the places of @p before that still wait into @p contexts, the park of the same output now. A window that @p
 /// contexts has in the same context keeps the newer place.
 void keepWaitingPlaces(QVector<ParkedTileContext>& contexts, const QVector<ParkedTileContext>& before,
-                       quint64 parkNumber, const std::function<bool(const QString&, const QString&)>& canShare = {})
+                       quint64 parkNumber, const std::function<bool(const QString&, const QString&)>& canShare = {},
+                       const TileEvacueePark* park = nullptr)
 {
     const qsizetype count = contexts.size();
     for (const ParkedTileContext& old : before) {
-        mergeWaitingContext(contexts, old, parkNumber, count, canShare);
+        mergeWaitingContext(contexts, old, parkNumber, count, canShare, park);
     }
 }
 
@@ -191,31 +347,21 @@ void dropEmptyContexts(QHash<QString, QVector<ParkedTileContext>>& byOutput)
 
 } // namespace
 
-void AutotileEngine::restoreParkedTuning(KeptTuning& tuning, QJsonObject& scriptState,
-                                         std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
-                                         const TilingStateKey& key, PhosphorTiles::TilingState& state)
+void AutotileEngine::restoreParkedTuning(KeptTuning& tuning, QJsonObject& scriptState, const TilingStateKey& key,
+                                         PhosphorTiles::TilingState& state)
 {
     if (!scriptState.isEmpty() && state.scriptState().isEmpty()
         && tuning.source.algorithmId == state.tuningSource().algorithmId) {
         state.setScriptState(scriptState);
     }
     restoreTuning(tuning, key, state);
-    if (splitTree && canShareSplitTree(tuning.source.algorithmId, state.tuningSource().algorithmId)) {
-        // The windows come back one at a time. The tree waits in the stash until all of them are there.
-        StashedScriptState& stashed = m_scriptStateStash[key];
-        stashed.tuning.source = state.tuningSource();
-        stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
-    }
-    splitTree.reset();
     scriptState = QJsonObject();
     tuning.splitRatio.reset();
     tuning.masterCount.reset();
 }
 
 void AutotileEngine::stashParkedOrderAndTuning(const QStringList& order, const QSet<QString>& floating,
-                                               KeptTuning& tuning, QJsonObject& scriptState,
-                                               std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
-                                               const TilingStateKey& key)
+                                               KeptTuning& tuning, QJsonObject& scriptState, const TilingStateKey& key)
 {
     if (!order.isEmpty() && !m_stashedOrders.contains(key)) {
         QStringList tiledOrder;
@@ -229,7 +375,7 @@ void AutotileEngine::stashParkedOrderAndTuning(const QStringList& order, const Q
             m_stashedOrders.insert(key, std::move(tiledOrder));
         }
     }
-    if (scriptState.isEmpty() && !splitTree && !tuning.splitRatio && !tuning.masterCount) {
+    if (scriptState.isEmpty() && !tuning.splitRatio && !tuning.masterCount) {
         return;
     }
     const auto it = m_scriptStateStash.find(key);
@@ -239,9 +385,6 @@ void AutotileEngine::stashParkedOrderAndTuning(const QStringList& order, const Q
         fresh.tuning.splitRatio = tuning.splitRatio;
         fresh.tuning.masterCount = tuning.masterCount;
         fresh.scriptState = scriptState;
-        if (splitTree) {
-            fresh.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
-        }
         m_scriptStateStash.emplace(key, std::move(fresh));
     } else {
         StashedScriptState& stashed = it->second;
@@ -262,18 +405,382 @@ void AutotileEngine::stashParkedOrderAndTuning(const QStringList& order, const Q
             if (stashed.scriptState.isEmpty() && !scriptState.isEmpty()) {
                 stashed.scriptState = scriptState;
             }
-            if (!stashed.splitTree && splitTree) {
-                stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
-            }
-        } else if (!stashed.splitTree && splitTree
-                   && canShareSplitTree(tuning.source.algorithmId, stashed.tuning.source.algorithmId)) {
-            stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
         }
     }
-    splitTree.reset();
     scriptState = QJsonObject();
     tuning.splitRatio.reset();
     tuning.masterCount.reset();
+}
+
+void AutotileEngine::noteSplitMemoryCleared(const TilingStateKey& key)
+{
+    if (!m_evacueePark) {
+        return;
+    }
+    const quint64 epoch = ++m_evacueePark->splitMemoryEpoch;
+    m_evacueePark->memoryResetEpoch.insert(key, epoch);
+    m_evacueePark->waitingShares.remove(key);
+    m_evacueePark->appliedDepths.remove(key);
+    m_evacueePark->stashedShares.remove(key);
+    if (auto grantIt = m_evacueePark->grants.find(key); grantIt != m_evacueePark->grants.end()) {
+        grantIt->splitShares.clear();
+    }
+    for (QVector<ParkedTileContext>& contexts : m_evacueePark->byOutput) {
+        for (ParkedTileContext& ctx : contexts) {
+            if (ctx.key == key) {
+                ctx.splitShares.clear();
+            }
+        }
+    }
+}
+
+void AutotileEngine::noteGlobalSplitMemoryCleared()
+{
+    if (!m_evacueePark) {
+        return;
+    }
+    const quint64 epoch = ++m_evacueePark->splitMemoryEpoch;
+    m_evacueePark->globalMemoryResetEpoch = epoch;
+    for (QVector<ParkedTileContext>& contexts : m_evacueePark->byOutput) {
+        for (ParkedTileContext& ctx : contexts) {
+            if (!ctx.tuning.source.ownAlgorithm) {
+                ctx.splitShares.clear();
+            }
+        }
+    }
+    for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end(); ++it) {
+        if (!it->tuning.source.ownAlgorithm) {
+            it->splitShares.clear();
+            m_evacueePark->memoryResetEpoch.insert(it.key(), epoch);
+        }
+    }
+    for (auto it = m_evacueePark->waitingShares.begin(); it != m_evacueePark->waitingShares.end();) {
+        const PhosphorTiles::TilingState* const state = m_states.stateForKey(it.key());
+        const PhosphorTiles::TuningSource* const kept = state ? &state->tuningSource() : keptTuningSource(it.key());
+        if (!kept || !kept->ownAlgorithm) {
+            m_evacueePark->memoryResetEpoch.insert(it.key(), epoch);
+            it = m_evacueePark->waitingShares.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_evacueePark->appliedDepths.begin(); it != m_evacueePark->appliedDepths.end();) {
+        const PhosphorTiles::TilingState* const state = m_states.stateForKey(it.key());
+        const PhosphorTiles::TuningSource* const kept = state ? &state->tuningSource() : keptTuningSource(it.key());
+        if (!kept || !kept->ownAlgorithm) {
+            it = m_evacueePark->appliedDepths.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_evacueePark->stashedShares.begin(); it != m_evacueePark->stashedShares.end();) {
+        if (!it->ownAlgorithm) {
+            m_evacueePark->memoryResetEpoch.insert(it.key(), epoch);
+            it = m_evacueePark->stashedShares.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void AutotileEngine::dropWaitingSplitShare(const TilingStateKey& key, const QString& windowId)
+{
+    if (!m_evacueePark || windowId.isEmpty()) {
+        return;
+    }
+    if (auto it = m_evacueePark->waitingShares.find(key); it != m_evacueePark->waitingShares.end()) {
+        it->remove(windowId);
+        if (it->isEmpty()) {
+            m_evacueePark->waitingShares.erase(it);
+        }
+    }
+    if (auto it = m_evacueePark->appliedDepths.find(key); it != m_evacueePark->appliedDepths.end()) {
+        it->remove(windowId);
+        if (it->isEmpty()) {
+            m_evacueePark->appliedDepths.erase(it);
+        }
+    }
+}
+
+void AutotileEngine::clearWaitingSplitShares(const TilingStateKey& key, bool clearAppliedDepths)
+{
+    if (!m_evacueePark) {
+        return;
+    }
+    m_evacueePark->waitingShares.remove(key);
+    if (clearAppliedDepths) {
+        m_evacueePark->appliedDepths.remove(key);
+    }
+}
+
+void AutotileEngine::dropWaitingSplitSharesForWindow(const QString& windowId)
+{
+    if (!m_evacueePark || windowId.isEmpty()) {
+        return;
+    }
+    for (auto it = m_evacueePark->waitingShares.begin(); it != m_evacueePark->waitingShares.end();) {
+        it->remove(windowId);
+        it = it->isEmpty() ? m_evacueePark->waitingShares.erase(it) : std::next(it);
+    }
+    for (auto it = m_evacueePark->appliedDepths.begin(); it != m_evacueePark->appliedDepths.end();) {
+        it->remove(windowId);
+        it = it->isEmpty() ? m_evacueePark->appliedDepths.erase(it) : std::next(it);
+    }
+}
+
+void AutotileEngine::stageStashedSplitShare(const TilingStateKey& key, const QString& windowId,
+                                            const PhosphorTiles::TilingState& state)
+{
+    if (!m_evacueePark || windowId.isEmpty()) {
+        return;
+    }
+    const auto stashedIt = m_evacueePark->stashedShares.find(key);
+    if (stashedIt == m_evacueePark->stashedShares.end()) {
+        return;
+    }
+    const auto shareIt = stashedIt->shares.find(windowId);
+    if (shareIt == stashedIt->shares.end()) {
+        return;
+    }
+    const ParkedSplitShare share = *shareIt;
+    const QString sourceAlgo = stashedIt->algorithmId;
+    stashedIt->shares.erase(shareIt);
+    if (stashedIt->shares.isEmpty()) {
+        m_evacueePark->stashedShares.erase(stashedIt);
+    }
+    const QString targetAlgo = state.tuningSource().algorithmId;
+    const quint64 minEpoch = effectiveMemoryResetEpoch(*m_evacueePark, key, state.tuningSource().ownAlgorithm);
+    if (share.epoch >= minEpoch && algorithmSupportsMemory(targetAlgo)
+        && (sourceAlgo.isEmpty() || canShareSplitTree(sourceAlgo, targetAlgo))) {
+        m_evacueePark->waitingShares[key].insert(windowId, share);
+    }
+}
+
+void AutotileEngine::applySplitShareOnInsert(const TilingStateKey& key, PhosphorTiles::TilingState* state,
+                                             const QString& windowId)
+{
+    if (!m_evacueePark || !state || windowId.isEmpty() || state->isFloating(windowId)) {
+        return;
+    }
+    const auto waitingIt = m_evacueePark->waitingShares.find(key);
+    if (waitingIt == m_evacueePark->waitingShares.end() || waitingIt->isEmpty()) {
+        return;
+    }
+
+    auto& shares = waitingIt.value();
+    const auto eraseIfEmpty = [&]() {
+        if (shares.isEmpty()) {
+            m_evacueePark->waitingShares.erase(waitingIt);
+        }
+    };
+
+    if (!algorithmSupportsMemory(state->tuningSource().algorithmId)) {
+        shares.remove(windowId);
+        eraseIfEmpty();
+        return;
+    }
+
+    const quint64 minEpoch = effectiveMemoryResetEpoch(*m_evacueePark, key, state->tuningSource().ownAlgorithm);
+    if (const auto wIt = shares.find(windowId); wIt != shares.end() && wIt->epoch < minEpoch) {
+        shares.erase(wIt);
+    }
+
+    PhosphorTiles::SplitTree* const tree = state->splitTree();
+    if (!tree || tree->leafCount() < 2) {
+        eraseIfEmpty();
+        return;
+    }
+
+    const PhosphorTiles::SplitNodeHandle leaf = tree->leafHandleForWindow(windowId);
+    if (!leaf.isValid()) {
+        eraseIfEmpty();
+        return;
+    }
+    const PhosphorTiles::SplitNodeHandle parent = tree->parent(leaf);
+    if (!parent.isValid()) {
+        eraseIfEmpty();
+        return;
+    }
+
+    const auto depthOf = [tree](PhosphorTiles::SplitNodeHandle node) {
+        int depth = 0;
+        for (auto cur = tree->parent(node); cur.isValid(); cur = tree->parent(cur)) {
+            ++depth;
+        }
+        return depth;
+    };
+    const int parentDepth = depthOf(parent);
+
+    const auto originalDepthOf = [&](const QString& wid) -> std::optional<int> {
+        if (wid.isEmpty()) {
+            return std::nullopt;
+        }
+        if (const auto sIt = shares.constFind(wid); sIt != shares.cend() && sIt->epoch >= minEpoch) {
+            return sIt->depth;
+        }
+        if (const auto appliedIt = m_evacueePark->appliedDepths.constFind(key);
+            appliedIt != m_evacueePark->appliedDepths.cend()) {
+            if (const auto dIt = appliedIt->constFind(wid); dIt != appliedIt->cend() && dIt->epoch >= minEpoch) {
+                return dIt->depth;
+            }
+        }
+        return std::nullopt;
+    };
+
+    const auto allOtherLeavesDeeperThan = [&](PhosphorTiles::SplitNodeHandle subtree,
+                                              PhosphorTiles::SplitNodeHandle excludeLeaf, int targetDepth) -> bool {
+        bool foundOther = false;
+        struct Frame
+        {
+            PhosphorTiles::SplitNodeHandle handle;
+            int depth;
+        };
+        constexpr int kMaxStack = PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth + 4;
+        std::array<Frame, kMaxStack> stack;
+        int top = 0;
+        stack[top++] = Frame{subtree, 0};
+        while (top > 0) {
+            const Frame cur = stack[--top];
+            if (!cur.handle.isValid() || cur.depth > PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth) {
+                return false;
+            }
+            if (tree->isLeaf(cur.handle)) {
+                if (cur.handle == excludeLeaf) {
+                    continue;
+                }
+                const std::optional<int> origDepth = originalDepthOf(tree->windowId(cur.handle));
+                if (!origDepth || *origDepth <= targetDepth) {
+                    return false;
+                }
+                foundOther = true;
+                continue;
+            }
+            if (top + 2 > kMaxStack) {
+                return false;
+            }
+            const auto second = tree->secondChild(cur.handle);
+            const auto first = tree->firstChild(cur.handle);
+            if (second.isValid()) {
+                stack[top++] = Frame{second, cur.depth + 1};
+            }
+            if (first.isValid()) {
+                stack[top++] = Frame{first, cur.depth + 1};
+            }
+        }
+        return foundOther;
+    };
+
+    // Lift a returning window along its spine when it wraps a deeper subtree.
+    // This restores its saved split ratio above that subtree instead of splitting one leaf.
+    if (const auto wIt = shares.find(windowId); wIt != shares.end()
+        && ((wIt->first && tree->firstChild(parent) == leaf) || (!wIt->first && tree->secondChild(parent) == leaf))
+        && tree->treeHeight() < PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth) {
+        const bool climbFirst = wIt->first;
+        bool canLift = false;
+        auto cur = parent;
+        int curDepth = parentDepth;
+        while (curDepth > 0) {
+            const auto gp = tree->parent(cur);
+            if (!gp.isValid()) {
+                break;
+            }
+            const bool matchesSpine = climbFirst ? (tree->firstChild(gp) == cur) : (tree->secondChild(gp) == cur);
+            if (!matchesSpine) {
+                break;
+            }
+            if (wIt->depth < curDepth || allOtherLeavesDeeperThan(gp, leaf, wIt->depth)) {
+                cur = gp;
+                --curDepth;
+                canLift = true;
+            } else {
+                break;
+            }
+        }
+        if (canLift) {
+            const int tiledPos = state->tiledWindowIndex(windowId);
+            if (tiledPos >= 0) {
+                const ParkedSplitShare share = *wIt;
+                tree->remove(windowId);
+                tree->insertAtPositionAndDepth(windowId, tiledPos, curDepth, share.ratio, climbFirst);
+                m_evacueePark->appliedDepths[key].insert(windowId, AppliedSplitDepth{share.depth, share.epoch});
+                shares.erase(wIt);
+                eraseIfEmpty();
+                return;
+            }
+        }
+    }
+
+    const PhosphorTiles::SplitNodeHandle firstH = tree->firstChild(parent);
+    const PhosphorTiles::SplitNodeHandle secondH = tree->secondChild(parent);
+    const QString firstWin = tree->windowId(firstH);
+    const QString secondWin = tree->windowId(secondH);
+
+    const auto findValid = [&](const QString& wid, bool expectedFirst) -> std::optional<ParkedSplitShare> {
+        if (wid.isEmpty()) {
+            return std::nullopt;
+        }
+        const auto it = shares.find(wid);
+        if (it == shares.end()) {
+            return std::nullopt;
+        }
+        if (it->epoch < minEpoch) {
+            shares.erase(it);
+            return std::nullopt;
+        }
+        if (it->first != expectedFirst) {
+            return std::nullopt;
+        }
+        return *it;
+    };
+
+    const std::optional<ParkedSplitShare> firstShare = findValid(firstWin, /*expectedFirst=*/true);
+    const std::optional<ParkedSplitShare> secondShare = findValid(secondWin, /*expectedFirst=*/false);
+
+    if (firstShare && secondShare) {
+        const auto score = [parentDepth](const ParkedSplitShare& s) {
+            return std::pair<int, int>{std::abs(s.depth - parentDepth), s.depth};
+        };
+        const bool pickFirst = score(*firstShare) <= score(*secondShare);
+        const ParkedSplitShare& chosen = pickFirst ? *firstShare : *secondShare;
+        tree->resizeSplitHandle(parent, chosen.ratio);
+        if (pickFirst) {
+            m_evacueePark->appliedDepths[key].insert(firstWin, AppliedSplitDepth{firstShare->depth, firstShare->epoch});
+            shares.remove(firstWin);
+            if (secondShare->depth <= chosen.depth) {
+                m_evacueePark->appliedDepths[key].insert(secondWin,
+                                                         AppliedSplitDepth{secondShare->depth, secondShare->epoch});
+                shares.remove(secondWin);
+            }
+        } else {
+            m_evacueePark->appliedDepths[key].insert(secondWin,
+                                                     AppliedSplitDepth{secondShare->depth, secondShare->epoch});
+            shares.remove(secondWin);
+            if (firstShare->depth <= chosen.depth) {
+                m_evacueePark->appliedDepths[key].insert(firstWin,
+                                                         AppliedSplitDepth{firstShare->depth, firstShare->epoch});
+                shares.remove(firstWin);
+            }
+        }
+    } else if (firstShare) {
+        tree->resizeSplitHandle(parent, firstShare->ratio);
+        m_evacueePark->appliedDepths[key].insert(firstWin, AppliedSplitDepth{firstShare->depth, firstShare->epoch});
+        shares.remove(firstWin);
+    } else if (secondShare) {
+        tree->resizeSplitHandle(parent, secondShare->ratio);
+        m_evacueePark->appliedDepths[key].insert(secondWin, AppliedSplitDepth{secondShare->depth, secondShare->epoch});
+        shares.remove(secondWin);
+    }
+
+    // Drop windowId's unapplied share when it is no deeper than this split and on its expected side.
+    // A share on the opposite side stays because a later arrival can split it onto its side.
+    if (const auto wIt = shares.find(windowId); wIt != shares.end()) {
+        const bool onExpectedSide = wIt->first ? (firstH == leaf) : (secondH == leaf);
+        if (wIt->depth <= parentDepth && onExpectedSide) {
+            m_evacueePark->appliedDepths[key].insert(windowId, AppliedSplitDepth{wIt->depth, wIt->epoch});
+            shares.erase(wIt);
+        }
+    }
+    eraseIfEmpty();
 }
 
 QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
@@ -314,8 +821,35 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         ctx.pending = QSet<QString>(ctx.order.begin(), ctx.order.end());
         ctx.tuning = keptTuning(it.key(), *state);
         ctx.scriptState = state->scriptState();
-        if (state->splitTree() && !state->splitTree()->isEmpty()) {
-            ctx.splitTree = state->takeSplitTree();
+        if (algorithmSupportsMemory(state->tuningSource().algorithmId)) {
+            const quint64 epoch = m_evacueePark->splitMemoryEpoch;
+            const quint64 minEpoch =
+                effectiveMemoryResetEpoch(*m_evacueePark, it.key(), state->tuningSource().ownAlgorithm);
+            if (state->splitTree() && !state->splitTree()->isEmpty()) {
+                ctx.splitShares = captureSplitShares(*state->splitTree(), epoch);
+            }
+            if (const auto waitIt = m_evacueePark->waitingShares.constFind(it.key());
+                waitIt != m_evacueePark->waitingShares.cend()) {
+                for (const QString& tiledId : state->tiledWindows()) {
+                    const auto share = waitIt->constFind(tiledId);
+                    if (share == waitIt->cend() || share->epoch < minEpoch) {
+                        continue;
+                    }
+                    const auto captured = ctx.splitShares.constFind(tiledId);
+                    if (captured == ctx.splitShares.cend() || share->depth > captured->depth) {
+                        ctx.splitShares.insert(tiledId, *share);
+                    }
+                }
+            }
+            if (const auto appliedIt = m_evacueePark->appliedDepths.constFind(it.key());
+                appliedIt != m_evacueePark->appliedDepths.cend()) {
+                for (auto shareIt = ctx.splitShares.begin(); shareIt != ctx.splitShares.end(); ++shareIt) {
+                    if (const auto depthIt = appliedIt->constFind(shareIt.key());
+                        depthIt != appliedIt->cend() && depthIt->epoch >= minEpoch && depthIt->depth > shareIt->depth) {
+                        shareIt->depth = depthIt->depth;
+                    }
+                }
+            }
         }
         for (const QString& windowId : std::as_const(ctx.order)) {
             if (!windows.contains(windowId)) {
@@ -349,7 +883,7 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
             fromGrant.pending = std::move(grant.windows);
             fromGrant.tuning = std::move(grant.tuning);
             fromGrant.scriptState = std::move(grant.scriptState);
-            fromGrant.splitTree = std::move(grant.splitTree);
+            fromGrant.splitShares = std::move(grant.splitShares);
             fromGrant.minSizes = std::move(grant.minSizes);
             for (const QString& windowId : std::as_const(fromGrant.order)) {
                 if (fromGrant.pending.contains(windowId) && !windows.contains(windowId)) {
@@ -361,7 +895,8 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
                     windows.append(windowId);
                 }
             }
-            mergeWaitingContext(contexts, std::move(fromGrant), parkNumber, contexts.size(), canShare);
+            mergeWaitingContext(contexts, std::move(fromGrant), parkNumber, contexts.size(), canShare,
+                                m_evacueePark.get());
         }
         it = m_evacueePark->grants.erase(it);
     }
@@ -370,7 +905,7 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
     if (!contexts.isEmpty()) {
         if (const auto prior = m_evacueePark->byOutput.constFind(physicalScreenId);
             prior != m_evacueePark->byOutput.cend()) {
-            keepWaitingPlaces(contexts, *prior, parkNumber, canShare);
+            keepWaitingPlaces(contexts, *prior, parkNumber, canShare, m_evacueePark.get());
         }
         m_evacueePark->byOutput.insert(physicalScreenId, std::move(contexts));
         qCInfo(PhosphorTileEngine::lcTileEngine)
@@ -416,6 +951,24 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
     // Out-of-view contexts on a screen this engine tiles, by their parked key,
     // seated once the walk is done.
     QList<std::pair<TilingStateKey, TilingStateKey>> outOfView;
+    const auto canShare = [this](const QString& from, const QString& to) {
+        return canShareSplitTree(from, to);
+    };
+    const auto stageParkedShare = [this](const QHash<QString, ParkedSplitShare>& splitShares,
+                                         const QString& sourceAlgoId, const QString& targetWindowId,
+                                         const TilingStateKey& destKey, const PhosphorTiles::TilingState& state) {
+        const auto shareIt = splitShares.constFind(targetWindowId);
+        if (shareIt == splitShares.cend()) {
+            return;
+        }
+        const QString targetAlgoId = state.tuningSource().algorithmId;
+        const quint64 minEpoch = effectiveMemoryResetEpoch(*m_evacueePark, destKey, state.tuningSource().ownAlgorithm);
+        if (shareIt->epoch < minEpoch || !algorithmSupportsMemory(targetAlgoId)
+            || (!sourceAlgoId.isEmpty() && !canShareSplitTree(sourceAlgoId, targetAlgoId))) {
+            return;
+        }
+        m_evacueePark->waitingShares[destKey].insert(targetWindowId, *shareIt);
+    };
     for (const TilingStateKey& parkedKey : std::as_const(parkedKeys)) {
         ParkedTileContext* const parked = pendingContext(parkedKey);
         if (!parked) {
@@ -433,7 +986,8 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             // the raw assignment. Order and tuning are stashed so switching
             // back to autotile later keeps them.
             if (!contextRunsAutotile(key)) {
-                stashParkedOrderAndTuning(ctx.order, ctx.floating, ctx.tuning, ctx.scriptState, ctx.splitTree, key);
+                stashParkedOrderAndTuning(ctx.order, ctx.floating, ctx.tuning, ctx.scriptState, key);
+                stashSingleParkedSplitShare(*m_evacueePark, ctx.tuning, ctx.splitShares, canonical, key, canShare);
                 ctx.pending.remove(canonical);
                 continue;
             }
@@ -488,10 +1042,18 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             if (const auto min = ctx.minSizes.constFind(canonical); min != ctx.minSizes.cend()) {
                 grant.minSizes.insert(canonical, *min);
             }
-            mergeTuning(grant.tuning, grant.scriptState, grant.splitTree, ctx.tuning, ctx.scriptState, ctx.splitTree,
-                        [this](const QString& from, const QString& to) {
-                            return canShareSplitTree(from, to);
-                        });
+            mergeTuning(grant.tuning, grant.scriptState, ctx.tuning, ctx.scriptState);
+            if (const auto shareIt = ctx.splitShares.constFind(canonical);
+                shareIt != ctx.splitShares.cend() && !ctx.floating.contains(canonical)) {
+                const quint64 minEpoch =
+                    effectiveMemoryResetEpoch(*m_evacueePark, key, grant.tuning.source.ownAlgorithm);
+                const bool algoMatches = grant.tuning.source.algorithmId.isEmpty()
+                    || ctx.tuning.source.algorithmId.isEmpty()
+                    || canShareSplitTree(ctx.tuning.source.algorithmId, grant.tuning.source.algorithmId);
+                if (shareIt->epoch >= minEpoch && algoMatches) {
+                    grant.splitShares.insert(canonical, *shareIt);
+                }
+            }
             seated = true;
             continue;
         }
@@ -499,7 +1061,8 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         // The context must still be autotile; one that changed mode while the
         // output was away gets nothing back, but stashes its order and tuning.
         if (!isAutotileScreen(screen)) {
-            stashParkedOrderAndTuning(ctx.order, ctx.floating, ctx.tuning, ctx.scriptState, ctx.splitTree, key);
+            stashParkedOrderAndTuning(ctx.order, ctx.floating, ctx.tuning, ctx.scriptState, key);
+            stashSingleParkedSplitShare(*m_evacueePark, ctx.tuning, ctx.splitShares, canonical, key, canShare);
             continue;
         }
         PhosphorTiles::TilingState* state = tilingStateForScreen(screen);
@@ -510,7 +1073,10 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         // a state is made or its screen joins the set, and setAutotileScreens
         // has usually done both for the returning output already (F1032).
         // Before the add, so handoffReceive's retile lays the window out with it.
-        restoreParkedTuning(ctx.tuning, ctx.scriptState, ctx.splitTree, key, *state);
+        restoreParkedTuning(ctx.tuning, ctx.scriptState, key, *state);
+        if (!ctx.floating.contains(canonical) && !state->containsWindow(canonical)) {
+            stageParkedShare(ctx.splitShares, ctx.tuning.source.algorithmId, canonical, key, *state);
+        }
         HandoffContext handoff;
         handoff.windowId = canonical;
         handoff.toScreenId = screen;
@@ -552,7 +1118,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             }
         }
         if (!state->containsWindow(canonical)) {
-            restoreParkedTuning(ctx.tuning, ctx.scriptState, ctx.splitTree, key, *state);
+            restoreParkedTuning(ctx.tuning, ctx.scriptState, key, *state);
             if (!state->addWindow(canonical, parkedInsertIndex(ctx.order, canonical, state))) {
                 continue;
             }
@@ -583,6 +1149,8 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
                     }
                 }
             } else {
+                stageParkedShare(ctx.splitShares, ctx.tuning.source.algorithmId, canonical, key, *state);
+                applySplitShareOnInsert(key, state, canonical);
                 notifyAlgorithmWindowAdded(state, key.screenId, canonical);
             }
             noteBackgroundChange(key);
@@ -617,13 +1185,25 @@ std::optional<GrantedPlace> AutotileEngine::takeGrantedParkedPlace(const QString
     // The tuning comes back with the place, as on the in-view re-seat.
     // Left in grant, it went with the context once its last grant was
     // taken (F1030).
-    restoreParkedTuning(grant.tuning, grant.scriptState, grant.splitTree, key, *state);
+    restoreParkedTuning(grant.tuning, grant.scriptState, key, *state);
     const GrantedPlace place{.index = parkedInsertIndex(grant.order, windowId, state),
                              .isFloating = grant.floating.contains(windowId),
                              .isEngineFloat = grant.engineFloats.contains(windowId)};
+    if (!place.isFloating) {
+        if (const auto shareIt = grant.splitShares.constFind(windowId); shareIt != grant.splitShares.cend()) {
+            const QString targetAlgo = state->tuningSource().algorithmId;
+            const quint64 minEpoch = effectiveMemoryResetEpoch(*m_evacueePark, key, state->tuningSource().ownAlgorithm);
+            if (shareIt->epoch >= minEpoch && algorithmSupportsMemory(targetAlgo)
+                && (grant.tuning.source.algorithmId.isEmpty()
+                    || canShareSplitTree(grant.tuning.source.algorithmId, targetAlgo))) {
+                m_evacueePark->waitingShares[key].insert(windowId, *shareIt);
+            }
+        }
+    }
     grant.windows.remove(windowId);
     grant.floating.remove(windowId);
     grant.engineFloats.remove(windowId);
+    grant.splitShares.remove(windowId);
     grant.minSizes.remove(windowId);
     if (grant.windows.isEmpty()) {
         m_evacueePark->grants.erase(it);
@@ -645,6 +1225,7 @@ void AutotileEngine::dropParked(const QString& windowId, const QString& physical
         for (ParkedTileContext& ctx : outIt.value()) {
             if ((desktop == 0 || ctx.key.desktop == desktop) && (activity.isEmpty() || ctx.key.activity == activity)) {
                 ctx.pending.remove(canonical);
+                ctx.splitShares.remove(canonical);
             }
         }
     }
@@ -656,11 +1237,36 @@ void AutotileEngine::dropParked(const QString& windowId, const QString& physical
             it->windows.remove(canonical);
             it->floating.remove(canonical);
             it->engineFloats.remove(canonical);
+            it->splitShares.remove(canonical);
             it->minSizes.remove(canonical);
             it->order.removeAll(canonical);
             it->savedPositions.remove(canonical);
         }
         it = it->windows.isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+    }
+    for (auto it = m_evacueePark->waitingShares.begin(); it != m_evacueePark->waitingShares.end();) {
+        const TilingStateKey& key = it.key();
+        if ((physicalScreenId.isEmpty() || VirtualScreenId::samePhysical(key.screenId, physicalScreenId))
+            && (desktop == 0 || key.desktop == desktop) && (activity.isEmpty() || key.activity == activity)) {
+            it->remove(canonical);
+        }
+        it = it->isEmpty() ? m_evacueePark->waitingShares.erase(it) : std::next(it);
+    }
+    for (auto it = m_evacueePark->appliedDepths.begin(); it != m_evacueePark->appliedDepths.end();) {
+        const TilingStateKey& key = it.key();
+        if ((physicalScreenId.isEmpty() || VirtualScreenId::samePhysical(key.screenId, physicalScreenId))
+            && (desktop == 0 || key.desktop == desktop) && (activity.isEmpty() || key.activity == activity)) {
+            it->remove(canonical);
+        }
+        it = it->isEmpty() ? m_evacueePark->appliedDepths.erase(it) : std::next(it);
+    }
+    for (auto it = m_evacueePark->stashedShares.begin(); it != m_evacueePark->stashedShares.end();) {
+        const TilingStateKey& key = it.key();
+        if ((physicalScreenId.isEmpty() || VirtualScreenId::samePhysical(key.screenId, physicalScreenId))
+            && (desktop == 0 || key.desktop == desktop) && (activity.isEmpty() || key.activity == activity)) {
+            it->shares.remove(canonical);
+        }
+        it = it->shares.isEmpty() ? m_evacueePark->stashedShares.erase(it) : std::next(it);
     }
 }
 
@@ -669,6 +1275,9 @@ void AutotileEngine::dropGrantsOutsideMode()
     if (!m_evacueePark || m_evacueePark->grants.isEmpty()) {
         return;
     }
+    const auto canShare = [this](const QString& from, const QString& to) {
+        return canShareSplitTree(from, to);
+    };
     for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
         const TilingStateKey& key = it.key();
         if (contextRunsAutotile(key)) {
@@ -683,7 +1292,8 @@ void AutotileEngine::dropGrantsOutsideMode()
                     grantedOrder.append(id);
                 }
             }
-            stashParkedOrderAndTuning(grantedOrder, it->floating, it->tuning, it->scriptState, it->splitTree, key);
+            stashParkedOrderAndTuning(grantedOrder, it->floating, it->tuning, it->scriptState, key);
+            stashParkedSplitShares(*m_evacueePark, it->tuning, it->splitShares, key, canShare);
             it = m_evacueePark->grants.erase(it);
             continue;
         }
@@ -692,6 +1302,7 @@ void AutotileEngine::dropGrantsOutsideMode()
         GrantedTileContext& grant = it.value();
         for (const QString& floated : std::as_const(grant.floating)) {
             grant.windows.remove(floated);
+            grant.splitShares.remove(floated);
             grant.minSizes.remove(floated);
             grant.order.removeAll(floated);
             grant.savedPositions.remove(floated);
@@ -699,7 +1310,8 @@ void AutotileEngine::dropGrantsOutsideMode()
         grant.floating.clear();
         grant.engineFloats.clear();
         if (grant.windows.isEmpty()) {
-            stashParkedOrderAndTuning({}, {}, grant.tuning, grant.scriptState, grant.splitTree, key);
+            stashParkedOrderAndTuning({}, {}, grant.tuning, grant.scriptState, key);
+            stashParkedSplitShares(*m_evacueePark, grant.tuning, grant.splitShares, key, canShare);
             it = m_evacueePark->grants.erase(it);
         } else {
             ++it;

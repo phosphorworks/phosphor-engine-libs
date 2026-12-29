@@ -5,7 +5,7 @@
 
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorTileEngine/AutotileEngineTypes.h>
-#include <PhosphorTiles/SplitTree.h>
+#include <PhosphorTiles/AutotileConstants.h>
 
 #include <QHash>
 #include <QJsonObject>
@@ -15,9 +15,25 @@
 #include <QStringList>
 #include <QVector>
 
-#include <memory>
-
 namespace PhosphorTileEngine {
+
+/// One window's saved share in a memory algorithm's SplitTree when its output went away.
+struct ParkedSplitShare
+{
+    qreal ratio = PhosphorTiles::AutotileDefaults::DefaultSplitRatio;
+    int depth = 0; ///< Depth of the parent split node (0 = root)
+    bool first = true; ///< True when this window was firstChild of its parent split
+    quint64 epoch = 0; ///< TileEvacueePark::splitMemoryEpoch when captured
+};
+
+/// Per-window split shares stashed when a parked or granted context leaves autotile
+/// (paired with AutotileEngine::m_stashedOrders).
+struct StashedSplitShares
+{
+    QString algorithmId;
+    bool ownAlgorithm = false;
+    QHash<QString, ParkedSplitShare> shares;
+};
 
 /// One tiling context of an output that disconnected, as it stood when the
 /// output went away.
@@ -40,8 +56,8 @@ struct ParkedTileContext
     /// window the context takes back.
     KeptTuning tuning;
     QJsonObject scriptState;
-    /// The resizes of the user in a layout with memory. Shared, because the vector of the contexts copies.
-    std::shared_ptr<PhosphorTiles::SplitTree> splitTree;
+    /// Each tiled window's split share in a layout with memory.
+    QHash<QString, ParkedSplitShare> splitShares;
     /// Each pending window's minimum. The release forgets the minimum, and
     /// windowMinSizeUpdated writes a new one here while the window is away.
     QHash<QString, QSize> minSizes;
@@ -58,8 +74,15 @@ struct GrantedTileContext
     QSet<QString> windows;
     KeptTuning tuning;
     QJsonObject scriptState;
-    std::shared_ptr<PhosphorTiles::SplitTree> splitTree;
+    QHash<QString, ParkedSplitShare> splitShares;
     QHash<QString, QSize> minSizes;
+};
+
+/// Recorded original parent split depth of a leaf restored from an evacuee park.
+struct AppliedSplitDepth
+{
+    int depth = 0;
+    quint64 epoch = 0;
 };
 
 /// The autotile engine's evacuee park, per disconnected physical output.
@@ -68,6 +91,18 @@ struct TileEvacueePark
     QHash<QString, QVector<ParkedTileContext>> byOutput;
     QHash<PhosphorEngine::TilingStateKey, GrantedTileContext> grants;
     quint64 lastParkNumber = 0;
+    /// Monotonic epoch bumped whenever a context switches away from a memory algorithm.
+    quint64 splitMemoryEpoch = 1;
+    /// Highest epoch at which the global algorithm lost split memory.
+    quint64 globalMemoryResetEpoch = 0;
+    /// Highest epoch at which a context lost split memory. Shares captured earlier are expired.
+    QHash<PhosphorEngine::TilingStateKey, quint64> memoryResetEpoch;
+    /// Returning windows' split shares waiting until a split node is formed in the live tree.
+    QHash<PhosphorEngine::TilingStateKey, QHash<QString, ParkedSplitShare>> waitingShares;
+    /// Original split-parent depth of leaves restored into a partial tree.
+    QHash<PhosphorEngine::TilingStateKey, QHash<QString, AppliedSplitDepth>> appliedDepths;
+    /// Per-window split shares stashed when a parked or granted context leaves autotile.
+    QHash<PhosphorEngine::TilingStateKey, StashedSplitShares> stashedShares;
 };
 
 } // namespace PhosphorTileEngine

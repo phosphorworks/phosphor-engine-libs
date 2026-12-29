@@ -40,6 +40,7 @@
 #include <QVarLengthArray>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace PhosphorTileEngine {
 
@@ -193,11 +194,33 @@ int AutotileEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
             grant.engineFloats.removeIf([&aliveWindowIds](const QString& id) {
                 return !aliveWindowIds.contains(id);
             });
+            for (auto shareIt = grant.splitShares.begin(); shareIt != grant.splitShares.end();) {
+                shareIt =
+                    aliveWindowIds.contains(shareIt.key()) ? std::next(shareIt) : grant.splitShares.erase(shareIt);
+            }
             for (auto minIt = grant.minSizes.begin(); minIt != grant.minSizes.end();) {
                 minIt = aliveWindowIds.contains(minIt.key()) ? std::next(minIt) : grant.minSizes.erase(minIt);
             }
             pruned += static_cast<int>(before - grant.windows.size());
             it = grant.windows.isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+        }
+        for (auto it = m_evacueePark->waitingShares.begin(); it != m_evacueePark->waitingShares.end();) {
+            for (auto shareIt = it->begin(); shareIt != it->end();) {
+                shareIt = aliveWindowIds.contains(shareIt.key()) ? std::next(shareIt) : it->erase(shareIt);
+            }
+            it = it->isEmpty() ? m_evacueePark->waitingShares.erase(it) : std::next(it);
+        }
+        for (auto it = m_evacueePark->appliedDepths.begin(); it != m_evacueePark->appliedDepths.end();) {
+            for (auto depthIt = it->begin(); depthIt != it->end();) {
+                depthIt = aliveWindowIds.contains(depthIt.key()) ? std::next(depthIt) : it->erase(depthIt);
+            }
+            it = it->isEmpty() ? m_evacueePark->appliedDepths.erase(it) : std::next(it);
+        }
+        for (auto it = m_evacueePark->stashedShares.begin(); it != m_evacueePark->stashedShares.end();) {
+            for (auto shareIt = it->shares.begin(); shareIt != it->shares.end();) {
+                shareIt = aliveWindowIds.contains(shareIt.key()) ? std::next(shareIt) : it->shares.erase(shareIt);
+            }
+            it = it->shares.isEmpty() ? m_evacueePark->stashedShares.erase(it) : std::next(it);
         }
     }
     for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
@@ -382,6 +405,18 @@ void AutotileEngine::connectSignals()
                     });
                     if (m_evacueePark) {
                         m_evacueePark->grants.removeIf([&](const auto& entry) {
+                            return isOrphanedVs(entry.key().screenId);
+                        });
+                        m_evacueePark->waitingShares.removeIf([&](const auto& entry) {
+                            return isOrphanedVs(entry.key().screenId);
+                        });
+                        m_evacueePark->appliedDepths.removeIf([&](const auto& entry) {
+                            return isOrphanedVs(entry.key().screenId);
+                        });
+                        m_evacueePark->stashedShares.removeIf([&](const auto& entry) {
+                            return isOrphanedVs(entry.key().screenId);
+                        });
+                        m_evacueePark->memoryResetEpoch.removeIf([&](const auto& entry) {
                             return isOrphanedVs(entry.key().screenId);
                         });
                     }

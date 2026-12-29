@@ -2246,23 +2246,42 @@ private:
     /// Give @p tuning back to @p state where the source of the value is the same and the user tuned nothing new.
     void restoreTuning(const KeptTuning& tuning, const PhosphorEngine::TilingStateKey& key,
                        PhosphorTiles::TilingState& state);
-    /// Hands the tuning, script bag and split tree of a parked or granted context
-    /// to @p state, once, with the first window the context takes back.
-    void restoreParkedTuning(KeptTuning& tuning, QJsonObject& scriptState,
-                             std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
-                             const PhosphorEngine::TilingStateKey& key, PhosphorTiles::TilingState& state);
-    /// Saves the tiled order, tuning, script bag and split tree of a context that changed
+    /// Hands the tuning and script bag of a parked or granted context to @p state,
+    /// once, with the first window the context takes back.
+    void restoreParkedTuning(KeptTuning& tuning, QJsonObject& scriptState, const PhosphorEngine::TilingStateKey& key,
+                             PhosphorTiles::TilingState& state);
+    /// Saves the tiled order, tuning and script bag of a context that changed
     /// away from autotile so a return to autotile keeps them.
     void stashParkedOrderAndTuning(const QStringList& order, const QSet<QString>& floating, KeptTuning& tuning,
-                                   QJsonObject& scriptState, std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
-                                   const PhosphorEngine::TilingStateKey& key);
+                                   QJsonObject& scriptState, const PhosphorEngine::TilingStateKey& key);
     /// A new value for all screens ends what the user tuned, also in a state that is away. A state with an override of
     /// the value does not take the new one, so it keeps the tuning.
     void dropAllTunedSplitRatios();
     void dropAllTunedMasterCounts();
+    /// Whether @p algorithmId names a registered algorithm with split-tree memory.
+    bool algorithmSupportsMemory(const QString& algorithmId) const;
     /// Whether a split tree stays when the algorithm of its state changes. Every state makes a tree, but only an
     /// algorithm with memory lays out from it and lets the user change it.
     bool canShareSplitTree(const QString& from, const QString& to) const;
+    /// Expires and clears parked, granted, waiting and stashed per-window split shares for @p key
+    /// after switching to an algorithm without split-tree memory.
+    void noteSplitMemoryCleared(const PhosphorEngine::TilingStateKey& key);
+    /// Expires and clears per-window split shares on contexts that follow the global algorithm.
+    /// Runs after the global algorithm switches to one without split-tree memory.
+    void noteGlobalSplitMemoryCleared();
+    /// Applies any waiting per-window split share for @p windowId (or its new sibling) to the
+    /// newly created split in @p state without modifying existing splits.
+    void applySplitShareOnInsert(const PhosphorEngine::TilingStateKey& key, PhosphorTiles::TilingState* state,
+                                 const QString& windowId);
+    /// Drops a waiting per-window split share for @p windowId in @p key.
+    void dropWaitingSplitShare(const PhosphorEngine::TilingStateKey& key, const QString& windowId);
+    /// Drops all waiting per-window split shares in @p key, and optionally its recorded applied depths.
+    void clearWaitingSplitShares(const PhosphorEngine::TilingStateKey& key, bool clearAppliedDepths = true);
+    /// Drops waiting per-window split shares for @p windowId across all contexts.
+    void dropWaitingSplitSharesForWindow(const QString& windowId);
+    /// Moves any stashed split share for @p windowId in @p key into waitingShares when compatible.
+    void stageStashedSplitShare(const PhosphorEngine::TilingStateKey& key, const QString& windowId,
+                                const PhosphorTiles::TilingState& state);
     /// The source of the state of @p key that is away, or null. The state is kept from a toggle-off or a removed
     /// output.
     const PhosphorTiles::TuningSource* keptTuningSource(const PhosphorEngine::TilingStateKey& key) const;

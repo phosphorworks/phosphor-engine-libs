@@ -125,6 +125,9 @@ void NavigationController::swapFocusedWithMaster()
     }
 
     const bool promoted = state->moveToTiledPosition(focused, 0);
+    if (promoted) {
+        m_engine->clearWaitingSplitShares(m_engine->currentKeyForScreen(screenId));
+    }
     m_engine->retileAfterOperation(screenId, promoted);
 
     if (promoted) {
@@ -163,6 +166,7 @@ void NavigationController::rotateWindowOrder(bool clockwise)
     // applyTiling), landing the raise on top of the effect's post-tile
     // restack.
     if (rotated) {
+        m_engine->clearWaitingSplitShares(m_engine->currentKeyForScreen(screenId));
         const PhosphorTiles::TilingAlgorithm* algo = m_engine->effectiveAlgorithm(screenId);
         if (algo && algo->producesOverlappingZones()) {
             const QStringList rotatedOrder = state->tiledWindows();
@@ -306,6 +310,11 @@ void NavigationController::swapFocusedInDirection(const QString& direction, cons
         directionalNeighborWindow(state, windows, focused, direction, /*skipMinimized=*/false, hasGeometry);
     if (!targetWindow.isEmpty()) {
         const bool swapped = state->swapWindowsById(focused, targetWindow);
+        if (swapped) {
+            const auto key = m_engine->currentKeyForScreen(screenId);
+            m_engine->dropWaitingSplitShare(key, focused);
+            m_engine->dropWaitingSplitShare(key, targetWindow);
+        }
         m_engine->retileAfterOperation(screenId, swapped);
         // On failure the OSD needs a structured reason, not the raw direction
         // (which the failure branches would misread as a boundary condition).
@@ -377,6 +386,11 @@ void NavigationController::swapFocusedInDirection(const QString& direction, cons
         targetIndex = 0;
     }
     const bool swapped = state->swapWindowsById(focused, windows.at(targetIndex));
+    if (swapped) {
+        const auto key = m_engine->currentKeyForScreen(screenId);
+        m_engine->dropWaitingSplitShare(key, focused);
+        m_engine->dropWaitingSplitShare(key, windows.at(targetIndex));
+    }
     m_engine->retileAfterOperation(screenId, swapped);
     // Same structured failure reason as the geometry path above.
     Q_EMIT m_engine->navigationFeedback(swapped, action, swapped ? direction : QStringLiteral("swap_failed"), QString(),
@@ -568,6 +582,9 @@ void NavigationController::moveFocusedToPosition(int position, const QString& ex
     }
     const int targetIndex = position - 1;
     const bool moved = state->moveToTiledPosition(focused, targetIndex);
+    if (moved) {
+        m_engine->clearWaitingSplitShares(m_engine->currentKeyForScreen(screenId));
+    }
     m_engine->retileAfterOperation(screenId, moved);
 
     if (moved) {

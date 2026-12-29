@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace PhosphorTileEngine {
 
@@ -696,10 +697,11 @@ void AutotileEngine::applyTiling(const QString& screenId, const QStringList& rec
     // Batch: mutate state first, then collect signals for deferred emission.
     QStringList newlyOverflowed;
     if (initialTiledCount > tileCount) {
-        newlyOverflowed =
-            m_overflow.applyOverflow(screenId, state->tiledWindows(), tileCount, currentKeyForScreen(screenId));
+        const TilingStateKey currentKey = currentKeyForScreen(screenId);
+        newlyOverflowed = m_overflow.applyOverflow(screenId, state->tiledWindows(), tileCount, currentKey);
         for (const QString& wid : std::as_const(newlyOverflowed)) {
             state->setFloating(wid, true);
+            dropWaitingSplitShare(currentKey, wid);
         }
         // A window the caller's recovery step unfloated in this same pass,
         // and that still does not fit (its minimum size, most often), ends

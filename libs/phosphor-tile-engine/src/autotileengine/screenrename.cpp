@@ -135,6 +135,10 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     // even when it is spelled the same.
     if (m_evacueePark) {
         PhosphorEngine::renameScreenKeys(m_evacueePark->grants, oldPhysicalId, newPhysicalId);
+        PhosphorEngine::renameScreenKeys(m_evacueePark->waitingShares, oldPhysicalId, newPhysicalId);
+        PhosphorEngine::renameScreenKeys(m_evacueePark->appliedDepths, oldPhysicalId, newPhysicalId);
+        PhosphorEngine::renameScreenKeys(m_evacueePark->stashedShares, oldPhysicalId, newPhysicalId);
+        PhosphorEngine::renameScreenKeys(m_evacueePark->memoryResetEpoch, oldPhysicalId, newPhysicalId);
     }
     PhosphorEngine::renameScreenKeys(m_stashedOrders, oldPhysicalId, newPhysicalId);
 

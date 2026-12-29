@@ -290,7 +290,11 @@ void PerScreenConfigResolver::settleState(const PhosphorEngine::TilingStateKey& 
     // A state that was never laid out has a split tree from windows that came out of view, with the old ratio. The user
     // resized nothing in it. A tree of a layout keeps what the user did there.
     const bool isStaleTree = newRatio && state.calculatedZones().isEmpty();
-    if (isStaleTree || !m_engine->canShareSplitTree(old.algorithmId, now.algorithmId)) {
+    const bool losesMemory = !m_engine->canShareSplitTree(old.algorithmId, now.algorithmId);
+    if (losesMemory) {
+        m_engine->noteSplitMemoryCleared(key);
+    }
+    if (isStaleTree || losesMemory) {
         state.clearSplitTree();
     }
     // The script state is private to the algorithm that wrote it. The retile that follows reads it.
