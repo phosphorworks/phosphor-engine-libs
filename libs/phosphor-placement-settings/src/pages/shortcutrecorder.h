@@ -21,7 +21,7 @@ namespace PhosphorPlacementSettings {
 /// and every chord compare goes through it.
 QString canonicalChord(const QString& chord);
 
-/// What a chord recorder (ShortcutCaptureField) needs: the canonical
+/// What a chord recorder (SettingsShortcutField of phosphor-control) needs: the canonical
 /// spelling of a chord, the conflict check against the other global
 /// shortcuts of the host, and the session-wide block of global shortcuts
 /// while it records. It is the `shortcuts` part of each page that records a

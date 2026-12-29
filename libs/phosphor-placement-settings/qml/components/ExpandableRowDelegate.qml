@@ -6,6 +6,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.phosphor.animation
+import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
@@ -27,7 +28,7 @@ import org.phosphor.placementsettings
  * other interactive controls in the header consume their own clicks first),
  * and so do Space, Enter and Return while the row holds keyboard focus. A
  * click inside the expanded body never collapses the row: the body is where
- * the user works. Inside ReorderableColumn the hosting row is the tab stop
+ * the user works. Inside SettingsReorderList the hosting row is the tab stop
  * and forwards those keys to toggle() (see `keyboardHosted`).
  * The expansion body animates via the project's accordion/fade motion
  * profiles, and its Loader stays alive through the collapse animation so the
@@ -53,7 +54,7 @@ ItemDelegate {
     /// Header row spacing (RuleRow's largeSpacing default).
     property alias headerSpacing: headerRow.spacing
     /// Set by a host that owns keyboard focus for the row, which
-    /// ReorderableColumn does for every row it loads: its own row item is the
+    /// SettingsReorderList does for every row it loads: its own row item is the
     /// tab stop (Alt+Up/Down acts on it) and it forwards Space, Enter and
     /// Return here through toggle(). A second tab stop on this delegate would
     /// sit between the host row and the row's controls and swallow the

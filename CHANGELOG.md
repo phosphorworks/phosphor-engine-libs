@@ -450,6 +450,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: a shortcut field records Shift with a letter. Before, Meta+Shift+T became Meta+T. A
+  shortcut of the settings window, such as Ctrl+PgDown, does not run while the field records.
+  ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
 - `phosphor-engine-runtime`: `WindowTracker::openWindows()` and `placement.windows()` say that a float on a scrolling
   desktop floats, also when its monitor goes away again before somebody looks at that desktop. Before, they said that it
   does not float.
@@ -1114,6 +1117,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking.** `phosphor-placement-settings`: remove the QML types `ReorderableColumn`, `ShortcutCaptureField` and
+  `AccessibleExpansion`. Use `SettingsReorderList`, `SettingsShortcutField` and `AccessibleExpansion` of
+  `org.phosphor.control` (phosphor-control). The `shortcuts` of the field is optional there.
+  ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
 - **Breaking.** `phosphor-engine-runtime`: remove `DaemonScreenScale.h` (`parseDaemonScreenScale()` and
   `queryDaemonScreenScale()`) and the namespace `JsonKeys` of `Constants.h`. They read an answer of the removed D-Bus
   interface, and nothing uses them now. `screens.list` of the IPC socket gives the geometry and the pixel size. The

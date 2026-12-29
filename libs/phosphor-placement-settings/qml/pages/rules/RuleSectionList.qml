@@ -5,17 +5,18 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
  * @brief Drag-reorderable, variable-height list of RuleRow delegates.
  *
- * Now a thin consumer of the generic ReorderableColumn: it supplies the rule
+ * Now a thin consumer of the generic SettingsReorderList: it supplies the rule
  * items, the id/reorderable accessors, the "rule:" deep-link anchor prefix, and
  * a RuleRow as the row content, and commits a drag/keyboard move by resolving
  * the drop neighbor and calling `controller.moveRule`. All the drag mechanics
  * (grip column, variable-height drop cascade, height cache, Alt+Up/Down) live
- * in ReorderableColumn, shared with the decoration ChainEditor.
+ * in SettingsReorderList, shared with the decoration ChainEditor.
  *
  * Public API (consumed by RulesPage) is unchanged.
  */
@@ -50,7 +51,7 @@ Item {
     Layout.preferredHeight: reorderList.totalHeight
     implicitHeight: reorderList.totalHeight
 
-    ReorderableColumn {
+    SettingsReorderList {
         id: reorderList
 
         anchors.fill: parent

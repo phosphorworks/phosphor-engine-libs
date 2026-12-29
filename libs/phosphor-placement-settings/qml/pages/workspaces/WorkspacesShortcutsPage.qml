@@ -213,7 +213,7 @@ SettingsFlickable {
                             title: verbDelegate.modelData.title
                             description: verbDelegate.modelData.description
 
-                            ShortcutCaptureField {
+                            SettingsShortcutField {
 
                                 shortcuts: root.shortcuts
                                 width: Kirigami.Units.gridUnit * 12
@@ -381,7 +381,7 @@ SettingsFlickable {
                                 elide: Text.ElideRight
                             }
 
-                            ShortcutCaptureField {
+                            SettingsShortcutField {
 
                                 shortcuts: root.shortcuts
                                 Layout.fillWidth: false
@@ -404,7 +404,7 @@ SettingsFlickable {
                                 elide: Text.ElideRight
                             }
 
-                            ShortcutCaptureField {
+                            SettingsShortcutField {
 
                                 shortcuts: root.shortcuts
                                 Layout.fillWidth: false

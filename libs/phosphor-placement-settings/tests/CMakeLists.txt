@@ -139,7 +139,6 @@ endfunction()
 
 phosphor_placement_settings_add_test(appstate/test_app_state.cpp)
 phosphor_placement_settings_add_test(appstate/test_settings_transfer.cpp)
-phosphor_placement_settings_add_test(components/test_accessible_expansion.cpp QML)
 phosphor_placement_settings_add_test(components/test_combo_popup_delegates.cpp QML)
 phosphor_placement_settings_add_test(components/test_font_picker_dialog.cpp QML)
 phosphor_placement_settings_add_test(components/test_layout_card_focus.cpp QML)

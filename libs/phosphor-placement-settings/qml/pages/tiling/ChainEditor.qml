@@ -241,10 +241,10 @@ ColumnLayout {
 
     // ── Pack rows ────────────────────────────────────────────────────────
     // The chain is a reorderable stack of expandable rows (the SAME UX model
-    // as the rules priority list), so it reuses the shared ReorderableColumn:
+    // as the rules priority list), so it reuses the shared SettingsReorderList:
     // drag the grip handle to reorder, expand a row to edit that pack's params.
     // The chain is an array of pack-id strings, so the item id IS the string.
-    ReorderableColumn {
+    SettingsReorderList {
         id: packList
 
         Layout.fillWidth: true

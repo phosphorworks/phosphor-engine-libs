@@ -142,7 +142,7 @@ Item {
         triggersModified(deduped);
     }
 
-    // Match ShortcutCaptureField: no fixed width so FormLayout gives the same
+    // Match SettingsShortcutField: no fixed width so FormLayout gives the same
     // column width as shortcut fields.
     implicitWidth: multiContainer.implicitWidth
     implicitHeight: multiContainer.implicitHeight

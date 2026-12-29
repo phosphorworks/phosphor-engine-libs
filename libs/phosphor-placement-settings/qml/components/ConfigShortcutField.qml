@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
+import org.phosphor.control
 import org.phosphor.placementsettings
 
-// A ShortcutCaptureField bound to one shortcut setting of a
+// A SettingsShortcutField bound to one shortcut setting of a
 // ConfigPageController, by its anchor. The placeholder is the default of the
 // key, so the field cannot show a default that a reset does not apply.
-ShortcutCaptureField {
+SettingsShortcutField {
     id: root
 
     required property QtObject controller
