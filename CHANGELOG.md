@@ -40,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: a shortcut field records Shift with a letter. Before, Meta+Shift+T became Meta+T. A
+  shortcut of the settings window, such as Ctrl+PgDown, does not run while the field records.
 - `phosphor-engine-runtime`: the end of `OverlayService` does not crash when a layout file or a shader file changes at
   that moment, or when one of its timers is due. Its windows went in an event loop that ran after most of its data was
   gone, and a program could crash there when it closed.
