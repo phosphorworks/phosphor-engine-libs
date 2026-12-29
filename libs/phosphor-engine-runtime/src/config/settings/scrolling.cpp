@@ -6,7 +6,9 @@
 #include "config/settings/settings_detail.h"
 #include "config/settings/settingsstore.h"
 #include "config/settings/settingspreview.h"
+#include "config/settingsfacade_p.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorLayoutApi/ModeId.h>
 
 // For the bidirectional default asserts below: the interface names the four
 // edge auto-scroll defaults, so both sides are compared rather than copied.
@@ -139,8 +141,20 @@ static_assert(ConfigDefaults::scrollingDropIndicatorBorderRadius()
                   == ISettings::ScrollingDropIndicatorBorderRadiusDefault,
               "ConfigDefaults and ISettings disagree on the drop indicator border radius default");
 
-P_STORE_GET(bool, scrollingEnabled, scrollingGroup, enabledKey, bool)
-P_STORE_SET_BOOL(setScrollingEnabled, scrollingGroup, enabledKey, scrollingEnabledChanged)
+bool Settings::scrollingEnabled() const
+{
+    const QVariantMap map = enabledModes();
+    const auto it = map.constFind(QString(PhosphorLayout::ModeId::Scrolling));
+    if (it != map.constEnd() && it.value().typeId() == QMetaType::Bool) {
+        return it.value().toBool();
+    }
+    return m_store->read<bool>(ConfigDefaults::scrollingGroup(), ConfigDefaults::enabledKey());
+}
+void Settings::setScrollingEnabled(bool value)
+{
+    setBuiltInModeLegacySwitch(PhosphorLayout::ModeId::Scrolling, ConfigDefaults::scrollingGroup(),
+                               ConfigDefaults::enabledKey(), value, &Settings::scrollingEnabledChanged);
+}
 
 P_STORE_GET(int, scrollingCenterFocusedColumn, scrollingGroup, centerFocusedColumnKey, int)
 P_STORE_SET_INT(setScrollingCenterFocusedColumn, scrollingGroup, centerFocusedColumnKey,

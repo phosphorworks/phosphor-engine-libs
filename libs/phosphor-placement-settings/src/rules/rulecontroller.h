@@ -25,10 +25,13 @@
 namespace PhosphorRules {
 class RuleStore;
 } // namespace PhosphorRules
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+} // namespace PhosphorPlacementControlCore
 
 namespace PhosphorPlacementSettings {
 
-class PlacementIpcClient;
+using PhosphorPlacementControlCore::PlacementIpcClient;
 
 /**
  * @brief Q_PROPERTY surface for the unified "Rules" settings page.

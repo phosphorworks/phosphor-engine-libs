@@ -10,16 +10,26 @@
 #include "helpers/IsolatedConfigGuard.h"
 #include "helpers/KirigamiGuard.h"
 
+#include <PhosphorConfig/HostDirectory.h>
+#include <PhosphorConfig/IBackend.h>
+#include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
+#include <PhosphorPlacementControlCore/PlacementHostResolver.h>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <memory>
 
 using PhosphorEngineRuntime::Settings;
+using PhosphorPlacementControlCore::PlacementControlSession;
+using PhosphorPlacementControlCore::ResolvedPlacementHost;
 using PhosphorPlacementSettings::PlacementContext;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
 
@@ -74,6 +84,7 @@ private Q_SLOTS:
     void cleanup()
     {
         PlacementContext::setSettings(nullptr);
+        PlacementContext::setSession(nullptr);
     }
 
     /// The zone colors follow the settings also when the first file that
@@ -185,6 +196,87 @@ private Q_SLOTS:
         QCOMPARE(reader->property("source").value<QObject*>(), &other);
         PlacementContext::setSettings(nullptr);
         QCOMPARE(reader->property("source").value<QObject*>(), nullptr);
+    }
+
+    void session_exposesHostMetadataDeduplicatesAndClearsOnDestroy()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString configPath = dir.filePath(QStringLiteral("ctx/config.json"));
+        QVERIFY(QDir().mkpath(QFileInfo(configPath).absolutePath()));
+
+        std::unique_ptr<PhosphorConfig::IBackend> backend =
+            PhosphorEngineRuntime::createConfigBackend(configPath, std::nullopt);
+        QVERIFY(backend != nullptr);
+
+        PhosphorConfig::HostDescriptor desc;
+        desc.id = QStringLiteral("host-ctx");
+        desc.name = QStringLiteral("Host Context");
+        desc.backend = QStringLiteral("json");
+        desc.configPath = configPath;
+        desc.capabilities = {QStringLiteral("dynamic-workspaces"), QStringLiteral("kwin-effects")};
+
+        ResolvedPlacementHost host;
+        host.source = ResolvedPlacementHost::Source::HostDirectory;
+        host.configPath = configPath;
+        host.descriptor = desc;
+
+        auto session = PlacementControlSession::create(nullptr, host, backend.get());
+        QVERIFY(session != nullptr);
+
+        PlacementContext ctx(nullptr);
+        QCOMPARE(ctx.session(), nullptr);
+        QVERIFY(ctx.hostId().isEmpty());
+        QVERIFY(ctx.hostName().isEmpty());
+        QVERIFY(ctx.hostCapabilities().isEmpty());
+        QVERIFY(!ctx.hasHostCapability(QStringLiteral("dynamic-workspaces")));
+
+        QSignalSpy spy(&ctx, &PlacementContext::sessionChanged);
+        PlacementContext::setSession(session.get());
+        PlacementContext::setSession(session.get()); // duplicate must not notify again
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(PlacementContext::installedSession(), session.get());
+        QCOMPARE(ctx.session(), session.get());
+        QCOMPARE(ctx.hostId(), QStringLiteral("host-ctx"));
+        QCOMPARE(ctx.hostName(), QStringLiteral("Host Context"));
+        QCOMPARE(ctx.hostCapabilities(), desc.capabilities);
+        QVERIFY(ctx.hasHostCapability(QStringLiteral("dynamic-workspaces")));
+        QVERIFY(!ctx.hasHostCapability(QStringLiteral("compositor-outputs")));
+
+        // QML engine sees session properties and updates when destroyed.
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            QByteArrayLiteral(
+                "import QtQuick\n"
+                "import org.phosphor.placementsettings\n"
+                "QtObject {\n"
+                "    readonly property QtObject session: PlacementContext.session\n"
+                "    readonly property string hostId: PlacementContext.hostId\n"
+                "    readonly property string hostName: PlacementContext.hostName\n"
+                "    readonly property var caps: PlacementContext.hostCapabilities\n"
+                "    readonly property bool hasDyn: PlacementContext.hasHostCapability('dynamic-workspaces')\n"
+                "}\n"),
+            QUrl());
+        const std::unique_ptr<QObject> reader(component.create());
+        QVERIFY2(reader, qPrintable(component.errorString()));
+        QCOMPARE(reader->property("session").value<QObject*>(), session.get());
+        QCOMPARE(reader->property("hostId").toString(), QStringLiteral("host-ctx"));
+        QCOMPARE(reader->property("hostName").toString(), QStringLiteral("Host Context"));
+        QCOMPARE(reader->property("caps").toStringList(), desc.capabilities);
+        QCOMPARE(reader->property("hasDyn").toBool(), true);
+
+        spy.clear();
+        session.reset();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(PlacementContext::installedSession(), nullptr);
+        QCOMPARE(ctx.session(), nullptr);
+        QVERIFY(ctx.hostId().isEmpty());
+        QVERIFY(ctx.hostName().isEmpty());
+        QVERIFY(ctx.hostCapabilities().isEmpty());
+        QVERIFY(!ctx.hasHostCapability(QStringLiteral("dynamic-workspaces")));
+        QCOMPARE(reader->property("session").value<QObject*>(), nullptr);
+        QVERIFY(reader->property("hostId").toString().isEmpty());
     }
 };
 

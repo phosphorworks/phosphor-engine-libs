@@ -270,9 +270,6 @@ set_property(TEST test_placement_settings_benchmark APPEND PROPERTY LABELS "benc
 phosphor_placement_settings_add_test(test_screen_states_cache.cpp)
 phosphor_placement_settings_add_test(utils/test_modifier_utils.cpp)
 phosphor_placement_settings_add_test(utils/test_placement_ipc_consumers.cpp)
-target_sources(test_placement_ipc_consumers PRIVATE
-    ../module/placementservicewatcher.cpp
-    ../module/placementservicewatcher.h)
 target_include_directories(test_placement_ipc_consumers PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../module)
 # The same checks against a host without dynamic workspaces.
 phosphor_placement_settings_add_test(test_page_owned_config_keys.cpp NAME test_page_owned_config_keys_no_workspaces
@@ -313,6 +310,33 @@ target_compile_definitions(test_placement_module_host_discovery PRIVATE
 add_test(NAME test_placement_module_host_discovery COMMAND test_placement_module_host_discovery)
 phosphor_append_test_environment(test_placement_module_host_discovery "QT_QPA_PLATFORM=offscreen")
 set_property(TEST test_placement_module_host_discovery APPEND PROPERTY LABELS "phosphorplacementsettings")
+
+# Neutral-host ModuleTestHost checks against HostDirectory("placement") with
+# two distinct host descriptors and capability sets (host-alpha and host-beta).
+foreach(_host_pair "host_alpha:DesktopAlpha" "host_beta:DesktopBeta")
+    string(REPLACE ":" ";" _parts "${_host_pair}")
+    list(GET _parts 0 _suffix)
+    list(GET _parts 1 _desktop)
+    set(_target "test_placement_module_testhost_${_suffix}")
+    add_executable(${_target} module/test_placement_module_testhost_hostdir.cpp)
+    target_link_libraries(${_target}
+        PRIVATE
+            PhosphorControl::PhosphorControlTest
+            PhosphorPaths::PhosphorPaths
+            PhosphorSurface::PhosphorSurface
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Test
+    )
+    add_dependencies(${_target} PhosphorPlacementSettingsModule)
+    target_compile_definitions(${_target} PRIVATE
+        "P_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementSettingsModule>\""
+        "P_MODULE_STAGING_DIR=\"${PHOSPHOR_PLACEMENT_SETTINGS_MODULE_STAGING_DIR}\""
+        "P_ACTIVE_HOST_DESKTOP=\"${_desktop}\"")
+    add_test(NAME ${_target} COMMAND ${_target})
+    phosphor_append_test_environment(${_target} "QT_QPA_PLATFORM=offscreen")
+    set_property(TEST ${_target} APPEND PROPERTY LABELS "phosphorplacementsettings")
+endforeach()
 
 # Every test above runs with a private D-Bus session, XDG tree and HOME.
 phosphor_apply_directory_test_isolation()

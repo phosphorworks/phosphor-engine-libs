@@ -9,14 +9,20 @@
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PerScreenResolver.h>
+#include <PhosphorEngineRuntime/PlacementCoreSettings.h>
+#include <PhosphorEngineRuntime/ScrollingSettings.h>
+#include <PhosphorEngineRuntime/SnappingSettings.h>
+#include <PhosphorEngineRuntime/TilingSettings.h>
 #include "config/settings/settings_detail.h"
 #include "config/settings/settingspreview.h"
 #include "config/settings/settingsstore.h"
+#include "config/settingsfacade_p.h"
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
 #include <PhosphorAnimation/CurveRegistry.h>
 #include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorEngineRules/ActionTypes.h>
@@ -594,19 +600,335 @@ Settings::Settings(PhosphorRules::RuleStore* ruleStore, QObject* parent)
 
 Settings::~Settings() = default;
 
+bool Settings::hasOwnedFacades() const
+{
+    return m_coreSettings || m_snappingSettings || m_tilingSettings || m_scrollingSettings;
+}
+
+void Settings::ensureFacadeSyncSnapshot() const
+{
+    if (!m_facadeSyncSnapshot.has_value()) {
+        m_facadeSyncSnapshot = FacadeSyncSnapshot{captureKeyWriteState(), schemaValues()};
+    }
+}
+
+void Settings::syncOwnedFacadesFromBackend()
+{
+    if (m_syncingOwnedFacades || !hasOwnedFacades()) {
+        return;
+    }
+    const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+    m_facadeSyncSnapshot = FacadeSyncSnapshot{captureKeyWriteState(), schemaValues()};
+    if (m_coreSettings) {
+        m_coreSettings->syncFromBackend();
+    }
+    if (m_snappingSettings) {
+        m_snappingSettings->syncFromBackend();
+    }
+    if (m_tilingSettings) {
+        m_tilingSettings->syncFromBackend();
+    }
+    if (m_scrollingSettings) {
+        m_scrollingSettings->syncFromBackend();
+    }
+}
+
+void Settings::syncFromOwnedFacade(QObject* source)
+{
+    if (m_syncingOwnedFacades || !m_facadeSyncSnapshot.has_value()) {
+        return;
+    }
+    const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+    const FacadeSyncSnapshot before = *m_facadeSyncSnapshot;
+    const bool endedPreview = hasPreview() && !m_preview->isPaused();
+    if (endedPreview) {
+        m_preview->setValues({});
+    }
+    const QHash<QString, QVariantMap> valuesBeforeRepair = schemaValues();
+    {
+        QSignalBlocker silent(m_store.get());
+        normalizeScrollingColumnWidthValue();
+        reconcileEnabledModes();
+    }
+    const QHash<QString, QVariantMap> valuesAfterRepair = schemaValues();
+    const bool repairMutated = valuesAfterRepair != valuesBeforeRepair;
+    m_facadeSyncSnapshot = FacadeSyncSnapshot{captureKeyWriteState(), valuesAfterRepair};
+
+    const bool syncSource = endedPreview || repairMutated;
+    if (m_coreSettings && (syncSource || m_coreSettings.get() != source)) {
+        m_coreSettings->syncFromBackend();
+    }
+    if (m_snappingSettings && (syncSource || m_snappingSettings.get() != source)) {
+        m_snappingSettings->syncFromBackend();
+    }
+    if (m_tilingSettings && (syncSource || m_tilingSettings.get() != source)) {
+        m_tilingSettings->syncFromBackend();
+    }
+    if (m_scrollingSettings && (syncSource || m_scrollingSettings.get() != source)) {
+        m_scrollingSettings->syncFromBackend();
+    }
+
+    emitChangedValues(before.values);
+    (void)announceKeyWrites(before.keyState, /*asSetter=*/true);
+}
+
+PlacementCoreSettings* Settings::coreSettings() const
+{
+    if (!m_coreSettings) {
+        ensureFacadeSyncSnapshot();
+        m_coreSettings = std::make_unique<PlacementCoreSettings>(m_configBackend);
+        auto* self = const_cast<Settings*>(this);
+        QObject::connect(m_coreSettings.get(), &PlacementCoreSettings::settingsChanged, self,
+                         [self, source = m_coreSettings.get()] {
+                             self->syncFromOwnedFacade(source);
+                         });
+    }
+    return m_coreSettings.get();
+}
+
+SnappingSettings* Settings::snappingSettings() const
+{
+    if (!m_snappingSettings) {
+        ensureFacadeSyncSnapshot();
+        m_snappingSettings = std::make_unique<SnappingSettings>(m_configBackend);
+        auto* self = const_cast<Settings*>(this);
+        QObject::connect(m_snappingSettings.get(), &SnappingSettings::settingsChanged, self,
+                         [self, source = m_snappingSettings.get()] {
+                             self->syncFromOwnedFacade(source);
+                         });
+    }
+    return m_snappingSettings.get();
+}
+
+TilingSettings* Settings::tilingSettings() const
+{
+    if (!m_tilingSettings) {
+        ensureFacadeSyncSnapshot();
+        m_tilingSettings = std::make_unique<TilingSettings>(m_configBackend);
+        auto* self = const_cast<Settings*>(this);
+        QObject::connect(m_tilingSettings.get(), &TilingSettings::settingsChanged, self,
+                         [self, source = m_tilingSettings.get()] {
+                             self->syncFromOwnedFacade(source);
+                         });
+    }
+    return m_tilingSettings.get();
+}
+
+ScrollingSettings* Settings::scrollingSettings() const
+{
+    if (!m_scrollingSettings) {
+        ensureFacadeSyncSnapshot();
+        m_scrollingSettings = std::make_unique<ScrollingSettings>(m_configBackend);
+        auto* self = const_cast<Settings*>(this);
+        QObject::connect(m_scrollingSettings.get(), &ScrollingSettings::settingsChanged, self,
+                         [self, source = m_scrollingSettings.get()] {
+                             self->syncFromOwnedFacade(source);
+                         });
+    }
+    return m_scrollingSettings.get();
+}
+
+QMap<QString, bool> Settings::captureEffectiveModes() const
+{
+    return settings_facade_detail::captureEffectiveModeStates(enabledModes(), [this](const QString& modeId) {
+        return isModeEnabled(modeId, true);
+    });
+}
+
+bool Settings::emitChangedEffectiveModes(const QMap<QString, bool>& before)
+{
+    const QMap<QString, bool> after = captureEffectiveModes();
+    return settings_facade_detail::emitChangedEffectiveModeStates(before, after,
+                                                                  [this](const QString& modeId, bool enabled) {
+                                                                      Q_EMIT modeEnabledChanged(modeId, enabled);
+                                                                  });
+}
+
+void Settings::reconcileEnabledModes()
+{
+    const SettingsPreview::Pause pause(*m_preview);
+    const QVariantMap map =
+        m_store->read<QVariantMap>(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey());
+    const SettingsPreview::Key mapKey{ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey()};
+    for (const QLatin1StringView mode :
+         {PhosphorLayout::ModeId::Snapping, PhosphorLayout::ModeId::Autotile, PhosphorLayout::ModeId::Scrolling}) {
+        const QString modeId(mode);
+        const auto it = map.constFind(modeId);
+        if (it == map.constEnd() || it.value().typeId() != QMetaType::Bool) {
+            continue;
+        }
+        const bool mapVal = it.value().toBool();
+        const auto legacy = settings_facade_detail::legacyModeSwitchFor(modeId);
+        if (!legacy.has_value()) {
+            continue;
+        }
+        if (m_store->read<bool>(legacy->group, legacy->key) == mapVal) {
+            continue;
+        }
+        const SettingsPreview::Key legacyKey{legacy->group, legacy->key};
+        QMap<SettingsPreview::Key, QJsonValue> kept = m_preview->kept();
+        if (kept.contains(legacyKey) || kept.contains(mapKey)) {
+            kept.insert(legacyKey, mapVal);
+            m_preview->setKept(kept);
+        } else {
+            m_store->write(legacy->group, legacy->key, mapVal);
+        }
+    }
+}
+
+void Settings::setBuiltInModeLegacySwitch(QLatin1StringView mode, const QString& group, const QString& key, bool value,
+                                          void (Settings::*legacySignal)())
+{
+    endPreview();
+    const QString modeId(mode);
+    const bool effectiveBefore = isModeEnabled(modeId, true);
+    const bool legacyBefore = m_store->read<bool>(group, key);
+    QVariantMap map = enabledModes();
+    const bool mapHasEntry = map.contains(modeId) && map.value(modeId).typeId() == QMetaType::Bool;
+    const bool mapNeedsSync = mapHasEntry && map.value(modeId).toBool() != value;
+
+    const bool hasWrongEntry = m_preview->kept().contains({group, key});
+    const bool legacyNeedsWrite = legacyBefore != value || hasWrongEntry;
+
+    if (!legacyNeedsWrite && !mapNeedsSync) {
+        return;
+    }
+
+    {
+        const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+        {
+            QSignalBlocker silent(m_store.get());
+            if (legacyNeedsWrite) {
+                m_store->write(group, key, value);
+            }
+            if (mapNeedsSync) {
+                map.insert(modeId, value);
+                m_store->write(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey(), map);
+            }
+        }
+        if (m_store->read<bool>(group, key) != legacyBefore) {
+            announceValue(group, key);
+        }
+        if (mapNeedsSync) {
+            announceValue(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey());
+        }
+    }
+
+    syncOwnedFacadesFromBackend();
+
+    const bool legacyMoved = m_store->read<bool>(group, key) != legacyBefore;
+    const bool effectiveAfter = isModeEnabled(modeId, true);
+    if (!legacyMoved && !mapNeedsSync && effectiveAfter == effectiveBefore) {
+        return;
+    }
+    if (effectiveAfter != effectiveBefore) {
+        Q_EMIT(this->*legacySignal)();
+    }
+    if (mapNeedsSync) {
+        Q_EMIT enabledModesChanged();
+    }
+    if (effectiveAfter != effectiveBefore) {
+        Q_EMIT modeEnabledChanged(modeId, effectiveAfter);
+    }
+    Q_EMIT settingsChanged();
+}
+
+QVariantMap Settings::enabledModes() const
+{
+    return m_store->read<QVariantMap>(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey());
+}
+
+bool Settings::isModeEnabled(const QString& modeId, bool defaultEnabled) const
+{
+    if (!PhosphorLayout::ModeId::isValid(modeId)) {
+        return false;
+    }
+    const QVariantMap map = enabledModes();
+    const auto it = map.constFind(modeId);
+    if (it != map.constEnd() && it.value().typeId() == QMetaType::Bool) {
+        return it.value().toBool();
+    }
+    if (modeId == PhosphorLayout::ModeId::Snapping) {
+        return snappingEnabled();
+    }
+    if (modeId == PhosphorLayout::ModeId::Autotile) {
+        return autotileEnabled();
+    }
+    if (modeId == PhosphorLayout::ModeId::Scrolling) {
+        return scrollingEnabled();
+    }
+    return defaultEnabled;
+}
+
+void Settings::setModeEnabled(const QString& modeId, bool enabled)
+{
+    if (!PhosphorLayout::ModeId::isValid(modeId)) {
+        return;
+    }
+    endPreview();
+    QVariantMap map = enabledModes();
+    const bool hadEntry = map.contains(modeId) && map.value(modeId).typeId() == QMetaType::Bool;
+    const auto legacy = settings_facade_detail::legacyModeSwitchFor(modeId);
+    const bool previousEffective = isModeEnabled(modeId, true);
+    const bool legacyBefore = legacy.has_value() ? m_store->read<bool>(legacy->group, legacy->key) : enabled;
+    const bool legacyNeedsWrite = legacy.has_value() && legacyBefore != enabled;
+
+    // Keep sparse configs minimal: for a built-in mode with no explicit map
+    // override whose effective and legacy values already match, do nothing.
+    if (legacy.has_value() && !hadEntry && previousEffective == enabled && !legacyNeedsWrite) {
+        return;
+    }
+
+    const bool mapNeedsWrite = !hadEntry || map.value(modeId).toBool() != enabled;
+    if (!mapNeedsWrite && !legacyNeedsWrite) {
+        return;
+    }
+
+    {
+        const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+        {
+            QSignalBlocker silent(m_store.get());
+            if (mapNeedsWrite) {
+                map.insert(modeId, enabled);
+                m_store->write(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey(), map);
+            }
+            if (legacyNeedsWrite) {
+                m_store->write(legacy->group, legacy->key, enabled);
+            }
+        }
+        if (mapNeedsWrite) {
+            announceValue(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey());
+        }
+        if (legacyNeedsWrite) {
+            announceValue(legacy->group, legacy->key);
+        }
+    }
+
+    syncOwnedFacadesFromBackend();
+
+    if (legacy.has_value() && previousEffective != enabled) {
+        if (modeId == PhosphorLayout::ModeId::Snapping) {
+            Q_EMIT snappingEnabledChanged();
+        } else if (modeId == PhosphorLayout::ModeId::Autotile) {
+            Q_EMIT autotileEnabledChanged();
+        } else if (modeId == PhosphorLayout::ModeId::Scrolling) {
+            Q_EMIT scrollingEnabledChanged();
+        }
+    }
+    if (mapNeedsWrite) {
+        Q_EMIT enabledModesChanged();
+    }
+    if (previousEffective != enabled || (!legacy.has_value() && !hadEntry)) {
+        Q_EMIT modeEnabledChanged(modeId, enabled);
+    }
+    Q_EMIT settingsChanged();
+}
+
 // ── Helper Methods ───────────────────────────────────────────────────────────
 
 QString Settings::normalizeUuidString(const QString& uuidStr)
 {
-    if (uuidStr.isEmpty()) {
-        return QString();
-    }
-    QUuid uuid = QUuid::fromString(uuidStr);
-    if (uuid.isNull()) {
-        qCWarning(lcConfig) << "Invalid UUID string in config, ignoring:" << uuidStr;
-        return QString();
-    }
-    return uuid.toString();
+    return settings_facade_detail::normalizeUuidString(uuidStr);
 }
 
 // ── load() dispatcher ────────────────────────────────────────────────────────
@@ -687,6 +1009,7 @@ Settings::AnnouncedState Settings::captureAnnouncedState(bool withDisableLists) 
     // from hostValueChanged.
     state.hostValues = snapshotHostValues();
     state.values = schemaValues();
+    state.effectiveModes = captureEffectiveModes();
     // Per-mode disable lists are NOT Q_PROPERTYs (their getters take a Mode
     // argument, which Q_PROPERTY can't express), so they are captured per Mode,
     // in canonical form (see the comparison in reloadFromDisk). Iterating
@@ -801,6 +1124,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // in between, or tell the same one a second time.
     QSignalBlocker silent(m_store.get());
     normalizeScrollingColumnWidthValue();
+    reconcileEnabledModes();
 
     if (preserveLocalEdits) {
         // The baseline is "what disk holds", so it moves to the reparsed
@@ -812,6 +1136,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         // A kept edit to one half of the width pair can disagree with the
         // other half just adopted from disk.
         normalizeScrollingColumnWidthValue();
+        reconcileEnabledModes();
     }
     // The file has another value for one of its keys, so the preview ends.
     const QList<SettingsPreview::Key> previewed = m_preview->keys();
@@ -998,6 +1323,7 @@ void Settings::announceMoved(const AnnouncedState& before)
     // direct setter path, which always ends in settingsChanged
     // (`writeDisableEntries` included).
     const bool anyHostChanged = emitChangedHostValues(before.hostValues);
+    const bool anyModeChanged = emitChangedEffectiveModes(before.effectiveModes);
     emitChangedValues(before.values);
     // As announceKeyWrites() does for a write.
     const QVariantMap tabsBefore = before.values.value(ConfigDefaults::scrollingTabIndicatorGroup());
@@ -1005,7 +1331,10 @@ void Settings::announceMoved(const AnnouncedState& before)
         != std::pair{tabsBefore.value(ConfigDefaults::widthKey()).toInt(),
                      tabsBefore.value(ConfigDefaults::cornerRadiusKey()).toInt()};
 
-    if (anyChanged || tabsMoved || anyDisableChanged || perScreenChanged || virtualScreensChanged || anyHostChanged) {
+    syncOwnedFacadesFromBackend();
+
+    if (anyChanged || anyModeChanged || tabsMoved || anyDisableChanged || perScreenChanged || virtualScreensChanged
+        || anyHostChanged) {
         if (m_screenRenameDepth > 0) {
             m_heldRenameSignals.settings = true;
         } else {
@@ -1028,6 +1357,7 @@ QStringList Settings::managedGroupNames()
         // reserved name groupList() never enumerates and purgeStaleKeys
         // documents as protected. Listing it here would have reset() delete
         // the root container wholesale. No schema group lives there.
+        ConfigDefaults::placementGroup(), // "Placement" — per-mode enable map (Placement.EnabledModes)
         ConfigDefaults::snappingGroup(), // "Snapping"
         ConfigDefaults::tilingGroup(), // "Tiling"
         ConfigDefaults::scrollingGroup(), // "Scrolling"
@@ -1692,6 +2022,7 @@ bool Settings::applyConfigOverlayStaged(const QJsonObject& fullConfigBlob)
     const AnimationProfileState animProfileSnapshot = animationProfileState();
     const QVector<QVariant> editorSnapshot = snapshotEditorSettings();
     const std::pair<int, int> tabNumbers = storedTabNumbers();
+    const QMap<QString, bool> effectiveModesBefore = captureEffectiveModes();
 
     // importFromJson is additive/overwriting over declared keys: it writes
     // every key the blob carries and skips every key it does not. A
@@ -1703,25 +2034,32 @@ bool Settings::applyConfigOverlayStaged(const QJsonObject& fullConfigBlob)
     // included, exactly as it was.
     // It REFUSES a blob stamped with a different schema version, writing
     // nothing — surface that instead of silently staging a no-op.
-    if (!m_store->importFromJson(fullConfigBlob)) {
-        qCWarning(lcConfig) << "applyConfigOverlayStaged: store rejected the blob (schema version mismatch?)"
-                            << "— nothing was staged";
-        return false;
+    {
+        const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+        if (!m_store->importFromJson(fullConfigBlob)) {
+            qCWarning(lcConfig) << "applyConfigOverlayStaged: store rejected the blob (schema version mismatch?)"
+                                << "— nothing was staged";
+            return false;
+        }
+
+        // Same repair load() runs, for the same reason and with the same
+        // snapshot/re-emit contract: a shared or hand-edited profile blob can
+        // carry an inconsistent width pair (kind=Fixed with value 0.5), and the
+        // engine's Fixed branch would then compute qMax(1, qRound(0.5)) = ONE
+        // PIXEL for every new column, for the whole session — the repair would
+        // otherwise not land until the next restart or Discard. The normalizer
+        // does not emit on its own, so it composes here unchanged.
+        normalizeScrollingColumnWidthValue();
+        reconcileEnabledModes();
     }
 
-    // Same repair load() runs, for the same reason and with the same
-    // snapshot/re-emit contract: a shared or hand-edited profile blob can
-    // carry an inconsistent width pair (kind=Fixed with value 0.5), and the
-    // engine's Fixed branch would then compute qMax(1, qRound(0.5)) = ONE
-    // PIXEL for every new column, for the whole session — the repair would
-    // otherwise not land until the next restart or Discard. The normalizer
-    // does not emit on its own, so it composes here unchanged.
-    normalizeScrollingColumnWidthValue();
+    syncOwnedFacadesFromBackend();
 
     const bool anyChanged = emitChangedNotifyProperties(propSnapshot);
+    const bool anyModeChanged = emitChangedEffectiveModes(effectiveModesBefore);
     emitAnimationProfileChangeIfMoved(animProfileSnapshot);
     emitChangedEditorSettings(editorSnapshot);
-    if (anyChanged || storedTabNumbers() != tabNumbers)
+    if (anyChanged || anyModeChanged || storedTabNumbers() != tabNumbers)
         Q_EMIT settingsChanged();
     return true;
 }
@@ -1821,17 +2159,18 @@ void Settings::announceValue(const QString& group, const QString& key)
         endPreview();
     }
     Q_EMIT valueChanged(group, key);
-    if (group != ConfigDefaults::scrollingTabIndicatorGroup() || key != ConfigDefaults::styleKey()) {
-        return;
+    if (group == ConfigDefaults::scrollingTabIndicatorGroup() && key == ConfigDefaults::styleKey()) {
+        // These two move with the style, and the store writes no key for them.
+        if (m_store->read<int>(group, ConfigDefaults::widthKey())
+            == ConfigDefaults::scrollingTabIndicatorWidthOfStyle()) {
+            Q_EMIT valueChanged(group, ConfigDefaults::widthKey());
+        }
+        if (m_store->read<int>(group, ConfigDefaults::cornerRadiusKey())
+            == ConfigDefaults::scrollingTabIndicatorCornerRadiusOfStyle()) {
+            Q_EMIT valueChanged(group, ConfigDefaults::cornerRadiusKey());
+        }
     }
-    // These two move with the style, and the store writes no key for them.
-    if (m_store->read<int>(group, ConfigDefaults::widthKey()) == ConfigDefaults::scrollingTabIndicatorWidthOfStyle()) {
-        Q_EMIT valueChanged(group, ConfigDefaults::widthKey());
-    }
-    if (m_store->read<int>(group, ConfigDefaults::cornerRadiusKey())
-        == ConfigDefaults::scrollingTabIndicatorCornerRadiusOfStyle()) {
-        Q_EMIT valueChanged(group, ConfigDefaults::cornerRadiusKey());
-    }
+    syncOwnedFacadesFromBackend();
 }
 
 void Settings::emitChangedValues(const QHash<QString, QVariantMap>& before)
@@ -1984,8 +2323,8 @@ std::pair<int, int> Settings::storedTabNumbers() const
 
 Settings::KeyWriteState Settings::captureKeyWriteState() const
 {
-    return {animationProfileState(), snapshotNotifyProperties(), snapshotEditorSettings(), snapshotHostValues(),
-            storedTabNumbers()};
+    return {animationProfileState(), snapshotNotifyProperties(), snapshotEditorSettings(),
+            snapshotHostValues(),    storedTabNumbers(),         captureEffectiveModes()};
 }
 
 bool Settings::announceKeyWrites(const KeyWriteState& before, bool asSetter)
@@ -2000,11 +2339,13 @@ bool Settings::announceKeyWrites(const KeyWriteState& before, bool asSetter)
     const bool editorMoved = emitChangedEditorSettings(before.editor, /*aggregate=*/!asSetter);
     const bool hostMoved = emitChangedHostValues(before.hostValues);
     const bool propertyMoved = emitChangedNotifyProperties(before.properties);
+    const bool modeMoved = emitChangedEffectiveModes(before.effectiveModes);
     // A number can replace the same number of the style. No property moves then,
     // but the key is an edit that the user can save.
     const bool tabsMoved = storedTabNumbers() != before.tabNumbers;
-    const bool anyMoved = propertyMoved || hostMoved || editorMoved || profileMoved || tabsMoved;
-    if (propertyMoved || hostMoved || tabsMoved || (asSetter && anyMoved)) {
+    syncOwnedFacadesFromBackend();
+    const bool anyMoved = propertyMoved || modeMoved || hostMoved || editorMoved || profileMoved || tabsMoved;
+    if (propertyMoved || modeMoved || hostMoved || tabsMoved || (asSetter && anyMoved)) {
         Q_EMIT settingsChanged();
     }
     return anyMoved;
@@ -2060,22 +2401,78 @@ void Settings::discardKeys(const ConfigKeyList& keys)
 {
     endPreview();
     const KeyWriteState before = captureKeyWriteState();
-    for (const ConfigKey& gk : keys) {
-        // Only keys captured in the committed baseline (i.e. schema-declared) can
-        // be reverted; a mistyped manifest entry would otherwise write a default-
-        // constructed QVariant() over a live value. Skip it instead.
-        const auto groupIt = m_baseline.constFind(gk.first);
-        if (groupIt == m_baseline.constEnd())
-            continue;
-        const auto keyIt = groupIt->constFind(gk.second);
-        if (keyIt == groupIt->constEnd())
-            continue;
-        // Revert to the committed baseline, but only when it actually differs, so
-        // an unmodified key in the list is not needlessly re-written. write() runs
-        // the schema validator, so the reverted value lands in its canonical form
-        // (matching what a fresh load() would produce).
-        if (m_store->readVariant(gk.first, gk.second) != *keyIt)
-            m_store->write(gk.first, gk.second, *keyIt);
+    const QVariantMap beforeMap = enabledModes();
+    bool discardedMap = false;
+    {
+        const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+        for (const ConfigKey& gk : keys) {
+            if (gk.first == ConfigDefaults::placementGroup() && gk.second == ConfigDefaults::enabledModesKey()) {
+                discardedMap = true;
+            }
+            // Only keys captured in the committed baseline (i.e. schema-declared) can
+            // be reverted; a mistyped manifest entry would otherwise write a default-
+            // constructed QVariant() over a live value. Skip it instead.
+            const auto groupIt = m_baseline.constFind(gk.first);
+            if (groupIt == m_baseline.constEnd())
+                continue;
+            const auto keyIt = groupIt->constFind(gk.second);
+            if (keyIt == groupIt->constEnd())
+                continue;
+            // Revert to the committed baseline, but only when it actually differs, so
+            // an unmodified key in the list is not needlessly re-written. write() runs
+            // the schema validator, so the reverted value lands in its canonical form
+            // (matching what a fresh load() would produce).
+            if (m_store->readVariant(gk.first, gk.second) != *keyIt)
+                m_store->write(gk.first, gk.second, *keyIt);
+        }
+
+        // Keep Placement.EnabledModes and legacy <Mode>.Enabled synchronized.
+        if (discardedMap) {
+            const QVariantMap revertedMap = enabledModes();
+            for (const QLatin1StringView mode : {PhosphorLayout::ModeId::Snapping, PhosphorLayout::ModeId::Autotile,
+                                                 PhosphorLayout::ModeId::Scrolling}) {
+                const QString modeId(mode);
+                const auto legacy = settings_facade_detail::legacyModeSwitchFor(modeId);
+                if (!legacy.has_value()) {
+                    continue;
+                }
+                if (revertedMap.contains(modeId) && revertedMap.value(modeId).typeId() == QMetaType::Bool) {
+                    const bool mapVal = revertedMap.value(modeId).toBool();
+                    if (m_store->read<bool>(legacy->group, legacy->key) != mapVal) {
+                        m_store->write(legacy->group, legacy->key, mapVal);
+                    }
+                } else if (beforeMap.contains(modeId)) {
+                    const QVariant baseVal = m_baseline.value(legacy->group).value(legacy->key, legacy->defaultValue);
+                    if (m_store->readVariant(legacy->group, legacy->key) != baseVal) {
+                        m_store->write(legacy->group, legacy->key, baseVal);
+                    }
+                }
+            }
+        }
+        const QVariantMap baseMap =
+            m_baseline.value(ConfigDefaults::placementGroup()).value(ConfigDefaults::enabledModesKey()).toMap();
+        QVariantMap curMap = enabledModes();
+        bool mapAdjusted = false;
+        for (const ConfigKey& gk : keys) {
+            const QString modeId = settings_facade_detail::modeIdForLegacySwitch(gk.first, gk.second);
+            if (modeId.isEmpty()) {
+                continue;
+            }
+            const bool baseHas = baseMap.contains(modeId) && baseMap.value(modeId).typeId() == QMetaType::Bool;
+            const bool curHas = curMap.contains(modeId) && curMap.value(modeId).typeId() == QMetaType::Bool;
+            if (baseHas) {
+                if (!curHas || curMap.value(modeId).toBool() != baseMap.value(modeId).toBool()) {
+                    curMap.insert(modeId, baseMap.value(modeId).toBool());
+                    mapAdjusted = true;
+                }
+            } else if (curHas) {
+                curMap.remove(modeId);
+                mapAdjusted = true;
+            }
+        }
+        if (mapAdjusted) {
+            m_store->write(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey(), curMap);
+        }
     }
     restoreWrongEntries(keys);
     announceKeyWrites(before, /*asSetter=*/false);
@@ -2085,8 +2482,41 @@ void Settings::resetKeys(const ConfigKeyList& keys)
 {
     endPreview();
     const KeyWriteState before = captureKeyWriteState();
-    for (const ConfigKey& gk : keys) {
-        m_store->reset(gk.first, gk.second);
+    const QVariantMap beforeMap = enabledModes();
+    bool resetMap = false;
+    {
+        const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+        for (const ConfigKey& gk : keys) {
+            if (gk.first == ConfigDefaults::placementGroup() && gk.second == ConfigDefaults::enabledModesKey()) {
+                resetMap = true;
+            }
+            m_store->reset(gk.first, gk.second);
+        }
+        if (resetMap) {
+            for (const QLatin1StringView mode : {PhosphorLayout::ModeId::Snapping, PhosphorLayout::ModeId::Autotile,
+                                                 PhosphorLayout::ModeId::Scrolling}) {
+                const QString modeId(mode);
+                if (!beforeMap.contains(modeId)) {
+                    continue;
+                }
+                const auto legacy = settings_facade_detail::legacyModeSwitchFor(modeId);
+                if (legacy.has_value()) {
+                    m_store->reset(legacy->group, legacy->key);
+                }
+            }
+        }
+        QVariantMap curMap = enabledModes();
+        bool mapAdjusted = false;
+        for (const ConfigKey& gk : keys) {
+            const QString modeId = settings_facade_detail::modeIdForLegacySwitch(gk.first, gk.second);
+            if (!modeId.isEmpty() && curMap.contains(modeId)) {
+                curMap.remove(modeId);
+                mapAdjusted = true;
+            }
+        }
+        if (mapAdjusted) {
+            m_store->write(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey(), curMap);
+        }
     }
     announceKeyWrites(before, /*asSetter=*/false);
 }
@@ -2113,8 +2543,79 @@ bool Settings::setValue(const QString& group, const QString& key, const QVariant
     if (m_hostKeys.contains(std::pair{group, key})) {
         return setHostValue(group, key, value);
     }
+    const bool isMapKey = group == ConfigDefaults::placementGroup() && key == ConfigDefaults::enabledModesKey();
+    const QString legacyModeId = settings_facade_detail::modeIdForLegacySwitch(group, key);
+    if (isMapKey || !legacyModeId.isEmpty()) {
+        endPreview();
+    }
     const KeyWriteState before = captureKeyWriteState();
-    m_store->write(group, key, value);
+
+    if (isMapKey) {
+        const QVariantMap oldMap = enabledModes();
+        QList<ConfigKey> written;
+        {
+            const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+            {
+                QSignalBlocker silent(m_store.get());
+                m_store->write(group, key, value);
+                const QVariantMap newMap = enabledModes();
+                if (newMap != oldMap) {
+                    written.append({group, key});
+                }
+                for (const QLatin1StringView mode : {PhosphorLayout::ModeId::Snapping, PhosphorLayout::ModeId::Autotile,
+                                                     PhosphorLayout::ModeId::Scrolling}) {
+                    const QString modeId(mode);
+                    const auto legacy = settings_facade_detail::legacyModeSwitchFor(modeId);
+                    if (!legacy.has_value()) {
+                        continue;
+                    }
+                    const bool legacyBefore = m_store->read<bool>(legacy->group, legacy->key);
+                    if (newMap.contains(modeId) && newMap.value(modeId).typeId() == QMetaType::Bool) {
+                        const bool mapVal = newMap.value(modeId).toBool();
+                        if (legacyBefore != mapVal) {
+                            m_store->write(legacy->group, legacy->key, mapVal);
+                            written.append({legacy->group, legacy->key});
+                        }
+                    } else if (oldMap.contains(modeId) && legacyBefore != legacy->defaultValue) {
+                        m_store->reset(legacy->group, legacy->key);
+                        written.append({legacy->group, legacy->key});
+                    }
+                }
+            }
+            for (const ConfigKey& gk : std::as_const(written)) {
+                announceValue(gk.first, gk.second);
+            }
+        }
+    } else if (!legacyModeId.isEmpty()) {
+        const bool legacyBefore = m_store->read<bool>(group, key);
+        QVariantMap map = enabledModes();
+        bool mapWritten = false;
+        bool legacyWritten = false;
+        {
+            const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+            {
+                QSignalBlocker silent(m_store.get());
+                m_store->write(group, key, value);
+                const bool legacyAfter = m_store->read<bool>(group, key);
+                legacyWritten = legacyAfter != legacyBefore;
+                if (map.contains(legacyModeId) && map.value(legacyModeId).typeId() == QMetaType::Bool
+                    && map.value(legacyModeId).toBool() != legacyAfter) {
+                    map.insert(legacyModeId, legacyAfter);
+                    m_store->write(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey(), map);
+                    mapWritten = true;
+                }
+            }
+            if (legacyWritten) {
+                announceValue(group, key);
+            }
+            if (mapWritten) {
+                announceValue(ConfigDefaults::placementGroup(), ConfigDefaults::enabledModesKey());
+            }
+        }
+    } else {
+        const QScopedValueRollback<bool> guard(m_syncingOwnedFacades, true);
+        m_store->write(group, key, value);
+    }
     return announceKeyWrites(before, /*asSetter=*/true);
 }
 
@@ -2395,10 +2896,12 @@ bool Settings::reset()
         keepValuesOfWrongEntries();
         QSignalBlocker silent(m_store.get());
         normalizeScrollingColumnWidthValue();
+        reconcileEnabledModes();
         captureBaseline();
         reapplyLocalEdits(editsBeforeReset, namedBaselineBeforeReset);
         replaceWrongEntries(replacedBeforeReset);
         normalizeScrollingColumnWidthValue();
+        reconcileEnabledModes();
         silent.unblock();
         if (!m_configBackend->loadFailed()) {
             reloadMembersKeepingEdits();

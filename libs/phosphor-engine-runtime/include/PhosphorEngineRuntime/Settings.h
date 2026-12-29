@@ -48,8 +48,12 @@
 
 namespace PhosphorEngineRuntime {
 
+class PlacementCoreSettings;
+class ScrollingSettings;
 class SettingsPreview;
 class SettingsStore;
+class SnappingSettings;
+class TilingSettings;
 
 /**
  * @brief Global settings of the placement runtime
@@ -122,6 +126,7 @@ public:
              PhosphorRules::RuleStore* ruleStore, QObject* parent);
 
     // Activation settings
+    Q_PROPERTY(QVariantMap enabledModes READ enabledModes NOTIFY enabledModesChanged)
     Q_PROPERTY(QVariantList dragActivationTriggers READ dragActivationTriggers WRITE setDragActivationTriggers NOTIFY
                    dragActivationTriggersChanged)
     Q_PROPERTY(bool zoneSpanEnabled READ zoneSpanEnabled WRITE setZoneSpanEnabled NOTIFY zoneSpanEnabledChanged)
@@ -1063,6 +1068,30 @@ public:
     // through unchanged. Per-screen overrides (gaps, autotile) are keyed by this
     // stable form so reads/writes/migration agree across connector renumbering.
     static QString canonicalPerScreenKey(const QString& screenIdOrName);
+
+    /// Shared config backend borrowed or owned by this Settings instance.
+    [[nodiscard]] PhosphorConfig::IBackend* configBackend() const noexcept
+    {
+        return m_configBackend;
+    }
+
+    /// Domain-scoped settings facades operating over this Settings instance's
+    /// shared PhosphorConfig::IBackend. Created lazily on first request and
+    /// owned by this Settings instance.
+    [[nodiscard]] PlacementCoreSettings* coreSettings() const;
+    [[nodiscard]] SnappingSettings* snappingSettings() const;
+    [[nodiscard]] TilingSettings* tilingSettings() const;
+    [[nodiscard]] ScrollingSettings* scrollingSettings() const;
+
+    /// Generic per-mode enable map (`Placement.EnabledModes.<modeId>`).
+    [[nodiscard]] QVariantMap enabledModes() const;
+    /// Returns whether @p modeId is enabled, checking `Placement.EnabledModes`
+    /// first and falling back to legacy built-in switches (`Snapping.Enabled`,
+    /// `Tiling.Enabled`, `Scrolling.Enabled`) or @p defaultEnabled.
+    Q_INVOKABLE [[nodiscard]] bool isModeEnabled(const QString& modeId, bool defaultEnabled = true) const;
+    /// Writes `Placement.EnabledModes.<modeId>` and keeps legacy built-in
+    /// master switches in sync for `snapping`, `autotile`, and `scrolling`.
+    Q_INVOKABLE void setModeEnabled(const QString& modeId, bool enabled);
 
     // Activation — PhosphorConfig::Store-backed.
     QVariantList dragActivationTriggers() const override;
@@ -2874,6 +2903,9 @@ Q_SIGNALS:
     void workspaceSlot8TargetChanged();
     void workspaceSlot9TargetChanged();
 
+    void enabledModesChanged();
+    void modeEnabledChanged(const QString& modeId, bool enabled);
+
     // NOTE: do not redeclare signals already on ISettings here.
     // Re-declaring a base-class Q_SIGNAL produces a second moc index
     // and `connect(s, &ISettings::xChanged, ...)` then misses the
@@ -3105,6 +3137,7 @@ private:
         QVector<QVariant> editor;
         QVector<QVariant> hostValues;
         std::pair<int, int> tabNumbers;
+        QMap<QString, bool> effectiveModes;
     };
     /// The thickness and the radius of the tabs as the store has them, which
     /// can be the values that mean "of the style".
@@ -3130,6 +3163,8 @@ private:
         QVector<QVariant> hostValues;
         /// Every declared key (schemaValues), for valueChanged().
         QHash<QString, QVariantMap> values;
+        /// Effective per-mode enabled states for modeEnabledChanged() replay.
+        QMap<QString, bool> effectiveModes;
     };
 
     // Refresh the committed baseline, the last-persisted value of every
@@ -3414,6 +3449,19 @@ private:
 
     static QString normalizeUuidString(const QString& uuidStr);
 
+    /// Effective per-mode enabled snapshot and replay for modeEnabledChanged().
+    QMap<QString, bool> captureEffectiveModes() const;
+    bool emitChangedEffectiveModes(const QMap<QString, bool>& before);
+    /// Reconcile legacy `<Mode>.Enabled` keys in memory against
+    /// `Placement.EnabledModes.<modeId>` (which takes precedence when present).
+    void reconcileEnabledModes();
+    void setBuiltInModeLegacySwitch(QLatin1StringView mode, const QString& group, const QString& key, bool value,
+                                    void (Settings::*legacySignal)());
+    bool hasOwnedFacades() const;
+    void ensureFacadeSyncSnapshot() const;
+    void syncOwnedFacadesFromBackend();
+    void syncFromOwnedFacade(QObject* source);
+
     // Per-mode disable lists are stored as `DisableEngine` context rules in
     // the unified Rule store (rules.json), NOT in config.json.
     //
@@ -3526,6 +3574,18 @@ private:
     PhosphorAnimation::CurveRegistry* m_curveRegistry = nullptr;
 
     ReadFile m_readFile;
+
+    struct FacadeSyncSnapshot
+    {
+        KeyWriteState keyState;
+        QHash<QString, QVariantMap> values;
+    };
+    mutable std::unique_ptr<PlacementCoreSettings> m_coreSettings;
+    mutable std::unique_ptr<SnappingSettings> m_snappingSettings;
+    mutable std::unique_ptr<TilingSettings> m_tilingSettings;
+    mutable std::unique_ptr<ScrollingSettings> m_scrollingSettings;
+    mutable std::optional<FacadeSyncSnapshot> m_facadeSyncSnapshot;
+    mutable bool m_syncingOwnedFacades = false;
 };
 
 } // namespace PhosphorEngineRuntime

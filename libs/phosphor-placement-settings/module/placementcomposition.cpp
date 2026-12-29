@@ -61,13 +61,10 @@
 #include "utils/screenhelper.h"
 
 #include <PhosphorAnimation/AnimationShaderRegistry.h>
-#include <PhosphorConfig/IBackend.h>
-#include <PhosphorConfig/JsonBackend.h>
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ModuleContext.h>
 #include <PhosphorControl/ModuleMetadata.h>
 #include <PhosphorControl/PageRegistry.h>
-#include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Constants.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
@@ -76,7 +73,6 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ShaderRegistry.h>
 #include <PhosphorPointer/PointerShaderRegistry.h>
-#include <PhosphorRules/RuleStore.h>
 #include <PhosphorRules/RuleStoreWatcher.h>
 #include <PhosphorShaders/ShaderPresetRegistry.h>
 #include <PhosphorShaders/ShaderPresetStore.h>
@@ -88,13 +84,11 @@
 #include <PhosphorZones/ScrollingTemplateStore.h>
 
 #include <QDir>
-#include <QFileInfo>
 #include <QGuiApplication>
 #include <QStandardPaths>
 
 #include <algorithm>
 #include <memory>
-#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -148,73 +142,49 @@ QVariant part(QObject* object)
     return QVariant::fromValue(object);
 }
 
-/// The file that @p backend reads, or empty when it is no JsonBackend or
-/// has no file.
-QString configFileOf(PhosphorConfig::IBackend* backend)
-{
-    const auto* json = dynamic_cast<const PhosphorConfig::JsonBackend*>(backend);
-    return json != nullptr ? json->filePath() : QString();
-}
-
 } // namespace
 
 PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& context, ResolvedPlacementHost host,
                                            QObject* parent)
     : QObject(parent)
     , m_app(context.application())
-    , m_host(std::move(host))
     , m_partsOwner(std::make_unique<QObject>())
     , m_pagesOwner(std::make_unique<QObject>())
     , m_context(std::make_unique<QObject>())
 {
-    // The settings file, shared with every module of the host that opens it.
-    // The host runs its config migration before it loads a module
-    // (ensureHostConfig), as the README says.
-    const std::optional<int> configVersion = m_host.configVersion;
-    PhosphorConfig::IBackend* backend = context.configBackend(m_host.configPath, [configVersion](const QString& path) {
-        return createConfigBackend(path, configVersion);
-    });
-    if (backend == nullptr) {
-        qCWarning(lcPlacementModule) << "The host gave no config backend, so the module registers nothing";
-        return;
-    }
-
-    // The rule store goes beside the config file, so a host that moves the
-    // config file (a redirect) moves the rules with it. Without a file there
-    // is no such folder, and the module must not fall back to the real one.
-    const QString configFile = configFileOf(backend);
-    if (configFile.isEmpty()) {
-        qCWarning(lcPlacementModule) << "The config backend of the host reads no file, so the module registers nothing";
-        return;
-    }
-
     // The screen-id resolver goes in before Settings loads, so the first load
     // turns connector names in per-screen keys into screen ids.
     ensureScreenIdResolver();
-    // One rule store, which Settings and the layout registry share.
-    m_ruleStore = std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePathBeside(configFile));
-    m_ruleStore->load();
-    m_ruleStoreWatcher = std::make_unique<PhosphorRules::RuleStoreWatcher>(*m_ruleStore);
-    m_settings = std::make_unique<Settings>(backend, nullptr, m_ruleStore.get(), nullptr);
+
+    // Shared control-core session: opens the host's config backend through
+    // ModuleContext::configBackend(), creates the RuleStore beside it, and
+    // owns the shared PlacementIpcClient, PlacementServiceWatcher, and
+    // PlacementCoreSettings for placement.so and sibling mode modules.
+    m_controlSession = PhosphorPlacementControlCore::PlacementControlSession::create(context, std::move(host));
+    if (!m_controlSession) {
+        return;
+    }
+
+    m_settings =
+        std::make_unique<Settings>(m_controlSession->backend(), nullptr, m_controlSession->ruleStore(), nullptr);
     // What the host binds to the settings in its own process, such as the
     // animation profiles of the previews.
     if (const auto& settingsCreated = PhosphorEngineRuntime::placementSettingsHost().settingsCreated) {
         settingsCreated(*m_settings);
     }
-    // The QML of the pages reads this Settings (PlacementContext). The module
-    // hands the slot back to another composition when this one goes.
+    // The QML of the pages reads this Settings and PlacementControlSession
+    // (PlacementContext). The module hands the slot back to another composition
+    // when this one goes.
     installSettings();
 
     m_pages = std::make_unique<PageRegistry>();
     m_staging = std::make_unique<StagingService>();
-    m_ipc = std::make_unique<PlacementIpcClient>(m_host.socketPath);
-    m_service = std::make_unique<PlacementServiceWatcher>(m_ipc.get());
-    m_screenHelper = std::make_unique<ScreenHelper>(m_settings.get(), nullptr, m_ipc.get());
+    m_screenHelper = std::make_unique<ScreenHelper>(m_settings.get(), nullptr, m_controlSession->ipcClient());
     m_settingsValues = std::make_unique<SettingsValueSource>(*m_settings);
 
     build();
     buildPages();
-    m_ipc->start();
+    m_controlSession->ipcClient()->start();
     registerInto(context);
 }
 
@@ -223,8 +193,8 @@ PlacementComposition::~PlacementComposition()
     // The lambdas go first, so nothing below runs one.
     m_context.reset();
     // Stop the shared IPC connection before tearing down consumers.
-    if (m_ipc) {
-        m_ipc->stop();
+    if (m_controlSession) {
+        m_controlSession->stopIpc();
     }
     // The label lookups of the rule controller read the catalog, the scope,
     // the registries and the rest. Remove them while all of that is alive.
@@ -238,6 +208,13 @@ PlacementComposition::~PlacementComposition()
     if (m_settings && PlacementContext::installedSettings() == m_settings.get()) {
         PlacementContext::setSettings(nullptr);
     }
+    if (m_controlSession
+        && PhosphorPlacementControlCore::PlacementControlSession::activeSession() == m_controlSession.get()) {
+        PhosphorPlacementControlCore::PlacementControlSession::setActiveSession(nullptr);
+    }
+    if (m_controlSession && PlacementContext::installedSession() == m_controlSession.get()) {
+        PlacementContext::setSession(nullptr);
+    }
     // The members go in the reverse order of their declaration
     // (placementcomposition.h): the chrome, the search providers, the pages,
     // the parts and slices, the session, and then the stores and settings.
@@ -245,14 +222,13 @@ PlacementComposition::~PlacementComposition()
 
 void PlacementComposition::detachFrom(QObject* application)
 {
+    if (m_controlSession) {
+        m_controlSession->detachFrom(application);
+    }
     QList<QObject*> roots{this};
-    for (QObject* root : {qObjectOf(m_ruleStore),
-                          qObjectOf(m_ruleStoreWatcher),
-                          qObjectOf(m_settings),
+    for (QObject* root : {qObjectOf(m_settings),
                           qObjectOf(m_pages),
                           qObjectOf(m_staging),
-                          qObjectOf(m_ipc),
-                          qObjectOf(m_service),
                           qObjectOf(m_screenHelper),
                           qObjectOf(m_settingsValues),
                           qObjectOf(m_algorithmRegistry),
@@ -298,6 +274,10 @@ void PlacementComposition::detachFrom(QObject* application)
 
 void PlacementComposition::installSettings()
 {
+    if (m_controlSession) {
+        PhosphorPlacementControlCore::PlacementControlSession::setActiveSession(m_controlSession.get());
+        PlacementContext::setSession(m_controlSession.get());
+    }
     if (m_settings) {
         PlacementContext::setSettings(m_settings.get());
     }
@@ -323,9 +303,10 @@ void PlacementComposition::build()
     m_services.pages = m_pages.get();
     m_services.staging = m_staging.get();
     m_services.screens = m_screenHelper.get();
-    m_services.localRuleStore = m_ruleStore.get();
-    m_services.ipc = m_ipc.get();
+    m_services.localRuleStore = m_controlSession->ruleStore();
+    m_services.ipc = m_controlSession->ipcClient();
     m_session = std::make_unique<SettingsSession>(m_services);
+    m_controlSession->setSettingsSession(m_session.get());
 
     // The layout list and the algorithms. Every linked provider library
     // registered its builder at static init, so the bundle needs only the
@@ -333,7 +314,7 @@ void PlacementComposition::build()
     // when the placement service is down.
     m_algorithmRegistry = std::make_unique<PhosphorTiles::AlgorithmRegistry>(nullptr);
     m_layoutRegistry =
-        std::make_unique<PhosphorZones::LayoutRegistry>(m_ruleStore.get(), ConfigDefaults::layoutsSubdir());
+        std::make_unique<PhosphorZones::LayoutRegistry>(m_controlSession->ruleStore(), ConfigDefaults::layoutsSubdir());
     m_templateStore =
         std::make_unique<PhosphorZones::ScrollingTemplateStore>(ConfigDefaults::scrollingTemplatesSubdir());
     m_templateStore->loadTemplates();
@@ -345,9 +326,10 @@ void PlacementComposition::build()
             &SettingsSession::quickLayoutSlotsChanged);
     // External writes of the rules file reach the layout registry with no
     // service running too. load() is idempotent, so an overlap costs nothing.
-    m_ruleStoreWatcher->start();
+    m_controlSession->ruleStoreWatcher()->start();
 
-    m_layoutStore = std::make_unique<LayoutStore>(*m_layoutRegistry, m_sources, *m_templateStore, nullptr, m_ipc.get());
+    m_layoutStore = std::make_unique<LayoutStore>(*m_layoutRegistry, m_sources, *m_templateStore, nullptr,
+                                                  m_controlSession->ipcClient());
     m_services.layoutStore = m_layoutStore.get();
     // The zone names of the rule editor come from the registry, so every
     // registry reload refreshes them.
@@ -377,7 +359,7 @@ void PlacementComposition::build()
     m_session->connectSettingsEdits();
 
     // The layouts, desktops and activities that several pages name.
-    m_catalog = new SettingsCatalog(*m_layoutStore, parts, m_ipc.get());
+    m_catalog = new SettingsCatalog(*m_layoutStore, parts, m_controlSession->ipcClient());
     m_services.catalog = m_catalog;
     m_catalog->subscribeToDaemon();
     m_workspaces = new NamedWorkspaces(
@@ -388,7 +370,8 @@ void PlacementComposition::build()
             return m_catalog->virtualDesktopCountFromDaemon()
                 && m_catalog->virtualDesktopCount() >= PhosphorWorkspaces::WorkspaceReconciler::DefaultDesktopCap;
         },
-        PhosphorWorkspaces::WorkspaceReconciler::DefaultDesktopCap, parts);
+        PhosphorWorkspaces::WorkspaceReconciler::DefaultDesktopCap, parts,
+        m_controlSession->supportsDynamicWorkspaces());
     m_services.workspaces = m_workspaces;
     connect(m_catalog, &SettingsCatalog::virtualDesktopsChanged, m_workspaces, &NamedWorkspaces::atCapChanged);
 
@@ -418,15 +401,15 @@ void PlacementComposition::build()
     m_screenAssignments = new ScreenAssignments(
         settings, *m_staging, *m_catalog,
         [this] {
-            return m_service->isRunning();
+            return m_controlSession->isServiceRunning();
         },
-        parts, m_ipc.get());
+        parts, m_controlSession->ipcClient());
     connect(m_screenAssignments, &ScreenAssignments::edited, ctx, [this] {
         m_session->setNeedsSave(true);
     });
     connect(m_catalog, &SettingsCatalog::activitiesChanged, m_screenAssignments, &ScreenAssignments::scheduleRefresh);
     m_screenAssignments->subscribeToDaemon();
-    connect(m_service.get(), &PlacementServiceWatcher::runningChanged, m_screenAssignments,
+    connect(m_controlSession->serviceWatcher(), &PlacementServiceWatcher::runningChanged, m_screenAssignments,
             &ScreenAssignments::daemonRunningChanged);
     // A per-monitor override can move the strip direction of a screen.
     for (void (Settings::*signal)() :
@@ -518,7 +501,7 @@ void PlacementComposition::build()
     // The rule controller: stages rules and commits them directly to the
     // locked, 3-way-merged local RuleStore so the daemon's file watcher picks
     // them up with no wire push.
-    m_rulesPage = new RuleController(scopedPageId(QStringLiteral("rules")), m_ruleStore.get(), parts);
+    m_rulesPage = new RuleController(scopedPageId(QStringLiteral("rules")), m_controlSession->ruleStore(), parts);
     m_services.rules = m_rulesPage;
     // The dirty mark of the Rules page compares the staged model with the
     // last snapshot, so it follows each edit of the model. modelReset is not
@@ -566,7 +549,7 @@ void PlacementComposition::build()
                              .animations = *m_animationsPage,
                              .overlayShaders = *m_overlayShaderRegistry,
                              .surfaceShaders = *m_surfaceShaderRegistry,
-                             .ipc = m_ipc.get(),
+                             .ipc = m_controlSession->ipcClient(),
                          });
 
     // The live preview of an overlay shader, and the overlays controller.
@@ -594,8 +577,8 @@ void PlacementComposition::build()
     // The service came up: reload layout store metadata from it. The IPC
     // consumers (SettingsCatalog, ScreenHelper, ScreenAssignments) refresh on
     // PlacementIpcClient::ready and ScreenAssignments::daemonRunningChanged.
-    connect(m_service.get(), &PlacementServiceWatcher::runningChanged, ctx, [this] {
-        if (!m_service->isRunning()) {
+    connect(m_controlSession->serviceWatcher(), &PlacementServiceWatcher::runningChanged, ctx, [this] {
+        if (!m_controlSession->isServiceRunning()) {
             return;
         }
         m_layoutStore->scheduleLoad();
@@ -831,14 +814,14 @@ void PlacementComposition::buildPages()
          {{QStringLiteral("scope"), part(m_monitorScope)},
           {QStringLiteral("overrides"), part(autotileOverrides)},
           {QStringLiteral("view"), part(m_view)},
-          {QStringLiteral("appliesWindowAppearance"),
-           PhosphorEngineRuntime::placementSettingsHost().appliesWindowAppearance}});
+          {QStringLiteral("appliesWindowAppearance"), m_controlSession->appliesWindowAppearance()}});
 
     // General. The host adds its own sections through the extension slots
     // of the page (GeneralPage.qml).
     auto* general = new GeneralPageController(parts);
     page(QStringLiteral("general"), QStringLiteral("GeneralPage.qml"), generalPageEntries(),
          {{QStringLiteral("general"), part(general)},
+          {QStringLiteral("host"), part(m_controlSession.get())},
           {QStringLiteral("view"), part(m_view)},
           {QStringLiteral("edits"), part(m_edits)},
           {QStringLiteral("transfer"), part(m_transfer)}});
@@ -931,9 +914,9 @@ void PlacementComposition::buildPages()
     // parts.
     auto* runningWindows = new RunningWindows(
         [this] {
-            return m_service->isRunning();
+            return m_controlSession->isServiceRunning();
         },
-        parts, m_ipc.get());
+        parts, m_controlSession->ipcClient());
     m_rulesPage->setParts({{QStringLiteral("catalog"), part(m_catalog)},
                            {QStringLiteral("scope"), part(m_monitorScope)},
                            {QStringLiteral("assignments"), part(m_screenAssignments)},

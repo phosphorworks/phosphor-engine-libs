@@ -74,6 +74,9 @@ endfunction()
 phosphorengineruntime_add_test(test_settings_model)
 target_link_libraries(test_settings_model PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                       PhosphorZones::PhosphorZones)
+phosphorengineruntime_add_test(test_settings_facades)
+target_link_libraries(test_settings_facades PRIVATE PhosphorConfig::PhosphorConfig PhosphorLayoutApi::PhosphorLayoutApi
+                      PhosphorPaths::PhosphorPaths)
 phosphorengineruntime_add_test(test_settings_mistakes)
 phosphorengineruntime_add_test(test_trigger_list_setters)
 # The table is not a part of the interface of the library.

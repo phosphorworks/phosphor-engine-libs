@@ -9,9 +9,13 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+namespace PhosphorPlacementControlCore {
+class ISettingsSession;
+} // namespace PhosphorPlacementControlCore
+
 namespace PhosphorPlacementSettings {
 
-class ISettingsSession;
+using PhosphorPlacementControlCore::ISettingsSession;
 class PageRegistry;
 
 /// A page of the module whose settings are data (pagedata.h).

@@ -19,10 +19,11 @@ class QObject;
 namespace PhosphorEngineRuntime {
 class ISettings;
 } // namespace PhosphorEngineRuntime
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+} // namespace PhosphorPlacementControlCore
 
 namespace PhosphorPlacementSettings {
-
-class PlacementIpcClient;
 
 /// Fallback screen list built from QGuiApplication::screens() when the
 /// placement host is unavailable or returns no screens.

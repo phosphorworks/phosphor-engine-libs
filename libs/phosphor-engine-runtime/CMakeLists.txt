@@ -216,6 +216,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/OverlayServiceTypes.h
     include/PhosphorEngineRuntime/OverlayShaderTree.h
     include/PhosphorEngineRuntime/PerScreenResolver.h
+    include/PhosphorEngineRuntime/PlacementCoreSettings.h
     include/PhosphorEngineRuntime/PlacementSettingsHost.h
     include/PhosphorEngineRuntime/RuleService.h
     include/PhosphorEngineRuntime/RuntimeI18n.h
@@ -226,6 +227,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/ScreenRuleRename.h
     include/PhosphorEngineRuntime/ScreenScale.h
     include/PhosphorEngineRuntime/ScrollingService.h
+    include/PhosphorEngineRuntime/ScrollingSettings.h
     include/PhosphorEngineRuntime/SeedOrderFilter.h
     include/PhosphorEngineRuntime/Settings.h
     include/PhosphorEngineRuntime/SettingsConfigStore.h
@@ -240,12 +242,14 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/SnapAssistThumbnailProvider.h
     include/PhosphorEngineRuntime/SnapGapTracker.h
     include/PhosphorEngineRuntime/SnapService.h
+    include/PhosphorEngineRuntime/SnappingSettings.h
     include/PhosphorEngineRuntime/SpatialAdjacency.h
     include/PhosphorEngineRuntime/StripCardSerialize.h
     include/PhosphorEngineRuntime/StripSelectorHitTest.h
     include/PhosphorEngineRuntime/StripZones.h
     include/PhosphorEngineRuntime/ThumbnailUrl.h
     include/PhosphorEngineRuntime/TilingService.h
+    include/PhosphorEngineRuntime/TilingSettings.h
     include/PhosphorEngineRuntime/Types.h
     include/PhosphorEngineRuntime/UnifiedLayoutController.h
     include/PhosphorEngineRuntime/UnifiedLayoutList.h
@@ -275,8 +279,13 @@ set(phosphorengineruntime_SRCS
     src/config/settingsfilenotice.cpp
     src/config/settingsfilenotice.h
     src/config/perscreenresolver.cpp
+    src/config/placementcoresettings.cpp
     src/config/placementsettingshost.cpp
+    src/config/scrollingsettings.cpp
     src/config/settings.cpp
+    src/config/settingsfacade_p.h
+    src/config/snappingsettings.cpp
+    src/config/tilingsettings.cpp
     src/config/settings/animationprofile.cpp
     src/config/settings/change.cpp
     src/config/settings/disable.cpp

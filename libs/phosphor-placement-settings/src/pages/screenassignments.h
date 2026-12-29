@@ -23,10 +23,11 @@ class QJsonArray;
 namespace PhosphorEngineRuntime {
 class Settings;
 }
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+}
 
 namespace PhosphorPlacementSettings {
-
-class PlacementIpcClient;
 
 /// Whether the scrolling strip of @p screenName runs vertically, from the
 /// settings: the per-screen override, then the global value, then the Auto

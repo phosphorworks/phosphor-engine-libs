@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include "placementservicewatcher.h"
+#include <PhosphorPlacementControlCore/PlacementServiceWatcher.h>
 
-#include "utils/placementipcclient.h"
+#include <PhosphorPlacementControlCore/PlacementIpcClient.h>
 
 #include <PhosphorPlacementIpc/Names.h>
 #include <PhosphorPlacementIpc/PlacementTypes.h>
@@ -11,7 +11,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
-namespace PhosphorPlacementSettings {
+namespace PhosphorPlacementControlCore {
 
 PlacementServiceWatcher::PlacementServiceWatcher(PlacementIpcClient* ipc, QObject* parent)
     : QObject(parent)
@@ -23,7 +23,17 @@ PlacementServiceWatcher::PlacementServiceWatcher(PlacementIpcClient* ipc, QObjec
 
     m_statusSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Placement, PhosphorPlacementIpc::Event::StatusChanged);
     connect(m_ipc, &PlacementIpcClient::ready, this, &PlacementServiceWatcher::probeStatus);
+    connect(m_ipc, &PlacementIpcClient::connectedChanged, this, [this](bool connected) {
+        if (!connected) {
+            ++m_statusGen;
+            setRunning(false);
+        }
+    });
     connect(m_ipc, &PlacementIpcClient::disconnected, this, [this](const QString&) {
+        ++m_statusGen;
+        setRunning(false);
+    });
+    connect(m_ipc, &QObject::destroyed, this, [this] {
         ++m_statusGen;
         setRunning(false);
     });
@@ -91,4 +101,4 @@ void PlacementServiceWatcher::setRunning(bool running)
     Q_EMIT runningChanged();
 }
 
-} // namespace PhosphorPlacementSettings
+} // namespace PhosphorPlacementControlCore

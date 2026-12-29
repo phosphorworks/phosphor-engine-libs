@@ -18,11 +18,13 @@ namespace {
 QPointer<PhosphorEngineRuntime::Settings> s_settings;
 // The connection to the destroyed() signal of the installed settings.
 QMetaObject::Connection s_settingsDestroyed;
+QPointer<PhosphorPlacementControlCore::PlacementControlSession> s_session;
+QMetaObject::Connection s_sessionDestroyed;
 // The live singletons, one for each QML engine that read it. Each removes
 // itself when it is destroyed.
 QList<PlacementContext*> s_instances;
 
-void notifyInstances()
+void notifyInstances(void (PlacementContext::*signal)())
 {
     // A binding that runs on an emit can destroy another engine and its
     // singleton, so skip an instance that is gone by its turn.
@@ -33,7 +35,7 @@ void notifyInstances()
     }
     for (const QPointer<PlacementContext>& instance : std::as_const(instances)) {
         if (instance) {
-            Q_EMIT instance->settingsChanged();
+            Q_EMIT(instance.data()->*signal)();
         }
     }
 }
@@ -92,6 +94,31 @@ PhosphorEngineRuntime::Settings* PlacementContext::settings() const
     return s_settings.data();
 }
 
+PhosphorPlacementControlCore::PlacementControlSession* PlacementContext::session() const
+{
+    return s_session.data();
+}
+
+QString PlacementContext::hostId() const
+{
+    return s_session ? s_session->hostId() : QString();
+}
+
+QString PlacementContext::hostName() const
+{
+    return s_session ? s_session->hostName() : QString();
+}
+
+QStringList PlacementContext::hostCapabilities() const
+{
+    return s_session ? s_session->capabilities() : QStringList();
+}
+
+bool PlacementContext::hasHostCapability(const QString& capability) const
+{
+    return s_session && s_session->hasCapability(capability);
+}
+
 void PlacementContext::setSettings(PhosphorEngineRuntime::Settings* settings)
 {
     if (s_settings == settings) {
@@ -105,15 +132,37 @@ void PlacementContext::setSettings(PhosphorEngineRuntime::Settings* settings)
         s_settingsDestroyed = QObject::connect(settings, &QObject::destroyed, [] {
             s_settings.clear();
             QObject::disconnect(s_settingsDestroyed);
-            notifyInstances();
+            notifyInstances(&PlacementContext::settingsChanged);
         });
     }
-    notifyInstances();
+    notifyInstances(&PlacementContext::settingsChanged);
 }
 
 PhosphorEngineRuntime::Settings* PlacementContext::installedSettings()
 {
     return s_settings.data();
+}
+
+void PlacementContext::setSession(PhosphorPlacementControlCore::PlacementControlSession* session)
+{
+    if (s_session == session) {
+        return;
+    }
+    QObject::disconnect(s_sessionDestroyed);
+    s_session = session;
+    if (session) {
+        s_sessionDestroyed = QObject::connect(session, &QObject::destroyed, [] {
+            s_session.clear();
+            QObject::disconnect(s_sessionDestroyed);
+            notifyInstances(&PlacementContext::sessionChanged);
+        });
+    }
+    notifyInstances(&PlacementContext::sessionChanged);
+}
+
+PhosphorPlacementControlCore::PlacementControlSession* PlacementContext::installedSession()
+{
+    return s_session.data();
 }
 
 } // namespace PhosphorPlacementSettings

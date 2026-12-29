@@ -226,6 +226,7 @@ else()
     add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones
     add_subdirectory(libs/phosphor-engine-runtime)   # the placement engine runtime a host embeds - depends on the engines, zones, screens, config, animation, layer/overlay/surfaces and zone rendering
     add_subdirectory(libs/phosphor-placement-ipc)    # the placement engine on a phosphor-ipc socket (depends on phosphor-engine-runtime and phosphor-ipc)
+    add_subdirectory(libs/phosphor-placement-control-core) # shared host resolution, IPC client, watcher and session core for placement control modules
     add_subdirectory(libs/phosphor-placement-settings) # the code of the placement settings control module (depends on the engine runtime and zone rendering)
 
     add_subdirectory(tools/phosphor-pack-validate)   # the shader pack checker - depends on zone rendering, surface, animation, pointer and shaders
@@ -312,6 +313,7 @@ else()
     set(PHOSPHOR_PLACEMENT_MODULE_TARGETS
         PhosphorEngineRuntime
         PhosphorZoneRendering
+        PhosphorPlacementControlCore
         PhosphorPlacementSettings
         PhosphorPlacementSettingsModule
     )

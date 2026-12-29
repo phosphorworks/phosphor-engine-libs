@@ -13,10 +13,14 @@
 #include <QVariantList>
 #include <QtTypes>
 
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+} // namespace PhosphorPlacementControlCore
+
 namespace PhosphorPlacementSettings {
 
+using PhosphorPlacementControlCore::PlacementIpcClient;
 class LayoutStore;
-class PlacementIpcClient;
 
 /// The virtual desktops as the placement host last reported them.
 struct DesktopState

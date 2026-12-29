@@ -9,6 +9,7 @@
 
 #include <PhosphorControl/ConfigPageController.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
 
 #include <QHash>
 #include <QObject>
@@ -26,10 +27,6 @@ class ApplicationController;
 class ModuleContext;
 class PageController;
 } // namespace PhosphorControl
-namespace PhosphorRules {
-class RuleStore;
-class RuleStoreWatcher;
-} // namespace PhosphorRules
 namespace PhosphorShaders {
 class ShaderPresetStore;
 }
@@ -70,8 +67,6 @@ class NamedWorkspaces;
 class OverlaysPageController;
 class PageRegistry;
 class PlacementChrome;
-class PlacementIpcClient;
-class PlacementServiceWatcher;
 class ProfilePageController;
 class ProfilesSearchProvider;
 class RegistryShaderPreviewBackend;
@@ -143,18 +138,14 @@ private:
                          const QVariantMap& parts = {});
 
     QPointer<PhosphorControl::ApplicationController> m_app;
-    ResolvedPlacementHost m_host;
 
     // ── Lifetime order: each member outlives the ones below it. ──
 
+    std::unique_ptr<PhosphorPlacementControlCore::PlacementControlSession> m_controlSession;
     SettingsSession::Services m_services;
-    std::unique_ptr<PhosphorRules::RuleStore> m_ruleStore;
-    std::unique_ptr<PhosphorRules::RuleStoreWatcher> m_ruleStoreWatcher;
     std::unique_ptr<Settings> m_settings;
     std::unique_ptr<PageRegistry> m_pages;
     std::unique_ptr<StagingService> m_staging;
-    std::unique_ptr<PlacementIpcClient> m_ipc;
-    std::unique_ptr<PlacementServiceWatcher> m_service;
     std::unique_ptr<ScreenHelper> m_screenHelper;
     std::unique_ptr<SettingsValueSource> m_settingsValues;
 

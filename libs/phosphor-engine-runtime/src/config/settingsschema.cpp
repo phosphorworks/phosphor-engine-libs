@@ -24,6 +24,7 @@
 #include <PhosphorEngineRuntime/Enums.h>
 
 #include <PhosphorAnimation/CurveRegistry.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -79,6 +80,7 @@ PhosphorConfig::Schema buildSettingsSchema()
     s.version = configSchemaVersion();
     s.versionKey = ConfigKeys::versionKey();
 
+    appendPlacementSchema(s);
     appendShadersSchema(s);
     appendOverlayShadersSchema(s);
     appendAppearanceSchema(s);
@@ -1280,6 +1282,35 @@ void appendDecorationsSchema(PhosphorConfig::Schema& schema)
         {CD::suppressWhileFullscreenKey(), CD::decorationSuppressWhileFullscreen(), QMetaType::Bool,
          QStringLiteral("Draw no decorations on a monitor while a window on it is fullscreen. Other monitors keep "
                         "theirs.")},
+    };
+}
+
+QVariant canonicalEnabledModes(const QVariant& value)
+{
+    if (value.typeId() != QMetaType::QVariantMap) {
+        return QVariantMap{};
+    }
+    const QVariantMap raw = value.toMap();
+    QVariantMap out;
+    for (auto it = raw.cbegin(); it != raw.cend(); ++it) {
+        if (!PhosphorLayout::ModeId::isValid(it.key())) {
+            continue;
+        }
+        if (it.value().typeId() == QMetaType::Bool) {
+            out.insert(it.key(), it.value().toBool());
+        }
+    }
+    return out;
+}
+
+void appendPlacementSchema(PhosphorConfig::Schema& schema)
+{
+    using CD = ConfigDefaults;
+    schema.groups[CD::placementGroup()] = {
+        {CD::enabledModesKey(), CD::enabledModes(), QMetaType::QVariantMap,
+         QStringLiteral("Overrides whether each placement mode is enabled, keyed by mode id. Empty uses each mode's "
+                        "default."),
+         canonicalEnabledModes},
     };
 }
 

@@ -5,6 +5,7 @@
 
 #include "placementsettingsnamespace.h"
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -54,18 +55,21 @@ QString namedEntryShortcutKey(const QVariantMap& entry, const QString& field)
     return QStringLiteral("entry:%1:%2").arg(key, field);
 }
 
-NamedWorkspaces::NamedWorkspaces(Settings& settings, std::function<bool()> atCap, int desktopCap, QObject* parent)
+NamedWorkspaces::NamedWorkspaces(Settings& settings, std::function<bool()> atCap, int desktopCap, QObject* parent,
+                                 std::optional<bool> available)
     : QObject(parent)
     , m_settings(settings)
     , m_atCap(std::move(atCap))
     , m_desktopCap(desktopCap)
+    , m_available(
+          available.value_or(PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()))
 {
     // The named list feeds the Workspaces pages, the rule summaries and the
     // slot pickers. Forwarded rather than re-derived so every consumer sees
     // one notification per change to the list.
     connect(&m_settings, &Settings::workspacesNamedEntriesChanged, this, &NamedWorkspaces::namedChanged);
     const PlacementSettingsHost& host = placementSettingsHost();
-    if (host.supportsDynamicWorkspaces) {
+    if (m_available) {
         connect(&m_settings, &Settings::workspacesEnabledChanged, this, &NamedWorkspaces::refreshActive);
         // The host's prerequisite can read its own keys (a consent that the
         // user gave, for example), and it can follow a state outside the
@@ -84,7 +88,7 @@ void NamedWorkspaces::refreshActive()
 {
     // Ordered so that the host's check is the last one: it costs the most.
     const PlacementSettingsHost& host = placementSettingsHost();
-    const bool active = host.supportsDynamicWorkspaces && m_settings.workspacesEnabled()
+    const bool active = m_available && m_settings.workspacesEnabled()
         && (!host.workspacesPrerequisiteMet || host.workspacesPrerequisiteMet(m_settings));
     if (active == m_active) {
         return;
@@ -105,7 +109,7 @@ bool NamedWorkspaces::atCap() const
 
 bool NamedWorkspaces::available() const
 {
-    return placementSettingsHost().supportsDynamicWorkspaces;
+    return m_available;
 }
 
 int NamedWorkspaces::desktopCap() const
