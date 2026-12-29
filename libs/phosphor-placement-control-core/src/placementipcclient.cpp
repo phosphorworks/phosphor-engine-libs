@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include "utils/placementipcclient.h"
+#include <PhosphorPlacementControlCore/PlacementIpcClient.h>
 
 #include <PhosphorIpc/IpcReconnectingClient.h>
 #include <PhosphorPlacementIpc/Names.h>
@@ -11,7 +11,7 @@
 
 #include <utility>
 
-namespace PhosphorPlacementSettings {
+namespace PhosphorPlacementControlCore {
 
 PlacementIpcClient::PlacementIpcClient(QObject* parent)
     : PlacementIpcClient(PhosphorPlacementIpc::roleSocketPath(), parent)
@@ -140,4 +140,4 @@ void PlacementIpcClient::setConnected(bool connected)
     Q_EMIT connectedChanged(m_connected);
 }
 
-} // namespace PhosphorPlacementSettings
+} // namespace PhosphorPlacementControlCore

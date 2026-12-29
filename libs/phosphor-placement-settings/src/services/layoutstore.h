@@ -25,10 +25,13 @@ class ScrollingTemplateStore;
 namespace PhosphorEngineRuntime {
 struct LayoutImportResult;
 }
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+}
 
 namespace PhosphorPlacementSettings {
 
-class PlacementIpcClient;
+using PhosphorPlacementControlCore::PlacementIpcClient;
 
 /// The layout list that the pages show, and the gate that holds back the
 /// local view while a daemon read is in flight. Plain data: the functions

@@ -82,6 +82,10 @@ public:
     {
         return 1000;
     }
+    static QVariantMap enabledModes()
+    {
+        return {};
+    }
     static bool snappingEnabled()
     {
         return true;

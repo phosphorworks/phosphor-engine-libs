@@ -20,7 +20,6 @@ add_library(PhosphorPlacementSettingsModule MODULE
     placementcomposition.h
     placementcomposition_register.cpp
     placementmodulelogging.h
-    placementservicewatcher.cpp
     placementservicewatcher.h
     placementsettingsmodule.cpp
     placementsettingsmodule.h
@@ -28,6 +27,7 @@ add_library(PhosphorPlacementSettingsModule MODULE
 
 target_link_libraries(PhosphorPlacementSettingsModule
     PRIVATE
+        PhosphorPlacementControlCore::PhosphorPlacementControlCore
         PhosphorPlacementSettings
         PhosphorPlacementSettingsplugin
         PhosphorControl::PhosphorControl

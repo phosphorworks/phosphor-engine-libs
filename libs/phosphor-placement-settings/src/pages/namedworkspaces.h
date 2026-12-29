@@ -9,6 +9,7 @@
 #include <QVariantMap>
 
 #include <functional>
+#include <optional>
 
 #include "placementsettingsnamespace.h"
 
@@ -62,15 +63,19 @@ class NamedWorkspaces : public QObject
     /// name fields of the entry. The id is empty for an entry that no writer
     /// has stamped yet. An entry with no name is left out.
     Q_PROPERTY(QVariantList named READ named NOTIFY namedChanged)
-    /// The host has dynamic workspaces
-    /// (PlacementSettingsHost::supportsDynamicWorkspaces). False: no
+    /// The host has dynamic workspaces (from the resolved host's
+    /// dynamic-workspaces capability or
+    /// PlacementSettingsHost::supportsDynamicWorkspaces). False: no
     /// Workspaces page is registered.
     Q_PROPERTY(bool available READ available CONSTANT)
 
 public:
     /// @p atCap answers whether the compositor's desktop count is at
-    /// @p desktopCap.
-    NamedWorkspaces(Settings& settings, std::function<bool()> atCap, int desktopCap, QObject* parent = nullptr);
+    /// @p desktopCap. @p available snapshots whether dynamic workspaces are
+    /// supported for this composition (defaults to
+    /// PlacementControlSession::activeSupportsDynamicWorkspaces()).
+    NamedWorkspaces(Settings& settings, std::function<bool()> atCap, int desktopCap, QObject* parent = nullptr,
+                    std::optional<bool> available = std::nullopt);
 
     bool active() const;
     bool atCap() const;
@@ -110,6 +115,7 @@ private:
     Settings& m_settings;
     std::function<bool()> m_atCap;
     int m_desktopCap;
+    const bool m_available;
     bool m_active = false;
 };
 

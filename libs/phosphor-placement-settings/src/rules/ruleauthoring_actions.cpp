@@ -17,7 +17,7 @@
 
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorEngineRules/ActionTypes.h>
-#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
 
 #include <QLatin1StringView>
 #include <QList>
@@ -782,7 +782,7 @@ QVariantList actionTypes()
         // A rule that already carries one still loads and summarizes; it
         // just cannot be authored here.
         if (type == ActionType::RouteToWorkspace
-            && !PhosphorEngineRuntime::placementSettingsHost().supportsDynamicWorkspaces) {
+            && !PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()) {
             continue;
         }
         // One descriptor fetch per type feeds the category, the label and the

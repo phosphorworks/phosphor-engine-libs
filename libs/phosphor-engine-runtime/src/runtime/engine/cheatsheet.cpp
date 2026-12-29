@@ -208,16 +208,7 @@ bool EngineRuntime::modeEnabledById(const QString& modeId) const
     if (!m_settings) {
         return false;
     }
-    if (modeId == PhosphorLayout::ModeId::Snapping) {
-        return m_settings->snappingEnabled();
-    }
-    if (modeId == PhosphorLayout::ModeId::Autotile) {
-        return m_settings->autotileEnabled();
-    }
-    if (modeId == PhosphorLayout::ModeId::Scrolling) {
-        return m_settings->scrollingEnabled();
-    }
-    return false;
+    return m_settings->isModeEnabled(modeId, false);
 }
 
 bool EngineRuntime::modeEnabled(PhosphorZones::AssignmentEntry::Mode mode) const

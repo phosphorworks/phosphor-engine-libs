@@ -11,9 +11,13 @@
 
 #include <functional>
 
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+} // namespace PhosphorPlacementControlCore
+
 namespace PhosphorPlacementSettings {
 
-class PlacementIpcClient;
+using PhosphorPlacementControlCore::PlacementIpcClient;
 
 /// The windows that run now, for the window picker of the rule editor.
 /// Queries placement.windows({}) asynchronously over the shared

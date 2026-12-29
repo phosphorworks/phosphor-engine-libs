@@ -31,7 +31,6 @@
 #include <PhosphorControl/ISearchProvider.h>
 #include <PhosphorControl/ModuleContext.h>
 #include <PhosphorControl/ModuleMetadata.h>
-#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 
 #include <QSet>
 #include <QUrl>
@@ -71,7 +70,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
 
     // The workspaces pages exist only in a host with dynamic workspaces
     // (pageGroupChildren() in pagetopology.cpp leaves them out too).
-    const bool workspacesShown = PhosphorEngineRuntime::placementSettingsHost().supportsDynamicWorkspaces;
+    const bool workspacesShown = m_controlSession->supportsDynamicWorkspaces();
     QSet<QString> omitted;
     if (!workspacesShown) {
         context.omitPage(QStringLiteral("workspaces"));

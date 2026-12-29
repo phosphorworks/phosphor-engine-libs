@@ -18,10 +18,11 @@
 namespace PhosphorEngineRuntime {
 class ISettings;
 } // namespace PhosphorEngineRuntime
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+} // namespace PhosphorPlacementControlCore
 
 namespace PhosphorPlacementSettings {
-
-class PlacementIpcClient;
 
 /**
  * @brief Helper that manages screen list, monitor disable, and IPC screen change signals.

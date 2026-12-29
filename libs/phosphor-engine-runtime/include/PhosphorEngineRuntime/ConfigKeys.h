@@ -62,9 +62,12 @@ public:
 
     // Schema version key (stored at JSON root)
     P_CONFIG_KEY(versionKey, "_version")
+    // Per-mode enable map under Placement.EnabledModes.<modeId>.
+    P_CONFIG_KEY(enabledModesKey, "EnabledModes")
 
     // Top-level groups
     P_CONFIG_GROUP(generalGroup, "General")
+    P_CONFIG_GROUP(placementGroup, "Placement")
     P_CONFIG_GROUP(snappingGroup, "Snapping")
     P_CONFIG_GROUP(tilingGroup, "Tiling")
     P_CONFIG_GROUP(exclusionsGroup, "Exclusions")

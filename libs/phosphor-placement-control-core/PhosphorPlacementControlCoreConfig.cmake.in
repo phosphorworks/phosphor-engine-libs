@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Qt6 @PHOSPHORPLACEMENTCONTROLCORE_QT_MIN@ COMPONENTS Core)
+find_dependency(PhosphorConfig)
+find_dependency(PhosphorControl)
+find_dependency(PhosphorEngineRuntime)
+find_dependency(PhosphorIpc)
+find_dependency(PhosphorPlacementIpc)
+find_dependency(PhosphorProtocol)
+find_dependency(PhosphorRules)
+
+include("${CMAKE_CURRENT_LIST_DIR}/PhosphorPlacementControlCoreTargets.cmake")
+
+check_required_components(PhosphorPlacementControlCore)

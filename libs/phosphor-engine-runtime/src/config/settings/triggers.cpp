@@ -4,7 +4,9 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include "config/settings/settings_detail.h"
 #include "config/settings/settingsstore.h"
+#include "config/settingsfacade_p.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorLayoutApi/ModeId.h>
 
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
@@ -35,8 +37,20 @@ static_assert(Settings::MaxTriggersPerAction == ConfigDefaults::maxTriggersPerAc
               "Settings::MaxTriggersPerAction must equal ConfigDefaults::maxTriggersPerAction — "
               "single source of truth lives in ConfigDefaults.");
 
-P_STORE_GET(bool, snappingEnabled, snappingGroup, enabledKey, bool)
-P_STORE_SET_BOOL(setSnappingEnabled, snappingGroup, enabledKey, snappingEnabledChanged)
+bool Settings::snappingEnabled() const
+{
+    const QVariantMap map = enabledModes();
+    const auto it = map.constFind(QString(PhosphorLayout::ModeId::Snapping));
+    if (it != map.constEnd() && it.value().typeId() == QMetaType::Bool) {
+        return it.value().toBool();
+    }
+    return m_store->read<bool>(ConfigDefaults::snappingGroup(), ConfigDefaults::enabledKey());
+}
+void Settings::setSnappingEnabled(bool value)
+{
+    setBuiltInModeLegacySwitch(PhosphorLayout::ModeId::Snapping, ConfigDefaults::snappingGroup(),
+                               ConfigDefaults::enabledKey(), value, &Settings::snappingEnabledChanged);
+}
 P_STORE_GET(bool, toggleActivation, snappingBehaviorGroup, toggleActivationKey, bool)
 P_STORE_SET_BOOL(setToggleActivation, snappingBehaviorGroup, toggleActivationKey, toggleActivationChanged)
 P_STORE_GET(int, dragActivationGraceMs, snappingBehaviorGroup, releaseGraceMsKey, int)
@@ -220,23 +234,17 @@ void Settings::setDefaultLayoutId(const QString& layoutId)
 {
     // The reserved no-layout word is a legal stored value ("no default at
     // all", the library card's Clear Default) and is not a UUID, so it must
-    // bypass the normalizer below — which would degrade it to empty and then
-    // hit the malformed-input no-op guard, making the sentinel unwritable.
-    // Same exemption class as setAssignmentEntry's canonicalizer bypass.
-    const QString normalized = layoutId == PhosphorZones::NoSnappingLayout ? layoutId : normalizeUuidString(layoutId);
-    // A non-empty input that normalized to empty is a malformed UUID
-    // (the normalizer logs a warning at that point). Treat as a no-op
-    // rather than silently clearing a previously-valid stored value —
-    // a typo in the KCM picker should not wipe the user's configured
-    // default layout.
-    if (normalized.isEmpty() && !layoutId.isEmpty()) {
+    // bypass the normalizer — which would degrade it to empty and then hit the
+    // malformed-input no-op guard, making the sentinel unwritable.
+    const std::optional<QString> normalized = settings_facade_detail::normalizeDefaultLayoutId(layoutId);
+    if (!normalized.has_value()) {
         return;
     }
-    if (defaultLayoutId() == normalized) {
+    if (defaultLayoutId() == *normalized) {
         return;
     }
     m_store->write(ConfigDefaults::snappingBehaviorWindowHandlingGroup(), ConfigDefaults::defaultLayoutIdKey(),
-                   normalized);
+                   *normalized);
     Q_EMIT defaultLayoutIdChanged();
     Q_EMIT settingsChanged();
 }
@@ -269,8 +277,20 @@ P_STORE_SET_INT(setSnapAssistGraceMs, snappingBehaviorSnapAssistGroup, releaseGr
 // settings round-trip as a JSON string and sanitize via
 // AutotileConfig::perAlgoFromVariantMap.
 
-P_STORE_GET(bool, autotileEnabled, tilingGroup, enabledKey, bool)
-P_STORE_SET_BOOL(setAutotileEnabled, tilingGroup, enabledKey, autotileEnabledChanged)
+bool Settings::autotileEnabled() const
+{
+    const QVariantMap map = enabledModes();
+    const auto it = map.constFind(QString(PhosphorLayout::ModeId::Autotile));
+    if (it != map.constEnd() && it.value().typeId() == QMetaType::Bool) {
+        return it.value().toBool();
+    }
+    return m_store->read<bool>(ConfigDefaults::tilingGroup(), ConfigDefaults::enabledKey());
+}
+void Settings::setAutotileEnabled(bool value)
+{
+    setBuiltInModeLegacySwitch(PhosphorLayout::ModeId::Autotile, ConfigDefaults::tilingGroup(),
+                               ConfigDefaults::enabledKey(), value, &Settings::autotileEnabledChanged);
+}
 
 QString Settings::defaultAutotileAlgorithm() const
 {

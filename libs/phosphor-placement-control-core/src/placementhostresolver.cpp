@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include "services/placementhostresolver.h"
+#include <PhosphorPlacementControlCore/PlacementHostResolver.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
@@ -13,7 +13,7 @@
 
 #include <QFileInfo>
 
-namespace PhosphorPlacementSettings {
+namespace PhosphorPlacementControlCore {
 
 namespace {
 
@@ -162,4 +162,4 @@ ResolvedPlacementHost resolvePlacementHost()
         socketPathForRole);
 }
 
-} // namespace PhosphorPlacementSettings
+} // namespace PhosphorPlacementControlCore

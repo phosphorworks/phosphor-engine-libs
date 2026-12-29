@@ -9,8 +9,8 @@
 
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/PageRegistry.h>
-#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorEngineRuntime/Logging.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
 
 #include <QHash>
 
@@ -460,18 +460,21 @@ void PageRegistry::beginExternalEdit(const QString& page)
     // (isLibraryPage) that would swallow the attribution. Workspaces' first
     // leaf happens to be its owner today; listing it keeps the attribution
     // from depending on registration order.
-    static const QHash<QString, QString> kModeEnableOwners = [] {
-        QHash<QString, QString> owners{
-            {QStringLiteral("snapping"), QStringLiteral("snapping-overlay-behavior")},
-            {QStringLiteral("tiling"), QStringLiteral("tiling-behavior")},
-            {QStringLiteral("scrolling"), QStringLiteral("scrolling-columns")},
-        };
-        if (placementSettingsHost().supportsDynamicWorkspaces) {
-            owners.insert(QStringLiteral("workspaces"), QStringLiteral("workspaces-behavior"));
-        }
-        return owners;
-    }();
-    const QString ownerMapped = kModeEnableOwners.value(page, page);
+    static const QHash<QString, QString> kModeEnableOwners{
+        {QStringLiteral("snapping"), QStringLiteral("snapping-overlay-behavior")},
+        {QStringLiteral("tiling"), QStringLiteral("tiling-behavior")},
+        {QStringLiteral("scrolling"), QStringLiteral("scrolling-columns")},
+    };
+    static const QHash<QString, QString> kModeEnableOwnersWithWorkspaces{
+        {QStringLiteral("snapping"), QStringLiteral("snapping-overlay-behavior")},
+        {QStringLiteral("tiling"), QStringLiteral("tiling-behavior")},
+        {QStringLiteral("scrolling"), QStringLiteral("scrolling-columns")},
+        {QStringLiteral("workspaces"), QStringLiteral("workspaces-behavior")},
+    };
+    const auto& owners = PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()
+        ? kModeEnableOwnersWithWorkspaces
+        : kModeEnableOwners;
+    const QString ownerMapped = owners.value(page, page);
     // Resolve any OTHER parent category to its canonical leaf (same rules as
     // setActivePage).
     const QString resolved = resolveToLeaf(ownerMapped);

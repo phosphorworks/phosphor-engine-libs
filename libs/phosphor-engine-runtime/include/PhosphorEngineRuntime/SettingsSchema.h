@@ -167,6 +167,8 @@ PHOSPHORENGINERUNTIME_EXPORT QVariant sanitizeMotionProfileTree(const QVariant& 
 /// The motion tree's persistence form, shared by the setter and the sanitizer above.
 PHOSPHORENGINERUNTIME_EXPORT QVariantMap canonicalMotionProfileTree(const QVariantMap& tree);
 
+PHOSPHORENGINERUNTIME_EXPORT void appendPlacementSchema(PhosphorConfig::Schema& schema);
+PHOSPHORENGINERUNTIME_EXPORT QVariant canonicalEnabledModes(const QVariant& value);
 PHOSPHORENGINERUNTIME_EXPORT void appendShadersSchema(PhosphorConfig::Schema& schema);
 PHOSPHORENGINERUNTIME_EXPORT void appendOverlayShadersSchema(PhosphorConfig::Schema& schema);
 PHOSPHORENGINERUNTIME_EXPORT void appendAppearanceSchema(PhosphorConfig::Schema& schema);

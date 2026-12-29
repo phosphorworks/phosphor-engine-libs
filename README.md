@@ -28,6 +28,7 @@ for each library, in three areas.
 | [`phosphor-engine-runtime`](libs/phosphor-engine-runtime/README.md) | Hosting | The runtime that a host embeds: the host of the engines, with its services, overlays and settings. |
 | [`phosphor-placement-ipc`](libs/phosphor-placement-ipc/README.md) | Hosting | The placement engine on a `phosphor-ipc` socket: the names and data types for each client, the targets for the host, and the transport of a compositor in another process. |
 | [`phosphor-zone-rendering`](libs/phosphor-zone-rendering/README.md) | Hosting | `ZoneShaderItem`, the Qt Quick item that draws a zone-overlay shader pack over the zones of a layout. |
+| [`phosphor-placement-control-core`](libs/phosphor-placement-control-core/README.md) | Hosting | Shared host discovery, per-application session, and placement IPC client for placement control modules. |
 | [`phosphor-placement-settings`](libs/phosphor-placement-settings/README.md) | Hosting | The code of the `placement` settings control module: its stores, services, shader preview and value labels. |
 
 `phosphor-layout-api`, in phosphor-libs, is the layout contract that these libraries share with other readers of

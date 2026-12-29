@@ -31,13 +31,15 @@ class SurfaceShaderRegistry;
 namespace PhosphorShaders {
 class ShaderRegistry;
 }
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+}
 
 namespace PhosphorPlacementSettings {
 
 class AnimationsPageController;
 class MonitorScope;
 class NamedWorkspaces;
-class PlacementIpcClient;
 class RuleController;
 class SettingsCatalog;
 

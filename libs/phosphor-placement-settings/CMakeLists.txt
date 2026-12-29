@@ -78,7 +78,6 @@ set(phosphorplacementsettings_SRCS
     src/services/pageregistry.h
     src/services/pageregistry.cpp
     src/services/placementhostresolver.h
-    src/services/placementhostresolver.cpp
     src/services/settingssession.h
     src/services/settingssession.cpp
     src/services/settingssession_pagereset.cpp
@@ -219,7 +218,6 @@ set(phosphorplacementsettings_SRCS
     src/utils/modifierutils.h
     src/utils/modifierutils.cpp
     src/utils/placementipcclient.h
-    src/utils/placementipcclient.cpp
     src/utils/screenhelper.h
     src/utils/screenhelper.cpp
     src/utils/screenprovider.h
@@ -325,6 +323,7 @@ target_link_libraries(PhosphorPlacementSettings
         PhosphorIdentity::PhosphorIdentity
         PhosphorIpc::PhosphorIpcCore
         PhosphorLayoutApi::PhosphorLayoutApi
+        PhosphorPlacementControlCore::PhosphorPlacementControlCore
         PhosphorPlacementIpc::PhosphorPlacementIpc
         PhosphorPointer::PhosphorPointer
         PhosphorProtocol::Types

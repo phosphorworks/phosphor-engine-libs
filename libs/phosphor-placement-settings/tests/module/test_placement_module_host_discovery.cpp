@@ -190,7 +190,7 @@ struct IsolatedSessionEnv
 
     bool writeDescriptor(const QString& id, const QString& name, const QStringList& desktops,
                          const QString& socketRole = QStringLiteral("phosphor-placement"),
-                         std::optional<int> configVersion = std::nullopt) const
+                         std::optional<int> configVersion = std::nullopt, const QStringList& capabilities = {}) const
     {
         const QString dirPath = root.filePath(QStringLiteral("sysdata/phosphor-works/placement-hosts"));
         if (!QDir().mkpath(dirPath)) {
@@ -211,6 +211,13 @@ struct IsolatedSessionEnv
             desktopArr.append(entry);
         }
         obj.insert(QStringLiteral("Desktops"), desktopArr);
+        if (!capabilities.isEmpty()) {
+            QJsonArray capArr;
+            for (const QString& cap : capabilities) {
+                capArr.append(cap);
+            }
+            obj.insert(QStringLiteral("Capabilities"), capArr);
+        }
 
         QFile file(dirPath + QLatin1Char('/') + id + QStringLiteral(".json"));
         if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -459,6 +466,106 @@ private Q_SLOTS:
             QVERIFY(meta.has_value());
             QCOMPARE(load.host->omittedPages(QStringLiteral("placement")).size(), meta->pages.size());
         }
+    }
+
+    /// With two distinct host descriptors carrying different Capabilities arrays
+    /// and config.json paths, placement.so exposes each host's capabilities,
+    /// gates workspaces and window-appearance UI on those capabilities, and
+    /// writes edits strictly to the active host's config.json.
+    void twoHostDescriptors_capabilitiesGateUiAndIsolateConfigWrites()
+    {
+        IsolatedSessionEnv env;
+        QVERIFY(env.root.isValid());
+        QVERIFY(env.writeDescriptor(QStringLiteral("host-alpha"), QStringLiteral("Host Alpha"),
+                                    {QStringLiteral("DesktopAlpha")}, QStringLiteral("phosphor-placement"),
+                                    std::nullopt,
+                                    {QStringLiteral("dynamic-workspaces"), QStringLiteral("kwin-effects")}));
+        QVERIFY(
+            env.writeDescriptor(QStringLiteral("host-beta"), QStringLiteral("Host Beta"),
+                                {QStringLiteral("DesktopBeta")}, QStringLiteral("phosphor-placement"), std::nullopt,
+                                {QStringLiteral("compositor-outputs"), QStringLiteral("external-window-decorations")}));
+
+        const QString alphaConfig = env.configPathFor(QStringLiteral("host-alpha"));
+        const QString betaConfig = env.configPathFor(QStringLiteral("host-beta"));
+
+        QTest::failOnWarning();
+
+        // 1. Active host is host-alpha: dynamic-workspaces + kwin-effects enabled.
+        env.desktop.set("DesktopAlpha");
+        {
+            NeutralHostLoad load;
+            QVERIFY2(load.loaded, qPrintable(load.error));
+            QCOMPARE(configFilePathOf(load), alphaConfig);
+
+            QObject* hostPart = load.parts(QStringLiteral("general")).value(QStringLiteral("host")).value<QObject*>();
+            QVERIFY(hostPart != nullptr);
+            QCOMPARE(hostPart->property("hostId").toString(), QStringLiteral("host-alpha"));
+            QCOMPARE(hostPart->property("hostName").toString(), QStringLiteral("Host Alpha"));
+            bool hasKWinEffects = false;
+            bool hasCompositorOutputs = true;
+            QVERIFY(QMetaObject::invokeMethod(hostPart, "hasCapability", Q_RETURN_ARG(bool, hasKWinEffects),
+                                              Q_ARG(QString, QStringLiteral("kwin-effects"))));
+            QVERIFY(QMetaObject::invokeMethod(hostPart, "hasCapability", Q_RETURN_ARG(bool, hasCompositorOutputs),
+                                              Q_ARG(QString, QStringLiteral("compositor-outputs"))));
+            QVERIFY(hasKWinEffects);
+            QVERIFY(!hasCompositorOutputs);
+
+            // dynamic-workspaces capability keeps workspaces pages bound; window appearance shown.
+            QVERIFY(
+                !load.host->omittedPages(QStringLiteral("placement")).contains(QStringLiteral("placement:workspaces")));
+            QCOMPARE(load.parts(QStringLiteral("window-appearance"))
+                         .value(QStringLiteral("appliesWindowAppearance"))
+                         .toBool(),
+                     true);
+
+            QVERIFY(flipBoolSettingAndSave(load, QStringLiteral("general")));
+            QTRY_VERIFY(!load.app.isDirty());
+            QVERIFY(QFile::exists(alphaConfig));
+            QVERIFY(!QFile::exists(betaConfig));
+        }
+
+        const QByteArray alphaSnapshot = [&alphaConfig] {
+            QFile f(alphaConfig);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        }();
+        QVERIFY(!alphaSnapshot.isEmpty());
+
+        // 2. Switch to host-beta: compositor-outputs + external-window-decorations, no dynamic-workspaces.
+        env.desktop.set("DesktopBeta");
+        {
+            NeutralHostLoad load;
+            QVERIFY2(load.loaded, qPrintable(load.error));
+            QCOMPARE(configFilePathOf(load), betaConfig);
+
+            QObject* hostPart = load.parts(QStringLiteral("general")).value(QStringLiteral("host")).value<QObject*>();
+            QVERIFY(hostPart != nullptr);
+            QCOMPARE(hostPart->property("hostId").toString(), QStringLiteral("host-beta"));
+            bool hasKWinEffects = true;
+            bool hasCompositorOutputs = false;
+            QVERIFY(QMetaObject::invokeMethod(hostPart, "hasCapability", Q_RETURN_ARG(bool, hasKWinEffects),
+                                              Q_ARG(QString, QStringLiteral("kwin-effects"))));
+            QVERIFY(QMetaObject::invokeMethod(hostPart, "hasCapability", Q_RETURN_ARG(bool, hasCompositorOutputs),
+                                              Q_ARG(QString, QStringLiteral("compositor-outputs"))));
+            QVERIFY(!hasKWinEffects);
+            QVERIFY(hasCompositorOutputs);
+
+            // Workspaces omitted; external-window-decorations disables window appearance.
+            QVERIFY(
+                load.host->omittedPages(QStringLiteral("placement")).contains(QStringLiteral("placement:workspaces")));
+            QCOMPARE(load.parts(QStringLiteral("window-appearance"))
+                         .value(QStringLiteral("appliesWindowAppearance"))
+                         .toBool(),
+                     false);
+
+            QVERIFY(flipBoolSettingAndSave(load, QStringLiteral("general")));
+            QTRY_VERIFY(!load.app.isDirty());
+            QVERIFY(QFile::exists(betaConfig));
+        }
+
+        // host-alpha's config.json stayed byte-for-byte untouched while editing host-beta.
+        QFile alphaAfter(alphaConfig);
+        QVERIFY(alphaAfter.open(QIODevice::ReadOnly));
+        QCOMPARE(alphaAfter.readAll(), alphaSnapshot);
     }
 
     /// placement.so embeds the public-header ABI digest for both PhosphorLibs

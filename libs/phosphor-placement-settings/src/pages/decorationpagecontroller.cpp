@@ -11,7 +11,7 @@
 
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Logging.h>
-#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
 
 #include <PhosphorPointer/PointerShaderRegistry.h>
 #include <PhosphorSurface/DecorationProfile.h>
@@ -509,7 +509,7 @@ void DecorationPageController::setChain(const QString& path, const QStringList& 
     // a pack added there starts from its own defaults.
     // Never in a host that does not draw the plain look either: the user never
     // saw these values there and has no control for them.
-    if (m_registry && PhosphorEngineRuntime::placementSettingsHost().appliesWindowAppearance
+    if (m_registry && PhosphorPlacementControlCore::PlacementControlSession::activeAppliesWindowAppearance()
         && !PhosphorSurfaceShaders::decorationPathIsBaselineIsolated(path)
         && (m_settings->showWindowBorder() || m_settings->showWindowOpacityTint())) {
         // Base the working map on the DIRECT override when one is engaged, else

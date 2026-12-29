@@ -22,6 +22,9 @@
 namespace PhosphorRules {
 class RuleStore;
 }
+namespace PhosphorPlacementControlCore {
+class PlacementIpcClient;
+}
 
 namespace PhosphorPlacementSettings {
 
@@ -29,7 +32,6 @@ class AnimationsPageController;
 class LayoutStore;
 class NamedWorkspaces;
 class PageRegistry;
-class PlacementIpcClient;
 class PlacementOrder;
 class ProfilePageController;
 class RuleController;

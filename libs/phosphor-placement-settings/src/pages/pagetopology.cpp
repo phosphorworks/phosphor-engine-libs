@@ -23,7 +23,7 @@
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Logging.h>
-#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
 
 #include <QHash>
 #include <QSet>
@@ -205,13 +205,18 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
             // intermediary.
         };
         // The dynamic-workspaces pages exist only where the host has the
-        // feature (PlacementSettingsHost::supportsDynamicWorkspaces).
-        if (placementSettingsHost().supportsDynamicWorkspaces) {
-            parents.insert(QStringLiteral("workspaces"), kWorkspacesLeaves);
-        }
+        // feature (PlacementSettingsHost::supportsDynamicWorkspaces or the
+        // resolved host descriptor's dynamic-workspaces capability).
         return parents;
     }();
-    return groups;
+    static const QHash<QString, QSet<QString>> groupsWithWorkspaces = [] {
+        auto parents = groups;
+        parents.insert(QStringLiteral("workspaces"), kWorkspacesLeaves);
+        return parents;
+    }();
+    return PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()
+        ? groupsWithWorkspaces
+        : groups;
 }
 
 const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
@@ -336,16 +341,20 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
         // The dynamic-workspaces pages exist only where the host has the
         // feature. Their schema rows stay declared for every host, but no
         // page shows them for a host without it.
-        if (placementSettingsHost().supportsDynamicWorkspaces) {
-            owned.insert(QStringLiteral("workspaces-behavior"),
-                         PhosphorControl::configKeys(workspacesBehaviorPageEntries()));
-            owned.insert(QStringLiteral("workspaces-named"), PhosphorControl::configKeys(workspacesNamedPageEntries()));
-            owned.insert(QStringLiteral("workspaces-shortcuts"),
-                         PhosphorControl::configKeys(workspacesShortcutsPageEntries()));
-        }
         return owned;
     }();
-    return manifest;
+    static const QHash<QString, Settings::ConfigKeyList> manifestWithWorkspaces = [] {
+        auto owned = manifest;
+        owned.insert(QStringLiteral("workspaces-behavior"),
+                     PhosphorControl::configKeys(workspacesBehaviorPageEntries()));
+        owned.insert(QStringLiteral("workspaces-named"), PhosphorControl::configKeys(workspacesNamedPageEntries()));
+        owned.insert(QStringLiteral("workspaces-shortcuts"),
+                     PhosphorControl::configKeys(workspacesShortcutsPageEntries()));
+        return owned;
+    }();
+    return PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()
+        ? manifestWithWorkspaces
+        : manifest;
 }
 
 const Settings::ConfigKeyList& resetExemptModeEnableKeys()
@@ -363,19 +372,19 @@ const Settings::ConfigKeyList& resetExemptModeEnableKeys()
     // and the workspaces-behavior manifest owns it. Without the entry here a
     // Reset on Workspaces → Behavior would turn the whole feature off.
     using CD = ConfigDefaults;
-    static const Settings::ConfigKeyList keys = [] {
-        Settings::ConfigKeyList list = {
-            {CD::snappingGroup(), CD::enabledKey()},
-            {CD::tilingGroup(), CD::enabledKey()},
-            {CD::scrollingGroup(), CD::enabledKey()},
-        };
-        // Only where the workspaces-behavior page exists to own it.
-        if (placementSettingsHost().supportsDynamicWorkspaces) {
-            list.append({CD::workspacesBehaviorGroup(), CD::enabledKey()});
-        }
-        return list;
-    }();
-    return keys;
+    static const Settings::ConfigKeyList keys = {
+        {CD::snappingGroup(), CD::enabledKey()},
+        {CD::tilingGroup(), CD::enabledKey()},
+        {CD::scrollingGroup(), CD::enabledKey()},
+    };
+    static const Settings::ConfigKeyList keysWithWorkspaces = {
+        {CD::snappingGroup(), CD::enabledKey()},
+        {CD::tilingGroup(), CD::enabledKey()},
+        {CD::scrollingGroup(), CD::enabledKey()},
+        {CD::workspacesBehaviorGroup(), CD::enabledKey()},
+    };
+    return PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces() ? keysWithWorkspaces
+                                                                                                    : keys;
 }
 
 const QHash<QString, QStringList>& simplePageBackingPages()
@@ -523,14 +532,18 @@ const QSet<QString>& validPageNames()
             QStringLiteral("animations-shaders"),
         };
         // Registered only where the host has dynamic workspaces.
-        if (placementSettingsHost().supportsDynamicWorkspaces) {
-            names.insert(QStringLiteral("workspaces-behavior"));
-            names.insert(QStringLiteral("workspaces-named"));
-            names.insert(QStringLiteral("workspaces-shortcuts"));
-        }
         return names;
     }();
-    return pages;
+    static const QSet<QString> pagesWithWorkspaces = [] {
+        auto names = pages;
+        names.insert(QStringLiteral("workspaces-behavior"));
+        names.insert(QStringLiteral("workspaces-named"));
+        names.insert(QStringLiteral("workspaces-shortcuts"));
+        return names;
+    }();
+    return PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()
+        ? pagesWithWorkspaces
+        : pages;
 }
 
 } // namespace PhosphorPlacementSettings
