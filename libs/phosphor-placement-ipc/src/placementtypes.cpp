@@ -625,7 +625,7 @@ std::optional<PlacementStatus> PlacementStatus::fromJson(const QJsonObject& obje
     status.focusedWindow = object.value(kFocusedWindow).toString();
     status.modes = listFromJson<ModeSummaryInfo>(object.value(kModes).toArray());
     const QJsonObject activeByScreen = object.value(kActiveModeByScreen).toObject();
-    for (auto it = activeByScreen.cbegin(); it != activeByScreen.cend(); ++it) {
+    for (auto it = activeByScreen.constBegin(); it != activeByScreen.constEnd(); ++it) {
         if (it.value().isString()) {
             status.activeModeByScreen.insert(it.key(), it.value().toString());
         }
