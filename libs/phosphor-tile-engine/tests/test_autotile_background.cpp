@@ -1207,6 +1207,133 @@ private Q_SLOTS:
             QCOMPARE(signal.at(0).toString(), QStringLiteral("S9"));
         }
     }
+
+    // Partial readoptParked into grants followed by a second parkOutput must preserve
+    // the window that stayed pending in the older park, including its order, float state,
+    // and minimum size.
+    void partialReadoptThenSecondParkPreservesPendingWindow()
+    {
+        World world;
+        // Desktop 2 has kWindow and kOther. Add kThird, float kOther with a minimum size,
+        // and switch back to desktop 1.
+        world.engine.setCurrentDesktopForScreen(kScreen, 2);
+        world.engine.windowOpened(kThird, kScreen, 0, 0);
+        world.engine.setWindowFloat(kOther, true);
+        world.engine.windowMinSizeUpdated(kOther, 400, 300);
+        QCoreApplication::processEvents();
+        world.engine.setCurrentDesktopForScreen(kScreen, 1);
+        QCoreApplication::processEvents();
+
+        world.engine.setContextModeResolver([](const QString& screenId, int desktop, const QString&) {
+            return screenId == kScreen && desktop == 2;
+        });
+
+        // First absence: park all three windows on desktop 2 and prune states.
+        const QStringList firstParked = world.engine.parkOutput(kScreen);
+        QVERIFY(firstParked.contains(kWindow));
+        QVERIFY(firstParked.contains(kOther));
+        QVERIFY(firstParked.contains(kThird));
+        world.engine.pruneStatesForRemovedScreen(kScreen);
+
+        // Return while screen is not tiling in view: readopt only kWindow into grants.
+        // kOther and kThird stay pending in the prior park.
+        world.engine.setAutotileScreens({});
+        QVERIFY(world.engine.readoptParked(kWindow, kScreen, kScreen));
+        QVERIFY(!world.engine.hasParked(kWindow, kScreen));
+        QVERIFY(world.engine.hasParked(kOther, kScreen));
+        QVERIFY(world.engine.hasParked(kThird, kScreen));
+
+        // Second absence before kOther and kThird readopt: parkOutput merges the grant
+        // for kWindow with the prior park holding kOther and kThird.
+        const QStringList secondParked = world.engine.parkOutput(kScreen);
+        QVERIFY(secondParked.contains(kWindow));
+        QVERIFY(world.engine.hasParked(kWindow, kScreen));
+        QVERIFY(world.engine.hasParked(kOther, kScreen));
+        QVERIFY(world.engine.hasParked(kThird, kScreen));
+
+        // Return on desktop 2 in autotile mode and readopt in reverse order.
+        world.engine.setCurrentDesktopForScreen(kScreen, 2);
+        world.engine.setAutotileScreens({kScreen});
+        QVERIFY(world.engine.readoptParked(kThird, kScreen, kScreen));
+        QVERIFY(world.engine.readoptParked(kOther, kScreen, kScreen));
+        QVERIFY(world.engine.readoptParked(kWindow, kScreen, kScreen));
+        // managedWindowOrder excludes genuine floats (kOther). Unfloating kOther restores
+        // its exact middle position in the tiled order.
+        QCOMPARE(world.engine.managedWindowOrder(kScreen), QStringList({kWindow, kThird}));
+        const PhosphorEngine::IPlacementState* const state = world.engine.stateForContext(kScreen, 2, {});
+        QVERIFY(state);
+        QVERIFY(state->isFloating(kOther));
+        QVERIFY(!state->isFloating(kWindow));
+        QVERIFY(!state->isFloating(kThird));
+        QCOMPARE(world.engine.windowMinimumSize(kOther), QSize(400, 300));
+        world.engine.setWindowFloat(kOther, false);
+        QCOMPARE(world.engine.managedWindowOrder(kScreen), QStringList({kWindow, kOther, kThird}));
+    }
+
+    // A granted parked place consumed via strict-seed (setAutotileScreens) or Tier 1
+    // (windowOpened with a pending initial order) must preserve both a granted floating
+    // window and a granted user-tiled window that matches a float rule.
+    void grantedPlaceHonorsFloatAndTileViaSeedAndTier1()
+    {
+        for (const bool useStrictSeed : {true, false}) {
+            World world;
+            // kWindow matches a float rule, yet starts tiled on desktop 2 (user-tiled).
+            // kOther is explicitly floated on desktop 2, and kThird is a regular tile.
+            world.engine.setCurrentDesktopForScreen(kScreen, 2);
+            world.engine.windowOpened(kThird, kScreen, 0, 0);
+            world.engine.setWindowFloat(kOther, true);
+            QCoreApplication::processEvents();
+            world.engine.setFloatPredicate([](const QString& id, const QString&) {
+                return id == kWindow;
+            });
+            world.engine.setCurrentDesktopForScreen(kScreen, 1);
+            QCoreApplication::processEvents();
+
+            world.engine.setContextModeResolver([](const QString& screenId, int desktop, const QString&) {
+                return screenId == kScreen && desktop == 2;
+            });
+
+            // Disconnect: park desktop 2 and prune states.
+            const QStringList parked = world.engine.parkOutput(kScreen);
+            QVERIFY(parked.contains(kWindow));
+            QVERIFY(parked.contains(kOther));
+            QVERIFY(parked.contains(kThird));
+            world.engine.pruneStatesForRemovedScreen(kScreen);
+
+            // Reconnect while screen is not tiling in view: readopt all three into grants.
+            world.engine.setAutotileScreens({});
+            QVERIFY(world.engine.readoptParked(kWindow, kScreen, kScreen));
+            QVERIFY(world.engine.readoptParked(kOther, kScreen, kScreen));
+            QVERIFY(world.engine.readoptParked(kThird, kScreen, kScreen));
+
+            // Return to desktop 2 and consume the grants either via strict-seed
+            // (context.cpp) or via Tier 1 pending order on windowOpened (insert.cpp).
+            world.engine.setCurrentDesktopForScreen(kScreen, 2);
+            if (useStrictSeed) {
+                world.engine.setInitialWindowOrder(kScreen, {kWindow, kOther, kThird});
+                world.engine.setAutotileScreens({kScreen});
+                QCoreApplication::processEvents();
+            } else {
+                world.engine.setAutotileScreens({kScreen});
+                world.engine.setInitialWindowOrder(kScreen, {kWindow, kOther, kThird});
+                world.engine.windowOpened(kWindow, kScreen, 0, 0);
+                world.engine.windowOpened(kOther, kScreen, 0, 0);
+                world.engine.windowOpened(kThird, kScreen, 0, 0);
+                QCoreApplication::processEvents();
+            }
+
+            const PhosphorEngine::IPlacementState* const state = world.engine.stateForContext(kScreen, 2, {});
+            QVERIFY(state);
+            QVERIFY2(state->isFloating(kOther),
+                     useStrictSeed ? "strict-seed must keep granted floating window floating"
+                                   : "Tier 1 must keep granted floating window floating");
+            QVERIFY2(!state->isFloating(kWindow),
+                     useStrictSeed ? "strict-seed must keep granted user-tiled float-ruled window tiled"
+                                   : "Tier 1 must keep granted user-tiled float-ruled window tiled");
+            QVERIFY(!state->isFloating(kThird));
+            world.engine.setFloatPredicate({});
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAutotileBackground)

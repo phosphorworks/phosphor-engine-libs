@@ -29,6 +29,7 @@
 #include <PhosphorZones/Zone.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include "engine_internal.h"
+#include "evacueepark_p.h"
 
 // Qt and std
 #include <QDebug>
@@ -513,6 +514,21 @@ void AutotileEngine::windowClosed(const QString& rawWindowId)
     m_lastAppliedMaximizedToEdges.remove(windowId);
     m_maximizedBeforeFloat.remove(windowId);
     m_ownWorkspaceHolds.remove(windowId);
+    for (auto it = m_stashedOrders.begin(); it != m_stashedOrders.end();) {
+        it->removeAll(windowId);
+        it = it->isEmpty() ? m_stashedOrders.erase(it) : std::next(it);
+    }
+    if (m_evacueePark) {
+        for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+            it->order.removeAll(windowId);
+            it->savedPositions.remove(windowId);
+            it->windows.remove(windowId);
+            it->floating.remove(windowId);
+            it->engineFloats.remove(windowId);
+            it->minSizes.remove(windowId);
+            it = it->windows.isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+        }
+    }
     // Min-size cleanup must not depend on tracking: a window released from
     // tracking (autotile toggle-off, orphaned VS) and later closed would hit
     // onWindowRemoved's empty-stored-key early return and keep its entry for

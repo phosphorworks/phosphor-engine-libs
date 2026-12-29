@@ -196,6 +196,27 @@ int ScrollEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
         }
     }
 
+    // Sweep dead windows from readoptParked grants before the strip stash sweep so
+    // an expired tile grant does not keep a dead stash key protected.
+    if (m_evacueePark && !aliveWindowIds.isEmpty()) {
+        QSet<QString> prunedGrantWindows;
+        for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+            for (auto winIt = it->begin(); winIt != it->end();) {
+                if (!aliveWindowIds.contains(winIt.key())) {
+                    prunedGrantWindows.insert(winIt.key());
+                    winIt = it->erase(winIt);
+                    ++pruned;
+                } else {
+                    ++winIt;
+                }
+            }
+            it = it->isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+        }
+        for (const QString& windowId : std::as_const(prunedGrantWindows)) {
+            m_evacueePark->forgetUnowed(windowId);
+        }
+    }
+
     // The stash on aliveness, and the restart arm for a window moved while the
     // daemon was down: see sweepStripStashForAliveness (engine_stashleave.cpp).
     sweepStripStashForAliveness(aliveWindowIds);

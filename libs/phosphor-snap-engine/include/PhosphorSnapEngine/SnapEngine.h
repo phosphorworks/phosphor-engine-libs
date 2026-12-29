@@ -439,6 +439,16 @@ public:
                                                      const QString& physicalScreenId) const override;
     void restoreParked(const QString& windowId, const QString& physicalScreenId,
                        const QList<PhosphorEngine::WaitingPlace>& places) override;
+    /// Whether @p windowId has a live (non-frozen) float parked for @p physicalScreenId.
+    bool hasActiveParkedFloat(const QString& windowId, const QString& physicalScreenId) const;
+    /// Whether @p windowId has a live (non-frozen, non-minimize) user float parked for @p physicalScreenId.
+    bool hasActiveParkedUserFloat(const QString& windowId, const QString& physicalScreenId) const;
+    /// Marks live snapping floats on non-snapping contexts as frozen memory, and
+    /// unmarks floats on contexts that run snapping again.
+    void syncFrozenFloats();
+    /// Marks live snapping floats of @p windowId on non-snapping contexts (and any
+    /// screenless global float) as frozen memory when another engine adopts @p windowId.
+    void markFloatsOutsideSnapping(const QString& windowId);
 
     void windowFocused(const QString& windowId, const QString& screenId) override;
     void toggleWindowFloat(const QString& windowId, const QString& screenId) override;
@@ -1098,6 +1108,7 @@ public:
     /// capture can come after the user left the context, and then it does not find the float.
     void setUserFloat(const QString& windowId, bool isUserFloat);
     bool isUserFloat(const QString& windowId) const;
+    bool isFrozenFloat(const QString& windowId) const;
     /// Ends the floats that a minimize made in contexts out of view. The window gets back the zones that the float took
     /// it from. When the layout there does not have them any more, the window stays a normal float.
     /// Returns whether there was such a float.

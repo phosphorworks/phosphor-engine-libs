@@ -276,6 +276,7 @@ void AutotileEngine::setInitialWindowOrder(const QString& screenId, const QStrin
         qCWarning(PhosphorTileEngine::lcTileEngine)
             << "setInitialWindowOrder: overwriting existing pending order for" << screenId;
     }
+    m_stashedOrders.remove(currentKeyForScreen(screenId));
     m_pendingInitialOrders[screenId] = windowIds;
     // Mode-transition seeding is strict: the daemon explicitly computed an
     // order it wants preserved (zone order from the previous mode). Even if

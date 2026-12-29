@@ -17,6 +17,7 @@
 #include "tileenginelogging.h"
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 
 namespace PhosphorTileEngine {
@@ -35,12 +36,12 @@ QString translateOntoOutput(const QString& screenId, const QString& returnedPhys
     return screen == returnedPhysical || !mgr || mgr->screenGeometry(screen).isValid() ? screen : returnedPhysical;
 }
 
-/// How many of @p windowId's predecessors in @p ctx's parked order are in
+/// How many of @p windowId's predecessors in @p order are in
 /// @p state now: the raw window-order index it re-enters at.
-int parkedInsertIndex(const ParkedTileContext& ctx, const QString& windowId, const PhosphorTiles::TilingState* state)
+int parkedInsertIndex(const QStringList& order, const QString& windowId, const PhosphorTiles::TilingState* state)
 {
     int insertAt = 0;
-    for (const QString& earlier : ctx.order) {
+    for (const QString& earlier : order) {
         if (earlier == windowId) {
             break;
         }
@@ -61,43 +62,117 @@ int parkedPosition(const ParkedTileContext& ctx, const QString& windowId)
     return saved != ctx.savedPositions.cend() ? *saved : static_cast<int>(ctx.order.indexOf(windowId));
 }
 
+/// Copies tuning, script state and split tree from @p src into @p dst where @p dst
+/// carries none of its own and the algorithms are compatible.
+void mergeTuning(KeptTuning& dstTuning, QJsonObject& dstScriptState,
+                 std::shared_ptr<PhosphorTiles::SplitTree>& dstSplitTree, const KeptTuning& srcTuning,
+                 const QJsonObject& srcScriptState, std::shared_ptr<PhosphorTiles::SplitTree>& srcSplitTree,
+                 const std::function<bool(const QString&, const QString&)>& canShare = {})
+{
+    const bool bothNamed = !dstTuning.source.algorithmId.isEmpty() && !srcTuning.source.algorithmId.isEmpty();
+    const bool sameAlgo = !bothNamed || dstTuning.source.algorithmId == srcTuning.source.algorithmId;
+    if (!sameAlgo) {
+        if (!dstSplitTree && srcSplitTree && canShare
+            && canShare(srcTuning.source.algorithmId, dstTuning.source.algorithmId)) {
+            dstSplitTree = std::move(srcSplitTree);
+        }
+        return;
+    }
+    if (dstTuning.source.algorithmId.isEmpty() && !srcTuning.source.algorithmId.isEmpty()) {
+        dstTuning.source = srcTuning.source;
+    }
+    if (!dstTuning.splitRatio && srcTuning.splitRatio
+        && (!bothNamed || dstTuning.source.splitRatioOverride == srcTuning.source.splitRatioOverride)) {
+        dstTuning.splitRatio = srcTuning.splitRatio;
+    }
+    if (!dstTuning.masterCount && srcTuning.masterCount
+        && (!bothNamed || dstTuning.source.masterCountOverride == srcTuning.source.masterCountOverride)) {
+        dstTuning.masterCount = srcTuning.masterCount;
+    }
+    if (dstScriptState.isEmpty() && !srcScriptState.isEmpty()) {
+        dstScriptState = srcScriptState;
+    }
+    if (!dstSplitTree && srcSplitTree) {
+        dstSplitTree = std::move(srcSplitTree);
+    }
+}
+
+/// Merges @p older into @p contexts (searching the first @p matchCount entries).
+/// A window already present in @p contexts keeps its newer place. Missing tuning
+/// and split tree are preserved from @p older.
+void mergeWaitingContext(QVector<ParkedTileContext>& contexts, ParkedTileContext older, quint64 parkNumber,
+                         qsizetype matchCount, const std::function<bool(const QString&, const QString&)>& canShare = {})
+{
+    const auto end = contexts.begin() + matchCount;
+    const auto now = std::find_if(contexts.begin(), end, [&older](const ParkedTileContext& ctx) {
+        return ctx.key == older.key;
+    });
+    if (now == end) {
+        older.parkNumber = parkNumber;
+        contexts.append(std::move(older));
+        return;
+    }
+    mergeTuning(now->tuning, now->scriptState, now->splitTree, older.tuning, older.scriptState, older.splitTree,
+                canShare);
+    // From the last one, so that each window goes before its next neighbor.
+    for (qsizetype i = older.order.size() - 1; i >= 0; --i) {
+        const QString& windowId = older.order.at(i);
+        if (now->pending.contains(windowId) || !older.pending.contains(windowId)) {
+            continue;
+        }
+        if (!now->order.contains(windowId)) {
+            const auto next =
+                std::find_if(older.order.cbegin() + i + 1, older.order.cend(), [&now](const QString& later) {
+                    return now->order.contains(later);
+                });
+            now->order.insert(next == older.order.cend() ? now->order.size() : now->order.indexOf(*next), windowId);
+        }
+        if (const auto pos = older.savedPositions.constFind(windowId); pos != older.savedPositions.cend()) {
+            now->savedPositions.insert(windowId, *pos);
+        }
+        now->pending.insert(windowId);
+        if (older.floating.contains(windowId)) {
+            now->floating.insert(windowId);
+        }
+        if (older.engineFloats.contains(windowId)) {
+            now->engineFloats.insert(windowId);
+        }
+        if (const auto min = older.minSizes.constFind(windowId); min != older.minSizes.cend()) {
+            now->minSizes.insert(windowId, *min);
+        }
+    }
+    // Any pending window that was absent from older.order still gets preserved.
+    for (const QString& windowId : std::as_const(older.pending)) {
+        if (now->pending.contains(windowId)) {
+            continue;
+        }
+        if (!now->order.contains(windowId)) {
+            now->order.append(windowId);
+        }
+        if (const auto pos = older.savedPositions.constFind(windowId); pos != older.savedPositions.cend()) {
+            now->savedPositions.insert(windowId, *pos);
+        }
+        now->pending.insert(windowId);
+        if (older.floating.contains(windowId)) {
+            now->floating.insert(windowId);
+        }
+        if (older.engineFloats.contains(windowId)) {
+            now->engineFloats.insert(windowId);
+        }
+        if (const auto min = older.minSizes.constFind(windowId); min != older.minSizes.cend()) {
+            now->minSizes.insert(windowId, *min);
+        }
+    }
+}
+
 /// Puts the places of @p before that still wait into @p contexts, the park of the same output now. A window that @p
 /// contexts has in the same context keeps the newer place.
 void keepWaitingPlaces(QVector<ParkedTileContext>& contexts, const QVector<ParkedTileContext>& before,
-                       quint64 parkNumber)
+                       quint64 parkNumber, const std::function<bool(const QString&, const QString&)>& canShare = {})
 {
     const qsizetype count = contexts.size();
     for (const ParkedTileContext& old : before) {
-        const auto end = contexts.begin() + count;
-        const auto now = std::find_if(contexts.begin(), end, [&old](const ParkedTileContext& ctx) {
-            return ctx.key == old.key;
-        });
-        if (now == end) {
-            contexts.append(old);
-            contexts.last().parkNumber = parkNumber;
-            continue;
-        }
-        // From the last one, so that each window goes before its next neighbor.
-        for (qsizetype i = old.order.size() - 1; i >= 0; --i) {
-            const QString& windowId = old.order.at(i);
-            if (now->order.contains(windowId) || !(old.pending.contains(windowId) || old.granted.contains(windowId))) {
-                continue;
-            }
-            const auto next = std::find_if(old.order.cbegin() + i + 1, old.order.cend(), [&now](const QString& later) {
-                return now->order.contains(later);
-            });
-            now->order.insert(next == old.order.cend() ? now->order.size() : now->order.indexOf(*next), windowId);
-            now->pending.insert(windowId);
-            if (old.floating.contains(windowId)) {
-                now->floating.insert(windowId);
-            }
-            if (old.engineFloats.contains(windowId)) {
-                now->engineFloats.insert(windowId);
-            }
-            if (const auto min = old.minSizes.constFind(windowId); min != old.minSizes.cend()) {
-                now->minSizes.insert(windowId, *min);
-            }
-        }
+        mergeWaitingContext(contexts, old, parkNumber, count, canShare);
     }
 }
 
@@ -107,7 +182,7 @@ void dropEmptyContexts(QHash<QString, QVector<ParkedTileContext>>& byOutput)
         QVector<ParkedTileContext>& contexts = outIt.value();
         contexts.erase(std::remove_if(contexts.begin(), contexts.end(),
                                       [](const ParkedTileContext& ctx) {
-                                          return ctx.pending.isEmpty() && ctx.granted.isEmpty();
+                                          return ctx.pending.isEmpty();
                                       }),
                        contexts.end());
         outIt = contexts.isEmpty() ? byOutput.erase(outIt) : std::next(outIt);
@@ -116,24 +191,89 @@ void dropEmptyContexts(QHash<QString, QVector<ParkedTileContext>>& byOutput)
 
 } // namespace
 
-void AutotileEngine::restoreParkedTuning(ParkedTileContext& ctx, const TilingStateKey& key,
-                                         PhosphorTiles::TilingState& state)
+void AutotileEngine::restoreParkedTuning(KeptTuning& tuning, QJsonObject& scriptState,
+                                         std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
+                                         const TilingStateKey& key, PhosphorTiles::TilingState& state)
 {
-    if (!ctx.scriptState.isEmpty() && state.scriptState().isEmpty()
-        && ctx.tuning.source.algorithmId == state.tuningSource().algorithmId) {
-        state.setScriptState(ctx.scriptState);
+    if (!scriptState.isEmpty() && state.scriptState().isEmpty()
+        && tuning.source.algorithmId == state.tuningSource().algorithmId) {
+        state.setScriptState(scriptState);
     }
-    restoreTuning(ctx.tuning, key, state);
-    if (ctx.splitTree && canShareSplitTree(ctx.tuning.source.algorithmId, state.tuningSource().algorithmId)) {
+    restoreTuning(tuning, key, state);
+    if (splitTree && canShareSplitTree(tuning.source.algorithmId, state.tuningSource().algorithmId)) {
         // The windows come back one at a time. The tree waits in the stash until all of them are there.
         StashedScriptState& stashed = m_scriptStateStash[key];
         stashed.tuning.source = state.tuningSource();
-        stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*ctx.splitTree));
+        stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
     }
-    ctx.splitTree.reset();
-    ctx.scriptState = QJsonObject();
-    ctx.tuning.splitRatio.reset();
-    ctx.tuning.masterCount.reset();
+    splitTree.reset();
+    scriptState = QJsonObject();
+    tuning.splitRatio.reset();
+    tuning.masterCount.reset();
+}
+
+void AutotileEngine::stashParkedOrderAndTuning(const QStringList& order, const QSet<QString>& floating,
+                                               KeptTuning& tuning, QJsonObject& scriptState,
+                                               std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
+                                               const TilingStateKey& key)
+{
+    if (!order.isEmpty() && !m_stashedOrders.contains(key)) {
+        QStringList tiledOrder;
+        tiledOrder.reserve(order.size());
+        for (const QString& id : order) {
+            if (!floating.contains(id)) {
+                tiledOrder.append(id);
+            }
+        }
+        if (!tiledOrder.isEmpty()) {
+            m_stashedOrders.insert(key, std::move(tiledOrder));
+        }
+    }
+    if (scriptState.isEmpty() && !splitTree && !tuning.splitRatio && !tuning.masterCount) {
+        return;
+    }
+    const auto it = m_scriptStateStash.find(key);
+    if (it == m_scriptStateStash.end()) {
+        StashedScriptState fresh;
+        fresh.tuning.source = tuning.source;
+        fresh.tuning.splitRatio = tuning.splitRatio;
+        fresh.tuning.masterCount = tuning.masterCount;
+        fresh.scriptState = scriptState;
+        if (splitTree) {
+            fresh.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
+        }
+        m_scriptStateStash.emplace(key, std::move(fresh));
+    } else {
+        StashedScriptState& stashed = it->second;
+        const bool existingHasAlgo = !stashed.tuning.source.algorithmId.isEmpty();
+        const bool sameAlgo = !existingHasAlgo || stashed.tuning.source.algorithmId == tuning.source.algorithmId;
+        if (sameAlgo) {
+            if (!existingHasAlgo && !tuning.source.algorithmId.isEmpty()) {
+                stashed.tuning.source = tuning.source;
+            }
+            if (!stashed.tuning.splitRatio && tuning.splitRatio
+                && stashed.tuning.source.splitRatioOverride == tuning.source.splitRatioOverride) {
+                stashed.tuning.splitRatio = tuning.splitRatio;
+            }
+            if (!stashed.tuning.masterCount && tuning.masterCount
+                && stashed.tuning.source.masterCountOverride == tuning.source.masterCountOverride) {
+                stashed.tuning.masterCount = tuning.masterCount;
+            }
+            if (stashed.scriptState.isEmpty() && !scriptState.isEmpty()) {
+                stashed.scriptState = scriptState;
+            }
+            if (!stashed.splitTree && splitTree) {
+                stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
+            }
+        } else if (!stashed.splitTree && splitTree
+                   && canShareSplitTree(tuning.source.algorithmId, stashed.tuning.source.algorithmId)) {
+            stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*splitTree));
+        }
+    }
+    splitTree.reset();
+    scriptState = QJsonObject();
+    tuning.splitRatio.reset();
+    tuning.masterCount.reset();
 }
 
 QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
@@ -187,10 +327,51 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         }
         contexts.append(std::move(ctx));
     }
+    const auto canShare = [this](const QString& from, const QString& to) {
+        return canShareSplitTree(from, to);
+    };
+    // A place that was granted and not taken waits for the output again. The caller hears of its window like of the
+    // others, so that the window has an entry for the next return and any frozen snap zone travels along.
+    for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+        if (!VirtualScreenId::samePhysical(it.key().screenId, physicalScreenId)) {
+            ++it;
+            continue;
+        }
+        GrantedTileContext& grant = it.value();
+        if (!grant.windows.isEmpty()) {
+            ParkedTileContext fromGrant;
+            fromGrant.key = it.key();
+            fromGrant.parkNumber = parkNumber;
+            fromGrant.order = std::move(grant.order);
+            fromGrant.savedPositions = std::move(grant.savedPositions);
+            fromGrant.floating = std::move(grant.floating);
+            fromGrant.engineFloats = std::move(grant.engineFloats);
+            fromGrant.pending = std::move(grant.windows);
+            fromGrant.tuning = std::move(grant.tuning);
+            fromGrant.scriptState = std::move(grant.scriptState);
+            fromGrant.splitTree = std::move(grant.splitTree);
+            fromGrant.minSizes = std::move(grant.minSizes);
+            for (const QString& windowId : std::as_const(fromGrant.order)) {
+                if (fromGrant.pending.contains(windowId) && !windows.contains(windowId)) {
+                    windows.append(windowId);
+                }
+            }
+            for (const QString& windowId : std::as_const(fromGrant.pending)) {
+                if (!windows.contains(windowId)) {
+                    windows.append(windowId);
+                }
+            }
+            mergeWaitingContext(contexts, std::move(fromGrant), parkNumber, contexts.size(), canShare);
+        }
+        it = m_evacueePark->grants.erase(it);
+    }
     // The daemon's retire can run twice for one removal. Once the prune has run there is nothing left to park, and the
     // first park stays as it is.
     if (!contexts.isEmpty()) {
-        keepWaitingPlaces(contexts, m_evacueePark->byOutput.value(physicalScreenId), parkNumber);
+        if (const auto prior = m_evacueePark->byOutput.constFind(physicalScreenId);
+            prior != m_evacueePark->byOutput.cend()) {
+            keepWaitingPlaces(contexts, *prior, parkNumber, canShare);
+        }
         m_evacueePark->byOutput.insert(physicalScreenId, std::move(contexts));
         qCInfo(PhosphorTileEngine::lcTileEngine)
             << "AutotileEngine::parkOutput:" << physicalScreenId << "parked" << windows.size() << "window(s)";
@@ -249,8 +430,10 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             // only for the context in view, so the context's own running
             // mode decides (F1102): the daemon's answer, which an assignment
             // with tiling off, disabled or opted out there fails (F1137), else
-            // the raw assignment.
+            // the raw assignment. Order and tuning are stashed so switching
+            // back to autotile later keeps them.
             if (!contextRunsAutotile(key)) {
+                stashParkedOrderAndTuning(ctx.order, ctx.floating, ctx.tuning, ctx.scriptState, ctx.splitTree, key);
                 ctx.pending.remove(canonical);
                 continue;
             }
@@ -266,19 +449,57 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
                 continue;
             }
             ctx.pending.remove(canonical);
-            // The screen is not tiling yet: the place is granted, and taken
-            // when the window arrives in that context (insertWindow). It does
-            // arrive: the screen's return to autotile drops the effect's
-            // tracking of every window on it and announces those in view, and
-            // the switch to an out-of-view context announces the rest.
-            ctx.granted.insert(canonical, key);
+            // The screen is not tiling yet: the place is granted under the
+            // returned key, and taken when the window arrives in that context
+            // (insertWindow). It does arrive: the screen's return to autotile
+            // drops the effect's tracking of every window on it and announces
+            // those in view, and the switch to an out-of-view context announces
+            // the rest. Kept separate from byOutput so the old monitor id's
+            // park retires cleanly and cannot collide with another monitor
+            // reusing that id.
+            GrantedTileContext& grant = m_evacueePark->grants[key];
+            if (grant.order.isEmpty()) {
+                grant.order = ctx.order;
+                grant.savedPositions = ctx.savedPositions;
+            } else if (!grant.order.contains(canonical)) {
+                const qsizetype idx = ctx.order.indexOf(canonical);
+                const auto next = idx >= 0 ? std::find_if(ctx.order.cbegin() + idx + 1, ctx.order.cend(),
+                                                          [&grant](const QString& later) {
+                                                              return grant.order.contains(later);
+                                                          })
+                                           : ctx.order.cend();
+                grant.order.insert(next == ctx.order.cend() ? grant.order.size() : grant.order.indexOf(*next),
+                                   canonical);
+                if (const auto pos = ctx.savedPositions.constFind(canonical); pos != ctx.savedPositions.cend()) {
+                    grant.savedPositions.insert(canonical, *pos);
+                }
+            }
+            grant.windows.insert(canonical);
+            if (ctx.floating.contains(canonical)) {
+                grant.floating.insert(canonical);
+            } else {
+                grant.floating.remove(canonical);
+            }
+            if (ctx.engineFloats.contains(canonical)) {
+                grant.engineFloats.insert(canonical);
+            } else {
+                grant.engineFloats.remove(canonical);
+            }
+            if (const auto min = ctx.minSizes.constFind(canonical); min != ctx.minSizes.cend()) {
+                grant.minSizes.insert(canonical, *min);
+            }
+            mergeTuning(grant.tuning, grant.scriptState, grant.splitTree, ctx.tuning, ctx.scriptState, ctx.splitTree,
+                        [this](const QString& from, const QString& to) {
+                            return canShareSplitTree(from, to);
+                        });
             seated = true;
             continue;
         }
         ctx.pending.remove(canonical);
         // The context must still be autotile; one that changed mode while the
-        // output was away gets nothing back.
+        // output was away gets nothing back, but stashes its order and tuning.
         if (!isAutotileScreen(screen)) {
+            stashParkedOrderAndTuning(ctx.order, ctx.floating, ctx.tuning, ctx.scriptState, ctx.splitTree, key);
             continue;
         }
         PhosphorTiles::TilingState* state = tilingStateForScreen(screen);
@@ -289,12 +510,12 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         // a state is made or its screen joins the set, and setAutotileScreens
         // has usually done both for the returning output already (F1032).
         // Before the add, so handoffReceive's retile lays the window out with it.
-        restoreParkedTuning(ctx, key, *state);
+        restoreParkedTuning(ctx.tuning, ctx.scriptState, ctx.splitTree, key, *state);
         HandoffContext handoff;
         handoff.windowId = canonical;
         handoff.toScreenId = screen;
         handoff.wasFloating = ctx.floating.contains(canonical);
-        handoff.insertIndex = parkedInsertIndex(ctx, canonical, state);
+        handoff.insertIndex = parkedInsertIndex(ctx.order, canonical, state);
         handoff.minSize = ctx.minSizes.value(canonical);
         handoff.isEngineFloat = ctx.engineFloats.contains(canonical);
         handoffReceive(handoff);
@@ -331,8 +552,8 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             }
         }
         if (!state->containsWindow(canonical)) {
-            restoreParkedTuning(ctx, key, *state);
-            if (!state->addWindow(canonical, parkedInsertIndex(ctx, canonical, state))) {
+            restoreParkedTuning(ctx.tuning, ctx.scriptState, ctx.splitTree, key, *state);
+            if (!state->addWindow(canonical, parkedInsertIndex(ctx.order, canonical, state))) {
                 continue;
             }
             // A window seated in view took its minimum with the handoff.
@@ -388,25 +609,26 @@ std::optional<GrantedPlace> AutotileEngine::takeGrantedParkedPlace(const QString
     if (!m_evacueePark || !state) {
         return std::nullopt;
     }
-    for (QVector<ParkedTileContext>& contexts : m_evacueePark->byOutput) {
-        for (ParkedTileContext& ctx : contexts) {
-            const auto it = ctx.granted.constFind(windowId);
-            if (it == ctx.granted.constEnd() || it.value() != key) {
-                continue;
-            }
-            // The tuning comes back with the place, as on the in-view re-seat;
-            // left in ctx it went with the context once its last grant was
-            // taken (F1030).
-            restoreParkedTuning(ctx, key, *state);
-            const GrantedPlace place{.index = parkedInsertIndex(ctx, windowId, state),
-                                     .isFloating = ctx.floating.contains(windowId),
-                                     .isEngineFloat = ctx.engineFloats.contains(windowId)};
-            ctx.granted.erase(it);
-            dropEmptyContexts(m_evacueePark->byOutput);
-            return place;
-        }
+    const auto it = m_evacueePark->grants.find(key);
+    if (it == m_evacueePark->grants.end() || !it->windows.contains(windowId)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    GrantedTileContext& grant = it.value();
+    // The tuning comes back with the place, as on the in-view re-seat.
+    // Left in grant, it went with the context once its last grant was
+    // taken (F1030).
+    restoreParkedTuning(grant.tuning, grant.scriptState, grant.splitTree, key, *state);
+    const GrantedPlace place{.index = parkedInsertIndex(grant.order, windowId, state),
+                             .isFloating = grant.floating.contains(windowId),
+                             .isEngineFloat = grant.engineFloats.contains(windowId)};
+    grant.windows.remove(windowId);
+    grant.floating.remove(windowId);
+    grant.engineFloats.remove(windowId);
+    grant.minSizes.remove(windowId);
+    if (grant.windows.isEmpty()) {
+        m_evacueePark->grants.erase(it);
+    }
+    return place;
 }
 
 void AutotileEngine::dropParked(const QString& windowId, const QString& physicalScreenId, int desktop,
@@ -423,11 +645,66 @@ void AutotileEngine::dropParked(const QString& windowId, const QString& physical
         for (ParkedTileContext& ctx : outIt.value()) {
             if ((desktop == 0 || ctx.key.desktop == desktop) && (activity.isEmpty() || ctx.key.activity == activity)) {
                 ctx.pending.remove(canonical);
-                ctx.granted.remove(canonical);
             }
         }
     }
     dropEmptyContexts(m_evacueePark->byOutput);
+    for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+        const TilingStateKey& key = it.key();
+        if ((physicalScreenId.isEmpty() || VirtualScreenId::samePhysical(key.screenId, physicalScreenId))
+            && (desktop == 0 || key.desktop == desktop) && (activity.isEmpty() || key.activity == activity)) {
+            it->windows.remove(canonical);
+            it->floating.remove(canonical);
+            it->engineFloats.remove(canonical);
+            it->minSizes.remove(canonical);
+            it->order.removeAll(canonical);
+            it->savedPositions.remove(canonical);
+        }
+        it = it->windows.isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+    }
+}
+
+void AutotileEngine::dropGrantsOutsideMode()
+{
+    if (!m_evacueePark || m_evacueePark->grants.isEmpty()) {
+        return;
+    }
+    for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+        const TilingStateKey& key = it.key();
+        if (contextRunsAutotile(key)) {
+            ++it;
+            continue;
+        }
+        if (key == currentKeyForScreen(key.screenId)) {
+            QStringList grantedOrder;
+            grantedOrder.reserve(it->order.size());
+            for (const QString& id : std::as_const(it->order)) {
+                if (it->windows.contains(id)) {
+                    grantedOrder.append(id);
+                }
+            }
+            stashParkedOrderAndTuning(grantedOrder, it->floating, it->tuning, it->scriptState, it->splitTree, key);
+            it = m_evacueePark->grants.erase(it);
+            continue;
+        }
+        // Hidden non-autotile context: drop floating grants so a stale tiling float cannot
+        // leak into snapping, while keeping tile grants so order survives a round trip back.
+        GrantedTileContext& grant = it.value();
+        for (const QString& floated : std::as_const(grant.floating)) {
+            grant.windows.remove(floated);
+            grant.minSizes.remove(floated);
+            grant.order.removeAll(floated);
+            grant.savedPositions.remove(floated);
+        }
+        grant.floating.clear();
+        grant.engineFloats.clear();
+        if (grant.windows.isEmpty()) {
+            stashParkedOrderAndTuning({}, {}, grant.tuning, grant.scriptState, grant.splitTree, key);
+            it = m_evacueePark->grants.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void AutotileEngine::updateParkedMinSize(const QString& windowId, const QSize& minSize)
@@ -440,6 +717,11 @@ void AutotileEngine::updateParkedMinSize(const QString& windowId, const QSize& m
             if (ctx.pending.contains(windowId)) {
                 ctx.minSizes.insert(windowId, minSize);
             }
+        }
+    }
+    for (GrantedTileContext& grant : m_evacueePark->grants) {
+        if (grant.windows.contains(windowId)) {
+            grant.minSizes.insert(windowId, minSize);
         }
     }
 }
@@ -455,7 +737,7 @@ bool AutotileEngine::hasParked(const QString& windowId, const QString& physicalS
             continue;
         }
         for (const ParkedTileContext& ctx : outIt.value()) {
-            if (ctx.pending.contains(canonical) || ctx.granted.contains(canonical)) {
+            if (ctx.pending.contains(canonical)) {
                 return true;
             }
         }
@@ -470,10 +752,13 @@ QList<PhosphorEngine::WaitingPlace> AutotileEngine::parkedPlaces(const QString& 
     if (!m_evacueePark) {
         return places;
     }
+    const auto outIt = m_evacueePark->byOutput.constFind(physicalScreenId);
+    if (outIt == m_evacueePark->byOutput.cend()) {
+        return places;
+    }
     const QString canonical = canonicalizeForLookup(windowId);
-    const QVector<ParkedTileContext> contexts = m_evacueePark->byOutput.value(physicalScreenId);
-    for (const ParkedTileContext& ctx : contexts) {
-        if (ctx.key.desktop >= 1 && (ctx.pending.contains(canonical) || ctx.granted.contains(canonical))) {
+    for (const ParkedTileContext& ctx : outIt.value()) {
+        if (ctx.key.desktop >= 1 && ctx.pending.contains(canonical)) {
             const int position = parkedPosition(ctx, canonical);
             places.append({.screenId = ctx.key.screenId,
                            .context = {ctx.key.desktop, ctx.key.activity},

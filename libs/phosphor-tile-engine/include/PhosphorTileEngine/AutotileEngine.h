@@ -47,7 +47,6 @@ Q_MOC_INCLUDE("PhosphorZones/Layout.h")
 namespace PhosphorTileEngine {
 
 struct AutotileConfig;
-struct ParkedTileContext;
 struct TileEvacueePark;
 struct TileInteractiveResizeTable;
 struct TuningSettings;
@@ -1263,6 +1262,10 @@ public:
                                                      const QString& physicalScreenId) const override;
     void restoreParked(const QString& windowId, const QString& physicalScreenId,
                        const QList<PhosphorEngine::WaitingPlace>& places) override;
+    /// Drops granted places on contexts that no longer run autotile. An in-view
+    /// context stashes its order and tuning first. A hidden context drops only
+    /// floating grants so tile order survives a round trip back to autotile.
+    void dropGrantsOutsideMode();
 
     /// A window's minimum size changed after windowOpened (0 when
     /// unconstrained): retiles when it differs from the stored value.
@@ -2243,11 +2246,16 @@ private:
     /// Give @p tuning back to @p state where the source of the value is the same and the user tuned nothing new.
     void restoreTuning(const KeptTuning& tuning, const PhosphorEngine::TilingStateKey& key,
                        PhosphorTiles::TilingState& state);
-    /// Hands the tuning and the script bag of @p ctx to @p state, once, with the
-    /// first window the context takes back, before that window is added. Shared
-    /// by the in-view re-seat, the out-of-view re-seat and the grant.
-    void restoreParkedTuning(ParkedTileContext& ctx, const PhosphorEngine::TilingStateKey& key,
-                             PhosphorTiles::TilingState& state);
+    /// Hands the tuning, script bag and split tree of a parked or granted context
+    /// to @p state, once, with the first window the context takes back.
+    void restoreParkedTuning(KeptTuning& tuning, QJsonObject& scriptState,
+                             std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
+                             const PhosphorEngine::TilingStateKey& key, PhosphorTiles::TilingState& state);
+    /// Saves the tiled order, tuning, script bag and split tree of a context that changed
+    /// away from autotile so a return to autotile keeps them.
+    void stashParkedOrderAndTuning(const QStringList& order, const QSet<QString>& floating, KeptTuning& tuning,
+                                   QJsonObject& scriptState, std::shared_ptr<PhosphorTiles::SplitTree>& splitTree,
+                                   const PhosphorEngine::TilingStateKey& key);
     /// A new value for all screens ends what the user tuned, also in a state that is away. A state with an override of
     /// the value does not take the new one, so it keeps the tuning.
     void dropAllTunedSplitRatios();
@@ -2505,6 +2513,9 @@ private:
     };
     QHash<QString, PendingOverflowMove> m_pendingOverflowMoves;
     QSet<QString> m_overflowMovedWindows;
+    /// Window orders stashed when a parked or granted context changes away from
+    /// autotile, consumed in insertWindow if the context switches back.
+    QHash<PhosphorEngine::TilingStateKey, QStringList> m_stashedOrders;
 
     bool tryOverflowMove(const QString& windowId, const QString& screenId);
     void cancelPendingOverflowMoveToFloat(const QString& windowId, const PendingOverflowMove& pending);

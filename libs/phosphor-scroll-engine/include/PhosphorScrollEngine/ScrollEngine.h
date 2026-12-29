@@ -169,6 +169,10 @@ public:
                                                      const QString& physicalScreenId) const override;
     void restoreParked(const QString& windowId, const QString& physicalScreenId,
                        const QList<PhosphorEngine::WaitingPlace>& places) override;
+    /// Drops granted places on contexts that no longer run scrolling. An in-view
+    /// context drops all grants while keeping its strip stash. A hidden context
+    /// drops only floating grants so strip order survives a round trip back.
+    void dropGrantsOutsideMode();
     /// Retile @p screenId with its next layout forced to emit: the daemon re-asserting a strip KWin moved.
     void forceReemit(const QString& screenId);
     void beginArrivalBurst() override;

@@ -93,11 +93,12 @@ QStringList SnapEngine::parkOutput(const QString& physicalScreenId)
             ctx.floating = state->isFloating(windowId);
             ctx.isMinimizeFloat = state->isMinimizeFloat(windowId);
             ctx.isUserFloat = state->isUserFloat(windowId);
+            ctx.isFrozenFloat = state->isFrozenFloat(windowId);
             ctx.preFloatZones = state->preFloatZones(windowId);
             ctx.preFloatScreen = state->preFloatScreen(windowId);
             ctx.autoSnapped = state->isAutoSnapped(windowId);
             parked[windowId].append(ctx);
-            if (ctx.floating) {
+            if (ctx.floating && !ctx.isFrozenFloat) {
                 m_evacueePark->suppressFloatFalse.insert(windowId);
             }
         }
@@ -177,9 +178,13 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
     };
     std::optional<HiddenRestatement> hiddenRestatement;
     QList<PhosphorEngine::WaitingPlace> unseated;
-    // The user sees what the window gets on the desktop in view, so an older place does not move it from there later.
+    // The user sees what the window gets on the desktop in view in snapping, so an
+    // older place does not move it from there later. When another mode runs that
+    // desktop, keep the snapping place in the record as frozen memory for a return
+    // to snapping.
     const auto keepForLater = [&](const PhosphorEngine::PlacementStateKey& key, const ParkedSnapContext& ctx) {
-        if (key != currentKeyForScreen(key.screenId)) {
+        if (key != currentKeyForScreen(key.screenId)
+            || !isContextModeSnapping(key.screenId, key.desktop, key.activity)) {
             unseated.append({key.screenId, {key.desktop, key.activity}, placeOf(ctx, parkedPhysicalId)});
         }
     };
@@ -208,6 +213,7 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
             state->setFloatingOnScreen(windowId, screen, desktop);
             state->setMinimizeFloat(windowId, ctx.isMinimizeFloat);
             state->setUserFloat(windowId, ctx.isUserFloat);
+            state->setFrozenFloat(windowId, false);
             // The home only when it was on this same output and its zones are
             // in the layout the context runs now.
             if (!ctx.preFloatZones.isEmpty() && VirtualScreenId::samePhysical(ctx.preFloatScreen, parkedPhysicalId)
@@ -280,6 +286,10 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
         }
     }
     keepUnseatedPlaces(canonical, unseated);
+    if (!hasParked(canonical, QString())) {
+        m_evacueePark->suppressFloatFalse.remove(canonical);
+        m_globals->setFloating(canonical, false);
+    }
     if (seated > 0) {
         qCInfo(PhosphorSnapEngine::lcSnapEngine) << "SnapEngine::readoptParked:" << canonical << "re-seated from"
                                                  << parkedPhysicalId << "on" << returnedPhysicalId;
@@ -384,6 +394,42 @@ bool SnapEngine::hasParked(const QString& windowId, const QString& physicalScree
         }
     }
     return false;
+}
+
+bool SnapEngine::hasActiveParkedFloat(const QString& windowId, const QString& physicalScreenId) const
+{
+    if (!m_evacueePark || windowId.isEmpty() || physicalScreenId.isEmpty()) {
+        return false;
+    }
+    const auto outIt = m_evacueePark->byOutput.constFind(physicalScreenId);
+    if (outIt == m_evacueePark->byOutput.cend()) {
+        return false;
+    }
+    const auto winIt = outIt->constFind(canonicalWindowId(windowId));
+    if (winIt == outIt->cend()) {
+        return false;
+    }
+    return std::ranges::any_of(winIt.value(), [](const ParkedSnapContext& ctx) {
+        return ctx.floating && !ctx.isFrozenFloat;
+    });
+}
+
+bool SnapEngine::hasActiveParkedUserFloat(const QString& windowId, const QString& physicalScreenId) const
+{
+    if (!m_evacueePark || windowId.isEmpty() || physicalScreenId.isEmpty()) {
+        return false;
+    }
+    const auto outIt = m_evacueePark->byOutput.constFind(physicalScreenId);
+    if (outIt == m_evacueePark->byOutput.cend()) {
+        return false;
+    }
+    const auto winIt = outIt->constFind(canonicalWindowId(windowId));
+    if (winIt == outIt->cend()) {
+        return false;
+    }
+    return std::ranges::any_of(winIt.value(), [](const ParkedSnapContext& ctx) {
+        return ctx.floating && !ctx.isMinimizeFloat && ctx.isUserFloat && !ctx.isFrozenFloat;
+    });
 }
 
 QList<PhosphorEngine::WaitingPlace> SnapEngine::parkedPlaces(const QString& windowId,

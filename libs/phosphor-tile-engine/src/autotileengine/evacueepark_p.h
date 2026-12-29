@@ -36,9 +36,6 @@ struct ParkedTileContext
     QSet<QString> engineFloats;
     /// Windows not yet re-seated or dropped.
     QSet<QString> pending;
-    /// Windows granted their place on a context out of view, by the key they
-    /// may take it on when they arrive there.
-    QHash<QString, PhosphorEngine::TilingStateKey> granted;
     /// The user's own tuning of the context, handed back once with the first
     /// window the context takes back.
     KeptTuning tuning;
@@ -50,10 +47,26 @@ struct ParkedTileContext
     QHash<QString, QSize> minSizes;
 };
 
+/// Places granted to windows that returned on a hidden autotile context whose
+/// screen was not tiling yet, keyed by the returned context.
+struct GrantedTileContext
+{
+    QStringList order;
+    QHash<QString, int> savedPositions;
+    QSet<QString> floating;
+    QSet<QString> engineFloats;
+    QSet<QString> windows;
+    KeptTuning tuning;
+    QJsonObject scriptState;
+    std::shared_ptr<PhosphorTiles::SplitTree> splitTree;
+    QHash<QString, QSize> minSizes;
+};
+
 /// The autotile engine's evacuee park, per disconnected physical output.
 struct TileEvacueePark
 {
     QHash<QString, QVector<ParkedTileContext>> byOutput;
+    QHash<PhosphorEngine::TilingStateKey, GrantedTileContext> grants;
     quint64 lastParkNumber = 0;
 };
 

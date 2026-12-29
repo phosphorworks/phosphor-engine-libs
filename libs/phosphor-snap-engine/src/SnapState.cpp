@@ -454,6 +454,16 @@ bool SnapState::setUserFloat(const QString& windowId, bool isUserFloat)
     return m_table.setUserFloat(canonicalizeForLookup(windowId), isUserFloat);
 }
 
+bool SnapState::isFrozenFloat(const QString& windowId) const
+{
+    return m_table.isFrozenFloat(canonicalizeForLookup(windowId));
+}
+
+void SnapState::setFrozenFloat(const QString& windowId, bool isFrozenFloat)
+{
+    m_table.setFrozenFloat(canonicalizeForLookup(windowId), isFrozenFloat);
+}
+
 void SnapState::setFloatingOnScreen(const QString& rawWindowId, const QString& screenId, int virtualDesktop)
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);

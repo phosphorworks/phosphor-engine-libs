@@ -83,6 +83,9 @@ public:
         FlagMinimizeFloat = 1u << 7,
         /// Only with FlagFloating, and it goes with that flag: a key, a menu or a command of the user made the float.
         FlagUserFloat = 1u << 8,
+        /// Only with FlagFloating, and it goes with that flag: another mode owns the context now, so the float is
+        /// frozen memory rather than a live snapping float.
+        FlagFrozenFloat = 1u << 9,
         FlagManagedMask = FlagHasZones | FlagFloating | FlagAutoSnapped,
         FlagAnyDataMask = FlagHasZones | FlagHasScreen | FlagHasDesktop | FlagFloating | FlagHasPreFloatZones
             | FlagHasPreFloatScreen | FlagAutoSnapped,
@@ -163,6 +166,7 @@ public:
     bool isAutoSnapped(QStringView windowId) const noexcept;
     bool isMinimizeFloat(QStringView windowId) const noexcept;
     bool isUserFloat(QStringView windowId) const noexcept;
+    bool isFrozenFloat(QStringView windowId) const noexcept;
     int desktopForWindow(QStringView windowId) const noexcept;
     QString screenForWindow(QStringView windowId) const;
     QString zoneForWindow(QStringView windowId) const;
@@ -281,6 +285,7 @@ public:
     void setMinimizeFloat(QStringView windowId, bool isMinimizeFloat);
     /// Returns whether the mark changed.
     bool setUserFloat(QStringView windowId, bool isUserFloat);
+    void setFrozenFloat(QStringView windowId, bool isFrozenFloat);
 
     bool clearPreFloatZone(QStringView windowId);
     bool addPreFloatZone(const QString& windowId, const QStringList& zoneIds);

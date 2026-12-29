@@ -134,14 +134,9 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     // disconnected output and keep its id: that id is not this output's,
     // even when it is spelled the same.
     if (m_evacueePark) {
-        for (QVector<ParkedTileContext>& contexts : m_evacueePark->byOutput) {
-            for (ParkedTileContext& ctx : contexts) {
-                for (TilingStateKey& granted : ctx.granted) {
-                    PhosphorEngine::renamePlacementKeyValue(granted, oldPhysicalId, newPhysicalId);
-                }
-            }
-        }
+        PhosphorEngine::renameScreenKeys(m_evacueePark->grants, oldPhysicalId, newPhysicalId);
     }
+    PhosphorEngine::renameScreenKeys(m_stashedOrders, oldPhysicalId, newPhysicalId);
 
     if (!displacedWindows.isEmpty()) {
         Q_EMIT windowsReleased(displacedWindows, displacedScreens);

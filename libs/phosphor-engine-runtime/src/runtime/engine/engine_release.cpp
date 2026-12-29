@@ -24,7 +24,9 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
@@ -607,6 +609,13 @@ void EngineRuntime::layOutHiddenAssignmentChanges()
     restate(hidden);
     if (!hidden.isEmpty()) {
         snap->emitBatchedResnap(hidden);
+    }
+    snap->syncFrozenFloats();
+    if (auto* const tileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine())) {
+        tileEngine->dropGrantsOutsideMode();
+    }
+    if (auto* const sEngine = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine())) {
+        sEngine->dropGrantsOutsideMode();
     }
 }
 

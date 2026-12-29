@@ -64,9 +64,14 @@ void AutotileEngine::renumberDesktopsAfterRemoval(int removedDesktop)
         for (const auto& contexts : std::as_const(m_evacueePark->byOutput)) {
             for (const ParkedTileContext& ctx : contexts) {
                 reach(ctx.key);
-                std::for_each(ctx.granted.cbegin(), ctx.granted.cend(), reach);
             }
         }
+        for (auto it = m_evacueePark->grants.cbegin(); it != m_evacueePark->grants.cend(); ++it) {
+            reach(it.key());
+        }
+    }
+    for (auto it = m_stashedOrders.cbegin(); it != m_stashedOrders.cend(); ++it) {
+        reach(it.key());
     }
     for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
         highest = std::max(highest, pending.targetDesktop);
@@ -221,10 +226,6 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
             QVector<ParkedTileContext>& contexts = outIt.value();
             for (ParkedTileContext& ctx : contexts) {
                 ctx.key.desktop = remap.map(ctx.key.desktop);
-                for (auto it = ctx.granted.begin(); it != ctx.granted.end();) {
-                    it.value().desktop = remap.map(it.value().desktop);
-                    it = it.value().desktop == 0 ? ctx.granted.erase(it) : std::next(it);
-                }
             }
             contexts.erase(std::remove_if(contexts.begin(), contexts.end(),
                                           [](const ParkedTileContext& ctx) {
@@ -233,6 +234,22 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
                            contexts.end());
             outIt = contexts.isEmpty() ? m_evacueePark->byOutput.erase(outIt) : std::next(outIt);
         }
+        QHash<TilingStateKey, GrantedTileContext> remappedGrants;
+        for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end(); ++it) {
+            if (const int to = remap.map(it.key().desktop); to > 0) {
+                remappedGrants.insert(TilingStateKey{it.key().screenId, to, it.key().activity}, std::move(it.value()));
+            }
+        }
+        m_evacueePark->grants = std::move(remappedGrants);
+    }
+    if (!m_stashedOrders.isEmpty()) {
+        QHash<TilingStateKey, QStringList> remappedOrders;
+        for (auto it = m_stashedOrders.cbegin(); it != m_stashedOrders.cend(); ++it) {
+            if (const int to = remap.map(it.key().desktop); to > 0) {
+                remappedOrders.insert(TilingStateKey{it.key().screenId, to, it.key().activity}, it.value());
+            }
+        }
+        m_stashedOrders = std::move(remappedOrders);
     }
 
     if (!touchedScreens.isEmpty()) {

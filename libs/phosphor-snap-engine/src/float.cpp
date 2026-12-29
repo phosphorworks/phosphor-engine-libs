@@ -801,12 +801,13 @@ void SnapEngine::handoffReceive(const HandoffContext& ctx)
         Q_EMIT windowFloatingChanged(ctx.windowId, false, ctx.toScreenId);
         return;
     }
-    stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)
-        ->setFloatingOnScreen(ctx.windowId, ctx.toScreenId, currentDesktop);
+    SnapState* const arrivalState = stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop);
+    arrivalState->setFloatingOnScreen(ctx.windowId, ctx.toScreenId, currentDesktop);
+    arrivalState->setFrozenFloat(ctx.windowId, false);
     // A tiling engine knows a float of the user by itself.
-    stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)->setUserFloat(ctx.windowId, !ctx.isEngineFloat);
+    arrivalState->setUserFloat(ctx.windowId, !ctx.isEngineFloat);
     if (ctx.isEngineFloat && m_windowTracker->isSuspensionFloat(ctx.windowId)) {
-        stateForWindowOnScreen(ctx.windowId, ctx.toScreenId, ctx.toDesktop)->setMinimizeFloat(ctx.windowId, true);
+        arrivalState->setMinimizeFloat(ctx.windowId, true);
     }
     m_windowTracker->setWindowFloating(ctx.windowId, true);
     Q_EMIT windowFloatingChanged(ctx.windowId, true, ctx.toScreenId);

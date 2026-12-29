@@ -734,6 +734,8 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                                 scheduleRetileForScreen(oldKey.screenId);
                             }
                         }
+                        const auto place = takeGrantedParkedPlace(windowId, stateKey, ts);
+                        const bool cameBackAsTile = place && !place->isFloating;
                         ts->addWindow(windowId);
                         // Register engine tracking immediately — without the
                         // key entry, a window closing before the effect's
@@ -742,6 +744,12 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         // ghost the layout retiles around. ADD: a window that
                         // holds a place on other desktops keeps it.
                         m_states.addMembership(windowId, stateKey);
+                        if (place && place->isFloating) {
+                            ts->setFloating(windowId, true);
+                            if (place->isEngineFloat) {
+                                ts->markEngineFloat(windowId);
+                            }
+                        }
                         // Restore floating state from the unified record (single source
                         // of truth). Without this, windows added from pending orders lose
                         // their floating state because windowOpened's floating restore is
@@ -754,8 +762,11 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         const std::optional<bool> userFloat =
                             takeUserFloat(windowId, stateKey, decltype(m_states)::Arrival::NewPlace);
                         if (userFloat.value_or(false)) {
-                            ts->setFloating(windowId, true);
-                        } else if (m_windowTracker && userFloat.value_or(!floatsOnOtherContext(windowId, stateKey))) {
+                            if (!ts->isFloating(windowId)) {
+                                ts->setFloating(windowId, true);
+                            }
+                        } else if (!ts->isFloating(windowId) && !cameBackAsTile && m_windowTracker
+                                   && userFloat.value_or(!floatsOnOtherContext(windowId, stateKey))) {
                             const auto rec = m_windowTracker->placementStore().peekExact(windowId);
                             if (rec
                                 && rec->slotFor(engineId()).state == PhosphorEngine::WindowPlacement::stateFloating()) {
@@ -770,7 +781,7 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         // hold a tile its open-time rule says it must not, and
                         // the containsWindow short-circuit on its re-announce
                         // means nothing later corrects it.
-                        if (!ts->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
+                        if (!cameBackAsTile && !ts->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
                             ts->setFloating(windowId, true);
                             ts->markEngineFloat(windowId);
                         }

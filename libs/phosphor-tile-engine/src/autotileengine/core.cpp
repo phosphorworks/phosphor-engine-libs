@@ -27,6 +27,7 @@
 #include <PhosphorZones/Zone.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include "engine_internal.h"
+#include "evacueepark_p.h"
 
 // Qt and std
 #include <QDebug>
@@ -163,6 +164,41 @@ int AutotileEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
     }
     for (auto it = m_ownWorkspaceHolds.begin(); it != m_ownWorkspaceHolds.end();) {
         it = aliveWindowIds.contains(it.key()) ? std::next(it) : m_ownWorkspaceHolds.erase(it);
+    }
+    for (auto it = m_stashedOrders.begin(); it != m_stashedOrders.end();) {
+        QStringList& order = it.value();
+        const qsizetype before = order.size();
+        order.removeIf([&aliveWindowIds](const QString& id) {
+            return !aliveWindowIds.contains(id);
+        });
+        pruned += static_cast<int>(before - order.size());
+        it = order.isEmpty() ? m_stashedOrders.erase(it) : std::next(it);
+    }
+    if (m_evacueePark) {
+        for (auto it = m_evacueePark->grants.begin(); it != m_evacueePark->grants.end();) {
+            GrantedTileContext& grant = it.value();
+            const qsizetype before = grant.windows.size();
+            grant.order.removeIf([&aliveWindowIds](const QString& id) {
+                return !aliveWindowIds.contains(id);
+            });
+            for (auto posIt = grant.savedPositions.begin(); posIt != grant.savedPositions.end();) {
+                posIt = aliveWindowIds.contains(posIt.key()) ? std::next(posIt) : grant.savedPositions.erase(posIt);
+            }
+            grant.windows.removeIf([&aliveWindowIds](const QString& id) {
+                return !aliveWindowIds.contains(id);
+            });
+            grant.floating.removeIf([&aliveWindowIds](const QString& id) {
+                return !aliveWindowIds.contains(id);
+            });
+            grant.engineFloats.removeIf([&aliveWindowIds](const QString& id) {
+                return !aliveWindowIds.contains(id);
+            });
+            for (auto minIt = grant.minSizes.begin(); minIt != grant.minSizes.end();) {
+                minIt = aliveWindowIds.contains(minIt.key()) ? std::next(minIt) : grant.minSizes.erase(minIt);
+            }
+            pruned += static_cast<int>(before - grant.windows.size());
+            it = grant.windows.isEmpty() ? m_evacueePark->grants.erase(it) : std::next(it);
+        }
     }
     for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
         it = aliveWindowIds.contains(it.key()) ? std::next(it) : m_pendingOverflowMoves.erase(it);
@@ -336,11 +372,21 @@ void AutotileEngine::connectSignals()
                     // it, and its bag would otherwise sit in the stash until
                     // shutdown. Session-scoped manual-adjustment state; if a
                     // re-subdivision recreates the id, the layout starts fresh.
-                    std::erase_if(m_scriptStateStash, [&](const auto& entry) {
-                        const QString& sid = entry.first.screenId;
+                    const auto isOrphanedVs = [&](const QString& sid) {
                         return PhosphorIdentity::VirtualScreenId::isVirtual(sid)
                             && PhosphorIdentity::VirtualScreenId::extractPhysicalId(sid) == physicalScreenId
                             && !newVsSet.contains(sid);
+                    };
+                    std::erase_if(m_scriptStateStash, [&](const auto& entry) {
+                        return isOrphanedVs(entry.first.screenId);
+                    });
+                    if (m_evacueePark) {
+                        m_evacueePark->grants.removeIf([&](const auto& entry) {
+                            return isOrphanedVs(entry.key().screenId);
+                        });
+                    }
+                    m_stashedOrders.removeIf([&](const auto& entry) {
+                        return isOrphanedVs(entry.key().screenId);
                     });
                     // The memberships on the orphaned outputs, not every
                     // membership: a released window may hold a place on

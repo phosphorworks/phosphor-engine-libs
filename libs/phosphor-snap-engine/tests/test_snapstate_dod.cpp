@@ -225,6 +225,7 @@ private Q_SLOTS:
     void bulkQueriesAndIntoBufferReuse();
     void migrateWindowAndDesktopRemap();
     void minimizeFloatGoesWithTheFloat();
+    void frozenFloatClearedOnLiveFloatAndLiveWinsOnMigrate();
     void pruneStaleAndCanonicalLookup();
     void compatHashViewsAndSetters();
     void zeroSteadyStateOperatorNew();
@@ -772,6 +773,72 @@ void TestSnapStateDod::zeroSteadyStateOperatorNew()
     if constexpr (!kSanitizerActive) {
         QCOMPARE(steadyAllocs, std::size_t{0});
     }
+}
+
+void TestSnapStateDod::frozenFloatClearedOnLiveFloatAndLiveWinsOnMigrate()
+{
+    const QString w1 = QStringLiteral("org.example.app|frozen1");
+    const QString w2 = QStringLiteral("org.example.app|frozen2");
+    const QString screen = QStringLiteral("DP-1");
+
+    // setFloating(w, true) clears FlagFrozenFloat without reporting a floating transition.
+    SnapStateTable table;
+    QVERIFY(table.setFloating(w1, true));
+    table.setFrozenFloat(w1, true);
+    QVERIFY(table.isFloating(w1));
+    QVERIFY(table.isFrozenFloat(w1));
+    QVERIFY(!table.setFloating(w1, true));
+    QVERIFY(table.isFloating(w1));
+    QVERIFY(!table.isFrozenFloat(w1));
+
+    // setFloatingOnScreen clears FlagFrozenFloat without setting res.changed when nothing else changed.
+    auto res = table.setFloatingOnScreen(w2, screen, 1);
+    QVERIFY(res.changed);
+    table.setFrozenFloat(w2, true);
+    QVERIFY(table.isFrozenFloat(w2));
+    res = table.setFloatingOnScreen(w2, screen, 1);
+    QVERIFY(!res.changed);
+    QVERIFY(table.isFloating(w2));
+    QVERIFY(!table.isFrozenFloat(w2));
+
+    // recordResidence preserves FlagFrozenFloat (does not touch the floating set).
+    table.setFloatingOnScreen(w1, screen, 1);
+    table.setFrozenFloat(w1, true);
+    QVERIFY(table.isFrozenFloat(w1));
+    table.recordResidence(w1, QStringLiteral("HDMI-1"), 2);
+    QVERIFY(table.isFloating(w1));
+    QVERIFY(table.isFrozenFloat(w1));
+    QCOMPARE(table.screenForWindow(w1), QStringLiteral("HDMI-1"));
+    QCOMPARE(table.desktopForWindow(w1), 2);
+
+    // migrateWindowTo: a live float on either side beats a frozen float.
+    SnapStateTable src;
+    SnapStateTable dst;
+    src.setFloatingOnScreen(w1, screen, 1);
+    src.setFrozenFloat(w1, true);
+    dst.setFloatingOnScreen(w1, screen, 1);
+    QVERIFY(src.isFrozenFloat(w1));
+    QVERIFY(!dst.isFrozenFloat(w1));
+    src.migrateWindowTo(dst, w1, screen, screen);
+    QVERIFY(dst.isFloating(w1));
+    QVERIFY(!dst.isFrozenFloat(w1));
+
+    // Both frozen stays frozen. Live src into frozen dst becomes live.
+    SnapStateTable src2;
+    SnapStateTable dst2;
+    src2.setFloatingOnScreen(w1, screen, 1);
+    src2.setFrozenFloat(w1, true);
+    dst2.setFloatingOnScreen(w1, screen, 1);
+    dst2.setFrozenFloat(w1, true);
+    src2.migrateWindowTo(dst2, w1, screen, screen);
+    QVERIFY(dst2.isFrozenFloat(w1));
+
+    src2.setFloatingOnScreen(w2, screen, 1);
+    dst2.setFloatingOnScreen(w2, screen, 1);
+    dst2.setFrozenFloat(w2, true);
+    src2.migrateWindowTo(dst2, w2, screen, screen);
+    QVERIFY(dst2.isFloating(w2));
+    QVERIFY(!dst2.isFrozenFloat(w2));
 }
 
 QTEST_GUILESS_MAIN(TestSnapStateDod)
