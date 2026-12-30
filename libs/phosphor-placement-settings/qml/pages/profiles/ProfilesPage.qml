@@ -2,68 +2,50 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Dialogs
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 import "../../js/ExportFileName.js" as ExportFileName
 
-/**
- * @brief Settings profiles: save the current configuration as a named profile,
- *        switch between profiles, and import/export them.
- *
- * A profile stores only what differs from its parent (another profile, or the
- * defaults at the root). Activating a profile STAGES its settings into the Save
- * footer. The change takes effect when the user saves, and reverts on discard.
- *
- * Talks to `controller.parts.profiles` (a ProfileStore, owned by
- * the ProfilePageController that stages the active profile). PageHost passes
- * the page's ConfigPage in as `controller`:
- *   QVariantList availableProfiles()   // rows: id, name, description,
- *                                      //   parentId, parentName, isRoot, depth,
- *                                      //   active, modified, signature
- *   QString createProfile(name, description, parentId)
- *   bool    renameProfile(id, newName, description)
- *   bool    updateProfileFromCurrent(id)
- *   QString duplicateProfile(id)
- *   bool    setParent(id, parentId)
- *   QStringList selfAndDescendantIds(id)
- *   bool    removeProfile(id)
- *   bool    activateProfile(id)
- *   bool    exportProfile(id, localPath)
- *   QString importProfile(pathOrUrl)
- *   bool    revertConfigChange(id, changeRow)
- *   bool    revertRuleChange(id, ruleId)
- *   void    openProfilesDirectory()
- *   signal  profilesChanged()
- *   signal  toastRequested(text)
- */
-SettingsFlickable {
+// Settings profiles: list of saved profiles on the left and the selected
+// profile's differences from its parent (with row actions and Use) on the right.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context (PageRegistry::Entry::passesContext).
-    // settingsApp is declared even though this page does not read it: PageHost
-    // passes it to every such page, and assigning it to a page that lacks the
-    // property logs an error on every build.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    property QtObject settingsApp: null
 
-    // The CONSTANT store part, so never null once the required controller is
-    // set.
-    readonly property QtObject bridge: root.controller.parts.profiles
+    readonly property QtObject bridge: root.controller ? root.controller.parts.profiles : null
+    readonly property bool _needsSave: root.controller && root.controller.parts && root.controller.parts.dirty ? Boolean(root.controller.parts.dirty.needsSave) : false
 
-    // Q_INVOKABLE results are not reactive across the QML boundary. Refresh
-    // manually on profilesChanged.
-    property var profilesList: bridge.availableProfiles()
+    property var profilesList: bridge ? bridge.availableProfiles() : []
+    property string selectedProfileId: ""
+    property bool _reloadPending: false
+    property string _errorMessage: ""
 
-    contentHeight: content.implicitHeight
-    clip: true
+    // Dialog working state
+    property string _saveParentId: ""
+    property string _saveError: ""
+    property string _dialogTargetId: ""
+    property string _dialogParentId: ""
+    property list<string> _dialogExcludeIds: []
+    property string _renameError: ""
+    property string _confirmProfileId: ""
+    property string _confirmProfileName: ""
 
-    // "Defaults" (empty id) first, then every existing profile: the parent
-    // candidates for a new profile.
+    readonly property var selectedProfile: {
+        if (root.profilesList.length === 0)
+            return null;
+        for (let i = 0; i < root.profilesList.length; ++i) {
+            if (root.profilesList[i].id === root.selectedProfileId)
+                return root.profilesList[i];
+        }
+        return root.profilesList[0];
+    }
+
     readonly property var parentOptions: {
         const rows = [
             {
@@ -71,71 +53,189 @@ SettingsFlickable {
                 "name": PlacementI18n.i18n("Defaults")
             }
         ];
-        for (let i = 0; i < profilesList.length; ++i)
-            rows.push(profilesList[i]);
+        for (let i = 0; i < root.profilesList.length; ++i)
+            rows.push(root.profilesList[i]);
         return rows;
     }
 
-    /// Ids of the profiles whose rows are expanded. Held HERE because _reload()
-    /// replaces the row model wholesale, destroying every delegate along with
-    /// its expansion state; rows seed from this map on creation and report
-    /// toggles back into it. Mutated in place, because the object's identity is the
-    /// point, not change notification.
-    readonly property var _expandedIds: ({})
-
-    /// Set while the page is hidden and something has moved under the rows,
-    /// so the re-read waits until the page is shown again. PageHost keeps a
-    /// visited page alive but hidden, and without this a hidden Profiles page
-    /// re-read every row on every settings edit anywhere in the app.
-    property bool _reloadPending: false
-
-    function _reload() {
-        root._reloadPending = false;
-        root.profilesList = root.bridge.availableProfiles();
+    readonly property var _filteredParentOptions: {
+        const rows = [
+            {
+                "id": "",
+                "name": PlacementI18n.i18n("Defaults")
+            }
+        ];
+        for (let i = 0; i < root.profilesList.length; ++i) {
+            if (root._dialogExcludeIds.indexOf(root.profilesList[i].id) < 0)
+                rows.push(root.profilesList[i]);
+        }
+        return rows;
     }
 
-    function _reloadWhenShown() {
+    readonly property bool _anyPopupOpen: saveProfilePopup.opened || renameProfilePopup.opened || parentProfilePopup.opened || activateConfirmPopup.opened || deleteConfirmPopup.opened
+
+    on_AnyPopupOpenChanged: PlacementWindow.holdHistoryInput(root, root, root._anyPopupOpen)
+    Component.onDestruction: PlacementWindow.holdHistoryInput(root, root, false)
+
+    function revealAnchor(anchor: string): void {
+        if (root._reloadPending)
+            root._reload();
+        if (anchor.startsWith("profile:")) {
+            const targetId = anchor.slice("profile:".length);
+            for (let i = 0; i < root.profilesList.length; ++i) {
+                if (root.profilesList[i].id === targetId) {
+                    root.selectedProfileId = targetId;
+                    break;
+                }
+            }
+        }
+        scroller.revealAnchor(anchor);
+    }
+
+    function _syncSelection(): void {
+        if (root.profilesList.length === 0) {
+            root.selectedProfileId = "";
+            return;
+        }
+        for (let i = 0; i < root.profilesList.length; ++i) {
+            if (root.profilesList[i].id === root.selectedProfileId)
+                return;
+        }
+        for (let i = 0; i < root.profilesList.length; ++i) {
+            if (root.profilesList[i].active) {
+                root.selectedProfileId = root.profilesList[i].id;
+                return;
+            }
+        }
+        root.selectedProfileId = root.profilesList[0].id;
+    }
+
+    function _reload(): void {
+        root._reloadPending = false;
+        scroller.holdContentHeight();
+        root.profilesList = root.bridge ? root.bridge.availableProfiles() : [];
+        root._syncSelection();
+        profileDiffPanel._diffRev = profileDiffPanel._diffRev + 1;
+    }
+
+    function _reloadWhenShown(): void {
         if (root.visible)
             root._reload();
         else
             root._reloadPending = true;
     }
 
+    function _settingsEdited(): void {
+        if (root.visible)
+            settingsEditRefresh.restart();
+        else
+            root._reloadPending = true;
+    }
+
+    function _indexForOption(options, optionId: string): int {
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].id === optionId)
+                return i;
+        }
+        return 0;
+    }
+
+    function _activate(profile): void {
+        if (!profile || !root.bridge)
+            return;
+        root._errorMessage = "";
+        if (root._needsSave) {
+            root._confirmProfileId = profile.id;
+            root._confirmProfileName = profile.name;
+            activateConfirmPopup.open();
+            return;
+        }
+        if (!root.bridge.activateProfile(profile.id))
+            root._errorMessage = PlacementI18n.i18n("Could not activate profile \"%1\".", profile.name);
+    }
+
+    function _update(profile): void {
+        if (!profile || !root.bridge)
+            return;
+        root._errorMessage = "";
+        if (!root.bridge.updateProfileFromCurrent(profile.id))
+            root._errorMessage = PlacementI18n.i18n("Could not update profile \"%1\".", profile.name);
+    }
+
+    function _duplicate(profile): void {
+        if (!profile || !root.bridge)
+            return;
+        root._errorMessage = "";
+        const copyId = root.bridge.duplicateProfile(profile.id);
+        if (copyId.length > 0)
+            root.selectedProfileId = copyId;
+        else
+            root._errorMessage = PlacementI18n.i18n("Could not duplicate profile \"%1\".", profile.name);
+    }
+
+    function _openRename(profile): void {
+        if (!profile)
+            return;
+        root._dialogTargetId = profile.id;
+        renameNameField.text = profile.name;
+        renameDescField.text = profile.description || "";
+        root._renameError = "";
+        renameProfilePopup.open();
+    }
+
+    function _openSetParent(profile): void {
+        if (!profile || !root.bridge)
+            return;
+        root._dialogTargetId = profile.id;
+        root._dialogExcludeIds = root.bridge.selfAndDescendantIds(profile.id);
+        root._dialogParentId = profile.parentId || "";
+        parentProfilePopup.open();
+    }
+
+    function _openExport(profile): void {
+        if (!profile)
+            return;
+        exportDialog.profileId = profile.id;
+        exportDialog.selectedFile = exportDialog.currentFolder + "/" + ExportFileName.forDisplayName(profile.name, "json", PlacementI18n.i18nc("@item file name for an exported profile whose name has no usable characters", "profile"));
+        exportDialog.open();
+    }
+
+    function _openDelete(profile): void {
+        if (!profile)
+            return;
+        root._confirmProfileId = profile.id;
+        root._confirmProfileName = profile.name;
+        deleteConfirmPopup.open();
+    }
+
+    function _importProfile(pathOrUrl: string): void {
+        if (!root.bridge)
+            return;
+        root._errorMessage = "";
+        const id = root.bridge.importProfile(pathOrUrl);
+        if (id.length > 0) {
+            root.selectedProfileId = id;
+            root._reload();
+        } else {
+            root._errorMessage = PlacementI18n.i18n("Could not import the profile file.");
+        }
+    }
+
+    Component.onCompleted: root._syncSelection()
+
     onVisibleChanged: {
         if (root.visible && root._reloadPending)
             root._reload();
     }
 
-    /// Commit the inline save form, then clear it for the next one (mirrors the
-    /// sets pages' save flow).
-    function _saveCurrent() {
-        const parentId = parentCombo.currentValue !== undefined ? parentCombo.currentValue : "";
-        if (root.bridge.createProfile(nameField.text.trim(), descField.text.trim(), parentId).length > 0) {
-            nameField.text = "";
-            descField.text = "";
-            parentCombo.chosenParentId = "";
-            parentCombo.currentIndex = 0;
-        }
-    }
-
-    // Toasts are NOT forwarded here: the composition of the module shows the
-    // toastRequested of the bridge, because the sidebar switcher can raise
-    // one while any page is loaded.
     Connections {
+        target: root.bridge
+
         function onProfilesChanged() {
             root._reloadWhenShown();
         }
-
-        target: root.bridge
     }
 
-    // A settings edit doesn't fire profilesChanged, but it can flip the active
-    // profile's `modified` state. Re-read the rows so the badge stays honest.
-    // Debounced: settingsChanged fires per property change (a slider drag emits
-    // a burst), and each reload exports the whole live config to compare it
-    // with the active profile, then rebuilds every row delegate. The profile
-    // files themselves are cached between mutations, so no disk walk is
-    // involved.
     Timer {
         id: settingsEditRefresh
 
@@ -143,372 +243,1003 @@ SettingsFlickable {
         onTriggered: root._reloadWhenShown()
     }
 
-    function _settingsEdited() {
-        if (root.visible)
-            settingsEditRefresh.restart();
-        else
-            root._reloadPending = true;
-    }
-
     Connections {
+        target: PlacementContext.settings
+
         function onSettingsChanged() {
             root._settingsEdited();
         }
 
-        // A reload that moves only Editor.* settings announces them here
-        // instead of on settingsChanged, and profiles capture those keys too.
         function onEditorSettingsChanged() {
             root._settingsEdited();
         }
-
-        target: PlacementContext.settings
     }
 
-    ColumnLayout {
-        id: content
+    // Detail panel showing the selected profile's config and rule differences
+    // relative to its parent, plus per-change revert and row actions.
+    component ProfileDiffPanel: Column {
+        id: diffPanel
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+        required property QtObject controller
+        required property QtObject bridge
+        required property var profile
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            visible: true // InlineMessage defaults to hidden; shown as a permanent explainer.
-            text: PlacementI18n.i18n("A profile captures your current settings and rules. Only what differs from its parent profile (or the defaults) is stored. Activating a profile stages its settings. Save to apply, or discard to revert. Per-monitor and other hardware-specific settings are not included, so a profile stays portable between machines.")
+        property int _diffRev: 0
+
+        readonly property var configRows: {
+            void diffPanel._diffRev;
+            return (diffPanel.bridge && diffPanel.profile) ? diffPanel.bridge.configChanges(diffPanel.profile.id) : [];
+        }
+        readonly property var ruleRows: {
+            void diffPanel._diffRev;
+            return (diffPanel.bridge && diffPanel.profile) ? diffPanel.bridge.ruleChanges(diffPanel.profile.id) : [];
+        }
+        readonly property int totalChanges: configRows.length + ruleRows.length
+
+        function _joinSegments(segments): string {
+            if (!segments || segments.length === 0)
+                return "";
+            const parts = [];
+            for (let i = 0; i < segments.length; ++i)
+                parts.push(String(segments[i]));
+            return parts.join(" / ");
         }
 
-        // ── Save current settings as a new profile ──
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Save current settings")
-            searchAnchor: "saveCurrent"
-            collapsible: true
-            initiallyCollapsed: root.profilesList.length > 0
-
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
-
-                Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    text: PlacementI18n.i18n("Save everything as it is now as a new profile. Pick a parent to store only the differences from it.")
-                    color: Kirigami.Theme.disabledTextColor
-                    wrapMode: Text.WordWrap
+        function _resolveById(list, value, idField: string, labelField: string, fallback): string {
+            const raw = fallback !== undefined ? String(fallback) : String(value);
+            if (!list)
+                return raw;
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i][idField] === value) {
+                    const label = list[i][labelField];
+                    return label !== undefined && label.length > 0 ? label : raw;
                 }
+            }
+            return raw;
+        }
 
-                // Stacked, not side-by-side. Mirrors the sets pages: a 50/50
-                // row makes the description column unreadably narrow at the
-                // typical settings width. Save sits bottom-right so focus order
-                // matches typeflow (name → description → parent → save).
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    spacing: Kirigami.Units.smallSpacing
+        function _resolveDesktop(value): string {
+            const index = Number(value);
+            const names = diffPanel.controller && diffPanel.controller.parts && diffPanel.controller.parts.catalog ? diffPanel.controller.parts.catalog.virtualDesktopNames : null;
+            if (!names || !isFinite(index) || index < 1 || index > names.length)
+                return String(value);
+            return PlacementI18n.i18nc("@item a virtual desktop, by number and name", "%1: %2", index, names[index - 1]);
+        }
 
-                    TextField {
-                        id: nameField
+        function _resolvePack(source, value): string {
+            if (!source || typeof source.availableShaderEffects !== "function")
+                return String(value);
+            return diffPanel._resolveById(source.availableShaderEffects(), value, "id", "name");
+        }
 
-                        Layout.fillWidth: true
-                        placeholderText: PlacementI18n.i18n("Profile name…")
-                        Accessible.name: PlacementI18n.i18n("Profile name")
-                        onAccepted: if (saveButton.enabled)
-                            saveButton.clicked()
-                    }
+        function _formatTrigger(modifier: int, mouseButton: int): string {
+            const parts = [];
+            if ((modifier & (1 << 25)) !== 0)
+                parts.push(PlacementI18n.i18n("Shift"));
+            if ((modifier & (1 << 26)) !== 0)
+                parts.push(PlacementI18n.i18n("Ctrl"));
+            if ((modifier & (1 << 27)) !== 0)
+                parts.push(PlacementI18n.i18n("Alt"));
+            if ((modifier & (1 << 28)) !== 0)
+                parts.push(PlacementI18n.i18n("Meta"));
+            const buttonLabels = [[2, PlacementI18n.i18n("Right")], [4, PlacementI18n.i18n("Middle")], [8, PlacementI18n.i18n("Back")], [16, PlacementI18n.i18n("Forward")], [32, PlacementI18n.i18n("Extra 3")], [64, PlacementI18n.i18n("Extra 4")], [128, PlacementI18n.i18n("Extra 5")]];
+            for (let i = 0; i < buttonLabels.length; ++i) {
+                if ((mouseButton & buttonLabels[i][0]) !== 0)
+                    parts.push(buttonLabels[i][1]);
+            }
+            return parts.length > 0 ? parts.join(" + ") : PlacementI18n.i18nc("a trigger with no modifier or button set", "None");
+        }
 
-                    TextField {
-                        id: descField
+        function _summarizeStructured(value): string {
+            if (value.modifier !== undefined || value.mouseButton !== undefined)
+                return diffPanel._formatTrigger(value.modifier || 0, value.mouseButton || 0);
+            const keys = Object.keys(value);
+            if (keys.length === 0)
+                return PlacementI18n.i18nc("a structured setting holding nothing", "None");
+            return keys.length === 1 ? PlacementI18n.i18n("1 entry") : PlacementI18n.i18n("%1 entries", keys.length);
+        }
 
-                        Layout.fillWidth: true
-                        placeholderText: PlacementI18n.i18n("Description (optional)…")
-                        Accessible.name: PlacementI18n.i18n("Profile description")
-                        onAccepted: if (saveButton.enabled)
-                            saveButton.clicked()
-                    }
+        function formatValue(value, kind: string, resolved): string {
+            if (resolved !== undefined && String(resolved).length > 0)
+                return String(resolved);
+            if (value === undefined || value === null)
+                return PlacementI18n.i18nc("a setting with no value", "Unset");
+            if (typeof value === "boolean")
+                return value ? PlacementI18n.i18nc("a boolean setting that is on", "On") : PlacementI18n.i18nc("a boolean setting that is off", "Off");
+            if (typeof value === "string") {
+                const idKinds = ["layoutId", "tilingAlgorithm", "screenId", "shaderPack", "decorationPack", "overlayShader"];
+                if (value.length === 0 && idKinds.indexOf(kind) >= 0)
+                    return PlacementI18n.i18nc("a setting with no value", "Unset");
+                if (value === "none" && (kind === "layoutId" || kind === "tilingAlgorithm"))
+                    return PlacementI18n.i18nc("the explicit no-layout choice", "None");
+                const parts = diffPanel.controller ? diffPanel.controller.parts : null;
+                const layouts = parts && parts.catalog ? parts.catalog.layouts : null;
+                if (kind === "layoutId")
+                    return diffPanel._resolveById(layouts, value, "id", "displayName");
+                if (kind === "tilingAlgorithm")
+                    return diffPanel._resolveById(layouts, "autotile:" + value, "id", "displayName", value);
+                if (kind === "screenId")
+                    return diffPanel._resolveById(parts && parts.scope ? parts.scope.screens : null, value, "name", "displayLabel");
+                if (kind === "shaderPack")
+                    return diffPanel._resolvePack(parts ? parts.animations : null, value);
+                if (kind === "decorationPack")
+                    return diffPanel._resolvePack(parts ? parts.decorations : null, value);
+                if (kind === "overlayShader")
+                    return diffPanel._resolvePack(parts ? parts.overlays : null, value);
+                return value.length > 0 ? value : PlacementI18n.i18nc("an empty text setting", "Empty");
+            }
+            if (kind === "virtualDesktop")
+                return diffPanel._resolveDesktop(value);
+            if (typeof value === "object")
+                return diffPanel._summarizeStructured(value);
+            if (typeof value === "number" && !Number.isInteger(value))
+                return String(parseFloat(value.toFixed(4)));
+            return String(value);
+        }
 
-                    // Profiles-only addition to the sets form: what the new
-                    // profile inherits from, which decides what counts as a
-                    // difference worth storing.
-                    Label {
-                        text: PlacementI18n.i18n("Inherit from")
-                        color: Kirigami.Theme.disabledTextColor
-                    }
+        function _ruleChangeLabel(change: string): string {
+            if (change === "added")
+                return PlacementI18n.i18nc("a rule this profile adds", "Added");
+            if (change === "removed")
+                return PlacementI18n.i18nc("a rule this profile drops", "Removed");
+            return PlacementI18n.i18nc("a rule this profile alters", "Changed");
+        }
 
-                    ProfileComboBox {
-                        id: parentCombo
+        function _ruleChangeTone(change: string): string {
+            if (change === "added")
+                return "success";
+            if (change === "removed")
+                return "danger";
+            return "warning";
+        }
 
-                        // The user's pick, held by id so it survives model
-                        // reloads: parentOptions rebinds on every
-                        // profilesChanged / debounced settings edit, and a
-                        // model reassignment resets currentIndex. Without
-                        // this a half-filled form silently dropped its
-                        // chosen parent back to "Defaults".
-                        property string chosenParentId: ""
+        spacing: Metrics.space12
 
-                        Layout.fillWidth: true
-                        model: root.parentOptions
-                        // No `currentIndex: 0` binding: the ComboBox default is
-                        // already 0, and _saveCurrent() resets the selection
-                        // imperatively after a save. A binding here would just
-                        // be severed by that write.
-                        Accessible.name: PlacementI18n.i18n("Parent profile")
-                        onActivated: chosenParentId = currentValue !== undefined ? currentValue : ""
-                        onModelChanged: {
-                            if (chosenParentId === "")
-                                return;
-                            const idx = indexOfValue(chosenParentId);
-                            currentIndex = idx >= 0 ? idx : 0;
-                        }
-                    }
+        Text {
+            width: parent.width
+            visible: diffPanel.profile !== null && String(diffPanel.profile.description || "").length > 0
+            text: diffPanel.profile ? String(diffPanel.profile.description || "") : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            font.family: Metrics.fontUi
+            font.pixelSize: Metrics.textBody
+            font.weight: Metrics.weightBody
+        }
 
-                    Button {
-                        id: saveButton
+        SettingSection {
+            width: parent.width
+            text: !diffPanel.profile ? "" : (diffPanel.profile.isRoot ? PlacementI18n.i18n("Changes from defaults") : PlacementI18n.i18n("Changes from \"%1\"", diffPanel.profile.parentName))
 
-                        Layout.alignment: Qt.AlignRight
-                        text: PlacementI18n.i18n("Save")
-                        icon.name: "document-save"
-                        Accessible.name: PlacementI18n.i18n("Save the current settings as a profile")
-                        // A colliding name is not a conflict here the way it is
-                        // for sets: profiles are keyed by uuid and the store
-                        // suffixes a duplicate display name, so there is nothing
-                        // to overwrite and nothing to confirm.
-                        enabled: nameField.text.trim().length > 0
-                        onClicked: root._saveCurrent()
+            trailing: Text {
+                objectName: "profileChangesCount"
+                text: String(diffPanel.totalChanges)
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.family: Metrics.fontMono
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
+            }
+
+            SettingGroup {
+                width: parent.width
+                visible: diffPanel.totalChanges === 0
+
+                Item {
+                    width: parent.width
+                    height: Metrics.rowHeight
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: !diffPanel.profile ? "" : (diffPanel.profile.isRoot ? PlacementI18n.i18n("No settings differ from defaults.") : PlacementI18n.i18n("No settings differ from \"%1\".", diffPanel.profile.parentName))
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textBody
+                        font.weight: Metrics.weightBody
                     }
                 }
             }
-        }
 
-        // ── Import a profile file ──
-        ImportDropCard {
-            id: importCard
+            SettingGroup {
+                width: parent.width
+                visible: diffPanel.totalChanges > 0
 
-            headerText: PlacementI18n.i18n("Import a profile")
-            searchAnchor: "importProfile"
-            description: PlacementI18n.i18n("Add a profile that was exported before.")
-            idleText: PlacementI18n.i18nc("@info drop-zone idle label", "Drop a profile file here to import it")
-            hoverText: PlacementI18n.i18nc("@info drop-zone hover label", "Release to import the profile")
-            // Returns the stored name, "" on failure, or true when the profile
-            // was imported but is not listed under its id (the banner then
-            // names the file). The store suffixes a name that is already
-            // taken, so the file's name can differ from what the list shows.
-            importFn: url => root._importProfile(url)
-            openImportDialogFn: () => importDialog.open()
-            openFolderFn: () => root.bridge.openProfilesDirectory()
-            importButtonAccessibleName: PlacementI18n.i18n("Import a profile from a file")
-            openFolderAccessibleName: PlacementI18n.i18n("Open the profiles folder")
-            successTextFn: name => PlacementI18n.i18nc("@info profile import success", "Imported profile “%1”.", name)
-            // No failureTextFn: every refusal in ProfileStore::importProfile
-            // toasts its own cause, and a generic banner beside it said the
-            // same thing twice, sometimes with the wrong reason.
-        }
+                Repeater {
+                    model: diffPanel.configRows
 
-        // ── Saved profiles ──
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Profiles")
-            searchAnchor: "profilesList"
-            headerTrailingText: PlacementI18n.i18np("%n profile", "%n profiles", root.profilesList.length)
+                    SettingRow {
+                        id: changeRow
 
-            contentItem: ColumnLayout {
-                spacing: 0
+                        required property var modelData
+                        readonly property string beforeLabel: diffPanel.formatValue(modelData.before, String(modelData.kind || ""), modelData.beforeText)
+                        readonly property string afterLabel: diffPanel.formatValue(modelData.after, String(modelData.kind || ""), modelData.afterText)
 
-                Label {
-                    visible: root.profilesList.length === 0
-                    text: PlacementI18n.i18n("No profiles saved yet.")
-                    color: Kirigami.Theme.disabledTextColor
-                    font.italic: true
-                    Layout.fillWidth: true
-                    Layout.margins: Kirigami.Units.largeSpacing
+                        objectName: "profileConfigChangeRow"
+                        text: diffPanel._joinSegments(modelData.segments)
+
+                        Row {
+                            spacing: Metrics.space8
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, 120)
+                                elide: Text.ElideRight
+                                text: changeRow.beforeLabel
+                                textFormat: Text.PlainText
+                                color: Theme.muted
+                                font.family: Metrics.fontMono
+                                font.pixelSize: Metrics.textLabel
+                                font.weight: Metrics.weightBody
+                            }
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "send"
+                                size: 12
+                                color: Theme.muted
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, 120)
+                                elide: Text.ElideRight
+                                text: changeRow.afterLabel
+                                textFormat: Text.PlainText
+                                color: Theme.text
+                                font.family: Metrics.fontMono
+                                font.pixelSize: Metrics.textLabel
+                                font.weight: Metrics.weightBody
+                            }
+
+                            IconButton {
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: "undo"
+                                text: PlacementI18n.i18n("Revert change")
+                                onClicked: {
+                                    if (diffPanel.bridge && diffPanel.profile)
+                                        diffPanel.bridge.revertConfigChange(diffPanel.profile.id, changeRow.modelData);
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Repeater {
-                    model: root.profilesList
+                    model: diffPanel.ruleRows
 
-                    delegate: ProfileRow {
-                        Layout.fillWidth: true
-                        controller: root.controller
-                        bridge: root.bridge
-                        Layout.leftMargin: Kirigami.Units.smallSpacing
-                        Layout.rightMargin: Kirigami.Units.smallSpacing
-                        // Seed from the page-held map: _reload() rebuilds the
-                        // model wholesale, so a row mid-expansion (a per-row
-                        // revert fires profilesChanged) is destroyed and
-                        // recreated. Without this it snapped shut. The click
-                        // toggle severs the binding, which is fine: creation is
-                        // the only moment the seed matters.
-                        expanded: root._expandedIds[modelData.id] === true
-                        onExpandedChanged: root._expandedIds[modelData.id] = expanded
+                    SettingRow {
+                        id: ruleRow
 
-                        onActivateRequested: root._activate(modelData)
-                        onUpdateRequested: root._update(modelData)
-                        onRenameRequested: root._rename(modelData)
-                        onDuplicateRequested: root._duplicate(modelData)
-                        onSetParentRequested: root._setParent(modelData)
-                        onExportRequested: root._export(modelData)
-                        onDeleteRequested: root._delete(modelData)
+                        required property var modelData
+
+                        text: PlacementI18n.i18nc("@item rule diff row label", "Rules / %1", String(modelData.name || ""))
+
+                        Row {
+                            spacing: Metrics.space8
+
+                            Chip {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: diffPanel._ruleChangeLabel(String(ruleRow.modelData.change || ""))
+                                tone: diffPanel._ruleChangeTone(String(ruleRow.modelData.change || ""))
+                            }
+
+                            IconButton {
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: "undo"
+                                text: PlacementI18n.i18n("Revert rule change")
+                                onClicked: {
+                                    if (diffPanel.bridge && diffPanel.profile)
+                                        diffPanel.bridge.revertRuleChange(diffPanel.profile.id, String(ruleRow.modelData.id || ""));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Action strip matching the design spec: icon tools on the left, Use on the right.
+        Item {
+            width: parent.width
+            height: Metrics.controlHeight
+
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Metrics.space4
+
+                IconButton {
+                    objectName: "profileUpdateButton"
+                    iconName: "sync"
+                    text: PlacementI18n.i18n("Update from current settings")
+                    enabled: diffPanel.profile !== null && Boolean(diffPanel.profile.active) && Boolean(diffPanel.profile.modified)
+                    onClicked: root._update(diffPanel.profile)
+                }
+
+                IconButton {
+                    objectName: "profileRenameButton"
+                    iconName: "edit"
+                    text: PlacementI18n.i18n("Rename")
+                    enabled: diffPanel.profile !== null
+                    onClicked: root._openRename(diffPanel.profile)
+                }
+
+                IconButton {
+                    objectName: "profileDuplicateButton"
+                    iconName: "copy"
+                    text: PlacementI18n.i18n("Duplicate")
+                    enabled: diffPanel.profile !== null
+                    onClicked: root._duplicate(diffPanel.profile)
+                }
+
+                IconButton {
+                    objectName: "profileParentButton"
+                    iconName: "layers"
+                    text: PlacementI18n.i18n("Change parent")
+                    enabled: diffPanel.profile !== null
+                    onClicked: root._openSetParent(diffPanel.profile)
+                }
+
+                IconButton {
+                    objectName: "profileExportButton"
+                    iconName: "send"
+                    text: PlacementI18n.i18n("Export")
+                    enabled: diffPanel.profile !== null
+                    onClicked: root._openExport(diffPanel.profile)
+                }
+
+                IconButton {
+                    objectName: "profileDeleteButton"
+                    iconName: "trash"
+                    text: PlacementI18n.i18n("Delete")
+                    enabled: diffPanel.profile !== null
+                    onClicked: root._openDelete(diffPanel.profile)
+                }
+            }
+
+            Style.Button {
+                objectName: "profileUseButton"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: diffPanel.profile !== null && diffPanel.profile.active && diffPanel.profile.modified ? PlacementI18n.i18n("Re-apply") : PlacementI18n.i18n("Use")
+                highlighted: true
+                enabled: diffPanel.profile !== null && (!diffPanel.profile.active || diffPanel.profile.modified)
+                onClicked: root._activate(diffPanel.profile)
+            }
+        }
+    }
+
+    SettingsFlickable {
+        id: scroller
+
+        anchors.fill: parent
+        maxContentWidth: 920
+        contentWidth: width
+        naturalContentHeight: pageRoot.implicitHeight + 2 * Metrics.pageMargin
+
+        Item {
+            id: pageRoot
+
+            readonly property bool stacked: width < 560
+
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            implicitHeight: stacked ? (leftColumn.implicitHeight + Metrics.space20 + rightColumn.implicitHeight) : Math.max(leftColumn.implicitHeight, rightColumn.implicitHeight)
+
+            // ── Left rail: saved profiles list + Save / Import actions ───
+            Column {
+                id: leftColumn
+
+                width: pageRoot.stacked ? parent.width : 232
+                spacing: Metrics.space12
+
+                Rectangle {
+                    id: profilesListCard
+
+                    readonly property string searchAnchor: "profilesList"
+
+                    objectName: "profilesListCard"
+                    width: parent.width
+                    height: listColumn.implicitHeight + 2 * Metrics.space6
+                    radius: Metrics.radiusCard
+                    color: Theme.card
+
+                    Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, profilesListCard)
+                    Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, profilesListCard)
+
+                    Column {
+                        id: listColumn
+
+                        x: Metrics.space6
+                        y: Metrics.space6
+                        width: parent.width - 2 * Metrics.space6
+
+                        Item {
+                            width: parent.width
+                            height: Metrics.listRowHeight
+                            visible: root.profilesList.length === 0
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: Metrics.space10
+                                anchors.right: parent.right
+                                anchors.rightMargin: Metrics.space10
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: PlacementI18n.i18n("No profiles saved.")
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: Theme.muted
+                                font.family: Metrics.fontUi
+                                font.pixelSize: Metrics.textBody
+                                font.weight: Metrics.weightBody
+                            }
+                        }
+
+                        Repeater {
+                            model: root.profilesList
+
+                            ListRow {
+                                id: profileItem
+
+                                required property var modelData
+                                property string _anchorId: ""
+                                readonly property real _indent: Math.min(Number(modelData.depth || 0), 3) * Metrics.space12
+
+                                objectName: "profileRow_" + modelData.id
+                                x: _indent
+                                width: Math.max(0, listColumn.width - _indent)
+                                icon: "user"
+                                text: String(modelData.name || "")
+                                value: modelData.active ? (modelData.modified ? PlacementI18n.i18n("Modified") : PlacementI18n.i18n("Active")) : ""
+                                description: modelData.isRoot ? PlacementI18n.i18n("Based on defaults") : PlacementI18n.i18n("Inherits from %1", modelData.parentName)
+                                selected: root.selectedProfile !== null && root.selectedProfile.id === modelData.id
+                                onClicked: root.selectedProfileId = modelData.id
+
+                                Component.onCompleted: {
+                                    if (modelData && modelData.id) {
+                                        profileItem._anchorId = "profile:" + modelData.id;
+                                        scroller.registerSearchAnchor(profileItem._anchorId, profileItem);
+                                    }
+                                }
+                                Component.onDestruction: {
+                                    if (profileItem._anchorId.length > 0)
+                                        scroller.unregisterSearchAnchor(profileItem._anchorId, profileItem);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column {
+                    width: parent.width
+                    spacing: Metrics.space8
+
+                    Style.Button {
+                        id: saveCurrentButton
+
+                        readonly property string searchAnchor: "saveCurrent"
+
+                        objectName: "saveCurrentButton"
+                        text: PlacementI18n.i18n("Save current settings")
+                        onClicked: saveProfilePopup.open()
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, saveCurrentButton)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, saveCurrentButton)
+                    }
+
+                    Row {
+                        spacing: Metrics.space4
+
+                        Style.Button {
+                            id: importProfileButton
+
+                            readonly property string searchAnchor: "importProfile"
+
+                            objectName: "importProfileButton"
+                            flat: true
+                            text: PlacementI18n.i18n("Import profile")
+                            onClicked: importDialog.open()
+
+                            Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, importProfileButton)
+                            Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, importProfileButton)
+                        }
+
+                        IconButton {
+                            objectName: "openProfilesFolderButton"
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "folder"
+                            text: PlacementI18n.i18n("Open profiles folder")
+                            onClicked: {
+                                if (root.bridge)
+                                    root.bridge.openProfilesDirectory();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Right detail pane: error banner + diff + action strip ────
+            Column {
+                id: rightColumn
+
+                x: pageRoot.stacked ? 0 : leftColumn.width + Metrics.space20
+                y: pageRoot.stacked ? leftColumn.implicitHeight + Metrics.space20 : 0
+                width: pageRoot.stacked ? parent.width : Math.max(0, parent.width - leftColumn.width - Metrics.space20)
+                spacing: Metrics.space12
+
+                InlineMessage {
+                    objectName: "profilesErrorBanner"
+                    width: parent.width
+                    visible: root._errorMessage !== ""
+                    kind: "error"
+                    text: root._errorMessage
+                    dismissable: true
+                    onDismissed: root._errorMessage = ""
+                }
+
+                EmptyState {
+                    objectName: "profilesEmptyState"
+                    width: parent.width
+                    height: 220
+                    visible: root.profilesList.length === 0
+                    iconName: "user"
+                    text: PlacementI18n.i18n("No profiles saved")
+
+                    Style.Button {
+                        text: PlacementI18n.i18n("Save current settings")
+                        highlighted: true
+                        onClicked: saveProfilePopup.open()
+                    }
+                }
+
+                ProfileDiffPanel {
+                    id: profileDiffPanel
+
+                    objectName: "profileDiffPanel"
+                    width: parent.width
+                    visible: root.selectedProfile !== null
+                    controller: root.controller
+                    bridge: root.bridge
+                    profile: root.selectedProfile
+                }
+            }
+        }
+    }
+
+    // ── Save current settings modal dialog ───────────────────────────────
+    T.Popup {
+        id: saveProfilePopup
+
+        objectName: "saveProfilePopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: T.Overlay.overlay
+        anchors.centerIn: T.Overlay.overlay
+        width: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(saveProfileCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : saveProfileCard.implicitWidth);
+        }
+        height: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(saveProfileCard.implicitHeight, host && host.height > 0 ? Math.max(200, host.height - 2 * Metrics.pageMargin) : saveProfileCard.implicitHeight);
+        }
+
+        onOpened: {
+            saveNameField.clear();
+            saveDescField.clear();
+            root._saveParentId = "";
+            root._saveError = "";
+            saveNameField.forceActiveFocus();
+        }
+        onClosed: root._saveError = ""
+
+        background: Item {}
+
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
+
+        contentItem: DialogCard {
+            id: saveProfileCard
+
+            objectName: "saveProfileCard"
+            width: saveProfilePopup.width
+            title: PlacementI18n.i18n("Save current settings")
+            text: PlacementI18n.i18n("Choose a name for the new profile. Select a parent to store only differences.")
+            acceptText: PlacementI18n.i18n("Save")
+            acceptEnabled: saveNameField.text.trim().length > 0
+            rejectText: PlacementI18n.i18n("Cancel")
+            onAccepted: {
+                if (!saveProfilePopup.opened || !root.bridge)
+                    return;
+                const trimmed = saveNameField.text.trim();
+                if (trimmed.length === 0)
+                    return;
+                const created = root.bridge.createProfile(trimmed, saveDescField.text.trim(), root._saveParentId);
+                if (created.length > 0) {
+                    root._saveError = "";
+                    root.selectedProfileId = created;
+                    saveProfilePopup.close();
+                } else {
+                    root._saveError = PlacementI18n.i18n("Could not save the profile.");
+                }
+            }
+            onRejected: saveProfilePopup.close()
+
+            Style.TextField {
+                id: saveNameField
+
+                objectName: "saveProfileNameField"
+                width: parent.width
+                placeholderText: PlacementI18n.i18n("Profile name")
+                Accessible.name: PlacementI18n.i18n("Profile name")
+                errorText: root._saveError
+                onTextEdited: root._saveError = ""
+            }
+
+            Style.TextField {
+                id: saveDescField
+
+                objectName: "saveProfileDescField"
+                width: parent.width
+                placeholderText: PlacementI18n.i18n("Description (optional)")
+                Accessible.name: PlacementI18n.i18n("Profile description")
+            }
+
+            Column {
+                width: parent.width
+                spacing: Metrics.space6
+
+                Text {
+                    text: PlacementI18n.i18n("Inherit from")
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightBody
+                }
+
+                Style.ComboBox {
+                    id: saveParentCombo
+
+                    objectName: "saveProfileParentCombo"
+                    width: parent.width
+                    model: root.parentOptions.map(o => o.name)
+                    Accessible.name: PlacementI18n.i18n("Parent profile")
+                    onModelChanged: {
+                        if (!popup.visible && count > 0)
+                            currentIndex = root._indexForOption(root.parentOptions, root._saveParentId);
+                    }
+                    onActivated: idx => {
+                        if (idx >= 0 && idx < root.parentOptions.length)
+                            root._saveParentId = root.parentOptions[idx].id;
+                    }
+
+                    Binding {
+                        target: saveParentCombo
+                        property: "currentIndex"
+                        value: root._indexForOption(root.parentOptions, root._saveParentId)
+                        when: !saveParentCombo.popup.visible
+                        restoreMode: Binding.RestoreNone
                     }
                 }
             }
         }
     }
 
-    /// Import @p pathOrUrl, in the shape ImportDropCard's importFn returns:
-    /// the name the profile was stored under, "" when the store refused it
-    /// (it has already toasted why), or true when it was imported but is not
-    /// listed under the returned id, so the banner falls back to the file's
-    /// own name.
-    function _importProfile(pathOrUrl) {
-        const id = root.bridge.importProfile(pathOrUrl);
-        if (id.length === 0)
-            return "";
-        // A fresh read, not profilesList: while the page is hidden the
-        // profilesChanged the import fired only marks a reload as pending.
-        const rows = root.bridge.availableProfiles();
-        for (let i = 0; i < rows.length; ++i) {
-            if (rows[i].id === id)
-                return rows[i].name;
+    // ── Rename profile modal dialog ──────────────────────────────────────
+    T.Popup {
+        id: renameProfilePopup
+
+        objectName: "renameProfilePopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: T.Overlay.overlay
+        anchors.centerIn: T.Overlay.overlay
+        width: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(renameProfileCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : renameProfileCard.implicitWidth);
         }
-        // Imported, but not listed under its id. Still a success, which the
-        // banner then reports under the file's own name.
-        return true;
-    }
-
-    // ── Row action handlers (wired from each ProfileRow's signals) ──
-    function _activate(m) {
-        // Activating stages the profile's whole configuration, which replaces
-        // anything the user has edited and not yet saved, possibly on a page
-        // they are not looking at. Ask first when there is something to lose.
-        if (root.controller.parts.dirty.needsSave) {
-            activateConfirm.profileId = m.id;
-            activateConfirm.profileName = m.name;
-            activateConfirm.open();
-            return;
+        height: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(renameProfileCard.implicitHeight, host && host.height > 0 ? Math.max(200, host.height - 2 * Metrics.pageMargin) : renameProfileCard.implicitHeight);
         }
-        root.bridge.activateProfile(m.id);
-    }
-    function _update(m) {
-        root.bridge.updateProfileFromCurrent(m.id);
-    }
-    function _duplicate(m) {
-        root.bridge.duplicateProfile(m.id);
-    }
-    function _rename(m) {
-        profileDialog.mode = "rename";
-        profileDialog.targetId = m.id;
-        profileDialog.excludeIds = [];
-        profileDialog.nameText = m.name;
-        profileDialog.descriptionText = m.description;
-        profileDialog.open();
-    }
-    function _setParent(m) {
-        profileDialog.mode = "parent";
-        profileDialog.targetId = m.id;
-        // The profile itself and everything inheriting from it: the store
-        // refuses each of them as a parent, so the picker does not offer them.
-        profileDialog.excludeIds = root.bridge.selfAndDescendantIds(m.id);
-        profileDialog.parentId = m.parentId;
-        profileDialog.open();
-    }
-    function _export(m) {
-        exportDialog.profileId = m.id;
-        // A full URL in the dialog's folder, the way the library pages seed
-        // their exports. The name keeps every character a file system accepts.
-        exportDialog.selectedFile = exportDialog.currentFolder + "/" + ExportFileName.forDisplayName(m.name, "json", PlacementI18n.i18nc("@item file name for an exported profile whose name has no usable characters", "profile"));
-        exportDialog.open();
-    }
-    function _delete(m) {
-        deleteConfirm.profileId = m.id;
-        deleteConfirm.profileName = m.name;
-        deleteConfirm.open();
-    }
 
-    // ── Rename / set-parent form. Creating is inline on the card above. ──
-    NewProfileDialog {
-        id: profileDialog
-
-        property string targetId: ""
-
-        profiles: root.profilesList
-        onProfileAccepted: (name, description, parentId) => {
-            if (profileDialog.mode === "rename")
-                root.bridge.renameProfile(profileDialog.targetId, name, description);
-            else if (profileDialog.mode === "parent")
-                root.bridge.setParent(profileDialog.targetId, parentId);
+        onOpened: {
+            renameNameField.forceActiveFocus();
+            renameNameField.selectAll();
         }
-    }
+        onClosed: {
+            root._dialogTargetId = "";
+            root._renameError = "";
+        }
 
-    // ── Activate confirmation, shown only when there are unsaved changes ──
-    Kirigami.PromptDialog {
-        id: activateConfirm
+        background: Item {}
 
-        property string profileId: ""
-        property string profileName: ""
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
 
-        title: PlacementI18n.i18n("Use this profile?")
-        subtitle: PlacementI18n.i18n("You have changes you have not saved yet. Switching to “%1” replaces them with that profile's settings.", activateConfirm.profileName)
-        standardButtons: Kirigami.Dialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: PlacementI18n.i18n("Use profile")
-                icon.name: "dialog-ok-apply"
-                onTriggered: {
-                    root.bridge.activateProfile(activateConfirm.profileId);
-                    activateConfirm.close();
+        contentItem: DialogCard {
+            id: renameProfileCard
+
+            objectName: "renameProfileCard"
+            width: renameProfilePopup.width
+            title: PlacementI18n.i18n("Rename profile")
+            text: PlacementI18n.i18n("Enter a new name and optional description.")
+            acceptText: PlacementI18n.i18n("Rename")
+            acceptEnabled: renameNameField.text.trim().length > 0
+            rejectText: PlacementI18n.i18n("Cancel")
+            onAccepted: {
+                if (!renameProfilePopup.opened || !root.bridge || root._dialogTargetId === "")
+                    return;
+                const trimmed = renameNameField.text.trim();
+                if (trimmed.length === 0)
+                    return;
+                if (root.bridge.renameProfile(root._dialogTargetId, trimmed, renameDescField.text.trim())) {
+                    root._renameError = "";
+                    renameProfilePopup.close();
+                } else {
+                    root._renameError = PlacementI18n.i18n("Could not rename the profile.");
                 }
             }
-        ]
+            onRejected: renameProfilePopup.close()
+
+            Style.TextField {
+                id: renameNameField
+
+                objectName: "renameProfileNameField"
+                width: parent.width
+                placeholderText: PlacementI18n.i18n("Profile name")
+                Accessible.name: PlacementI18n.i18n("Profile name")
+                errorText: root._renameError
+                onTextEdited: root._renameError = ""
+            }
+
+            Style.TextField {
+                id: renameDescField
+
+                objectName: "renameProfileDescField"
+                width: parent.width
+                placeholderText: PlacementI18n.i18n("Description (optional)")
+                Accessible.name: PlacementI18n.i18n("Profile description")
+            }
+        }
     }
 
-    // ── Delete confirmation ──
-    Kirigami.PromptDialog {
-        id: deleteConfirm
+    // ── Change parent modal dialog ───────────────────────────────────────
+    T.Popup {
+        id: parentProfilePopup
 
-        property string profileId: ""
-        property string profileName: ""
+        objectName: "parentProfilePopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: T.Overlay.overlay
+        anchors.centerIn: T.Overlay.overlay
+        width: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(parentProfileCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : parentProfileCard.implicitWidth);
+        }
+        height: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(parentProfileCard.implicitHeight, host && host.height > 0 ? Math.max(180, host.height - 2 * Metrics.pageMargin) : parentProfileCard.implicitHeight);
+        }
 
-        title: PlacementI18n.i18n("Delete profile?")
-        subtitle: PlacementI18n.i18n("“%1” will be permanently deleted. Any profiles inheriting from it will be re-based on its parent, keeping their own settings.", deleteConfirm.profileName)
-        standardButtons: Kirigami.Dialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: PlacementI18n.i18n("Delete")
-                icon.name: "edit-delete"
-                onTriggered: {
-                    root.bridge.removeProfile(deleteConfirm.profileId);
-                    delete root._expandedIds[deleteConfirm.profileId];
-                    deleteConfirm.close();
+        onOpened: setParentCombo.forceActiveFocus()
+        onClosed: {
+            root._dialogTargetId = "";
+            root._dialogExcludeIds = [];
+            root._dialogParentId = "";
+        }
+
+        background: Item {}
+
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
+
+        contentItem: DialogCard {
+            id: parentProfileCard
+
+            objectName: "parentProfileCard"
+            width: parentProfilePopup.width
+            title: PlacementI18n.i18n("Change parent")
+            text: PlacementI18n.i18n("Only settings that differ from the parent are stored in this profile.")
+            acceptText: PlacementI18n.i18n("Save")
+            rejectText: PlacementI18n.i18n("Cancel")
+            onAccepted: {
+                if (!parentProfilePopup.opened || !root.bridge || root._dialogTargetId === "")
+                    return;
+                if (root.bridge.setParent(root._dialogTargetId, root._dialogParentId)) {
+                    parentProfilePopup.close();
+                } else {
+                    root._errorMessage = PlacementI18n.i18n("Could not change the parent profile.");
+                    parentProfilePopup.close();
                 }
             }
-        ]
+            onRejected: parentProfilePopup.close()
+
+            Style.ComboBox {
+                id: setParentCombo
+
+                objectName: "setParentCombo"
+                width: parent.width
+                model: root._filteredParentOptions.map(o => o.name)
+                Accessible.name: PlacementI18n.i18n("Parent profile")
+                onModelChanged: {
+                    if (!popup.visible && count > 0)
+                        currentIndex = root._indexForOption(root._filteredParentOptions, root._dialogParentId);
+                }
+                onActivated: idx => {
+                    if (idx >= 0 && idx < root._filteredParentOptions.length)
+                        root._dialogParentId = root._filteredParentOptions[idx].id;
+                }
+
+                Binding {
+                    target: setParentCombo
+                    property: "currentIndex"
+                    value: root._indexForOption(root._filteredParentOptions, root._dialogParentId)
+                    when: !setParentCombo.popup.visible
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+        }
     }
 
-    // ── Export / import file pickers ──
+    // ── Activate confirmation modal dialog (when unsaved changes exist) ──
+    T.Popup {
+        id: activateConfirmPopup
+
+        objectName: "activateConfirmPopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: T.Overlay.overlay
+        anchors.centerIn: T.Overlay.overlay
+        width: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(activateConfirmCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : activateConfirmCard.implicitWidth);
+        }
+        height: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(activateConfirmCard.implicitHeight, host && host.height > 0 ? Math.max(180, host.height - 2 * Metrics.pageMargin) : activateConfirmCard.implicitHeight);
+        }
+
+        onOpened: activateConfirmCard.forceActiveFocus()
+        onClosed: {
+            root._confirmProfileId = "";
+            root._confirmProfileName = "";
+        }
+
+        background: Item {}
+
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
+
+        contentItem: DialogCard {
+            id: activateConfirmCard
+
+            objectName: "activateConfirmCard"
+            width: activateConfirmPopup.width
+            title: PlacementI18n.i18n("Use this profile?")
+            text: PlacementI18n.i18n("You have unsaved changes. Switching to \"%1\" replaces them.", root._confirmProfileName)
+            acceptText: PlacementI18n.i18n("Use profile")
+            rejectText: PlacementI18n.i18n("Cancel")
+            defaultAnswer: "reject"
+            onAccepted: {
+                if (!activateConfirmPopup.opened || !root.bridge || root._confirmProfileId === "")
+                    return;
+                const profileId = root._confirmProfileId;
+                const profileName = root._confirmProfileName;
+                root._errorMessage = "";
+                const ok = root.bridge.activateProfile(profileId);
+                activateConfirmPopup.close();
+                if (!ok)
+                    root._errorMessage = PlacementI18n.i18n("Could not activate profile \"%1\".", profileName);
+            }
+            onRejected: activateConfirmPopup.close()
+        }
+    }
+
+    // ── Delete confirmation modal dialog ─────────────────────────────────
+    T.Popup {
+        id: deleteConfirmPopup
+
+        objectName: "deleteConfirmPopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: T.Overlay.overlay
+        anchors.centerIn: T.Overlay.overlay
+        width: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(deleteConfirmCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : deleteConfirmCard.implicitWidth);
+        }
+        height: {
+            const host = T.Overlay.overlay ?? parent;
+            return Math.min(deleteConfirmCard.implicitHeight, host && host.height > 0 ? Math.max(180, host.height - 2 * Metrics.pageMargin) : deleteConfirmCard.implicitHeight);
+        }
+
+        onOpened: deleteConfirmCard.forceActiveFocus()
+        onClosed: {
+            root._confirmProfileId = "";
+            root._confirmProfileName = "";
+        }
+
+        background: Item {}
+
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
+
+        contentItem: DialogCard {
+            id: deleteConfirmCard
+
+            objectName: "deleteConfirmCard"
+            width: deleteConfirmPopup.width
+            title: PlacementI18n.i18n("Delete profile?")
+            text: PlacementI18n.i18n("This deletes \"%1\". Child profiles move to its parent and keep their settings.", root._confirmProfileName)
+            acceptText: PlacementI18n.i18n("Delete")
+            rejectText: PlacementI18n.i18n("Cancel")
+            defaultAnswer: "reject"
+            onAccepted: {
+                if (!deleteConfirmPopup.opened || !root.bridge || root._confirmProfileId === "")
+                    return;
+                const profileId = root._confirmProfileId;
+                const profileName = root._confirmProfileName;
+                root._errorMessage = "";
+                const removed = root.bridge.removeProfile(profileId);
+                deleteConfirmPopup.close();
+                if (!removed)
+                    root._errorMessage = PlacementI18n.i18n("Could not delete profile \"%1\".", profileName);
+            }
+            onRejected: deleteConfirmPopup.close()
+        }
+    }
+
+    // ── Export / Import file dialogs ─────────────────────────────────────
     FileDialog {
         id: exportDialog
 
         property string profileId: ""
 
-        title: PlacementI18n.i18n("Export Profile")
+        title: PlacementI18n.i18n("Export profile")
         nameFilters: [PlacementI18n.i18n("Profile files (*.json)"), PlacementI18n.i18n("All files (*)")]
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
-        // The store toasts the outcome either way.
-        onAccepted: root.bridge.exportProfile(exportDialog.profileId, FileUrl.toLocalFile(selectedFile))
+        onAccepted: {
+            if (!root.bridge || exportDialog.profileId === "")
+                return;
+            root._errorMessage = "";
+            if (!root.bridge.exportProfile(exportDialog.profileId, FileUrl.toLocalFile(selectedFile)))
+                root._errorMessage = PlacementI18n.i18n("Could not export the profile.");
+        }
     }
 
     FileDialog {
         id: importDialog
 
-        title: PlacementI18n.i18n("Import Profile")
+        title: PlacementI18n.i18n("Import profile")
         nameFilters: [PlacementI18n.i18n("Profile files (*.json)"), PlacementI18n.i18n("All files (*)")]
         fileMode: FileDialog.OpenFile
-        onAccepted: {
-            // Import BY PATH, report BY URL: showResult percent-decodes its
-            // argument, and a dialog path is already decoded.
-            const path = FileUrl.toLocalFile(selectedFile);
-            importCard.showResult(root._importProfile(path), selectedFile);
-        }
+        onAccepted: root._importProfile(FileUrl.toLocalFile(selectedFile))
     }
 }

@@ -2,132 +2,262 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
-/**
- * @brief Dynamic workspaces, Behavior leaf.
- *
- * Card order: the sections of other modules before the Behavior card (for
- * example a warning of the host that the feature cannot run), then the cap
- * warning, then the Behavior card, then the sections of other modules after
- * it. The feature's master enable is the sidebar toggle on the Workspaces
- * parent row (the placement-mode pattern), so this page carries no duplicate
- * enable switch. Like the mode pages, its rows stay editable while the
- * feature is off.
- */
-SettingsFlickable {
+// Dynamic workspaces > Behavior: workspace hint and dedicated-workspace toggles,
+// plus host extension slots before and after the Behavior section.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context. `controller` is this page's ConfigPage,
-    // with the dynamic workspaces state (NamedWorkspaces) as the `workspaces`
-    // part. settingsApp reaches the ExtensionSlots of the host.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    property PhosphorControl.ApplicationController settingsApp: null
 
-    readonly property QtObject workspaces: root.controller.parts.workspaces
+    readonly property QtObject workspaces: root.controller ? root.controller.parts.workspaces : null
+    readonly property QtObject _values: root.controller ? root.controller.values : null
+    property int _rev: 0
 
-    contentHeight: content.implicitHeight
-    clip: true
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
 
-    ColumnLayout {
-        id: content
+    function _boolValue(anchor: string): bool {
+        void root._rev;
+        if (!root._values)
+            return false;
+        return Boolean(root._values[anchor]);
+    }
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+    function _isModified(anchor: string): bool {
+        void root._rev;
+        if (!root.controller || !root._values)
+            return false;
+        const meta = root.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        return Boolean(root._values[anchor]) !== Boolean(meta.defaultValue);
+    }
 
-        // No page-level info banner: the mode pages carry their explanation
-        // in row descriptions, and this page does the same. The two
-        // InlineMessages below are true WARNINGS, hidden in the normal state.
-        // The sections that other modules place before the behavior card,
-        // for example a warning of the host.
-        ExtensionSlot {
-            Layout.fillWidth: true
-            settingsApp: root.settingsApp
-            pageId: "placement:workspaces-behavior"
-            slot: "before:workspacesBehavior"
+    function _setValue(anchor: string, value: bool): void {
+        if (root._values)
+            root._values[anchor] = value;
+    }
+
+    function _reset(anchor: string): void {
+        if (root.controller)
+            root.controller.resetAnchors([anchor]);
+    }
+
+    Connections {
+        target: root.controller
+
+        function onChanged() {
+            root._rev = root._rev + 1;
         }
+    }
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Warning
-            text: PlacementI18n.i18n("Workspace limit reached. New workspaces cannot be added until one is removed.")
-            visible: root.workspaces.active && root.workspaces.atCap
-        }
+    SettingsFlickable {
+        id: scroller
 
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Behavior")
-            searchAnchor: "workspacesBehavior"
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+        Column {
+            id: pageColumn
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Workspace hint")
-                    searchAnchor: "workspacesSnapBackOsdHint"
-                    description: PlacementI18n.i18n("Show a hint when a switch lands on a workspace that belongs to another monitor and is sent back.")
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Show workspace hint")
-                        controller: root.controller
-                        anchor: "workspacesSnapBackOsdHint"
-                    }
+            // Host sections placed before the Behavior section (such as a prerequisite notice).
+            Loader {
+                id: beforeSlotLoader
+
+                width: parent.width
+                active: root.settingsApp !== null
+                visible: item !== null && item.shownCount > 0
+                height: visible ? item.implicitHeight : 0
+
+                sourceComponent: ExtensionSlot {
+                    width: beforeSlotLoader.width
+                    settingsApp: root.settingsApp
+                    pageId: "placement:workspaces-behavior"
+                    slot: "before:workspacesBehavior"
                 }
+            }
 
-                SettingsSeparator {}
+            InlineMessage {
+                objectName: "workspacesCapWarning"
+                width: parent.width
+                kind: "warning"
+                visible: root.workspaces !== null && root.workspaces.active && root.workspaces.atCap
+                text: PlacementI18n.i18n("Workspace limit reached. Remove a workspace before you add another.")
+            }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Fullscreen windows get their own workspace")
-                    searchAnchor: "workspacesFullscreenOwnWorkspace"
-                    description: PlacementI18n.i18n("Move a window that goes fullscreen to a new workspace directly after the one it was on. When it leaves fullscreen, it goes back to its place and the monitor shows that workspace again. When it closes, the monitor shows that workspace again and the window you last used there gets the focus.")
+            SettingSection {
+                id: behaviorSection
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Fullscreen windows get their own workspace")
-                        controller: root.controller
-                        anchor: "workspacesFullscreenOwnWorkspace"
-                    }
-                }
+                readonly property string searchAnchor: "workspacesBehavior"
 
-                SettingsSeparator {}
+                objectName: "sectionWorkspacesBehavior"
+                text: PlacementI18n.i18n("Workspaces")
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Borderless windows get their own workspace")
-                    searchAnchor: "workspacesBorderlessOwnWorkspace"
-                    description: PlacementI18n.i18n("Treat a window with no title bar that covers its whole screen, such as a borderless game, like a fullscreen window: it moves to a new workspace directly after the one it was on, and goes back when it stops covering the screen.")
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, behaviorSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, behaviorSection)
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Borderless windows get their own workspace")
-                        controller: root.controller
-                        anchor: "workspacesBorderlessOwnWorkspace"
-                    }
-                }
+                SettingGroup {
+                    width: parent.width
 
-                SettingsSeparator {}
+                    SettingRow {
+                        id: snapBackHintRow
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Maximized windows get their own workspace")
-                    searchAnchor: "workspacesMaximizedOwnWorkspace"
-                    description: PlacementI18n.i18n("Move a window that you maximize to a new workspace directly after the one it was on. It stays maximized there. When you restore it, it goes back to its place and the monitor shows that workspace again. When it closes, the monitor shows that workspace again and the window you last used there gets the focus.")
+                        readonly property string searchAnchor: "workspacesSnapBackOsdHint"
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Maximized windows get their own workspace")
-                        controller: root.controller
-                        anchor: "workspacesMaximizedOwnWorkspace"
+                        objectName: "rowWorkspacesSnapBackOsdHint"
+                        text: PlacementI18n.i18n("Hint for workspaces on other screens")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, snapBackHintRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, snapBackHintRow)
+
+                        Style.Switch {
+                            id: snapBackHintSwitch
+
+                            objectName: "workspacesSnapBackOsdHintSwitch"
+                            Accessible.name: PlacementI18n.i18n("Hint for workspaces on other screens")
+                            onToggled: root._setValue(snapBackHintRow.searchAnchor, checked)
+
+                            Binding {
+                                target: snapBackHintSwitch
+                                property: "checked"
+                                value: root._boolValue(snapBackHintRow.searchAnchor)
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // The sections that other modules place after the behavior card.
-        ExtensionSlot {
-            Layout.fillWidth: true
-            settingsApp: root.settingsApp
-            pageId: "placement:workspaces-behavior"
-            slot: "after:workspacesBehavior"
+            SettingSection {
+                id: dedicatedSection
+
+                objectName: "sectionWorkspacesDedicated"
+                text: PlacementI18n.i18n("Dedicated workspace")
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: fullscreenOwnRow
+
+                        readonly property string searchAnchor: "workspacesFullscreenOwnWorkspace"
+
+                        objectName: "rowWorkspacesFullscreenOwnWorkspace"
+                        text: PlacementI18n.i18n("Fullscreen windows")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, fullscreenOwnRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, fullscreenOwnRow)
+
+                        Style.Switch {
+                            id: fullscreenOwnSwitch
+
+                            objectName: "workspacesFullscreenOwnWorkspaceSwitch"
+                            Accessible.name: PlacementI18n.i18n("Fullscreen windows")
+                            onToggled: root._setValue(fullscreenOwnRow.searchAnchor, checked)
+
+                            Binding {
+                                target: fullscreenOwnSwitch
+                                property: "checked"
+                                value: root._boolValue(fullscreenOwnRow.searchAnchor)
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: borderlessOwnRow
+
+                        readonly property string searchAnchor: "workspacesBorderlessOwnWorkspace"
+
+                        objectName: "rowWorkspacesBorderlessOwnWorkspace"
+                        text: PlacementI18n.i18n("Borderless windows")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, borderlessOwnRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, borderlessOwnRow)
+
+                        Style.Switch {
+                            id: borderlessOwnSwitch
+
+                            objectName: "workspacesBorderlessOwnWorkspaceSwitch"
+                            Accessible.name: PlacementI18n.i18n("Borderless windows")
+                            onToggled: root._setValue(borderlessOwnRow.searchAnchor, checked)
+
+                            Binding {
+                                target: borderlessOwnSwitch
+                                property: "checked"
+                                value: root._boolValue(borderlessOwnRow.searchAnchor)
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: maximizedOwnRow
+
+                        readonly property string searchAnchor: "workspacesMaximizedOwnWorkspace"
+
+                        objectName: "rowWorkspacesMaximizedOwnWorkspace"
+                        text: PlacementI18n.i18n("Maximized windows")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, maximizedOwnRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, maximizedOwnRow)
+
+                        Style.Switch {
+                            id: maximizedOwnSwitch
+
+                            objectName: "workspacesMaximizedOwnWorkspaceSwitch"
+                            Accessible.name: PlacementI18n.i18n("Maximized windows")
+                            onToggled: root._setValue(maximizedOwnRow.searchAnchor, checked)
+
+                            Binding {
+                                target: maximizedOwnSwitch
+                                property: "checked"
+                                value: root._boolValue(maximizedOwnRow.searchAnchor)
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Host sections placed after the Behavior section.
+            Loader {
+                id: afterSlotLoader
+
+                width: parent.width
+                active: root.settingsApp !== null
+                visible: item !== null && item.shownCount > 0
+                height: visible ? item.implicitHeight : 0
+
+                sourceComponent: ExtensionSlot {
+                    width: afterSlotLoader.width
+                    settingsApp: root.settingsApp
+                    pageId: "placement:workspaces-behavior"
+                    slot: "after:workspacesBehavior"
+                }
+            }
         }
     }
 }
