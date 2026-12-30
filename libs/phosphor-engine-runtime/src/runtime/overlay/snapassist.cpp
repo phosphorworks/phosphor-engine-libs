@@ -270,13 +270,19 @@ void OverlayService::showSnapAssist(const QString& screenId, const PhosphorProto
     m_snapAssistThumbnails.clear();
     int cachedCount = 0;
     auto* const thumbProvider = m_thumbnailProvider.load(std::memory_order_acquire);
+    const auto sharedDeviceState = m_surfaceManager
+        ? m_surfaceManager->sharedGraphicsDeviceState()
+        : PhosphorSurfaces::SurfaceManager::SharedGraphicsDeviceState::Inactive;
+    const bool presentationThumbnailsUsable = m_presentation
+        && sharedDeviceState != PhosphorSurfaces::SurfaceManager::SharedGraphicsDeviceState::Recovering
+        && sharedDeviceState != PhosphorSurfaces::SurfaceManager::SharedGraphicsDeviceState::Failed;
     for (const auto& candVariant : std::as_const(m_snapAssistCandidates)) {
         const QString compositorHandle = candVariant.toMap().value(QStringLiteral("compositorHandle")).toString();
         if (compositorHandle.isEmpty()) {
             continue;
         }
         QString cachedUrl = thumbProvider ? thumbProvider->urlFor(compositorHandle) : QString();
-        if (cachedUrl.isEmpty() && m_presentation) {
+        if (cachedUrl.isEmpty() && presentationThumbnailsUsable) {
             // The host serves only thumbnails it has revealed, so a warm
             // imported URL is always safe to hand to QML.
             cachedUrl = m_presentation->thumbnailUrlFor(compositorHandle);
@@ -493,14 +499,26 @@ DmabufThumbnailResult OverlayService::setWindowThumbnailDmabuf(const QString& co
     if (!m_presentation) {
         return DmabufThumbnailResult::Refused;
     }
+    if (m_surfaceManager) {
+        using State = PhosphorSurfaces::SurfaceManager::SharedGraphicsDeviceState;
+        const State deviceState = m_surfaceManager->sharedGraphicsDeviceState();
+        if (deviceState == State::Recovering) {
+            return DmabufThumbnailResult::NotReady;
+        }
+        if (deviceState == State::Failed) {
+            return DmabufThumbnailResult::Refused;
+        }
+    }
     if (!m_presentation->thumbnailImportReady()) {
         return DmabufThumbnailResult::NotReady;
     }
+    const quint64 epoch = m_sharedDeviceResetEpoch;
     const bool taken = m_presentation->importThumbnail(
-        compositorHandle, desc, [self = QPointer<OverlayService>(this), compositorHandle](const QString& url) {
-            if (self) {
-                self->applyCandidateThumbnailUrl(compositorHandle, url);
+        compositorHandle, desc, [self = QPointer<OverlayService>(this), compositorHandle, epoch](const QString& url) {
+            if (!self || self->m_sharedDeviceResetEpoch != epoch) {
+                return;
             }
+            self->applyCandidateThumbnailUrl(compositorHandle, url);
         });
     return taken ? DmabufThumbnailResult::Accepted : DmabufThumbnailResult::Refused;
 }
@@ -642,6 +660,37 @@ void OverlayService::scheduleSnapAssistCacheTrim()
         });
     }
     m_snapAssistCacheTrimTimer->start();
+}
+
+void OverlayService::invalidatePresentationSnapAssistThumbnails()
+{
+    // Raw-pixel thumbnails live in SnapAssistThumbnailProvider as CPU QImages
+    // and survive a shared QRhi reset. Presentation-backed thumbnails depend on
+    // the lost device. The presentation host drops them in
+    // onSharedGraphicsDeviceAboutToReset().
+    const QString rawPrefix = QStringLiteral("image://%1/").arg(QLatin1String(SnapAssistThumbnailProvider::ProviderId));
+    bool removedAny = false;
+    for (auto it = m_snapAssistThumbnails.begin(); it != m_snapAssistThumbnails.end();) {
+        if (!it.value().toString().startsWith(rawPrefix)) {
+            it = m_snapAssistThumbnails.erase(it);
+            removedAny = true;
+        } else {
+            ++it;
+        }
+    }
+    if (removedAny && m_snapAssistVisible && !m_snapAssistScreenId.isEmpty()) {
+        if (const auto stateIt = m_screenStates.constFind(m_snapAssistScreenId); stateIt != m_screenStates.constEnd()) {
+            if (auto* slot = stateIt->snapAssistSlot()) {
+                writeQmlProperty(slot, QStringLiteral("thumbnails"), m_snapAssistThumbnails);
+            }
+        }
+    }
+    // Notify producers that presentation-backed thumbnails are gone so their
+    // dedup sets drop stale handles. Emit this signal even while snap assist
+    // stays hidden with warm host thumbnails.
+    if (m_presentation || removedAny) {
+        Q_EMIT snapAssistThumbnailCacheTrimmed();
+    }
 }
 
 bool OverlayService::isSnapAssistVisible() const

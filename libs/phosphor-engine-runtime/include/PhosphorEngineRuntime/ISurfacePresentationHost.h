@@ -146,6 +146,24 @@ public:
 
     /// Snap assist's thumbnail cache went cold: drop the imported thumbnails.
     virtual void clearThumbnails() = 0;
+
+    /// Called before SurfaceManager tears down a lost shared QRhi. Release GPU
+    /// resources and cancel pending import work bound to the old device here.
+    virtual void onSharedGraphicsDeviceAboutToReset()
+    {
+    }
+
+    /// Called after SurfaceManager recreates the shared QRhi and attaches it to
+    /// surviving windows. Refresh device-dependent import state here.
+    virtual void onSharedGraphicsDeviceRecreated()
+    {
+    }
+
+    /// Called when shared QRhi recovery exhausts its retry budget. Disable GPU
+    /// import cleanly so later requests fall back.
+    virtual void onSharedGraphicsDeviceRecoveryFailed()
+    {
+    }
 };
 
 } // namespace PhosphorEngineRuntime

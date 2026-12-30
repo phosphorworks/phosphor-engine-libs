@@ -329,6 +329,10 @@ public:
     {
         return m_screenManager;
     }
+    PhosphorSurfaces::SurfaceManager* surfaceManager() const noexcept
+    {
+        return m_surfaceManager.get();
+    }
     /// Hide overlay/selector windows on screens where the current context is
     /// disabled (or engine-inactive), then update the remaining visible
     /// windows. The host calls it after each desktop switch and renumber:
@@ -1508,6 +1512,15 @@ private:
     /// snapAssistThumbnailCacheTrimmed for the kwin-effect's dedup reset.
     void scheduleSnapAssistCacheTrim();
 
+    /// Remove presentation-backed thumbnail URLs from m_snapAssistThumbnails
+    /// and push the map to a live snap-assist slot. Keep raw-pixel thumbnails
+    /// from SnapAssistThumbnailProvider.
+    void invalidatePresentationSnapAssistThumbnails();
+
+    void onSharedGraphicsDeviceAboutToReset();
+    void onSharedGraphicsDeviceRecreated();
+    void onSharedGraphicsDeviceRecoveryFailed();
+
     /** Push a resolved thumbnail image:// URL into the live snap-assist
      *  candidate list (and QML) for @p compositorHandle. Shared tail of the
      *  raw-pixel and dma-buf thumbnail paths. @return true (the URL is already
@@ -1687,6 +1700,7 @@ private:
     // Screens excluded from overlay display (autotile-managed screens)
     QSet<QString> m_excludedScreens;
     QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
+    quint64 m_sharedDeviceResetEpoch = 0;
 };
 
 } // namespace PhosphorEngineRuntime

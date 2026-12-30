@@ -193,6 +193,34 @@ if(TARGET PhosphorComponentsQmlplugin)
 endif()
 phosphor_append_test_environment(test_offscreen_overlay "QSG_RHI_BACKEND=null")
 
+phosphorengineruntime_add_test(test_overlay_shared_device)
+target_link_libraries(test_overlay_shared_device
+    PRIVATE
+        PhosphorAnimation::PhosphorAnimation
+        PhosphorLayer::PhosphorLayer
+        PhosphorProtocol::Types
+        PhosphorScreens::PhosphorScreens
+        PhosphorSurfaces::PhosphorSurfaces
+        Qt6::Qml
+        Qt6::Quick
+)
+if(TARGET PhosphorAnimationQmlplugin)
+    target_link_libraries(test_overlay_shared_device PRIVATE PhosphorAnimationQmlplugin)
+endif()
+if(TARGET PhosphorSurfaceQuickQmlplugin)
+    target_link_libraries(test_overlay_shared_device PRIVATE PhosphorSurfaceQuickQmlplugin)
+endif()
+if(TARGET PhosphorZoneRenderingQmlplugin)
+    target_link_libraries(test_overlay_shared_device PRIVATE PhosphorZoneRenderingQmlplugin)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(test_overlay_shared_device PRIVATE PhosphorDesignQmlplugin)
+endif()
+if(TARGET PhosphorComponentsQmlplugin)
+    target_link_libraries(test_overlay_shared_device PRIVATE PhosphorComponentsQmlplugin)
+endif()
+phosphor_append_test_environment(test_overlay_shared_device "QSG_RHI_BACKEND=null")
+
 # The bundled data in data/ at this tree's root: every layout and scrolling
 # template against its schema and parser, every algorithm through the loader.
 phosphorengineruntime_add_test(test_bundled_data)

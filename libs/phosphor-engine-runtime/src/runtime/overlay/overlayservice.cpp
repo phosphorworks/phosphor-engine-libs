@@ -263,6 +263,13 @@ OverlayService::OverlayService(PhosphorScreens::ScreenManager* screenManager, Sh
         .shareGraphicsDevice = renderBackend.shareGraphicsDevice,
     });
 
+    connect(m_surfaceManager.get(), &PhosphorSurfaces::SurfaceManager::sharedGraphicsDeviceAboutToReset, this,
+            &OverlayService::onSharedGraphicsDeviceAboutToReset);
+    connect(m_surfaceManager.get(), &PhosphorSurfaces::SurfaceManager::sharedGraphicsDeviceRecreated, this,
+            &OverlayService::onSharedGraphicsDeviceRecreated);
+    connect(m_surfaceManager.get(), &PhosphorSurfaces::SurfaceManager::sharedGraphicsDeviceRecoveryFailed, this,
+            &OverlayService::onSharedGraphicsDeviceRecoveryFailed);
+
     // ShellHost was constructed earlier (before setupSurfaceAnimator)
     // and had its surface animator wired by setupSurfaceAnimator
     // itself. The remaining callbacks (factory + post/pre-create) need
@@ -351,6 +358,9 @@ OverlayService::~OverlayService()
     setSurfaceShaderRegistry(nullptr);
     if (m_screenManager) {
         disconnect(m_screenManager, nullptr, this, nullptr);
+    }
+    if (m_surfaceManager) {
+        disconnect(m_surfaceManager.get(), nullptr, this, nullptr);
     }
     // disconnect() (not just stop()): each timer connects only when its pointer is
     // still null, so a teardown path that restarts one never connects it again.
@@ -1296,6 +1306,29 @@ void OverlayService::onShaderError(const QString& errorLog)
     // Log-only by design: no error latch — shaders retry on the next show
     // (fix bugs, don't mask them).
     qCWarning(lcOverlay) << "Shader error during overlay:" << errorLog;
+}
+
+void OverlayService::onSharedGraphicsDeviceAboutToReset()
+{
+    ++m_sharedDeviceResetEpoch;
+    if (m_presentation) {
+        m_presentation->onSharedGraphicsDeviceAboutToReset();
+    }
+    invalidatePresentationSnapAssistThumbnails();
+}
+
+void OverlayService::onSharedGraphicsDeviceRecreated()
+{
+    if (m_presentation) {
+        m_presentation->onSharedGraphicsDeviceRecreated();
+    }
+}
+
+void OverlayService::onSharedGraphicsDeviceRecoveryFailed()
+{
+    if (m_presentation) {
+        m_presentation->onSharedGraphicsDeviceRecoveryFailed();
+    }
 }
 
 } // namespace PhosphorEngineRuntime
