@@ -39,6 +39,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
@@ -881,6 +882,117 @@ private Q_SLOTS:
         QCOMPARE(afterCount, beforeCount + 1);
         QCOMPARE(acceptedSpy.count(), 1);
         window.hide();
+    }
+
+    void triggerEditor_applicationWindowOverlayWithoutBindingLoop()
+    {
+        const QString modulesDir = stagedSnappingOnlyDir();
+        QVERIFY(!modulesDir.isEmpty());
+
+        QTemporaryDir root(stagingTemplate(QStringLiteral("trigger-overlay")));
+        QVERIFY(root.isValid());
+        const QString redirect = root.filePath(QStringLiteral("config"));
+
+        PhosphorControl::ApplicationController app;
+        PhosphorControl::ModuleHost host(&app);
+        host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+        host.setConfigRedirect(redirect);
+        host.setLiveReload(false);
+        host.setLocale(QLocale::c());
+        host.start();
+
+        QString error;
+        QVERIFY2(host.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+
+        auto* general = app.registry()->controller(QStringLiteral("placement-snapping:snapping-general"));
+        QVERIFY(general != nullptr);
+        const QUrl generalUrl = app.registry()->entry(QStringLiteral("placement-snapping:snapping-general")).qmlSource;
+        QVERIFY(generalUrl.isValid());
+
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("Binding loop")));
+
+        QQmlEngine engine;
+        QQmlComponent wrapper(&engine);
+        wrapper.setData(QByteArrayLiteral(R"(
+            import QtQuick
+            import QtQuick.Controls as QQC2
+            QQC2.ApplicationWindow {
+                id: win
+                readonly property Item overlayItem: QQC2.Overlay.overlay
+                property url pageSource
+                property var pageController
+                property var settingsApp
+                width: 1000
+                height: 820
+                visible: true
+                Loader {
+                    id: loader
+                    objectName: "pageLoader"
+                    anchors.fill: parent
+                    Component.onCompleted: {
+                        setSource(win.pageSource, {
+                            "controller": win.pageController,
+                            "settingsApp": win.settingsApp
+                        });
+                    }
+                }
+            }
+        )"),
+                        QUrl(QStringLiteral("qrc:/test/SnappingGeneralWindow.qml")));
+        QVERIFY2(wrapper.isReady(), qPrintable(wrapper.errorString()));
+
+        QVariantMap initProps;
+        initProps.insert(QStringLiteral("pageSource"), generalUrl);
+        initProps.insert(QStringLiteral("pageController"), QVariant::fromValue(general));
+        initProps.insert(QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&app));
+
+        std::unique_ptr<QObject> winObj(wrapper.createWithInitialProperties(initProps));
+        QVERIFY2(winObj != nullptr, qPrintable(wrapper.errorString()));
+        auto* window = qobject_cast<QQuickWindow*>(winObj.get());
+        QVERIFY(window != nullptr);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTest::qWait(50);
+
+        auto* overlay = window->property("overlayItem").value<QQuickItem*>();
+        QVERIFY(overlay != nullptr);
+
+        auto* loader = window->findChild<QObject*>(QStringLiteral("pageLoader"));
+        QVERIFY(loader != nullptr);
+        auto* pageItem = loader->property("item").value<QQuickItem*>();
+        QVERIFY(pageItem != nullptr);
+
+        const QList<QObject*> popups = pageItem->findChildren<QObject*>(QStringLiteral("triggerCapturePopup"));
+        QVERIFY2(popups.size() >= 2, "Expected capture popups for spanTriggers and snapAssistTriggers");
+        for (QObject* popup : popups) {
+            QCOMPARE(popup->property("parent").value<QQuickItem*>(), overlay);
+        }
+
+        // Open and close one capture popup to verify no binding loop triggers on open/close.
+        QVERIFY(QMetaObject::invokeMethod(popups.constFirst(), "open"));
+        QTRY_VERIFY(popups.constFirst()->property("opened").toBool());
+        QCOMPARE(popups.constFirst()->property("parent").value<QQuickItem*>(), overlay);
+        QVERIFY(QMetaObject::invokeMethod(popups.constFirst(), "close"));
+        QTRY_VERIFY(!popups.constFirst()->property("opened").toBool());
+
+        window->hide();
+
+        // Without an ApplicationWindow, Overlay.overlay is null and capturePopup falls back to its TriggerEditor root.
+        QQmlComponent standaloneComp(&engine, generalUrl);
+        QVERIFY2(standaloneComp.isReady(), qPrintable(standaloneComp.errorString()));
+        QVariantMap standaloneProps;
+        standaloneProps.insert(QStringLiteral("controller"), QVariant::fromValue(general));
+        standaloneProps.insert(QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&app));
+        std::unique_ptr<QObject> standaloneObj(standaloneComp.createWithInitialProperties(standaloneProps));
+        QVERIFY2(standaloneObj != nullptr, qPrintable(standaloneComp.errorString()));
+        const QList<QObject*> standalonePopups =
+            standaloneObj->findChildren<QObject*>(QStringLiteral("triggerCapturePopup"));
+        QVERIFY2(standalonePopups.size() >= 2, "Expected capture popups in standalone component");
+        for (QObject* popup : standalonePopups) {
+            auto* editorRoot = qobject_cast<QQuickItem*>(popup->parent());
+            QVERIFY(editorRoot != nullptr);
+            QCOMPARE(popup->property("parent").value<QQuickItem*>(), editorRoot);
+        }
     }
 };
 

@@ -30,6 +30,7 @@ Item {
     }
 
     readonly property int _modifierFilter: Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier
+    readonly property Item _overlay: QQC2.Overlay.overlay
     readonly property var _triggers: {
         void (root.controller ? root.controller.revision : 0);
         return root.controller ? root.controller.triggerLabels(root.anchor) : [];
@@ -120,7 +121,8 @@ Item {
     QQC2.Popup {
         id: capturePopup
 
-        parent: QQC2.Overlay.overlay ?? root
+        objectName: "triggerCapturePopup"
+        parent: root._overlay ?? root
         x: 0
         y: 0
         width: parent ? parent.width : root.width
