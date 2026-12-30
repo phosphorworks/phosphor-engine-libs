@@ -10,7 +10,7 @@
     "DragModel": "zoneOverlay",
     "RequiresHostCapabilities": [],
     "OptionalHostCapabilities": [],
-    "SettingsModuleId": "placement",
+    "SettingsModuleId": "placement-snapping",
     "DefaultEnabled": true,
     "FallbackEligible": true
 }

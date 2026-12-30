@@ -4,6 +4,7 @@
 #include <PhosphorPlacementControlCore/PlacementControlSession.h>
 
 #include <PhosphorPlacementControlCore/PlacementIpcClient.h>
+#include <PhosphorPlacementControlCore/PlacementModeMismatch.h>
 #include <PhosphorPlacementControlCore/PlacementServiceWatcher.h>
 
 #include <PhosphorConfig/IBackend.h>
@@ -14,6 +15,7 @@
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/PlacementCoreSettings.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorRules/RuleStoreWatcher.h>
 
@@ -34,6 +36,12 @@ using SessionList = QList<QPointer<PlacementControlSession>>;
 QHash<const PhosphorControl::ApplicationController*, SessionList>& sessionRegistry()
 {
     static QHash<const PhosphorControl::ApplicationController*, SessionList> registry;
+    return registry;
+}
+
+QHash<const PhosphorControl::ApplicationController*, std::weak_ptr<PlacementControlSession>>& sharedSessionRegistry()
+{
+    static QHash<const PhosphorControl::ApplicationController*, std::weak_ptr<PlacementControlSession>> registry;
     return registry;
 }
 
@@ -74,6 +82,7 @@ PlacementControlSession::PlacementControlSession(PhosphorControl::ApplicationCon
         sessionRegistry()[appKey].append(this);
         m_appDestroyed = connect(m_app.data(), &QObject::destroyed, this, [appKey] {
             sessionRegistry().remove(appKey);
+            sharedSessionRegistry().remove(appKey);
         });
     }
 }
@@ -97,6 +106,14 @@ PlacementControlSession::~PlacementControlSession()
         });
         if (list.isEmpty()) {
             it = registry.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    auto& sharedReg = sharedSessionRegistry();
+    for (auto it = sharedReg.begin(); it != sharedReg.end();) {
+        if (it.value().expired()) {
+            it = sharedReg.erase(it);
         } else {
             ++it;
         }
@@ -136,6 +153,56 @@ std::unique_ptr<PlacementControlSession> PlacementControlSession::create(Phospho
     }
     return std::unique_ptr<PlacementControlSession>(
         new PlacementControlSession(app, std::move(host), backend, configFile));
+}
+
+std::shared_ptr<PlacementControlSession> PlacementControlSession::acquire(PhosphorControl::ModuleContext& context,
+                                                                          ResolvedPlacementHost host)
+{
+    PhosphorControl::ApplicationController* const app = context.application();
+    if (app != nullptr) {
+        auto& sharedReg = sharedSessionRegistry();
+        const auto it = sharedReg.find(app);
+        if (it != sharedReg.end()) {
+            if (std::shared_ptr<PlacementControlSession> existing = it.value().lock()) {
+                return existing;
+            }
+            sharedReg.erase(it);
+        }
+    }
+    std::unique_ptr<PlacementControlSession> created = create(context, std::move(host));
+    if (!created) {
+        return nullptr;
+    }
+    std::shared_ptr<PlacementControlSession> shared(created.release());
+    if (app != nullptr) {
+        sharedSessionRegistry().insert(app, shared);
+    }
+    return shared;
+}
+
+std::shared_ptr<PlacementControlSession> PlacementControlSession::acquire(PhosphorControl::ApplicationController* app,
+                                                                          ResolvedPlacementHost host,
+                                                                          PhosphorConfig::IBackend* backend)
+{
+    if (app != nullptr) {
+        auto& sharedReg = sharedSessionRegistry();
+        const auto it = sharedReg.find(app);
+        if (it != sharedReg.end()) {
+            if (std::shared_ptr<PlacementControlSession> existing = it.value().lock()) {
+                return existing;
+            }
+            sharedReg.erase(it);
+        }
+    }
+    std::unique_ptr<PlacementControlSession> created = create(app, std::move(host), backend);
+    if (!created) {
+        return nullptr;
+    }
+    std::shared_ptr<PlacementControlSession> shared(created.release());
+    if (app != nullptr) {
+        sharedSessionRegistry().insert(app, shared);
+    }
+    return shared;
 }
 
 PlacementControlSession* PlacementControlSession::forApplication(const PhosphorControl::ApplicationController* app)
@@ -197,6 +264,20 @@ bool PlacementControlSession::activeAppliesWindowAppearance()
     return PhosphorEngineRuntime::placementSettingsHost().appliesWindowAppearance;
 }
 
+PhosphorEngineRuntime::Settings* PlacementControlSession::ensureSettings()
+{
+    if (!m_sharedSettings) {
+        m_sharedSettings =
+            std::make_unique<PhosphorEngineRuntime::Settings>(m_backend, nullptr, m_ruleStore.get(), nullptr);
+        connect(m_sharedSettings.get(), &PhosphorEngineRuntime::Settings::configFileRead, this,
+                &PlacementControlSession::settingsBaselineChanged);
+        if (const auto& settingsCreated = PhosphorEngineRuntime::placementSettingsHost().settingsCreated) {
+            settingsCreated(*m_sharedSettings);
+        }
+    }
+    return m_sharedSettings.get();
+}
+
 bool PlacementControlSession::isServiceRunning() const
 {
     return m_service != nullptr && m_service->isRunning();
@@ -216,11 +297,51 @@ void PlacementControlSession::setSettingsSession(ISettingsSession* session)
     }
 }
 
+void PlacementControlSession::startIpc()
+{
+    if (m_ipc && !m_ipcStarted) {
+        m_ipcStarted = true;
+        m_ipc->start();
+    }
+}
+
 void PlacementControlSession::stopIpc()
 {
+    m_ipcStarted = false;
     if (m_ipc) {
         m_ipc->stop();
     }
+}
+
+void PlacementControlSession::notifySettingsBaselineChanged()
+{
+    Q_EMIT settingsBaselineChanged();
+}
+
+void PlacementControlSession::notifySettingsDirtyChanged()
+{
+    Q_EMIT settingsDirtyChanged();
+}
+
+PlacementModeMismatchMonitor*
+PlacementControlSession::ensureModeMismatchMonitor(const QStringList& installedControlModules,
+                                                   PhosphorControl::PageRegistry* registry, bool* created)
+{
+    if (!m_modeMismatchMonitor) {
+        m_modeMismatchMonitor =
+            std::make_unique<PlacementModeMismatchMonitor>(m_ipc.get(), installedControlModules, registry);
+        if (created != nullptr) {
+            *created = true;
+        }
+        return m_modeMismatchMonitor.get();
+    }
+    if (!installedControlModules.isEmpty()) {
+        m_modeMismatchMonitor->setInstalledControlModules(installedControlModules);
+    }
+    if (created != nullptr) {
+        *created = false;
+    }
+    return m_modeMismatchMonitor.get();
 }
 
 void PlacementControlSession::detachFrom(QObject* application)
@@ -228,9 +349,11 @@ void PlacementControlSession::detachFrom(QObject* application)
     if (application == nullptr) {
         return;
     }
-    for (QObject* root : {static_cast<QObject*>(this), static_cast<QObject*>(m_ruleStore.get()),
-                          static_cast<QObject*>(m_ruleStoreWatcher.get()), static_cast<QObject*>(m_ipc.get()),
-                          static_cast<QObject*>(m_service.get()), static_cast<QObject*>(m_coreSettings.get())}) {
+    for (QObject* root :
+         {static_cast<QObject*>(this), static_cast<QObject*>(m_ruleStore.get()),
+          static_cast<QObject*>(m_ruleStoreWatcher.get()), static_cast<QObject*>(m_ipc.get()),
+          static_cast<QObject*>(m_service.get()), static_cast<QObject*>(m_coreSettings.get()),
+          static_cast<QObject*>(m_sharedSettings.get()), static_cast<QObject*>(m_modeMismatchMonitor.get())}) {
         if (root == nullptr) {
             continue;
         }

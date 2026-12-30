@@ -26,7 +26,7 @@ PhosphorEngine::PlacementModeDescriptor SnapModePlugin::descriptor() const
         .dragModel = PhosphorEngine::PlacementModeDragModel::ZoneOverlay,
         .requiresHostCapabilities = {},
         .optionalHostCapabilities = {},
-        .settingsModuleId = QStringLiteral("placement"),
+        .settingsModuleId = QStringLiteral("placement-snapping"),
         .defaultEnabled = true,
         .fallbackEligible = true,
         .shortcutScope = QStringLiteral("snapping"),

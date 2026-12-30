@@ -31,9 +31,12 @@ SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
 # JSON has no comment syntax: the metadata of the placement settings control
-# module.
+# modules.
 [[annotations]]
-path = "libs/phosphor-placement-settings/module/placement-module.json"
+path = [
+    "libs/phosphor-placement-settings/module/placement-module.json",
+    "libs/phosphor-placement-settings/snapping-module/placement-snapping-module.json",
+]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 

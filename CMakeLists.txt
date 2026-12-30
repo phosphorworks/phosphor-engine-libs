@@ -195,6 +195,16 @@ if(PHOSPHOR_ENGINE_LIBS_TESTS)
             "${CMAKE_BINARY_DIR}/_deps/phosphor-components-build/libs/phosphor-design"
             EXCLUDE_FROM_ALL)
     endif()
+    if(NOT TARGET PhosphorStyleQmlplugin)
+        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-style"
+            "${CMAKE_BINARY_DIR}/_deps/phosphor-components-build/libs/phosphor-style"
+            EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET PhosphorSettingsQmlplugin)
+        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-settings"
+            "${CMAKE_BINARY_DIR}/_deps/phosphor-components-build/libs/phosphor-settings"
+            EXCLUDE_FROM_ALL)
+    endif()
     if(NOT TARGET PhosphorComponentsQmlplugin)
         add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-components"
             "${CMAKE_BINARY_DIR}/_deps/phosphor-components-build/libs/phosphor-components"
@@ -316,6 +326,8 @@ else()
         PhosphorPlacementControlCore
         PhosphorPlacementSettings
         PhosphorPlacementSettingsModule
+        PhosphorPlacementSnapping
+        PhosphorPlacementSnappingModule
     )
     if(TARGET PhosphorZoneRenderingQmlShared)
         list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)

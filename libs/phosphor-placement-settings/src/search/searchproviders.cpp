@@ -46,6 +46,9 @@ QVector<SearchEntry> LayoutsSearchProvider::searchEntries() const
         } else if (m.value(QStringLiteral("isAutotile")).toBool()) {
             e.pageId = scopedPageId(QStringLiteral("tiling-library"));
         } else {
+            if (!m_includeSnappingLayouts) {
+                continue;
+            }
             e.pageId = scopedPageId(QStringLiteral("snapping-layouts"));
         }
         e.title = name;

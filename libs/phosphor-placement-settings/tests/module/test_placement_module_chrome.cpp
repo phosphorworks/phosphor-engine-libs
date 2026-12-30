@@ -150,7 +150,7 @@ private Q_SLOTS:
         QVERIFY2(written, qPrintable(path));
         QVERIFY2(h.loaded, qPrintable(h.error));
         const QList<Notice*> notices = h.host->notices(ModuleHarness::moduleId());
-        QCOMPARE(notices.size(), 1);
+        QCOMPARE(notices.size(), 2);
         Notice* notice = notices.first();
         QVERIFY(notice != nullptr);
         QCOMPARE(notice->severity(), Notice::Severity::Warning);
@@ -178,7 +178,7 @@ private Q_SLOTS:
         QVERIFY(written);
         QVERIFY2(h.loaded, qPrintable(h.error));
         const QList<Notice*> notices = h.host->notices(ModuleHarness::moduleId());
-        QCOMPARE(notices.size(), 1);
+        QCOMPARE(notices.size(), 2);
         QVERIFY2(notices.first()->text().contains(QLatin1String("could not be converted")),
                  qPrintable(notices.first()->text()));
     }
@@ -189,8 +189,9 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
         const QList<Notice*> notices = h.host->notices(ModuleHarness::moduleId());
-        QCOMPARE(notices.size(), 1);
+        QCOMPARE(notices.size(), 2);
         QVERIFY(notices.first()->text().isEmpty());
+        QVERIFY(notices.at(1)->text().isEmpty());
     }
 
     /// A staged profile switch makes the footer say which profile a Save

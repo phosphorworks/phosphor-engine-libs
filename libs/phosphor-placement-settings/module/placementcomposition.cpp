@@ -158,19 +158,16 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
 
     // Shared control-core session: opens the host's config backend through
     // ModuleContext::configBackend(), creates the RuleStore beside it, and
-    // owns the shared PlacementIpcClient, PlacementServiceWatcher, and
-    // PlacementCoreSettings for placement.so and sibling mode modules.
-    m_controlSession = PhosphorPlacementControlCore::PlacementControlSession::create(context, std::move(host));
+    // owns the shared Settings, PlacementIpcClient, PlacementServiceWatcher,
+    // and PlacementCoreSettings for placement.so and sibling mode modules.
+    m_controlSession = PhosphorPlacementControlCore::PlacementControlSession::acquire(context, std::move(host));
     if (!m_controlSession) {
         return;
     }
 
-    m_settings =
-        std::make_unique<Settings>(m_controlSession->backend(), nullptr, m_controlSession->ruleStore(), nullptr);
-    // What the host binds to the settings in its own process, such as the
-    // animation profiles of the previews.
-    if (const auto& settingsCreated = PhosphorEngineRuntime::placementSettingsHost().settingsCreated) {
-        settingsCreated(*m_settings);
+    m_settings = m_controlSession->ensureSettings();
+    if (m_settings == nullptr) {
+        return;
     }
     // The QML of the pages reads this Settings and PlacementControlSession
     // (PlacementContext). The module hands the slot back to another composition
@@ -179,12 +176,14 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
 
     m_pages = std::make_unique<PageRegistry>();
     m_staging = std::make_unique<StagingService>();
-    m_screenHelper = std::make_unique<ScreenHelper>(m_settings.get(), nullptr, m_controlSession->ipcClient());
+    m_screenHelper = std::make_unique<ScreenHelper>(m_settings, nullptr, m_controlSession->ipcClient());
     m_settingsValues = std::make_unique<SettingsValueSource>(*m_settings);
+    connect(m_controlSession.get(), &PhosphorPlacementControlCore::PlacementControlSession::settingsBaselineChanged,
+            m_settingsValues.get(), &PhosphorControl::ConfigValueSource::baselineChanged);
 
     build();
     buildPages();
-    m_controlSession->ipcClient()->start();
+    m_controlSession->startIpc();
     registerInto(context);
 }
 
@@ -192,8 +191,8 @@ PlacementComposition::~PlacementComposition()
 {
     // The lambdas go first, so nothing below runs one.
     m_context.reset();
-    // Stop the shared IPC connection before tearing down consumers.
-    if (m_controlSession) {
+    // Stop the shared IPC connection when this composition is the last holder.
+    if (m_controlSession && m_controlSession.use_count() == 1) {
         m_controlSession->stopIpc();
     }
     // The label lookups of the rule controller read the catalog, the scope,
@@ -205,7 +204,7 @@ PlacementComposition::~PlacementComposition()
     if (m_layoutRegistry) {
         m_layoutRegistry->setScrollingTemplateStore(nullptr);
     }
-    if (m_settings && PlacementContext::installedSettings() == m_settings.get()) {
+    if (m_settings != nullptr && PlacementContext::installedSettings() == m_settings) {
         PlacementContext::setSettings(nullptr);
     }
     if (m_controlSession
@@ -226,8 +225,7 @@ void PlacementComposition::detachFrom(QObject* application)
         m_controlSession->detachFrom(application);
     }
     QList<QObject*> roots{this};
-    for (QObject* root : {qObjectOf(m_settings),
-                          qObjectOf(m_pages),
+    for (QObject* root : {qObjectOf(m_pages),
                           qObjectOf(m_staging),
                           qObjectOf(m_screenHelper),
                           qObjectOf(m_settingsValues),
@@ -278,8 +276,8 @@ void PlacementComposition::installSettings()
         PhosphorPlacementControlCore::PlacementControlSession::setActiveSession(m_controlSession.get());
         PlacementContext::setSession(m_controlSession.get());
     }
-    if (m_settings) {
-        PlacementContext::setSettings(m_settings.get());
+    if (m_settings != nullptr) {
+        PlacementContext::setSettings(m_settings);
     }
 }
 
@@ -299,7 +297,7 @@ void PlacementComposition::build()
     QObject* const ctx = m_context.get();
     Settings& settings = *m_settings;
 
-    m_services.settings = m_settings.get();
+    m_services.settings = m_settings;
     m_services.pages = m_pages.get();
     m_services.staging = m_staging.get();
     m_services.screens = m_screenHelper.get();
@@ -307,6 +305,16 @@ void PlacementComposition::build()
     m_services.ipc = m_controlSession->ipcClient();
     m_session = std::make_unique<SettingsSession>(m_services);
     m_controlSession->setSettingsSession(m_session.get());
+    connect(m_session.get(), &SettingsSession::savingFinished, m_controlSession.get(),
+            &PhosphorPlacementControlCore::PlacementControlSession::notifySettingsBaselineChanged);
+    connect(m_controlSession.get(), &PhosphorPlacementControlCore::PlacementControlSession::settingsBaselineChanged,
+            ctx, [this] {
+                if (!m_session->loading() && !m_session->saving() && m_session->needsSave()) {
+                    m_session->reconcilePagesDirty(m_pages->markedPages());
+                }
+            });
+    connect(m_pages.get(), &PageRegistry::dirtyPagesChanged, m_controlSession.get(),
+            &PhosphorPlacementControlCore::PlacementControlSession::notifySettingsDirtyChanged);
 
     // The layout list and the algorithms. Every linked provider library
     // registered its builder at static init, so the bundle needs only the
@@ -416,7 +424,7 @@ void PlacementComposition::build()
          {&Settings::perScreenAutotileSettingsChanged, &Settings::perScreenSnappingSettingsChanged,
           &Settings::perScreenZoneSelectorSettingsChanged, &Settings::perScreenScrollingZoneSelectorSettingsChanged,
           &Settings::perScreenScrollingSettingsChanged}) {
-        connect(m_settings.get(), signal, m_screenAssignments, &ScreenAssignments::stripAxisChanged);
+        connect(m_settings, signal, m_screenAssignments, &ScreenAssignments::stripAxisChanged);
     }
     connect(m_pages.get(), &PageRegistry::dirtyPagesChanged, m_screenAssignments, &ScreenAssignments::stagingChanged);
 
@@ -474,7 +482,7 @@ void PlacementComposition::build()
 
     // The animations controller: the per-event timing and pack assignment,
     // both config keys.
-    m_animationsPage = new AnimationsPageController(m_animationShaderRegistry.get(), m_settings.get(), parts);
+    m_animationsPage = new AnimationsPageController(m_animationShaderRegistry.get(), m_settings, parts);
     m_services.animations = m_animationsPage;
     // An unsaved animation change can come from a file watcher while the
     // user is on another page. Mark the animations page that the user is on,
@@ -495,8 +503,8 @@ void PlacementComposition::build()
     // NOTIFY already marks the page, so the controller stages nothing. It is
     // a headless domain (placementcomposition_register.cpp), and owns the
     // pointer, which is one of its surfaces.
-    m_decorationPage = new DecorationPageController(m_surfaceShaderRegistry.get(), m_settings.get(),
-                                                    m_pointerShaderRegistry.get(), parts);
+    m_decorationPage =
+        new DecorationPageController(m_surfaceShaderRegistry.get(), m_settings, m_pointerShaderRegistry.get(), parts);
 
     // The rule controller: stages rules and commits them directly to the
     // locked, 3-way-merged local RuleStore so the daemon's file watcher picks

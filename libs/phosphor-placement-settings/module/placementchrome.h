@@ -17,6 +17,11 @@
 namespace PhosphorEngineRuntime {
 class Settings;
 }
+namespace PhosphorPlacementControlCore {
+class PlacementControlSession;
+class PlacementIpcClient;
+class PlacementModeMismatchMonitor;
+} // namespace PhosphorPlacementControlCore
 namespace PhosphorControl {
 class ApplicationController;
 class ModuleContext;
@@ -56,18 +61,22 @@ public:
         NamedWorkspaces& workspaces;
         LayoutLibrary& library;
         ProfilePageController& profiles;
+        PhosphorPlacementControlCore::PlacementIpcClient* ipc = nullptr;
+        PhosphorPlacementControlCore::PlacementControlSession* controlSession = nullptr;
     };
 
     PlacementChrome(const Sources& sources, PhosphorControl::ApplicationController* app, QObject* parent = nullptr);
     ~PlacementChrome() override;
 
-    /// Register the switches, the notice and the footer message through
+    /// Register the switches, the notices and the footer message through
     /// @p context. The workspaces switch only when @p workspacesShown, since
-    /// the module omits the workspaces pages otherwise. The sidebar header
-    /// @p headerSource with @p headerObject only when the host made this
-    /// module its primary module.
+    /// the module omits the workspaces pages otherwise. The snapping switch
+    /// only when @p snappingToggleShown, since a sibling `placement-snapping`
+    /// module owns that switch when installed. The sidebar header @p headerSource
+    /// with @p headerObject only when the host made this module its primary
+    /// module.
     void registerInto(PhosphorControl::ModuleContext& context, bool workspacesShown, const QUrl& headerSource,
-                      QObject* headerObject);
+                      QObject* headerObject, bool snappingToggleShown = true);
 
     /// Show @p text in the window of the application, when it is alive.
     /// The composition connects the toastRequested() of the domain
@@ -78,6 +87,7 @@ public:
     /// The switch of the group @p localId, or null.
     PhosphorControl::PageToggle* toggle(const QString& localId) const;
     PhosphorControl::Notice* configUnreadableNotice() const;
+    PhosphorControl::Notice* modeMismatchNotice() const;
     PhosphorControl::Notice* unsavedChangesMessage() const;
 
 private:
@@ -106,6 +116,7 @@ private:
     QPointer<PhosphorControl::ApplicationController> m_app;
     QList<Toggle> m_toggles;
     PhosphorControl::Notice* m_configNotice = nullptr;
+    QPointer<PhosphorPlacementControlCore::PlacementModeMismatchMonitor> m_modeMismatchMonitor;
     PhosphorControl::Notice* m_unsavedMessage = nullptr;
 };
 

@@ -209,6 +209,10 @@ public:
     // entry on the simple leaf the edit was attributed to while the user was
     // in simple mode. Both syncs share one dirtyPagesChanged emit.
     void reconcilePageDirty(const QString& page);
+    // Batched variant for shared-domain groups (animation / decoration leaves)
+    // and cross-module baseline updates: reconciles every listed page, drops
+    // stranded unattributed edits, and emits dirtyPagesChanged at most once.
+    void reconcilePagesDirty(const QSet<QString>& pages);
     // Value-based dirty attribution for the Rules page (the only page backed by
     // the RuleController model now that appearance is config): set the dirty
     // mark of "rules" (= userRulesDirty), emitting dirtyPagesChanged on a
@@ -350,10 +354,6 @@ private:
     /// Reload the clean session while preserving any host-owned edits that no
     /// page of this module tracks.
     void reloadCleanExternalState();
-    // Batched variant for shared-domain groups (animation / decoration leaves):
-    // reconciles every listed page but emits dirtyPagesChanged at most once,
-    // matching the discard paths' single-emit discipline.
-    void reconcilePagesDirty(const QSet<QString>& pages);
     /// Stage an empty layout id for every quick-layout slot of @p wireMode
     /// that currently holds one (a slot's default IS "no assignment"), setting
     /// @p stagedAny to whether anything was staged. False when the daemon's slot

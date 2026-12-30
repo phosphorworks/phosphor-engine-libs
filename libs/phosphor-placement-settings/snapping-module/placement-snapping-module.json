@@ -1,0 +1,58 @@
+{
+    "Id": "placement-snapping",
+    "ApiVersion": 1,
+    "Name": "Snapping",
+    "Icon": "zones",
+    "Category": "window-management",
+    "Order": 10,
+    "SearchProviders": true,
+    "Pages": [
+        {
+            "Id": "snapping",
+            "Name": "Snapping",
+            "Icon": "zones",
+            "Category": "window-management",
+            "Group": true
+        },
+        {
+            "Id": "snapping-general",
+            "Name": "General",
+            "Icon": "tune",
+            "Parent": "snapping",
+            "Keywords": ["snap", "snapping", "zone span", "span", "snap assist", "window picker", "adjacent", "distance", "aspect ratio", "monitors", "screens"],
+            "Anchors": [
+                "zoneSpan",
+                "spanTriggers",
+                "zoneSpanToggleMode",
+                "adjacentThreshold",
+                "snapAssist",
+                "snapAssistEnabled",
+                "snapAssistTriggers",
+                "layouts",
+                "showZonesOnAllMonitors",
+                "filterByAspectRatio"
+            ]
+        },
+        {
+            "Id": "snapping-layouts",
+            "Name": "Layouts",
+            "Icon": "zones",
+            "Parent": "snapping",
+            "Keywords": ["layout", "layouts", "zone", "zones", "grid", "preset", "aspect ratio", "snap", "snapping", "import", "export", "default"],
+            "Anchors": ["manageLayouts"]
+        }
+    ],
+    "Search": [
+        {"Page": "snapping-general", "Anchor": "zoneSpan", "Kind": "Section", "Title": "Zone spanning"},
+        {"Page": "snapping-general", "Anchor": "spanTriggers", "Title": "Span key", "Keywords": ["span", "zone span", "modifier", "trigger", "key", "mouse"]},
+        {"Page": "snapping-general", "Anchor": "zoneSpanToggleMode", "Title": "Key behavior", "Keywords": ["hold", "toggle", "zone span", "span"]},
+        {"Page": "snapping-general", "Anchor": "adjacentThreshold", "Title": "Distance to next zone", "Keywords": ["adjacent", "threshold", "distance", "span", "pixels"]},
+        {"Page": "snapping-general", "Anchor": "snapAssist", "Kind": "Section", "Title": "Snap assist"},
+        {"Page": "snapping-general", "Anchor": "snapAssistEnabled", "Title": "Window picker", "Keywords": ["snap assist", "picker", "after each snap", "with a key"]},
+        {"Page": "snapping-general", "Anchor": "snapAssistTriggers", "Title": "Window picker key", "Keywords": ["snap assist", "trigger", "modifier", "key", "mouse"]},
+        {"Page": "snapping-general", "Anchor": "layouts", "Kind": "Section", "Title": "Layouts"},
+        {"Page": "snapping-general", "Anchor": "showZonesOnAllMonitors", "Title": "Zones on all screens while dragging", "Keywords": ["monitors", "screens", "multi-monitor", "drag", "overlay"]},
+        {"Page": "snapping-general", "Anchor": "filterByAspectRatio", "Title": "Filter layouts by screen shape", "Keywords": ["aspect ratio", "ultrawide", "portrait", "screen shape", "filter"]},
+        {"Page": "snapping-layouts", "Anchor": "manageLayouts", "Kind": "Section", "Title": "Snapping layouts", "Keywords": ["layout", "import", "export", "duplicate", "new layout", "default"]}
+    ]
+}

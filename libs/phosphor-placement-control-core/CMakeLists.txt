@@ -33,6 +33,9 @@ endif()
 if(NOT TARGET PhosphorControl::PhosphorControl)
     find_package(PhosphorControl CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorEngine::PhosphorEngine)
+    find_package(PhosphorEngine CONFIG REQUIRED)
+endif()
 if(NOT TARGET PhosphorEngineRuntime::PhosphorEngineRuntime)
     find_package(PhosphorEngineRuntime CONFIG REQUIRED)
 endif()
@@ -44,6 +47,9 @@ if(NOT TARGET PhosphorPlacementIpc::PhosphorPlacementIpc)
 endif()
 if(NOT TARGET PhosphorProtocol::Types)
     find_package(PhosphorProtocol CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorRegistry::PhosphorRegistry)
+    find_package(PhosphorRegistry CONFIG REQUIRED)
 endif()
 if(NOT TARGET PhosphorRules::PhosphorRules)
     find_package(PhosphorRules CONFIG REQUIRED)
@@ -66,10 +72,12 @@ add_library(PhosphorPlacementControlCore SHARED
     include/PhosphorPlacementControlCore/PlacementControlSession.h
     include/PhosphorPlacementControlCore/PlacementHostResolver.h
     include/PhosphorPlacementControlCore/PlacementIpcClient.h
+    include/PhosphorPlacementControlCore/PlacementModeMismatch.h
     include/PhosphorPlacementControlCore/PlacementServiceWatcher.h
     src/placementcontrolsession.cpp
     src/placementhostresolver.cpp
     src/placementipcclient.cpp
+    src/placementmodemismatch.cpp
     src/placementservicewatcher.cpp
 )
 add_library(PhosphorPlacementControlCore::PhosphorPlacementControlCore ALIAS PhosphorPlacementControlCore)
@@ -96,8 +104,10 @@ target_link_libraries(PhosphorPlacementControlCore
         PhosphorEngineRuntime::PhosphorEngineRuntime
         PhosphorIpc::PhosphorIpcCore
         PhosphorPlacementIpc::PhosphorPlacementIpc
+        PhosphorRegistry::PhosphorRegistry
         PhosphorRules::PhosphorRules
     PRIVATE
+        PhosphorEngine::PhosphorEngine
         PhosphorProtocol::Types
 )
 

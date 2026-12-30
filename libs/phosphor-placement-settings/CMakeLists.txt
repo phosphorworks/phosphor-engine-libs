@@ -599,6 +599,7 @@ if(PHOSPHOR_ENGINE_LIBS_TESTS AND NOT DEFINED PHOSPHOR_PLACEMENT_SETTINGS_MODULE
     set(PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FIXTURE ON)
 endif()
 add_subdirectory(module)
+add_subdirectory(snapping-module)
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     add_subdirectory(tests)
