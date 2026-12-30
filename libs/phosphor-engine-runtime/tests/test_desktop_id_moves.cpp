@@ -581,7 +581,8 @@ struct World
 
     /// The window, on @p desktop of the screen. A @p span starts with that desktop.
     void pushWindow(int desktop = 1, bool minimized = false, const QList<int>& span = {}, bool sticky = false,
-                    bool fullscreen = false, const QString& activity = {}, const QStringList& activities = {}) const
+                    bool fullscreen = false, const QString& activity = {}, const QStringList& activities = {},
+                    bool maximized = false) const
     {
         QVariantMap extended;
         if (sticky) {
@@ -596,6 +597,9 @@ struct World
         }
         extended.insert(QString(MetaKey::IsMinimized), minimized);
         extended.insert(QString(MetaKey::IsFullscreen), fullscreen);
+        if (maximized) {
+            extended.insert(QString(MetaKey::IsMaximized), true);
+        }
         extended.insert(QString(MetaKey::Width), frame.width());
         extended.insert(QString(MetaKey::Height), frame.height());
         extended.insert(QString(MetaKey::PositionX), frame.x());
@@ -12694,6 +12698,912 @@ private Q_SLOTS:
                  (Contexts{{kScreen + QStringLiteral("/vs:0"), 3}, {kScreen + QStringLiteral("/vs:1"), 3}}));
         QVERIFY(add(off(kScreen + QStringLiteral("/vs:0"), 2)));
         QCOMPARE(announced(), (Contexts{{kScreen + QStringLiteral("/vs:0"), 2}}));
+    }
+
+    // A window has a zone on desktop 1 and is a scrolling column on desktop 2.
+    // Its frame center lies over the neighboring monitor at restart.
+    // When the host reports the window's screen, pruneStaleWindows and desktop visits use it.
+    void scrolledColumnPastEdgeOverRestart_usesHostWindowScreen_data()
+    {
+        QTest::addColumn<QString>("hostAnswer");
+        QTest::addColumn<bool>("visitBeforePrune");
+        QTest::addColumn<bool>("maximized");
+        QTest::addColumn<bool>("fullscreen");
+        QTest::addColumn<bool>("expectKept");
+        QTest::newRow("host reports recorded screen, visit after prune")
+            << QStringLiteral("recorded") << false << false << false << true;
+        QTest::newRow("host reports recorded screen, visit before prune")
+            << QStringLiteral("recorded") << true << false << false << true;
+        QTest::newRow("host reports recorded screen, maximized")
+            << QStringLiteral("recorded") << false << true << false << true;
+        QTest::newRow("host reports recorded screen, fullscreen")
+            << QStringLiteral("recorded") << false << false << true << true;
+        QTest::newRow("host reports neighboring screen, normal")
+            << QStringLiteral("neighbor") << false << false << false << false;
+        QTest::newRow("host reports neighboring screen, maximized")
+            << QStringLiteral("neighbor") << false << true << false << false;
+        QTest::newRow("host reports empty screen") << QStringLiteral("empty") << false << false << false << false;
+        QTest::newRow("no host resolver installed") << QStringLiteral("none") << false << false << false << false;
+    }
+    void scrolledColumnPastEdgeOverRestart_usesHostWindowScreen()
+    {
+        QFETCH(QString, hostAnswer);
+        QFETCH(bool, visitBeforePrune);
+        QFETCH(bool, maximized);
+        QFETCH(bool, fullscreen);
+        QFETCH(bool, expectKept);
+
+        const QString second = kScreen + QStringLiteral("/DP-2");
+        QString snapping;
+        QString zone;
+        for (const bool isFirst : {true, false}) {
+            World world;
+            QVERIFY(world.start());
+            const QString first = world.screens->connectSameModel();
+            settle();
+            if (isFirst) {
+                const PhosphorZones::Layout* const created = world.addColumns(2);
+                snapping = created->id().toString();
+                zone = created->zones().at(1)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout);
+            for (const QString& screen : {first, second}) {
+                world.tracker()->seedScreenDesktop(screen, isFirst ? 1 : 2);
+                for (const int desktop : {1, 2}) {
+                    world.runtime->layoutManager()->assignLayoutById(screen, desktop, QString(), snapping);
+                }
+            }
+            world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+            settle();
+            if (isFirst) {
+                world.pushWindow(1, false, {1, 2});
+                world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 2);
+                settle();
+                world.runtime->tilingService()->windowOpened(kWindowId, first, 0, 0);
+                settle();
+                continue;
+            }
+            if (hostAnswer != QLatin1String("none")) {
+                const QString answer = hostAnswer == QLatin1String("recorded") ? first
+                    : hostAnswer == QLatin1String("neighbor")                  ? second
+                                                                               : QString();
+                world.tracker()->setWindowScreenResolver([answer](const QString& windowId) {
+                    return windowId == kWindowId ? answer : QString();
+                });
+            }
+            // Frame center (3060, 400) sits inside second ([2560, 0, 2560, 1440]).
+            world.frame = QRect(2660, 100, 800, 600);
+            world.pushWindow(2, false, {2, 1}, false, fullscreen, {}, {}, maximized);
+            settle();
+
+            if (hostAnswer == QLatin1String("recorded")) {
+                QCOMPARE(world.tracker()->liveScreenForWindow(kWindowId), first);
+            } else {
+                QCOMPARE(world.tracker()->liveScreenForWindow(kWindowId), second);
+            }
+
+            if (visitBeforePrune) {
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                         expectKept ? QStringList{zone} : QStringList{});
+                world.tracker()->pruneStaleWindows({kWindowId});
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                         expectKept ? QStringList{zone} : QStringList{});
+                continue;
+            }
+
+            world.tracker()->pruneStaleWindows({kWindowId});
+            settle();
+            const auto record = world.tracker()->service()->placementStore().peekExact(kWindowId);
+            QVERIFY(record.has_value());
+            const bool isSnapLive = record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).state
+                == PhosphorEngine::WindowPlacement::stateSnapped();
+            QCOMPARE(isSnapLive, expectKept);
+
+            if (maximized || fullscreen) {
+                // Restore from maximized or fullscreen before visiting desktop 1 so late-reclaim is not busy.
+                world.pushWindow(2, false, {2, 1}, false, false, {}, {}, false);
+                settle();
+            }
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+            settle();
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                     expectKept ? QStringList{zone} : QStringList{});
+        }
+    }
+
+    // On a split monitor, a physical-only host answer keeps a scrolled column on a live virtual screen.
+    // A real move to the sibling virtual screen or a split/unsplit change releases the stale record.
+    void scrolledColumnPastEdgeOnVirtualScreen_usesHostScreenSafely_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        QTest::addColumn<bool>("useSecondVs");
+        QTest::addColumn<bool>("expectKept");
+        QTest::newRow("host reports exact vs:0, frame center on neighbor")
+            << QStringLiteral("exact-vs-over-neighbor") << false << true;
+        QTest::newRow("host reports exact vs:1, frame center on neighbor")
+            << QStringLiteral("exact-vs-over-neighbor") << true << true;
+        QTest::newRow("host reports physical output for vs:0, frame center on neighbor")
+            << QStringLiteral("physical-over-neighbor") << false << true;
+        QTest::newRow("host reports physical output for vs:1, frame center on neighbor")
+            << QStringLiteral("physical-over-neighbor") << true << true;
+        QTest::newRow("host reports connector alias vs:1, frame center on neighbor")
+            << QStringLiteral("connector-alias-vs") << true << true;
+        QTest::newRow("host reports physical output for vs:0, normal window moved to vs:1")
+            << QStringLiteral("physical-moved-sibling") << false << false;
+        QTest::newRow("host reports physical output for vs:1, normal window moved to vs:0")
+            << QStringLiteral("physical-moved-sibling") << true << false;
+        QTest::newRow("host reports physical output for vs:0, maximized window over vs:1")
+            << QStringLiteral("physical-maximized-sibling") << false << true;
+        QTest::newRow("host reports physical output for vs:1, maximized window over vs:0")
+            << QStringLiteral("physical-maximized-sibling") << true << true;
+        QTest::newRow("host reports sibling vs:1 explicitly") << QStringLiteral("explicit-sibling") << false << false;
+        QTest::newRow("host reports sibling vs:0 explicitly") << QStringLiteral("explicit-sibling") << true << false;
+        QTest::newRow("host reports neighboring physical monitor for vs:0")
+            << QStringLiteral("neighbor-monitor") << false << false;
+        QTest::newRow("host reports neighboring physical monitor for vs:1")
+            << QStringLiteral("neighbor-monitor") << true << false;
+        QTest::newRow("monitor split while daemon was down, frame center on neighbor")
+            << QStringLiteral("split-during-downtime") << false << false;
+        QTest::newRow("monitor unsplit while daemon was down, host reports stale vs:0")
+            << QStringLiteral("unsplit-during-downtime") << false << false;
+        QTest::newRow("monitor unsplit while daemon was down, host reports stale vs:1")
+            << QStringLiteral("unsplit-during-downtime") << true << false;
+    }
+    void scrolledColumnPastEdgeOnVirtualScreen_usesHostScreenSafely()
+    {
+        QFETCH(QString, scenario);
+        QFETCH(bool, useSecondVs);
+        QFETCH(bool, expectKept);
+
+        const QString second = kScreen + QStringLiteral("/DP-2");
+        const bool splitFirstSession = scenario != QLatin1String("split-during-downtime");
+        const bool splitSecondSession = scenario != QLatin1String("unsplit-during-downtime");
+        QString snapping;
+        QString zone;
+
+        for (const bool isFirst : {true, false}) {
+            World world;
+            QVERIFY(world.start());
+            const QString first = world.screens->connectSameModel();
+            const QString vsLeft = first + QStringLiteral("/vs:0");
+            const QString vsRight = first + QStringLiteral("/vs:1");
+            const QString primaryVs = useSecondVs ? vsRight : vsLeft;
+            const QString siblingVs = useSecondVs ? vsLeft : vsRight;
+            const QRect primaryFrame = useSecondVs ? QRect(1500, 100, 800, 600) : QRect(100, 100, 800, 600);
+            const QRect siblingFrame = useSecondVs ? QRect(100, 100, 800, 600) : QRect(1500, 100, 800, 600);
+            settle();
+            const bool splitHere = isFirst ? splitFirstSession : splitSecondSession;
+            if (splitHere) {
+                QVERIFY(world.runtime->settings()->setVirtualScreenConfig(first, twoParts(first)));
+                QTRY_VERIFY(world.runtime->screenManager()->effectiveScreenIds().contains(vsLeft));
+                settle();
+            } else if (!isFirst && splitFirstSession) {
+                QVERIFY(world.runtime->settings()->setVirtualScreenConfig(first, {}));
+                QTRY_VERIFY(world.runtime->screenManager()->effectiveScreenIds().contains(first));
+                settle();
+            }
+            if (isFirst) {
+                const PhosphorZones::Layout* const created = world.addColumns(2);
+                snapping = created->id().toString();
+                zone = created->zones().at(1)->id().toString();
+            }
+            const PhosphorZones::Layout* const layout =
+                world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+            world.useAllModes(layout);
+            const QStringList firstScreens = splitHere ? QStringList{vsLeft, vsRight} : QStringList{first};
+            for (const QString& screen : firstScreens + QStringList{second}) {
+                world.tracker()->seedScreenDesktop(screen, isFirst ? 1 : 2);
+                for (const int desktop : {1, 2}) {
+                    world.runtime->layoutManager()->assignLayoutById(screen, desktop, QString(), snapping);
+                }
+            }
+            const QString targetScreen = splitHere ? primaryVs : first;
+            world.runtime->layoutManager()->assignLayoutById(targetScreen, 2, QString(), QStringLiteral("scrolling:"));
+            settle();
+            if (isFirst) {
+                world.frame = primaryFrame;
+                world.pushWindow(1, false, {1, 2});
+                world.runtime->snapService()->windowSnapped(kWindowId, zone, targetScreen);
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+                continue;
+            }
+
+            QString hostScreen;
+            QRect frame(2660, 100, 800, 600); // center on second ([2560, 0, 2560, 1440])
+            bool maximized = false;
+            if (scenario == QLatin1String("exact-vs-over-neighbor")) {
+                hostScreen = primaryVs;
+            } else if (scenario == QLatin1String("physical-over-neighbor")) {
+                hostScreen = first;
+            } else if (scenario == QLatin1String("connector-alias-vs")) {
+                hostScreen = useSecondVs ? QStringLiteral("DP-1/vs:1") : QStringLiteral("DP-1/vs:0");
+            } else if (scenario == QLatin1String("physical-moved-sibling")) {
+                hostScreen = first;
+                frame = siblingFrame;
+            } else if (scenario == QLatin1String("physical-maximized-sibling")) {
+                hostScreen = first;
+                frame = siblingFrame;
+                maximized = true;
+            } else if (scenario == QLatin1String("explicit-sibling")) {
+                hostScreen = siblingVs;
+            } else if (scenario == QLatin1String("neighbor-monitor")) {
+                hostScreen = second;
+            } else if (scenario == QLatin1String("split-during-downtime")) {
+                hostScreen = first;
+            } else if (scenario == QLatin1String("unsplit-during-downtime")) {
+                hostScreen = primaryVs;
+            }
+
+            if (scenario == QLatin1String("split-during-downtime")) {
+                // Seed the persisted record as it stood before the split (live setVirtualScreenConfig migrates
+                // records).
+                auto record = world.tracker()->service()->placementStore().peekExact(kWindowId);
+                QVERIFY(record.has_value());
+                record->screenId = first;
+                world.tracker()->service()->placementStore().record(*record);
+            } else if (scenario == QLatin1String("unsplit-during-downtime")) {
+                // Seed the persisted record as it stood before the unsplit (live unsplit migrates records).
+                auto record = world.tracker()->service()->placementStore().peekExact(kWindowId);
+                QVERIFY(record.has_value());
+                record->screenId = primaryVs;
+                world.tracker()->service()->placementStore().record(*record);
+            }
+
+            world.tracker()->setWindowScreenResolver([hostScreen](const QString& windowId) {
+                return windowId == kWindowId ? hostScreen : QString();
+            });
+            world.frame = frame;
+            world.pushWindow(2, false, {2, 1}, false, false, {}, {}, maximized);
+            settle();
+            world.tracker()->pruneStaleWindows({kWindowId});
+            settle();
+
+            const auto record = world.tracker()->service()->placementStore().peekExact(kWindowId);
+            QVERIFY(record.has_value());
+            const bool isSnapLive = record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).state
+                == PhosphorEngine::WindowPlacement::stateSnapped();
+            QCOMPARE(isSnapLive, expectKept);
+
+            if (maximized) {
+                // Restore from maximized before visiting desktop 1 so the preserved virtual-screen zone can be
+                // reclaimed.
+                world.pushWindow(2, false, {2, 1}, false, false, {}, {}, false);
+                settle();
+            }
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(targetScreen, 1);
+            settle();
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                     expectKept ? QStringList{zone} : QStringList{});
+        }
+    }
+
+    // Anti-regressions for host-reported screens across restart.
+    // Closing a window drops its places, and changing desktops drops the left desktop's zone.
+    // Floating targets the host screen, and an unframed moved window is released on prune.
+    void scrolledColumnPastEdgeOverRestart_antiRegressions()
+    {
+        const QString second = kScreen + QStringLiteral("/DP-2");
+        const QString otherId = kAppId + QStringLiteral("|other-1");
+
+        // 1. Closed window (absent from aliveWindowIds) leaves no old place behind even if resolver returns recorded
+        // screen.
+        {
+            QString snapping;
+            QString zone;
+            for (const bool isFirst : {true, false}) {
+                World world;
+                QVERIFY(world.start());
+                const QString first = world.screens->connectSameModel();
+                settle();
+                if (isFirst) {
+                    const PhosphorZones::Layout* const created = world.addColumns(2);
+                    snapping = created->id().toString();
+                    zone = created->zones().at(1)->id().toString();
+                }
+                const PhosphorZones::Layout* const layout =
+                    world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+                world.useAllModes(layout);
+                world.tracker()->seedScreenDesktop(first, isFirst ? 1 : 2);
+                world.runtime->layoutManager()->assignLayoutById(first, 1, QString(), snapping);
+                world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+                settle();
+                if (isFirst) {
+                    world.pushWindow(1, false, {1, 2});
+                    world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+                    settle();
+                    continue;
+                }
+                world.tracker()->setWindowScreenResolver([first](const QString&) {
+                    return first;
+                });
+                world.tracker()->pruneStaleWindows({otherId});
+                settle();
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+            }
+        }
+
+        // 2. Window leaves desktop 1 (changes span from {1, 2} to {2, 3}) while scrolled past the edge.
+        //    Desktop 1's zone is dropped, and floating targets first.
+        cleanup();
+        init();
+        {
+            QString snapping;
+            QString zone;
+            for (const bool isFirst : {true, false}) {
+                World world;
+                QVERIFY(world.start());
+                const QString first = world.screens->connectSameModel();
+                settle();
+                if (isFirst) {
+                    const PhosphorZones::Layout* const created = world.addColumns(2);
+                    snapping = created->id().toString();
+                    zone = created->zones().at(1)->id().toString();
+                }
+                const PhosphorZones::Layout* const layout =
+                    world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+                world.useAllModes(layout);
+                for (const int desktop : {1, 3}) {
+                    world.runtime->layoutManager()->assignLayoutById(first, desktop, QString(), snapping);
+                }
+                world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+                world.tracker()->seedScreenDesktop(first, isFirst ? 1 : 2);
+                settle();
+                if (isFirst) {
+                    world.pushWindow(1, false, {1, 2});
+                    world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+                    settle();
+                    continue;
+                }
+                world.tracker()->setWindowScreenResolver([first](const QString& windowId) {
+                    return windowId == kWindowId ? first : QString();
+                });
+                world.frame = QRect(2660, 100, 800, 600);
+                world.pushWindow(2, false, {2, 1});
+                world.tracker()->pruneStaleWindows({kWindowId});
+                settle();
+                // User floats on desktop 1 after switching back: float lands on first, not second.
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+                world.tracker()->setWindowFloating(kWindowId, true);
+                settle();
+                QVERIFY(world.tracker()->isWindowFloating(kWindowId));
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+                // Now unfloat, re-snap on desktop 1, return to desktop 2, and leave desktop 1 for desktop 3.
+                world.tracker()->setWindowFloating(kWindowId, false);
+                settle();
+                world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+                settle();
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 2);
+                settle();
+                world.pushWindow(2, false, {2, 3});
+                settle();
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+                settle();
+                const auto* const desktop1State = static_cast<const PhosphorSnapEngine::SnapState*>(
+                    std::as_const(*world.tracker()->snapEngine()).stateForContext(first, 1, QString()));
+                QVERIFY(!desktop1State || !desktop1State->isWindowSnapped(kWindowId));
+            }
+        }
+
+        // 3. Unframed live window whose host resolver reports a move to second is still released by pruneStaleWindows.
+        cleanup();
+        init();
+        {
+            QString snapping;
+            QString zone;
+            for (const bool isFirst : {true, false}) {
+                World world;
+                QVERIFY(world.start());
+                const QString first = world.screens->connectSameModel();
+                settle();
+                if (isFirst) {
+                    const PhosphorZones::Layout* const created = world.addColumns(2);
+                    snapping = created->id().toString();
+                    zone = created->zones().at(1)->id().toString();
+                }
+                const PhosphorZones::Layout* const layout =
+                    world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+                world.useAllModes(layout);
+                world.tracker()->seedScreenDesktop(first, isFirst ? 1 : 2);
+                world.runtime->layoutManager()->assignLayoutById(first, 1, QString(), snapping);
+                world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+                settle();
+                if (isFirst) {
+                    world.pushWindow(1, false, {1, 2});
+                    world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+                    settle();
+                    continue;
+                }
+                world.tracker()->setWindowScreenResolver([second](const QString& windowId) {
+                    return windowId == kWindowId ? second : QString();
+                });
+                // Deliberately do NOT call setFrameGeometry before pruneStaleWindows.
+                world.tracker()->pruneStaleWindows({kWindowId});
+                settle();
+                const auto record = world.tracker()->service()->placementStore().peekExact(kWindowId);
+                QVERIFY(record.has_value());
+                QCOMPARE(record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).state,
+                         QString(PhosphorEngine::WindowPlacement::stateReleased()));
+            }
+        }
+    }
+
+    // Host reconnect in the same session keeps the zone on the other desktop for a scrolled column.
+    // It drops the zone when the window really moved to the neighboring monitor.
+    void hostReconnectWhileColumnIsPastEdge_keepsZoneAndDropsRealMove_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<bool>("expectKept");
+        QTest::newRow("host reports recorded screen") << QStringLiteral("host-same") << true;
+        QTest::newRow("no host resolver, settled strip column") << QStringLiteral("strip-only") << true;
+        QTest::newRow("host reports neighboring screen") << QStringLiteral("host-moved") << false;
+    }
+    void hostReconnectWhileColumnIsPastEdge_keepsZoneAndDropsRealMove()
+    {
+        QFETCH(QString, mode);
+        QFETCH(bool, expectKept);
+
+        World world;
+        QVERIFY(world.start());
+        const QString first = world.screens->connectSameModel();
+        const QString second = kScreen + QStringLiteral("/DP-2");
+        settle();
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        const QString snapping = layout->id().toString();
+        const QString zone = layout->zones().at(1)->id().toString();
+        world.useAllModes(layout);
+        for (const QString& screen : {first, second}) {
+            world.tracker()->seedScreenDesktop(screen, 1);
+            for (const int desktop : {1, 2}) {
+                world.runtime->layoutManager()->assignLayoutById(screen, desktop, QString(), snapping);
+            }
+        }
+        world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+        settle();
+
+        world.pushWindow(1, false, {1, 2});
+        world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+        settle();
+        QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+
+        world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 2);
+        settle();
+        world.runtime->tilingService()->windowOpened(kWindowId, first, 0, 0);
+        settle();
+        // Column scrolled past edge so its frame center sits on second.
+        world.tracker()->setFrameGeometry(kWindowId, 2660, 100, 800, 600);
+        QCOMPARE(world.tracker()->screenOfStripPlace(kWindowId), first);
+
+        if (mode == QLatin1String("host-same")) {
+            world.tracker()->setWindowScreenResolver([first](const QString& windowId) {
+                return windowId == kWindowId ? first : QString();
+            });
+        } else if (mode == QLatin1String("host-moved")) {
+            world.tracker()->setWindowScreenResolver([second](const QString& windowId) {
+                return windowId == kWindowId ? second : QString();
+            });
+        }
+
+        world.tracker()->reapplyWindowAppearance();
+        settle();
+        world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+        settle();
+        QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), expectKept ? QStringList{zone} : QStringList{});
+    }
+
+    // Non-visit left-screen checks consult the host screen resolver first.
+    // They fail closed when an unframed window on a split monitor only has a guessed physical screen.
+    void leftScreenPredicateNonVisit_usesHostResolverAndFailsClosedOnUnframedSplit()
+    {
+        const QString second = kScreen + QStringLiteral("/DP-2");
+
+        // 1. Desktop span change before desktop 1 is visited while scrolled past the edge drops desktop 1's zone
+        //    through takeRecordedPlaces (m_leftScreenPredicate(..., isVisit=false)).
+        {
+            QString snapping;
+            QString zone;
+            for (const bool isFirst : {true, false}) {
+                World world;
+                QVERIFY(world.start());
+                const QString first = world.screens->connectSameModel();
+                settle();
+                if (isFirst) {
+                    const PhosphorZones::Layout* const created = world.addColumns(2);
+                    snapping = created->id().toString();
+                    zone = created->zones().at(1)->id().toString();
+                }
+                const PhosphorZones::Layout* const layout =
+                    world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+                world.useAllModes(layout);
+                for (const int desktop : {1, 3}) {
+                    world.runtime->layoutManager()->assignLayoutById(first, desktop, QString(), snapping);
+                }
+                world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+                world.tracker()->seedScreenDesktop(first, isFirst ? 1 : 2);
+                settle();
+                if (isFirst) {
+                    world.pushWindow(1, false, {1, 2});
+                    world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+                    settle();
+                    continue;
+                }
+                world.tracker()->setWindowScreenResolver([first](const QString& windowId) {
+                    return windowId == kWindowId ? first : QString();
+                });
+                world.frame = QRect(2660, 100, 800, 600);
+                world.pushWindow(2, false, {2, 1});
+                world.tracker()->pruneStaleWindows({kWindowId});
+                settle();
+                // Change span from {2, 1} to {2, 3} BEFORE visiting desktop 1 so SnapEngine has no live hold yet.
+                world.pushWindow(2, false, {2, 3});
+                settle();
+                // takeRecordedPlaces ran because m_leftScreenPredicate(..., isVisit=false) trusted the host screen
+                // resolver: desktop 1's zone moved out of desktop 1 and carried to desktop 3.
+                QVERIFY(!world.snappingPlaces().contains({1, QString()}));
+                QVERIFY(world.snappingPlaces().contains({3, QString()}));
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+                settle();
+                const auto* const desktop1State = static_cast<const PhosphorSnapEngine::SnapState*>(
+                    std::as_const(*world.tracker()->snapEngine()).stateForContext(first, 1, QString()));
+                QVERIFY(!desktop1State || !desktop1State->isWindowSnapped(kWindowId));
+            }
+        }
+
+        // 2. Unframed window on a split monitor (vs:1).
+        //    A physical-only host answer fails closed on reclaimWaitingZonesForContexts.
+        //    An explicit vs:1 answer or a valid frame scrolled past the edge reclaims the zone.
+        cleanup();
+        init();
+        {
+            QString snapping;
+            QString zone;
+            for (const int phase : {0, 1, 2}) {
+                World world;
+                QVERIFY(world.start());
+                const QString first = world.screens->connectSameModel();
+                const QString vsLeft = first + QStringLiteral("/vs:0");
+                const QString vsRight = first + QStringLiteral("/vs:1");
+                settle();
+                QVERIFY(world.runtime->settings()->setVirtualScreenConfig(first, twoParts(first)));
+                QTRY_VERIFY(world.runtime->screenManager()->effectiveScreenIds().contains(vsRight));
+                settle();
+                if (phase == 0) {
+                    const PhosphorZones::Layout* const created = world.addColumns(2);
+                    snapping = created->id().toString();
+                    zone = created->zones().at(1)->id().toString();
+                }
+                const PhosphorZones::Layout* const layout =
+                    world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+                world.useAllModes(layout);
+                for (const QString& screen : {vsLeft, vsRight, second}) {
+                    world.tracker()->seedScreenDesktop(screen, 1);
+                    world.runtime->layoutManager()->assignLayoutById(screen, 1, QString(), snapping);
+                }
+                settle();
+                if (phase == 0) {
+                    world.frame = QRect(1500, 100, 800, 600);
+                    world.pushWindow(1);
+                    world.runtime->snapService()->windowSnapped(kWindowId, zone, vsRight);
+                    settle();
+                    QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+                    continue;
+                }
+
+                // Register metadata WITHOUT calling setFrameGeometry so the window starts unframed.
+                QVariantMap extended;
+                extended.insert(QString(MetaKey::IsMinimized), false);
+                extended.insert(QString(MetaKey::IsFullscreen), false);
+                world.tracker()->setWindowMetadata(kInstance, kAppId, kAppId, QStringLiteral("Mover"), QString(), 100,
+                                                   1, QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal),
+                                                   extended);
+                settle();
+
+                const PhosphorEngine::PlacementStateKey vsRightKey{vsRight, 1, QString()};
+                if (phase == 1) {
+                    world.tracker()->setWindowScreenResolver([first](const QString& windowId) {
+                        return windowId == kWindowId ? first : QString();
+                    });
+                    world.tracker()->snapEngine()->reclaimWaitingZonesForContexts({vsRightKey});
+                    settle();
+                    // Physical-only guess without a frame must fail closed and refuse reclaim.
+                    QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{});
+
+                    // Explicit virtual screen answer is not guessed and allows reclaim without a frame.
+                    world.tracker()->setWindowScreenResolver([vsRight](const QString& windowId) {
+                        return windowId == kWindowId ? vsRight : QString();
+                    });
+                    world.tracker()->snapEngine()->reclaimWaitingZonesForContexts({vsRightKey});
+                    settle();
+                    QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+                } else {
+                    world.tracker()->setWindowScreenResolver([first](const QString& windowId) {
+                        return windowId == kWindowId ? first : QString();
+                    });
+                    // Once a valid frame arrives (even scrolled past the edge onto second), reclaim proceeds.
+                    world.tracker()->setFrameGeometry(kWindowId, 2660, 100, 800, 600);
+                    world.tracker()->snapEngine()->reclaimWaitingZonesForContexts({vsRightKey});
+                    settle();
+                    QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+                }
+            }
+        }
+    }
+
+    // Connector-alias host answers resolve to the connected monitor.
+    // Disconnected answers fall back to screenOfStripPlace or frame geometry.
+    // An absent recorded output keeps its parked record even when the host reports another monitor.
+    void hostScreenResolver_connectorAliasDisconnectedAndAbsentOutput()
+    {
+        // 1. Connector-alias answers ("DP-1" keeps zone, "DP-2" releases zone) and disconnected answer ("HDMI-9"
+        //    falls back to frame center after restart).
+        for (const auto& [hostAnswer, expectKept] :
+             {std::pair{QStringLiteral("DP-1"), true}, std::pair{QStringLiteral("DP-2"), false},
+              std::pair{QStringLiteral("HDMI-9"), false}}) {
+            cleanup();
+            init();
+            QString snapping;
+            QString zone;
+            for (const bool isFirst : {true, false}) {
+                World world;
+                QVERIFY(world.start());
+                const QString first = world.screens->connectSameModel();
+                settle();
+                if (isFirst) {
+                    const PhosphorZones::Layout* const created = world.addColumns(2);
+                    snapping = created->id().toString();
+                    zone = created->zones().at(1)->id().toString();
+                }
+                const PhosphorZones::Layout* const layout =
+                    world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+                world.useAllModes(layout);
+                world.tracker()->seedScreenDesktop(first, isFirst ? 1 : 2);
+                world.runtime->layoutManager()->assignLayoutById(first, 1, QString(), snapping);
+                world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+                settle();
+                if (isFirst) {
+                    world.pushWindow(1, false, {1, 2});
+                    world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+                    settle();
+                    continue;
+                }
+                world.tracker()->setWindowScreenResolver([hostAnswer](const QString& windowId) {
+                    return windowId == kWindowId ? hostAnswer : QString();
+                });
+                world.frame = QRect(2660, 100, 800, 600);
+                world.pushWindow(2, false, {2, 1});
+                world.tracker()->pruneStaleWindows({kWindowId});
+                settle();
+                world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+                settle();
+                QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId),
+                         expectKept ? QStringList{zone} : QStringList{});
+            }
+        }
+
+        // 2. Disconnected host answer ("HDMI-9") on a live settled strip column falls back to screenOfStripPlace in
+        //    hasLeftRecordedScreen during pruneStaleWindows and keeps desktop 1's zone.
+        cleanup();
+        init();
+        {
+            World world;
+            QVERIFY(world.start());
+            const QString first = world.screens->connectSameModel();
+            settle();
+            const PhosphorZones::Layout* const layout = world.addColumns(2);
+            const QString snapping = layout->id().toString();
+            const QString zone = layout->zones().at(1)->id().toString();
+            world.useAllModes(layout);
+            world.tracker()->seedScreenDesktop(first, 1);
+            world.runtime->layoutManager()->assignLayoutById(first, 1, QString(), snapping);
+            world.runtime->layoutManager()->assignLayoutById(first, 2, QString(), QStringLiteral("scrolling:"));
+            settle();
+
+            world.pushWindow(1, false, {1, 2});
+            world.runtime->snapService()->windowSnapped(kWindowId, zone, first);
+            settle();
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 2);
+            settle();
+            world.runtime->tilingService()->windowOpened(kWindowId, first, 0, 0);
+            settle();
+            world.tracker()->setFrameGeometry(kWindowId, 2660, 100, 800, 600);
+            QCOMPARE(world.tracker()->screenOfStripPlace(kWindowId), first);
+            world.tracker()->setWindowScreenResolver([](const QString&) {
+                return QStringLiteral("HDMI-9");
+            });
+            world.tracker()->pruneStaleWindows({kWindowId});
+            settle();
+            world.runtime->virtualDesktopManager()->updateScreenDesktop(first, 1);
+            settle();
+            QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+        }
+
+        // 3. Absent recorded output stays parked across restart even when the host resolver reports the window on
+        //    another connected monitor.
+        cleanup();
+        init();
+        {
+            const QString otherMonitor = QStringLiteral("Acme:Other:2002");
+            QString snapping;
+            QString zone;
+            for (const bool isFirst : {true, false}) {
+                World world(isFirst ? kScreen : otherMonitor);
+                QVERIFY(world.start());
+                const QString screen = isFirst ? kScreen : otherMonitor;
+                if (isFirst) {
+                    const PhosphorZones::Layout* const created = world.addColumns(2);
+                    snapping = created->id().toString();
+                    zone = created->zones().at(1)->id().toString();
+                }
+                const PhosphorZones::Layout* const layout =
+                    world.runtime->layoutManager()->layoutById(QUuid::fromString(snapping));
+                world.useAllModes(layout);
+                world.tracker()->seedScreenDesktop(screen, 1);
+                world.runtime->layoutManager()->assignLayoutById(screen, 1, QString(), snapping);
+                settle();
+                if (isFirst) {
+                    world.pushWindow(1);
+                    world.runtime->snapService()->windowSnapped(kWindowId, zone, kScreen);
+                    settle();
+                    QCOMPARE(world.tracker()->service()->zonesForWindow(kWindowId), QStringList{zone});
+                    continue;
+                }
+                world.tracker()->setWindowScreenResolver([otherMonitor](const QString& windowId) {
+                    return windowId == kWindowId ? otherMonitor : QString();
+                });
+                world.pushWindow(1);
+                world.tracker()->pruneStaleWindows({kWindowId});
+                settle();
+                const auto record = world.tracker()->service()->placementStore().peekExact(kWindowId);
+                QVERIFY(record.has_value());
+                QCOMPARE(record->screenId, kScreen);
+                QCOMPARE(record->slotFor(PhosphorEngine::WindowPlacement::snapEngineId()).state,
+                         QString(PhosphorEngine::WindowPlacement::stateSnapped()));
+            }
+        }
+    }
+
+    // EngineRuntime::seedScopeFor() on a split monitor uses the window's own tracked virtual screen.
+    // It does not use the candidate target screen or frame center for a physical-only host answer.
+    void seedScopeOnSplitMonitor_prefersTrackedVirtualScreenOverFrameAndCandidate()
+    {
+        const QString w2Instance = QStringLiteral("mover-2");
+        const QString w2Id = kAppId + QLatin1Char('|') + w2Instance;
+        auto pushSecond = [&](const World& world, const QRect& rect) {
+            QVariantMap extended;
+            extended.insert(QString(MetaKey::IsMinimized), false);
+            extended.insert(QString(MetaKey::IsFullscreen), false);
+            extended.insert(QString(MetaKey::Width), rect.width());
+            extended.insert(QString(MetaKey::Height), rect.height());
+            extended.insert(QString(MetaKey::PositionX), rect.x());
+            extended.insert(QString(MetaKey::PositionY), rect.y());
+            world.tracker()->setWindowMetadata(w2Instance, kAppId, kAppId, QStringLiteral("Mover 2"), QString(), 101, 1,
+                                               QString(), static_cast<int>(PhosphorProtocol::WindowType::Normal),
+                                               extended);
+            world.tracker()->setFrameGeometry(w2Id, rect.x(), rect.y(), rect.width(), rect.height());
+        };
+
+        // 1. Seeding vs:0 drops a window now tracked on vs:1 even when its frame center sits on vs:0 and the host
+        //    reports only the physical monitor.
+        {
+            World world;
+            QVERIFY(world.start());
+            const QString first = world.screens->connectSameModel();
+            const QString vsLeft = first + QStringLiteral("/vs:0");
+            const QString vsRight = first + QStringLiteral("/vs:1");
+            settle();
+            QVERIFY(world.runtime->settings()->setVirtualScreenConfig(first, twoParts(first)));
+            QTRY_VERIFY(world.runtime->screenManager()->effectiveScreenIds().contains(vsRight));
+            settle();
+            const PhosphorZones::Layout* const layout = world.addColumns(2);
+            const QString snapping = layout->id().toString();
+            const QString zone = layout->zones().at(1)->id().toString();
+            world.useAllModes(layout);
+            for (const QString& screen : {vsLeft, vsRight}) {
+                world.tracker()->seedScreenDesktop(screen, 1);
+                world.runtime->layoutManager()->assignLayoutById(screen, 1, QString(), snapping);
+            }
+            world.runtime->layoutManager()->assignLayoutById(vsLeft, 1, QString(), QStringLiteral("scrolling:"));
+            settle();
+
+            world.frame = QRect(100, 100, 800, 600);
+            world.pushWindow(1);
+            pushSecond(world, QRect(100, 100, 800, 600));
+            world.runtime->tilingService()->windowOpened(kWindowId, vsLeft, 0, 0);
+            world.runtime->tilingService()->windowOpened(w2Id, vsLeft, 0, 0);
+            settle();
+            QCOMPARE(world.runtime->scrollEngine()->managedWindowOrder(vsLeft), (QStringList{kWindowId, w2Id}));
+
+            // Flip vsLeft to snapping (captures {kWindowId, w2Id}), then move kWindowId to vsRight.
+            world.runtime->layoutManager()->assignLayoutById(vsLeft, 1, QString(), snapping);
+            settle();
+            world.runtime->snapService()->windowSnapped(kWindowId, zone, vsRight);
+            settle();
+            // Frame center remains on vsLeft (as for a maximized window across the physical output) while the host
+            // reports only the physical monitor.
+            world.tracker()->setFrameGeometry(kWindowId, 100, 100, 800, 600);
+            world.tracker()->setWindowScreenResolver([first](const QString&) {
+                return first;
+            });
+
+            // Flip vsLeft back to scrolling: seedScopeFor(vsLeft, 1) must drop kWindowId (tracked on vsRight).
+            world.runtime->layoutManager()->assignLayoutById(vsLeft, 1, QString(), QStringLiteral("scrolling:"));
+            settle();
+            // Opening w2 consumes the entire filtered seed ({w2Id}). If kWindowId had been kept in the seed, it
+            // would jump ahead of w2Id when opened later.
+            world.runtime->tilingService()->windowOpened(w2Id, vsLeft, 0, 0);
+            settle();
+            world.runtime->snapService()->windowUnsnapped(kWindowId);
+            settle();
+            world.runtime->tilingService()->windowOpened(kWindowId, vsLeft, 0, 0);
+            settle();
+            QCOMPARE(world.runtime->scrollEngine()->managedWindowOrder(vsLeft), (QStringList{w2Id, kWindowId}));
+        }
+
+        // 2. Seeding vs:1 keeps a window tracked on vs:1 even when its frame center sits on vs:0 and the host reports
+        //    only the physical monitor.
+        cleanup();
+        init();
+        {
+            World world;
+            QVERIFY(world.start());
+            const QString first = world.screens->connectSameModel();
+            const QString vsLeft = first + QStringLiteral("/vs:0");
+            const QString vsRight = first + QStringLiteral("/vs:1");
+            settle();
+            QVERIFY(world.runtime->settings()->setVirtualScreenConfig(first, twoParts(first)));
+            QTRY_VERIFY(world.runtime->screenManager()->effectiveScreenIds().contains(vsRight));
+            settle();
+            const PhosphorZones::Layout* const layout = world.addColumns(2);
+            const QString snapping = layout->id().toString();
+            const QString zone = layout->zones().at(1)->id().toString();
+            world.useAllModes(layout);
+            for (const QString& screen : {vsLeft, vsRight}) {
+                world.tracker()->seedScreenDesktop(screen, 1);
+                world.runtime->layoutManager()->assignLayoutById(screen, 1, QString(), snapping);
+            }
+            world.runtime->layoutManager()->assignLayoutById(vsRight, 1, QString(), QStringLiteral("scrolling:"));
+            settle();
+
+            world.frame = QRect(1500, 100, 800, 600);
+            world.pushWindow(1);
+            pushSecond(world, QRect(1500, 100, 800, 600));
+            world.runtime->tilingService()->windowOpened(kWindowId, vsRight, 0, 0);
+            world.runtime->tilingService()->windowOpened(w2Id, vsRight, 0, 0);
+            settle();
+            QCOMPARE(world.runtime->scrollEngine()->managedWindowOrder(vsRight), (QStringList{kWindowId, w2Id}));
+
+            // Flip vsRight to snapping (captures {kWindowId, w2Id}), track kWindowId on vsRight, and move its frame
+            // center onto vsLeft with a physical-only host resolver.
+            world.runtime->layoutManager()->assignLayoutById(vsRight, 1, QString(), snapping);
+            settle();
+            world.runtime->snapService()->windowSnapped(kWindowId, zone, vsRight);
+            settle();
+            world.tracker()->setFrameGeometry(kWindowId, 100, 100, 800, 600);
+            world.tracker()->setWindowScreenResolver([first](const QString&) {
+                return first;
+            });
+
+            // Flip vsRight back to scrolling: seedScopeFor(vsRight, 1) keeps both windows in {kWindowId, w2Id}, so
+            // opening w2 first still restores kWindowId ahead of w2.
+            world.runtime->layoutManager()->assignLayoutById(vsRight, 1, QString(), QStringLiteral("scrolling:"));
+            settle();
+            world.runtime->tilingService()->windowOpened(w2Id, vsRight, 0, 0);
+            world.runtime->tilingService()->windowOpened(kWindowId, vsRight, 0, 0);
+            settle();
+            QCOMPARE(world.runtime->scrollEngine()->managedWindowOrder(vsRight), (QStringList{kWindowId, w2Id}));
+        }
     }
 };
 

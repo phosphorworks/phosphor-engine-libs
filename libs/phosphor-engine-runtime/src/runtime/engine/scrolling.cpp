@@ -69,16 +69,40 @@ void EngineRuntime::captureScrollingOrders(const QSet<QString>& scrollingScreens
 
 SeedScope EngineRuntime::seedScopeFor(const QString& screenId, int desktop) const
 {
-    return SeedScope{screenId, desktop, [this](const QString& windowId) {
-                         const QRect frame = m_windowTracker ? m_windowTracker->frameGeometry(windowId) : QRect();
-                         QList<const PhosphorEngine::IPlacementEngine*> managed;
-                         const auto nonFallback = nonFallbackEngines();
-                         managed.reserve(nonFallback.size());
-                         for (const PhosphorEngine::PlacementEngineBase* eng : nonFallback) {
-                             managed.append(eng);
-                         }
-                         return seedWindowScreen(windowId, managed, snapEngine(), frame, m_screenManager.get());
-                     }};
+    return SeedScope{
+        screenId, desktop, [this, screenId](const QString& windowId) {
+            QList<const PhosphorEngine::IPlacementEngine*> managed;
+            const auto nonFallback = nonFallbackEngines();
+            managed.reserve(nonFallback.size());
+            for (const PhosphorEngine::PlacementEngineBase* eng : nonFallback) {
+                managed.append(eng);
+            }
+            const QString tracked = seedWindowScreen(windowId, managed, snapEngine(), QRect(), m_screenManager.get());
+            if (m_windowTracker) {
+                QString reference = tracked;
+                if (reference.isEmpty() && m_windowTracker->service()) {
+                    if (const auto own = m_windowTracker->service()->placementStore().peekExact(
+                            m_windowTracker->shadowWindowId(windowId))) {
+                        reference = own->screenId;
+                    }
+                }
+                bool guessed = false;
+                if (const QString ofHost = m_windowTracker->hostScreenForWindow(windowId, reference, &guessed,
+                                                                                /*preferReference=*/!tracked.isEmpty());
+                    !ofHost.isEmpty()) {
+                    if (guessed && ofHost != reference
+                        && PhosphorIdentity::VirtualScreenId::samePhysical(ofHost, screenId)) {
+                        return QString();
+                    }
+                    return ofHost;
+                }
+            }
+            if (!tracked.isEmpty()) {
+                return tracked;
+            }
+            const QRect frame = m_windowTracker ? m_windowTracker->frameGeometry(windowId) : QRect();
+            return frame.isValid() && m_screenManager ? m_screenManager->effectiveScreenAt(frame.center()) : QString();
+        }};
 }
 
 void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens)

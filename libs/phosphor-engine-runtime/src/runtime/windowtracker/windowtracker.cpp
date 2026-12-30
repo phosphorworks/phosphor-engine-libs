@@ -561,14 +561,24 @@ void WindowTracker::reapplyWindowAppearance()
     // before it asks for this.
     if (m_service && m_service->screenManager()) {
         for (const QString& windowId : m_service->snappedWindows()) {
-            const QRect frame = m_frameGeometry.value(shadowWindowId(windowId));
+            const QString shadowId = shadowWindowId(windowId);
             const QString stored = m_service->screenForWindow(windowId);
-            if (!frame.isValid() || stored.isEmpty()) {
+            if (stored.isEmpty()) {
                 continue;
             }
-            // Empty for a center on no output: a window hanging past an edge
-            // has not moved to another output, and must keep its zone.
-            const QString at = WindowTrackingInternal::screenContaining(m_service->screenManager(), frame.center());
+            QString at = hostScreenForWindow(shadowId, stored);
+            if (at.isEmpty()) {
+                at = screenOfStripPlace(shadowId);
+            }
+            if (at.isEmpty()) {
+                const QRect frame = m_frameGeometry.value(shadowId);
+                if (!frame.isValid()) {
+                    continue;
+                }
+                // Empty for a center on no output: a window hanging past an edge
+                // has not moved to another output, and must keep its zone.
+                at = WindowTrackingInternal::screenContaining(m_service->screenManager(), frame.center());
+            }
             if (!at.isEmpty() && !PhosphorIdentity::VirtualScreenId::samePhysical(at, stored)) {
                 windowScreenChanged(windowId, at);
             }
