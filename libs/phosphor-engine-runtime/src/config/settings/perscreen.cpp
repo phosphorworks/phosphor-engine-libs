@@ -1449,6 +1449,175 @@ void Settings::clearPerScreenScrollingAxisSettings(const QString& screenIdOrName
     }
 }
 
+namespace {
+
+QHash<QString, QVariantMap> projectPerScreenScrollingSubset(QHash<QString, QVariantMap> source,
+                                                            bool (*predicate)(const QString&))
+{
+    migrateConnectorNames(source);
+    QHash<QString, QVariantMap> out;
+    for (auto it = source.constBegin(); it != source.constEnd(); ++it) {
+        QVariantMap subset;
+        for (auto kit = it.value().constBegin(); kit != it.value().constEnd(); ++kit) {
+            if (predicate(kit.key())) {
+                subset.insert(kit.key(), kit.value());
+            }
+        }
+        if (!subset.isEmpty()) {
+            out.insert(it.key(), std::move(subset));
+        }
+    }
+    return out;
+}
+
+template<typename MistakeList>
+bool hasClearedScrollingSubsetMistake(const MistakeList& cleared, bool (*predicate)(const QString&))
+{
+    const QString category =
+        PerScreenPathResolver::prefixToCategory(ConfigDefaults::scrollingScreenGroupPrefix().chopped(1));
+    return std::ranges::any_of(cleared, [&](const auto& mistake) {
+        return mistake.path.size() == 4 && mistake.path.at(1) == category && predicate(mistake.path.at(3));
+    });
+}
+
+template<typename MistakeList>
+bool discardPerScreenScrollingSubset(QHash<QString, QVariantMap>& current, const QHash<QString, QVariantMap>& base,
+                                     MistakeList& activeMistakes, MistakeList& clearedMistakes,
+                                     bool (*predicate)(const QString&))
+{
+    const QHash<QString, QVariantMap> currentSubset = projectPerScreenScrollingSubset(current, predicate);
+    const QHash<QString, QVariantMap> baseSubset = projectPerScreenScrollingSubset(base, predicate);
+    const bool hasCleared = hasClearedScrollingSubsetMistake(clearedMistakes, predicate);
+    if (currentSubset == baseSubset && !hasCleared) {
+        return false;
+    }
+
+    const QHash<QString, QVariantMap> before = current;
+    bool mistakesRestored = false;
+    const QString category =
+        PerScreenPathResolver::prefixToCategory(ConfigDefaults::scrollingScreenGroupPrefix().chopped(1));
+    clearedMistakes.removeIf([&](const auto& mistake) {
+        if (mistake.path.size() == 4 && mistake.path.at(1) == category && predicate(mistake.path.at(3))) {
+            activeMistakes.append(mistake);
+            mistakesRestored = true;
+            return true;
+        }
+        return false;
+    });
+
+    for (auto it = current.begin(); it != current.end();) {
+        QVariantMap& overrides = it.value();
+        for (auto kit = overrides.begin(); kit != overrides.end();) {
+            if (predicate(kit.key())) {
+                kit = overrides.erase(kit);
+            } else {
+                ++kit;
+            }
+        }
+        if (overrides.isEmpty()) {
+            it = current.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto it = baseSubset.constBegin(); it != baseSubset.constEnd(); ++it) {
+        for (auto kit = it.value().constBegin(); kit != it.value().constEnd(); ++kit) {
+            applyPerScreenSetting(current, it.key(), kit.key(), kit.value());
+        }
+    }
+
+    return current != before || mistakesRestored;
+}
+
+template<typename MistakeList>
+bool clearAllPerScreenScrollingSubset(QHash<QString, QVariantMap>& current, MistakeList& activeMistakes,
+                                      MistakeList& clearedMistakes, bool (*predicate)(const QString&))
+{
+    bool changed = false;
+    const QString category =
+        PerScreenPathResolver::prefixToCategory(ConfigDefaults::scrollingScreenGroupPrefix().chopped(1));
+    activeMistakes.removeIf([&](const auto& mistake) {
+        if (mistake.path.size() == 4 && mistake.path.at(1) == category && predicate(mistake.path.at(3))) {
+            clearedMistakes.append(mistake);
+            changed = true;
+            return true;
+        }
+        return false;
+    });
+
+    for (auto it = current.begin(); it != current.end();) {
+        QVariantMap& overrides = it.value();
+        for (auto kit = overrides.begin(); kit != overrides.end();) {
+            if (predicate(kit.key())) {
+                kit = overrides.erase(kit);
+                changed = true;
+            } else {
+                ++kit;
+            }
+        }
+        if (overrides.isEmpty()) {
+            it = current.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    return changed;
+}
+
+} // namespace
+
+bool Settings::hasUnsavedPerScreenScrollingAxisEdits() const
+{
+    return projectPerScreenScrollingSubset(m_perScreenScrollingSettings, isPerScreenScrollingAxisKey)
+        != projectPerScreenScrollingSubset(memberBaseAfterRenames().scrolling, isPerScreenScrollingAxisKey)
+        || hasClearedScrollingSubsetMistake(m_clearedScreenMistakes, isPerScreenScrollingAxisKey);
+}
+
+void Settings::discardPerScreenScrollingAxisEdits()
+{
+    if (discardPerScreenScrollingSubset(m_perScreenScrollingSettings, memberBaseAfterRenames().scrolling,
+                                        m_perScreenMistakes, m_clearedScreenMistakes, isPerScreenScrollingAxisKey)) {
+        Q_EMIT perScreenScrollingSettingsChanged();
+        Q_EMIT settingsChanged();
+    }
+}
+
+void Settings::clearAllPerScreenScrollingAxisSettings()
+{
+    if (clearAllPerScreenScrollingSubset(m_perScreenScrollingSettings, m_perScreenMistakes, m_clearedScreenMistakes,
+                                         isPerScreenScrollingAxisKey)) {
+        Q_EMIT perScreenScrollingSettingsChanged();
+        Q_EMIT settingsChanged();
+    }
+}
+
+bool Settings::hasUnsavedPerScreenScrollingSizingEdits() const
+{
+    return projectPerScreenScrollingSubset(m_perScreenScrollingSettings, isPerScreenScrollingSizingKey)
+        != projectPerScreenScrollingSubset(memberBaseAfterRenames().scrolling, isPerScreenScrollingSizingKey)
+        || hasClearedScrollingSubsetMistake(m_clearedScreenMistakes, isPerScreenScrollingSizingKey);
+}
+
+void Settings::discardPerScreenScrollingSizingEdits()
+{
+    if (discardPerScreenScrollingSubset(m_perScreenScrollingSettings, memberBaseAfterRenames().scrolling,
+                                        m_perScreenMistakes, m_clearedScreenMistakes, isPerScreenScrollingSizingKey)) {
+        Q_EMIT perScreenScrollingSettingsChanged();
+        Q_EMIT settingsChanged();
+    }
+}
+
+void Settings::clearAllPerScreenScrollingSizingSettings()
+{
+    if (clearAllPerScreenScrollingSubset(m_perScreenScrollingSettings, m_perScreenMistakes, m_clearedScreenMistakes,
+                                         isPerScreenScrollingSizingKey)) {
+        Q_EMIT perScreenScrollingSettingsChanged();
+        Q_EMIT settingsChanged();
+    }
+}
+
 // ── Per-Screen Snapping Config ───────────────────────────────────────────────
 
 // Snapping per-screen gaps share the unified per-screen gap store (one value per

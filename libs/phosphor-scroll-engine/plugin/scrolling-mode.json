@@ -10,7 +10,7 @@
     "DragModel": "dragInsert",
     "RequiresHostCapabilities": [],
     "OptionalHostCapabilities": [],
-    "SettingsModuleId": "placement",
+    "SettingsModuleId": "placement-scrolling",
     "DefaultEnabled": true,
     "FallbackEligible": false
 }

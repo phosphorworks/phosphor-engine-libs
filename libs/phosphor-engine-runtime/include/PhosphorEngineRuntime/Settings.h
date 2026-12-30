@@ -2827,6 +2827,26 @@ public:
         return m_announcingReload;
     }
 
+    /// True when any screen's per-screen scrolling strip-axis override differs
+    /// from the committed baseline (or a cleared wrong axis entry is pending).
+    [[nodiscard]] bool hasUnsavedPerScreenScrollingAxisEdits() const;
+    /// Revert every screen's per-screen scrolling strip-axis override to the
+    /// committed baseline without touching sizing overrides.
+    void discardPerScreenScrollingAxisEdits();
+    /// Remove every screen's per-screen scrolling strip-axis override without
+    /// touching sizing overrides.
+    void clearAllPerScreenScrollingAxisSettings();
+
+    /// True when any screen's per-screen scrolling sizing override differs from
+    /// the committed baseline (or a cleared wrong sizing entry is pending).
+    [[nodiscard]] bool hasUnsavedPerScreenScrollingSizingEdits() const;
+    /// Revert every screen's per-screen scrolling sizing overrides to the
+    /// committed baseline without touching strip-axis overrides.
+    void discardPerScreenScrollingSizingEdits();
+    /// Remove every screen's per-screen scrolling sizing overrides without
+    /// touching strip-axis overrides.
+    void clearAllPerScreenScrollingSizingSettings();
+
 Q_SIGNALS:
     /// The value of the declared key (@p group, @p key) moved: a setter,
     /// setValue(), discardKeys(), resetKeys(), an import or a reload wrote

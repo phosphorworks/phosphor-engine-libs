@@ -42,6 +42,9 @@ QVector<SearchEntry> LayoutsSearchProvider::searchEntries() const
         // and its reveal anchor never registered; the per-mode pages make
         // every result land on a view where the card exists.
         if (m.value(QStringLiteral("isScrollingTemplate")).toBool()) {
+            if (!m_includeScrollingTemplates) {
+                continue;
+            }
             e.pageId = scopedPageId(QStringLiteral("scrolling-templates"));
         } else if (m.value(QStringLiteral("isAutotile")).toBool()) {
             if (!m_includeTilingAlgorithms) {
