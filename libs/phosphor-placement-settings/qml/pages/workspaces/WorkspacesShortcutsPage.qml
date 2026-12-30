@@ -1,117 +1,131 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// Bound component behavior: the Repeater delegates below read their own
-// required properties and the page's members by id, never through an
-// unqualified outer-scope lookup, which is what lets the nested controls read
-// `slotDelegate.*` and `verbDelegate.*` unambiguously.
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-/**
- * @brief Dynamic workspaces, Quick Shortcuts leaf.
- *
- * Two cards, both edited in place and saved like every other setting:
- *
- * The workspace shortcuts card records the chords of the directional
- * workspace actions (focus, move window, move column, reorder, move to
- * monitor). Several ship unbound on purpose, because the natural chords
- * already belong to the compositor or to another family of the host, and this is where
- * the user gives them one.
- *
- * The quick shortcuts card is the quick-layout model applied to workspaces: a
- * fixed set of slots, each with two chords recorded here. The move chord
- * sends the active window to the named workspace the slot is assigned to,
- * which the slot's picker sets. The switch chord reads no assignment: it goes
- * to the slot's POSITION in the list of the monitor under the pointer
- * (WorkspaceController::focusWorkspaceAt on the cursor screen), whatever is
- * there. A slot target is
- * stored as the entry's persistent id together with its name at assignment,
- * so it follows a rename, and a slot whose workspace is no longer declared
- * stays assigned (dormant) and shows the stored name, which the daemon also
- * falls back to.
- *
- * Every chord is checked against the other global chords of the host before
- * it is taken (ShortcutRecorder::conflict), so one chord
- * never names two actions.
- */
-SettingsFlickable {
+// Dynamic workspaces > Quick Shortcuts: directional workspace action chords
+// and per-slot quick workspace target + move/switch shortcuts.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context. `controller` is this page's ConfigPage,
-    // with the dynamic workspaces state (NamedWorkspaces) as the `workspaces`
-    // part. settingsApp is declared even though this page does not read it:
-    // PageHost passes it to every such page.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    property QtObject settingsApp: null
 
-    readonly property QtObject workspaces: root.controller.parts.workspaces
-    readonly property QtObject shortcuts: root.controller.parts.shortcuts
+    readonly property QtObject workspaces: root.controller ? root.controller.parts.workspaces : null
+    readonly property QtObject shortcuts: root.controller ? root.controller.parts.shortcuts : null
 
-    /// The config's field names inside an entry map and a slot target map.
-    readonly property var _f: root.workspaces.fields
+    property int _rev: 0
+    property string _verbError: ""
 
-    /// The declared named workspaces that can be a slot target: those with a
-    /// persistent id. An entry without one exists only in a hand-edited config
-    /// the Named Workspaces page has not saved yet, and saving that page gives
-    /// it one.
+    readonly property var _f: root.workspaces ? root.workspaces.fields : ({
+            "id": "id",
+            "name": "name"
+        })
+
     readonly property var _targetable: {
-        var out = [];
-        var entries = root.workspaces.named || [];
-        for (var i = 0; i < entries.length; ++i) {
+        const out = [];
+        const entries = (root.workspaces && root.workspaces.named) ? root.workspaces.named : [];
+        for (let i = 0; i < entries.length; ++i) {
             if ((entries[i][root._f.id] || "") !== "")
                 out.push(entries[i]);
         }
         return out;
     }
 
-    /// The slot combos' shared option list: "None" plus every targetable
-    /// workspace, valued by entry id. Built once on the page rather than once
-    /// per slot, because every combo shows the same set.
     readonly property var slotOptions: {
-        var items = [
+        const items = [
             {
                 "label": PlacementI18n.i18nc("@item no workspace assigned to the quick shortcut slot", "None"),
                 "value": ""
             }
         ];
-        for (var i = 0; i < root._targetable.length; ++i)
+        for (let i = 0; i < root._targetable.length; ++i) {
             items.push({
-                "label": root._targetable[i][root._f.name],
-                "value": root._targetable[i][root._f.id]
+                "label": String(root._targetable[i][root._f.name] || ""),
+                "value": String(root._targetable[i][root._f.id] || "")
             });
+        }
         return items;
     }
 
-    /// Ids compared the way the daemon compares them (QUuid equality), so a
-    /// hand-edited id in another case or without braces still matches.
-    function _sameId(a, b) {
-        var norm = function (s) {
-            return ("" + (s || "")).trim().replace(/^\{|\}$/g, "").toLowerCase();
-        };
+    readonly property var _verbs: [
+        {
+            "anchor": "workspaceFocusUp",
+            "property": "workspaceFocusUpShortcut",
+            "title": PlacementI18n.i18n("Focus workspace above")
+        },
+        {
+            "anchor": "workspaceFocusDown",
+            "property": "workspaceFocusDownShortcut",
+            "title": PlacementI18n.i18n("Focus workspace below")
+        },
+        {
+            "anchor": "workspaceMoveWindowUp",
+            "property": "workspaceMoveWindowUpShortcut",
+            "title": PlacementI18n.i18n("Move window to workspace above")
+        },
+        {
+            "anchor": "workspaceMoveWindowDown",
+            "property": "workspaceMoveWindowDownShortcut",
+            "title": PlacementI18n.i18n("Move window to workspace below")
+        },
+        {
+            "anchor": "workspaceMoveColumnUp",
+            "property": "workspaceMoveColumnUpShortcut",
+            "title": PlacementI18n.i18n("Move column to workspace above")
+        },
+        {
+            "anchor": "workspaceMoveColumnDown",
+            "property": "workspaceMoveColumnDownShortcut",
+            "title": PlacementI18n.i18n("Move column to workspace below")
+        },
+        {
+            "anchor": "workspaceReorderUp",
+            "property": "workspaceReorderUpShortcut",
+            "title": PlacementI18n.i18n("Move workspace up")
+        },
+        {
+            "anchor": "workspaceReorderDown",
+            "property": "workspaceReorderDownShortcut",
+            "title": PlacementI18n.i18n("Move workspace down")
+        },
+        {
+            "anchor": "workspaceMoveToMonitorLeft",
+            "property": "workspaceMoveToMonitorLeftShortcut",
+            "title": PlacementI18n.i18n("Move workspace to monitor on the left")
+        },
+        {
+            "anchor": "workspaceMoveToMonitorRight",
+            "property": "workspaceMoveToMonitorRightShortcut",
+            "title": PlacementI18n.i18n("Move workspace to monitor on the right")
+        }
+    ]
+
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
+
+    function _sameId(a, b): bool {
+        const norm = s => String(s || "").trim().replace(/^\{|\}$/g, "").toLowerCase();
         return norm(a) !== "" && norm(a) === norm(b);
     }
 
-    /// The declared entry a slot target resolves to, the daemon's order: the
-    /// stored id first, then the stored name. Null when neither matches, which
-    /// leaves the slot dormant.
-    function _resolveTarget(target) {
-        var id = (target && target[root._f.id]) || "";
-        var name = ("" + ((target && target[root._f.name]) || "")).trim();
-        var entries = root.workspaces.named || [];
-        for (var i = 0; i < entries.length; ++i) {
+    function _resolveTarget(target): var {
+        const id = (target && target[root._f.id]) || "";
+        const name = String((target && target[root._f.name]) || "").trim();
+        const entries = (root.workspaces && root.workspaces.named) ? root.workspaces.named : [];
+        for (let i = 0; i < entries.length; ++i) {
             if (root._sameId(entries[i][root._f.id], id))
                 return entries[i];
         }
         if (name !== "") {
-            for (var j = 0; j < entries.length; ++j) {
+            for (let j = 0; j < entries.length; ++j) {
                 if (entries[j][root._f.name] === name)
                     return entries[j];
             }
@@ -119,306 +133,456 @@ SettingsFlickable {
         return null;
     }
 
-    /// The directional workspace actions. `property` is the Settings
-    /// Q_PROPERTY holding the chord, which is also its key for the conflict
-    /// check.
-    readonly property var _verbs: [
-        {
-            "property": "workspaceFocusUpShortcut",
-            "title": PlacementI18n.i18n("Focus workspace above"),
-            "description": PlacementI18n.i18n("Switch the monitor under the pointer to the workspace above. Used while the desktop shortcuts are replaced, or once you pick a shortcut of your own.")
-        },
-        {
-            "property": "workspaceFocusDownShortcut",
-            "title": PlacementI18n.i18n("Focus workspace below"),
-            "description": PlacementI18n.i18n("Switch the monitor under the pointer to the workspace below. Used while the desktop shortcuts are replaced, or once you pick a shortcut of your own.")
-        },
-        {
-            "property": "workspaceMoveWindowUpShortcut",
-            "title": PlacementI18n.i18n("Move window to workspace above"),
-            "description": ""
-        },
-        {
-            "property": "workspaceMoveWindowDownShortcut",
-            "title": PlacementI18n.i18n("Move window to workspace below"),
-            "description": ""
-        },
-        {
-            "property": "workspaceMoveColumnUpShortcut",
-            "title": PlacementI18n.i18n("Move column to workspace above"),
-            "description": PlacementI18n.i18n("On a scrolling monitor, moves the whole focused column.")
-        },
-        {
-            "property": "workspaceMoveColumnDownShortcut",
-            "title": PlacementI18n.i18n("Move column to workspace below"),
-            "description": PlacementI18n.i18n("On a scrolling monitor, moves the whole focused column.")
-        },
-        {
-            "property": "workspaceReorderUpShortcut",
-            "title": PlacementI18n.i18n("Move workspace up"),
-            "description": PlacementI18n.i18n("Swap the current workspace of the monitor under the pointer with the one above it.")
-        },
-        {
-            "property": "workspaceReorderDownShortcut",
-            "title": PlacementI18n.i18n("Move workspace down"),
-            "description": PlacementI18n.i18n("Swap the current workspace of the monitor under the pointer with the one below it.")
-        },
-        {
-            "property": "workspaceMoveToMonitorLeftShortcut",
-            "title": PlacementI18n.i18n("Move workspace to monitor on the left"),
-            "description": ""
-        },
-        {
-            "property": "workspaceMoveToMonitorRightShortcut",
-            "title": PlacementI18n.i18n("Move workspace to monitor on the right"),
-            "description": ""
+    function _hasGlobalModifier(canon: string): bool {
+        let rest = canon;
+        let hasMetaCtrlAlt = false;
+        let hasShift = false;
+        while (true) {
+            if (rest.startsWith("Meta+")) {
+                hasMetaCtrlAlt = true;
+                rest = rest.slice(5);
+            } else if (rest.startsWith("Ctrl+")) {
+                hasMetaCtrlAlt = true;
+                rest = rest.slice(5);
+            } else if (rest.startsWith("Alt+")) {
+                hasMetaCtrlAlt = true;
+                rest = rest.slice(4);
+            } else if (rest.startsWith("Shift+")) {
+                hasShift = true;
+                rest = rest.slice(6);
+            } else {
+                break;
+            }
         }
-    ]
+        if (hasMetaCtrlAlt)
+            return rest.length > 0;
+        if (!hasShift || rest.length === 0)
+            return false;
+        if (rest.length === 1)
+            return false;
+        return true;
+    }
 
-    contentHeight: content.implicitHeight
-    clip: true
+    function _isAnchorModified(anchor: string, settingsProperty: string): bool {
+        void root._rev;
+        if (!root.controller || !PlacementContext.settings)
+            return false;
+        const meta = root.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        return String(PlacementContext.settings[settingsProperty] || "") !== String(meta.defaultValue || "");
+    }
 
-    ColumnLayout {
-        id: content
+    function _resetAnchor(anchor: string): void {
+        if (root.controller)
+            root.controller.resetAnchors([anchor]);
+    }
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+    function _applyGlobalShortcut(fieldItem, settingsProperty: string, rawSeq: string): string {
+        const previous = PlacementContext.settings ? String(PlacementContext.settings[settingsProperty] || "") : "";
+        const canon = root.shortcuts ? root.shortcuts.canonical(rawSeq) : rawSeq.trim();
+        if (rawSeq !== "" && canon === "") {
+            if (fieldItem)
+                fieldItem.sequence = previous;
+            return PlacementI18n.i18n("That key cannot be used in a shortcut.");
+        }
+        if (canon !== "" && !root._hasGlobalModifier(canon)) {
+            if (fieldItem)
+                fieldItem.sequence = previous;
+            return PlacementI18n.i18n("A global shortcut needs a modifier key such as Meta or Ctrl.");
+        }
+        if (canon !== "" && root.shortcuts) {
+            const conflict = root.shortcuts.conflict(canon, settingsProperty);
+            if (conflict && conflict.conflict) {
+                const ownerLabel = String(conflict.label || conflict.owner || "");
+                if (fieldItem)
+                    fieldItem.sequence = previous;
+                return ownerLabel.length > 0 ? PlacementI18n.i18n("%1 is already used by %2.", canon, ownerLabel) : PlacementI18n.i18n("%1 is already assigned to another shortcut.", canon);
+            }
+        }
+        if (PlacementContext.settings)
+            PlacementContext.settings[settingsProperty] = canon;
+        if (fieldItem)
+            fieldItem.sequence = canon;
+        return "";
+    }
 
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Workspace shortcuts")
-            searchAnchor: "workspaceVerbShortcuts"
-            collapsible: true
+    Connections {
+        target: root.controller
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+        function onChanged() {
+            root._rev = root._rev + 1;
+        }
+    }
 
-                Repeater {
-                    model: root._verbs
+    SettingsFlickable {
+        id: scroller
 
-                    delegate: ColumnLayout {
-                        id: verbDelegate
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
 
-                        required property var modelData
-                        required property int index
+        Column {
+            id: pageColumn
 
-                        Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
 
-                        SettingsSeparator {
-                            visible: verbDelegate.index > 0
-                        }
+            // ── Directional Workspace Shortcuts ──────────────────────────
+            SettingSection {
+                id: verbShortcutsSection
 
-                        SettingsRow {
-                            title: verbDelegate.modelData.title
-                            description: verbDelegate.modelData.description
+                readonly property string searchAnchor: "workspaceVerbShortcuts"
 
-                            SettingsShortcutField {
+                objectName: "sectionWorkspaceVerbShortcuts"
+                text: PlacementI18n.i18n("Workspace shortcuts")
 
-                                shortcuts: root.shortcuts
-                                width: Kirigami.Units.gridUnit * 12
-                                accessibleName: verbDelegate.modelData.title
-                                placeholderText: PlacementI18n.i18nc("@info:placeholder no shortcut assigned", "None")
-                                requireModifier: true
-                                clearable: true
-                                checkConflicts: true
-                                conflictKey: verbDelegate.modelData.property
-                                keySequence: PlacementContext.settings[verbDelegate.modelData.property]
-                                onKeySequenceModified: seq => {
-                                    PlacementContext.settings[verbDelegate.modelData.property] = seq;
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, verbShortcutsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, verbShortcutsSection)
+
+                InlineMessage {
+                    objectName: "workspaceVerbShortcutError"
+                    width: parent.width
+                    visible: root._verbError !== ""
+                    kind: "warning"
+                    text: root._verbError
+                    dismissable: true
+                    onDismissed: root._verbError = ""
+                }
+
+                SettingGroup {
+                    width: parent.width
+
+                    Repeater {
+                        model: root._verbs
+
+                        SettingRow {
+                            id: verbRow
+
+                            required property var modelData
+                            required property int index
+
+                            objectName: "verbRow_" + verbRow.modelData.property
+                            text: verbRow.modelData.title
+                            modified: root._isAnchorModified(verbRow.modelData.anchor, verbRow.modelData.property)
+                            onReset: {
+                                verbField.capturing = false;
+                                root._verbError = "";
+                                root._resetAnchor(verbRow.modelData.anchor);
+                            }
+
+                            ShortcutField {
+                                id: verbField
+
+                                property bool _heldBlock: false
+
+                                objectName: "verbShortcut_" + verbRow.modelData.property
+                                label: verbRow.modelData.title
+                                Keys.onShortcutOverride: event => {
+                                    if (capturing)
+                                        event.accepted = true;
+                                }
+                                onVisibleChanged: {
+                                    if (!visible && capturing)
+                                        capturing = false;
+                                }
+                                onCapturingChanged: {
+                                    if (capturing)
+                                        root._verbError = "";
+                                    if (capturing && root.shortcuts && root.shortcuts.canBlock() && !_heldBlock) {
+                                        _heldBlock = root.shortcuts.setBlocked(true);
+                                    } else if (!capturing && _heldBlock) {
+                                        _heldBlock = false;
+                                        if (root.shortcuts)
+                                            root.shortcuts.setBlocked(false);
+                                    }
+                                }
+                                Component.onDestruction: {
+                                    if (_heldBlock && root.shortcuts) {
+                                        _heldBlock = false;
+                                        root.shortcuts.setBlocked(false);
+                                    }
+                                }
+                                onCaptured: seq => {
+                                    root._verbError = root._applyGlobalShortcut(verbField, verbRow.modelData.property, seq);
+                                }
+
+                                Binding {
+                                    target: verbField
+                                    property: "sequence"
+                                    value: PlacementContext.settings ? String(PlacementContext.settings[verbRow.modelData.property] || "") : ""
+                                    when: !verbField.capturing
+                                    restoreMode: Binding.RestoreNone
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Workspace quick shortcuts")
-            searchAnchor: "workspaceQuickShortcuts"
-            collapsible: true
+            // ── Workspace Quick Shortcuts ────────────────────────────────
+            SettingSection {
+                id: quickShortcutsSection
 
-            contentItem: ColumnLayout {
-                spacing: 0
+                readonly property string searchAnchor: "workspaceQuickShortcuts"
 
-                Label {
-                    Layout.fillWidth: true
-                    Layout.margins: Kirigami.Units.smallSpacing
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                objectName: "sectionWorkspaceQuickShortcuts"
+                text: PlacementI18n.i18n("Workspace quick shortcuts")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, quickShortcutsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, quickShortcutsSection)
+
+                Text {
+                    width: parent.width
+                    text: PlacementI18n.i18n("Each slot has two shortcuts. The move shortcut sends the active window to the named workspace assigned to the slot. The switch shortcut goes to the workspace at the slot's position on the monitor under the pointer.")
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
-                    opacity: 0.6
-                    text: PlacementI18n.i18n("Each slot has two shortcuts. The move shortcut sends the active window to the named workspace assigned to the slot. The switch shortcut ignores that assignment and goes to the workspace at the slot's position in the list of the monitor under the pointer.")
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightBody
                 }
 
-                Repeater {
-                    // The quick-slot count the indexed key builders and the
-                    // daemon's slot entries share
-                    // (ConfigDefaults::WorkspaceSlotCount).
-                    model: root.workspaces.slotCount
+                SettingGroup {
+                    width: parent.width
 
-                    delegate: ColumnLayout {
-                        id: slotDelegate
+                    Repeater {
+                        model: root.workspaces ? root.workspaces.slotCount : 0
 
-                        required property int index
-                        readonly property int slotNumber: index + 1
-                        // The Settings Q_PROPERTYs of this slot. Read through
-                        // the bracket form so each binding tracks its own
-                        // property's NOTIFY.
-                        readonly property string moveProperty: "workspaceMoveSlot" + slotNumber + "Shortcut"
-                        readonly property string focusProperty: "workspaceFocusSlot" + slotNumber + "Shortcut"
-                        readonly property var target: PlacementContext.settings["workspaceSlot" + slotNumber + "Target"] || ({})
-                        readonly property string targetId: target[root._f.id] || ""
-                        readonly property string storedName: ("" + (target[root._f.name] || "")).trim()
-                        readonly property var resolved: root._resolveTarget(target)
-                        readonly property bool assigned: targetId !== "" || storedName !== ""
+                        ExpandRow {
+                            id: slotRow
 
-                        Layout.fillWidth: true
-                        spacing: 0
+                            required property int index
+                            readonly property int slotNumber: slotRow.index + 1
+                            readonly property string moveProperty: "workspaceMoveSlot" + slotRow.slotNumber + "Shortcut"
+                            readonly property string focusProperty: "workspaceFocusSlot" + slotRow.slotNumber + "Shortcut"
+                            readonly property string moveAnchor: "workspaceMoveSlot" + slotRow.slotNumber
+                            readonly property string focusAnchor: "workspaceFocusSlot" + slotRow.slotNumber
+                            readonly property var target: (PlacementContext.settings && PlacementContext.settings["workspaceSlot" + slotRow.slotNumber + "Target"]) || ({})
+                            readonly property string targetId: String(slotRow.target[root._f.id] || "")
+                            readonly property string storedName: String(slotRow.target[root._f.name] || "").trim()
+                            readonly property var resolved: root._resolveTarget(slotRow.target)
+                            readonly property bool assigned: slotRow.targetId !== "" || slotRow.storedName !== ""
 
-                        SettingsSeparator {
-                            visible: slotDelegate.index > 0
-                        }
+                            property string shortcutError: ""
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.margins: Kirigami.Units.smallSpacing
-                            Layout.leftMargin: Kirigami.Units.largeSpacing
-                            Layout.rightMargin: Kirigami.Units.largeSpacing
-                            spacing: Kirigami.Units.largeSpacing
-
-                            Label {
-                                text: PlacementI18n.i18n("Quick Workspace %1", slotDelegate.slotNumber)
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: Kirigami.Units.gridUnit * 8
-                                elide: Text.ElideRight
-                                font.weight: Font.DemiBold
+                            function _selectedOptionIndex(): int {
+                                const resolvedId = slotRow.resolved ? String(slotRow.resolved[root._f.id] || "") : "";
+                                if (resolvedId === "")
+                                    return 0;
+                                for (let i = 0; i < root.slotOptions.length; ++i) {
+                                    if (root._sameId(root.slotOptions[i].value, resolvedId))
+                                        return i;
+                                }
+                                return 0;
                             }
 
-                            WideComboBox {
-                                id: slotCombo
+                            function _chipLabel(): string {
+                                if (slotRow.resolved)
+                                    return String(slotRow.resolved[root._f.name] || "");
+                                if (slotRow.storedName !== "")
+                                    return PlacementI18n.i18nc("%1 is the name of a workspace that is no longer declared", "%1 (not declared)", slotRow.storedName);
+                                return PlacementI18n.i18n("Not declared");
+                            }
 
-                                Layout.preferredWidth: Kirigami.Units.gridUnit * 14
-                                model: root.slotOptions
-                                textRole: "label"
-                                valueRole: "value"
-                                // storedValue, never a hand-rolled
-                                // currentIndex binding: QQC2 severs
-                                // currentIndex the moment the user picks an
-                                // item, after which the combo stops following
-                                // the slot. The Clear button beside it writes
-                                // the target from elsewhere, so the display
-                                // has to keep following it.
-                                storedValue: slotDelegate.resolved ? slotDelegate.resolved[root._f.id] : ""
-                                // An assigned workspace that is no longer
-                                // declared stays legible and is marked as
-                                // such: the slot is dormant, not broken, and
-                                // not live either. WideComboBox clamps an
-                                // unresolved storedValue to index 0, which
-                                // here is "None", so without this fallback a
-                                // dormant slot would read as unassigned. The
-                                // stored name is shown, never the raw id.
-                                // A slot that resolves by name to an entry
-                                // with no id yet is live, but that entry is
-                                // not among the options (they are valued by
-                                // id), so the combo would also clamp it to
-                                // "None". It shows the entry's name instead.
-                                // Only the closed combo does: currentIndex
-                                // and currentText stay on "None", so the open
-                                // popup highlights that row, because no row
-                                // stands for the entry until the Named page
-                                // writes the list and gives it an id.
-                                displayText: {
-                                    var live = slotDelegate.resolved;
-                                    if (live && (live[root._f.id] || "") === "")
-                                        return "" + (live[root._f.name] || "");
-                                    if (live || !slotDelegate.assigned)
-                                        return currentText;
-                                    if (slotDelegate.storedName !== "")
-                                        return PlacementI18n.i18nc("%1 is the name of a workspace that is no longer declared", "%1 (not declared)", slotDelegate.storedName);
-                                    return PlacementI18n.i18n("A workspace that is no longer declared");
-                                }
-                                Accessible.name: PlacementI18n.i18n("Workspace for quick shortcut %1", slotDelegate.slotNumber)
-                                onActivated: function (index) {
-                                    var option = root.slotOptions[index];
-                                    var value = option ? (option.value || "") : "";
-                                    if (value === "" ? slotDelegate.assigned : !root._sameId(value, slotDelegate.targetId))
-                                        PlacementContext.settings.setWorkspaceSlotTarget(slotDelegate.index, value);
+                            objectName: "quickSlotRow_" + slotRow.slotNumber
+                            text: PlacementI18n.i18n("Quick workspace %1", slotRow.slotNumber)
+                            onExpandedChanged: {
+                                if (!slotRow.expanded) {
+                                    moveShortcutField.capturing = false;
+                                    focusShortcutField.capturing = false;
+                                    slotRow.shortcutError = "";
                                 }
                             }
 
-                            ToolButton {
-                                icon.name: "edit-clear"
-                                enabled: slotDelegate.assigned
-                                onClicked: {
-                                    PlacementContext.settings.setWorkspaceSlotTarget(slotDelegate.index, "");
-                                    // The button disables itself on the write,
-                                    // which would drop keyboard focus out of
-                                    // the slot. Hand it to the picker beside it.
-                                    slotCombo.forceActiveFocus(Qt.TabFocusReason);
-                                }
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Clear assignment")
-                                Accessible.name: PlacementI18n.i18n("Clear the workspace assigned to quick shortcut %1", slotDelegate.slotNumber)
+                            trailing: Chip {
+                                objectName: "quickSlotChip_" + slotRow.slotNumber
+                                visible: slotRow.assigned
+                                text: slotRow._chipLabel()
+                                tone: slotRow.resolved ? "neutral" : "warning"
                             }
-                        }
 
-                        GridLayout {
-                            Layout.fillWidth: true
-                            Layout.leftMargin: Kirigami.Units.largeSpacing * 2
-                            Layout.rightMargin: Kirigami.Units.largeSpacing
-                            Layout.bottomMargin: Kirigami.Units.smallSpacing
-                            columns: 2
-                            columnSpacing: Kirigami.Units.largeSpacing
-                            rowSpacing: Kirigami.Units.smallSpacing
+                            SettingRow {
+                                text: PlacementI18n.i18n("Workspace")
 
-                            Label {
-                                Layout.fillWidth: true
+                                Row {
+                                    spacing: Metrics.space6
+
+                                    Style.ComboBox {
+                                        id: slotCombo
+
+                                        objectName: "quickSlotCombo_" + slotRow.slotNumber
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 220
+                                        model: root.slotOptions.map(o => o.label)
+                                        displayText: {
+                                            const live = slotRow.resolved;
+                                            if (live && String(live[root._f.id] || "") === "")
+                                                return String(live[root._f.name] || "");
+                                            if (live || !slotRow.assigned)
+                                                return currentText;
+                                            if (slotRow.storedName !== "")
+                                                return PlacementI18n.i18nc("%1 is the name of a workspace that is no longer declared", "%1 (not declared)", slotRow.storedName);
+                                            return PlacementI18n.i18n("A workspace that is no longer declared");
+                                        }
+                                        Accessible.name: PlacementI18n.i18n("Workspace for quick shortcut %1", slotRow.slotNumber)
+                                        onModelChanged: {
+                                            if (!popup.visible && count > 0)
+                                                currentIndex = slotRow._selectedOptionIndex();
+                                        }
+                                        onActivated: idx => {
+                                            if (!PlacementContext.settings)
+                                                return;
+                                            const option = idx >= 0 && idx < root.slotOptions.length ? root.slotOptions[idx] : null;
+                                            const value = option ? String(option.value || "") : "";
+                                            if (value === "" ? slotRow.assigned : !root._sameId(value, slotRow.targetId))
+                                                PlacementContext.settings.setWorkspaceSlotTarget(slotRow.index, value);
+                                        }
+
+                                        Binding {
+                                            target: slotCombo
+                                            property: "currentIndex"
+                                            value: slotRow._selectedOptionIndex()
+                                            when: !slotCombo.popup.visible
+                                            restoreMode: Binding.RestoreNone
+                                        }
+                                    }
+
+                                    IconButton {
+                                        objectName: "quickSlotClearButton_" + slotRow.slotNumber
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        iconName: "close"
+                                        enabled: slotRow.assigned
+                                        text: PlacementI18n.i18n("Clear the workspace assigned to quick shortcut %1", slotRow.slotNumber)
+                                        onClicked: {
+                                            if (PlacementContext.settings)
+                                                PlacementContext.settings.setWorkspaceSlotTarget(slotRow.index, "");
+                                            slotCombo.forceActiveFocus(Qt.TabFocusReason);
+                                        }
+                                    }
+                                }
+                            }
+
+                            SettingRow {
                                 text: PlacementI18n.i18nc("@label shortcut that moves the active window to the slot's workspace", "Move window there")
-                                elide: Text.ElideRight
-                            }
+                                modified: root._isAnchorModified(slotRow.moveAnchor, slotRow.moveProperty)
+                                onReset: {
+                                    moveShortcutField.capturing = false;
+                                    slotRow.shortcutError = "";
+                                    root._resetAnchor(slotRow.moveAnchor);
+                                }
 
-                            SettingsShortcutField {
+                                ShortcutField {
+                                    id: moveShortcutField
 
-                                shortcuts: root.shortcuts
-                                Layout.fillWidth: false
-                                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
-                                accessibleName: PlacementI18n.i18n("Shortcut that moves the active window to quick workspace %1", slotDelegate.slotNumber)
-                                placeholderText: PlacementI18n.i18nc("@info:placeholder no shortcut assigned", "None")
-                                requireModifier: true
-                                clearable: true
-                                checkConflicts: true
-                                conflictKey: slotDelegate.moveProperty
-                                keySequence: PlacementContext.settings[slotDelegate.moveProperty]
-                                onKeySequenceModified: seq => {
-                                    PlacementContext.settings[slotDelegate.moveProperty] = seq;
+                                    property bool _heldBlock: false
+
+                                    objectName: "quickSlotMoveShortcut_" + slotRow.slotNumber
+                                    label: PlacementI18n.i18n("Shortcut that moves the active window to quick workspace %1", slotRow.slotNumber)
+                                    Keys.onShortcutOverride: event => {
+                                        if (capturing)
+                                            event.accepted = true;
+                                    }
+                                    onVisibleChanged: {
+                                        if (!visible && capturing)
+                                            capturing = false;
+                                    }
+                                    onCapturingChanged: {
+                                        if (capturing)
+                                            slotRow.shortcutError = "";
+                                        if (capturing && root.shortcuts && root.shortcuts.canBlock() && !_heldBlock) {
+                                            _heldBlock = root.shortcuts.setBlocked(true);
+                                        } else if (!capturing && _heldBlock) {
+                                            _heldBlock = false;
+                                            if (root.shortcuts)
+                                                root.shortcuts.setBlocked(false);
+                                        }
+                                    }
+                                    Component.onDestruction: {
+                                        if (_heldBlock && root.shortcuts) {
+                                            _heldBlock = false;
+                                            root.shortcuts.setBlocked(false);
+                                        }
+                                    }
+                                    onCaptured: seq => {
+                                        slotRow.shortcutError = root._applyGlobalShortcut(moveShortcutField, slotRow.moveProperty, seq);
+                                    }
+
+                                    Binding {
+                                        target: moveShortcutField
+                                        property: "sequence"
+                                        value: PlacementContext.settings ? String(PlacementContext.settings[slotRow.moveProperty] || "") : ""
+                                        when: !moveShortcutField.capturing
+                                        restoreMode: Binding.RestoreNone
+                                    }
                                 }
                             }
 
-                            Label {
-                                Layout.fillWidth: true
-                                text: PlacementI18n.i18nc("@label shortcut that switches to the workspace at the slot's position", "Switch to position %1", slotDelegate.slotNumber)
-                                elide: Text.ElideRight
+                            SettingRow {
+                                text: PlacementI18n.i18nc("@label shortcut that switches to the workspace at the slot's position", "Switch to position %1", slotRow.slotNumber)
+                                modified: root._isAnchorModified(slotRow.focusAnchor, slotRow.focusProperty)
+                                onReset: {
+                                    focusShortcutField.capturing = false;
+                                    slotRow.shortcutError = "";
+                                    root._resetAnchor(slotRow.focusAnchor);
+                                }
+
+                                ShortcutField {
+                                    id: focusShortcutField
+
+                                    property bool _heldBlock: false
+
+                                    objectName: "quickSlotFocusShortcut_" + slotRow.slotNumber
+                                    label: PlacementI18n.i18n("Shortcut that switches to the workspace at position %1", slotRow.slotNumber)
+                                    Keys.onShortcutOverride: event => {
+                                        if (capturing)
+                                            event.accepted = true;
+                                    }
+                                    onVisibleChanged: {
+                                        if (!visible && capturing)
+                                            capturing = false;
+                                    }
+                                    onCapturingChanged: {
+                                        if (capturing)
+                                            slotRow.shortcutError = "";
+                                        if (capturing && root.shortcuts && root.shortcuts.canBlock() && !_heldBlock) {
+                                            _heldBlock = root.shortcuts.setBlocked(true);
+                                        } else if (!capturing && _heldBlock) {
+                                            _heldBlock = false;
+                                            if (root.shortcuts)
+                                                root.shortcuts.setBlocked(false);
+                                        }
+                                    }
+                                    Component.onDestruction: {
+                                        if (_heldBlock && root.shortcuts) {
+                                            _heldBlock = false;
+                                            root.shortcuts.setBlocked(false);
+                                        }
+                                    }
+                                    onCaptured: seq => {
+                                        slotRow.shortcutError = root._applyGlobalShortcut(focusShortcutField, slotRow.focusProperty, seq);
+                                    }
+
+                                    Binding {
+                                        target: focusShortcutField
+                                        property: "sequence"
+                                        value: PlacementContext.settings ? String(PlacementContext.settings[slotRow.focusProperty] || "") : ""
+                                        when: !focusShortcutField.capturing
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
                             }
 
-                            SettingsShortcutField {
-
-                                shortcuts: root.shortcuts
-                                Layout.fillWidth: false
-                                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
-                                accessibleName: PlacementI18n.i18n("Shortcut that switches to the workspace at position %1", slotDelegate.slotNumber)
-                                placeholderText: PlacementI18n.i18nc("@info:placeholder no shortcut assigned", "None")
-                                requireModifier: true
-                                clearable: true
-                                checkConflicts: true
-                                conflictKey: slotDelegate.focusProperty
-                                keySequence: PlacementContext.settings[slotDelegate.focusProperty]
-                                onKeySequenceModified: seq => {
-                                    PlacementContext.settings[slotDelegate.focusProperty] = seq;
-                                }
+                            InlineMessage {
+                                objectName: "quickSlotShortcutError_" + slotRow.slotNumber
+                                width: parent.width
+                                visible: slotRow.shortcutError !== ""
+                                kind: "warning"
+                                text: slotRow.shortcutError
+                                dismissable: true
+                                onDismissed: slotRow.shortcutError = ""
                             }
                         }
                     }

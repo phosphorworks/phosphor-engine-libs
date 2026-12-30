@@ -170,6 +170,18 @@ target_link_libraries(test_placement_profiles_workspaces_pages
         Qt6::QuickControls2
 )
 phosphor_append_test_environment(test_placement_profiles_workspaces_pages "QSG_RHI_BACKEND=software")
+phosphor_placement_settings_add_test(module/test_placement_general_editor_gestures_pages.cpp MODULE)
+target_link_libraries(test_placement_general_editor_gestures_pages
+    PRIVATE
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+        PhosphorSettingsQmlplugin
+        PhosphorControlQmlplugin
+        PhosphorComponentsQmlplugin
+        Qt6::Quick
+        Qt6::QuickControls2
+)
+phosphor_append_test_environment(test_placement_general_editor_gestures_pages "QSG_RHI_BACKEND=software")
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp MODULE)
 phosphor_placement_settings_add_test(module/test_placement_snapping_module.cpp MODULE)
 add_dependencies(test_placement_snapping_module PhosphorPlacementSnappingModule)
