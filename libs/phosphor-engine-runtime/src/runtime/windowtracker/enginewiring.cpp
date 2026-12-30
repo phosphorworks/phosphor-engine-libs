@@ -17,6 +17,7 @@
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
@@ -297,20 +298,36 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
             return shouldRestoreToZoneOnLogin(windowId);
         });
 
-        // A desktop that shows asks only until the first prune, which judges and
-        // releases such records. After it, the output of the record can have come
-        // back, and its windows still stand elsewhere. A change of the window asks
-        // at all times, and without a frame its restore decides. A center on no
-        // output says nothing about the screen.
+        // Both paths check the host screen resolver first before falling back to
+        // strip place or frame geometry. A desktop that shows asks only until the
+        // first prune, which judges and releases such records. After it, the output
+        // of the record can have come back while its windows still stand elsewhere.
+        // A change of the window asks at all times. Without a frame, a guessed
+        // split-monitor answer or a missing host answer fails closed so restore
+        // decides. A center on no output says nothing about the screen.
         snap->setLeftScreenPredicate([this](const QString& windowId, bool isVisit) {
             const QString shadowId = shadowWindowId(windowId);
             if (isVisit) {
                 return !m_startupLeaveSweepDone && hasLeftRecordedScreen(shadowId);
             }
             const auto own = m_service ? m_service->placementStore().peekExact(shadowId) : std::nullopt;
+            if (!own) {
+                return false;
+            }
+            bool guessed = false;
+            if (const QString ofHost = hostScreenForWindow(shadowId, own->screenId, &guessed); !ofHost.isEmpty()) {
+                if (guessed && !m_frameGeometry.value(shadowId).isValid()) {
+                    return true;
+                }
+                if (ofHost == own->screenId) {
+                    return false;
+                }
+                return !(m_windowRegistry && m_windowRegistry->fillsOutputState(shadowId).value_or(false)
+                         && PhosphorIdentity::VirtualScreenId::samePhysical(own->screenId, ofHost));
+            }
             const QRect frame = m_frameGeometry.value(shadowId);
-            if (!own || !frame.isValid()) {
-                return own.has_value();
+            if (!frame.isValid()) {
+                return true;
             }
             // A column past the edge of its strip is still on that screen.
             const QString ofStrip = screenOfStripPlace(shadowId);

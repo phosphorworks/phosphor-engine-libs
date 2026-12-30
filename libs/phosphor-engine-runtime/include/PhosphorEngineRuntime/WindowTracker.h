@@ -1456,6 +1456,10 @@ public:
     /// @p desktop is 0, which is every desktop here. An empty @p screenId is
     /// every screen.
     QList<OpenWindow> openWindows(const QString& screenId, int desktop);
+    /// Set a host callback that reports the authoritative screen ID (physical or virtual) for @p windowId.
+    /// Return an empty string when the host cannot identify the window's screen. The tracker then falls back to
+    /// frame-center geometry. Clear the resolver before the host destroys its backing state.
+    void setWindowScreenResolver(std::move_only_function<QString(const QString& windowId) const> screenOf);
     /// A monitor that is off is no screen for the engine, but the windows of a host can stay on it. @p screenOf gives
     /// the ID of that monitor for a window, and an empty text for each other window. openWindows() then has these
     /// windows in each mode, and getWindowStatesForDesktop() has none of them. It changes no place. The tracker asks
@@ -2351,13 +2355,20 @@ public:
     QString resolveBusScreen(const QString& reported, const QString& windowId = QString(),
                              bool* guessed = nullptr) const;
     int desktopCount() const; ///< virtual desktops, 0 without a VirtualDesktopManager
-    /// The effective screen @p windowId's frame is on, else the one an engine tracks it on. For a window at the place
-    /// that its strip gave it, the answer is the screen of the strip (screenOfStripPlace).
+    /// The effective screen that the host screen resolver reports for @p windowId. When absent, it falls back to
+    /// screenOfStripPlace, then the frame center, then engine tracking.
     QString liveScreenForWindow(const QString& windowId) const;
     /// The screen of the strip whose column, also a minimized one, gave @p windowId its frame. The frame itself can
     /// lie past the edge of that screen. Empty for a window that the user dropped elsewhere, or that a strip did not
     /// place. A frame that the host gives a column in view counts as its place until the strip lets go of the window.
     QString screenOfStripPlace(const QString& windowId) const;
+    /// The effective screen that the host screen resolver reports for @p windowId. Returns empty when no resolver is
+    /// set or the host reports no connected screen. For a split physical monitor, the strip place or frame center
+    /// picks the virtual screen. Otherwise a live @p referenceScreenId on that monitor or the first virtual screen
+    /// wins, setting @p guessed to true. All other answers set @p guessed to false. When @p preferReference is true, a
+    /// live @p referenceScreenId on that monitor wins before frame center without setting @p guessed.
+    QString hostScreenForWindow(const QString& windowId, const QString& referenceScreenId = QString(),
+                                bool* guessed = nullptr, bool preferReference = false) const;
     /// The registry's desktop and activity for @p windowId; nullopt without one.
     std::optional<PhosphorEngine::WindowDesktopContext> windowDesktopContext(const QString& windowId) const;
     PhosphorZones::LayoutRegistry* layoutRegistry() const
@@ -2780,8 +2791,8 @@ private:
     QSet<QString> m_snapOpenPlacements;
     /// Windows that endOpenRouting() names. The same keys and the same end.
     QSet<QString> m_endedOpenRoutes;
-    /// Whether the frame of @p windowId is on another screen than its record names. Not for a record of an output that
-    /// is absent, nor for a window that fills the output.
+    /// Whether @p windowId is on another screen than its record names, checking the host screen resolver, strip place,
+    /// and frame center. Returns false for an absent output or a window that fills its physical output.
     bool hasLeftRecordedScreen(const QString& windowId) const;
     bool m_startupLeaveSweepDone = false; // True once pruneStaleWindows ran its once-per-daemon leave release
 
@@ -2924,6 +2935,7 @@ private:
     QString m_interactiveDragStartScreen; ///< screen at interactive drag start
     bool m_interactiveDragMoved = false; ///< whether the frame moved during the active drag
     bool m_interactiveDragCancelled = false; ///< whether the active drag was canceled
+    std::move_only_function<QString(const QString&) const> m_windowScreenOf;
 };
 
 } // namespace PhosphorEngineRuntime

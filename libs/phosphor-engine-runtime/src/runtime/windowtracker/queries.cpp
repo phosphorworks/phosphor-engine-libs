@@ -183,13 +183,105 @@ QString WindowTracker::screenOfStripPlace(const QString& windowId) const
     return screens->effectiveScreenIds().contains(screenId) ? screenId : QString();
 }
 
+void WindowTracker::setWindowScreenResolver(std::move_only_function<QString(const QString& windowId) const> screenOf)
+{
+    m_windowScreenOf = std::move(screenOf);
+}
+
+QString WindowTracker::hostScreenForWindow(const QString& windowId, const QString& referenceScreenId, bool* guessed,
+                                           bool preferReference) const
+{
+    if (guessed) {
+        *guessed = false;
+    }
+    if (!m_windowScreenOf || windowId.isEmpty()) {
+        return {};
+    }
+    const QString shadowId = shadowWindowId(windowId);
+    QString reported = m_windowScreenOf(shadowId);
+    if (reported.isEmpty()) {
+        return {};
+    }
+    PhosphorScreens::ScreenManager* const screens = m_service ? m_service->screenManager() : nullptr;
+    if (!screens) {
+        return reported;
+    }
+    const PhosphorScreens::PhysicalScreen phys = screens->physicalScreenFor(reported);
+    if (!phys.isValid() || phys.identifier.isEmpty()) {
+        return {};
+    }
+    if (PhosphorIdentity::VirtualScreenId::isVirtual(reported)) {
+        const QString candidate = PhosphorIdentity::VirtualScreenId::onOutput(reported, phys.identifier);
+        if (!screens->hasVirtualScreens(phys.identifier)) {
+            return phys.identifier;
+        }
+        if (screens->effectiveScreenIds().contains(candidate)) {
+            return candidate;
+        }
+        reported = phys.identifier;
+    } else {
+        reported = phys.identifier;
+    }
+    if (!screens->hasVirtualScreens(reported)) {
+        return reported;
+    }
+    if (const QString ofStrip = screenOfStripPlace(shadowId);
+        !ofStrip.isEmpty() && PhosphorIdentity::VirtualScreenId::samePhysical(ofStrip, reported)) {
+        return ofStrip;
+    }
+    const bool referenceMatches = !referenceScreenId.isEmpty()
+        && PhosphorIdentity::VirtualScreenId::isVirtual(referenceScreenId)
+        && PhosphorIdentity::VirtualScreenId::samePhysical(referenceScreenId, reported)
+        && screens->effectiveScreenIds().contains(referenceScreenId);
+    if (preferReference && referenceMatches) {
+        return referenceScreenId;
+    }
+    const QRect frame = m_frameGeometry.value(shadowId);
+    if (frame.isValid()) {
+        const QString vs = screens->effectiveScreenAt(frame.center());
+        if (!vs.isEmpty() && PhosphorIdentity::VirtualScreenId::samePhysical(vs, reported)) {
+            return vs;
+        }
+    }
+    if (referenceMatches) {
+        if (guessed) {
+            *guessed = true;
+        }
+        return referenceScreenId;
+    }
+    const QStringList children = screens->virtualScreenIdsFor(reported);
+    if (children.isEmpty()) {
+        return reported;
+    }
+    if (guessed) {
+        *guessed = true;
+    }
+    return children.constFirst();
+}
+
 QString WindowTracker::liveScreenForWindow(const QString& windowId) const
 {
-    if (const QString ofStrip = screenOfStripPlace(windowId); !ofStrip.isEmpty()) {
+    const QString shadowId = shadowWindowId(windowId);
+    const QString ofStrip = screenOfStripPlace(shadowId);
+    if (m_windowScreenOf) {
+        QString reference = ofStrip;
+        if (reference.isEmpty()) {
+            reference = resolveScreenForWindow(windowId);
+        }
+        if (reference.isEmpty() && m_service) {
+            if (const auto own = m_service->placementStore().peekExact(shadowId)) {
+                reference = own->screenId;
+            }
+        }
+        if (const QString ofHost = hostScreenForWindow(shadowId, reference); !ofHost.isEmpty()) {
+            return ofHost;
+        }
+    }
+    if (!ofStrip.isEmpty()) {
         return ofStrip;
     }
     const PhosphorScreens::ScreenManager* const mgr = m_service ? m_service->screenManager() : nullptr;
-    const QRect frame = m_frameGeometry.value(shadowWindowId(windowId));
+    const QRect frame = m_frameGeometry.value(shadowId);
     if (mgr && frame.isValid()) {
         // A frame past all outputs has no screen. The primary one of Qt would be a wrong answer.
         const QString onScreen = mgr->effectiveScreenAt(frame.center());
