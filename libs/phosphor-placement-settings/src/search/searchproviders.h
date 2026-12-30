@@ -34,10 +34,11 @@ class LayoutsSearchProvider : public QObject, public PhosphorControl::ISearchPro
 
 public:
     explicit LayoutsSearchProvider(const LayoutStore* source, QObject* parent = nullptr,
-                                   bool includeSnappingLayouts = true)
+                                   bool includeSnappingLayouts = true, bool includeTilingAlgorithms = true)
         : QObject(parent)
         , m_source(source)
         , m_includeSnappingLayouts(includeSnappingLayouts)
+        , m_includeTilingAlgorithms(includeTilingAlgorithms)
     {
     }
 
@@ -46,6 +47,7 @@ public:
 private:
     const LayoutStore* m_source = nullptr;
     bool m_includeSnappingLayouts = true;
+    bool m_includeTilingAlgorithms = true;
 };
 
 /**

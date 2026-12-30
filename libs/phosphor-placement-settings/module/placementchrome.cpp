@@ -80,7 +80,8 @@ PlacementChrome::PlacementChrome(const Sources& sources, PhosphorControl::Applic
 PlacementChrome::~PlacementChrome() = default;
 
 void PlacementChrome::registerInto(PhosphorControl::ModuleContext& context, bool workspacesShown,
-                                   const QUrl& headerSource, QObject* headerObject, bool snappingToggleShown)
+                                   const QUrl& headerSource, QObject* headerObject, bool snappingToggleShown,
+                                   bool tilingToggleShown)
 {
     Settings& settings = m_sources.settings;
     const auto title = [&context](const QString& localId) {
@@ -102,15 +103,17 @@ void PlacementChrome::registerInto(PhosphorControl::ModuleContext& context, bool
             });
         connect(&settings, &Settings::snappingEnabledChanged, this, &PlacementChrome::refreshToggles);
     }
-    addToggle(
-        QStringLiteral("tiling"), title(QStringLiteral("tiling")),
-        [&settings] {
-            return settings.autotileEnabled();
-        },
-        [&settings](bool on) {
-            settings.setAutotileEnabled(on);
-        });
-    connect(&settings, &Settings::autotileEnabledChanged, this, &PlacementChrome::refreshToggles);
+    if (tilingToggleShown) {
+        addToggle(
+            QStringLiteral("tiling"), title(QStringLiteral("tiling")),
+            [&settings] {
+                return settings.autotileEnabled();
+            },
+            [&settings](bool on) {
+                settings.setAutotileEnabled(on);
+            });
+        connect(&settings, &Settings::autotileEnabledChanged, this, &PlacementChrome::refreshToggles);
+    }
     addToggle(
         QStringLiteral("scrolling"), title(QStringLiteral("scrolling")),
         [&settings] {

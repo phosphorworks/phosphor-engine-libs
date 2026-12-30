@@ -1,0 +1,54 @@
+{
+    "Id": "placement-tiling",
+    "ApiVersion": 1,
+    "Name": "Tiling",
+    "Icon": "tiling",
+    "Category": "window-management",
+    "Order": 20,
+    "SearchProviders": true,
+    "Pages": [
+        {
+            "Id": "tiling",
+            "Name": "Tiling",
+            "Icon": "tiling",
+            "Category": "window-management",
+            "Group": true
+        },
+        {
+            "Id": "tiling-general",
+            "Name": "General",
+            "Icon": "tune",
+            "Parent": "tiling",
+            "Keywords": ["tile", "tiling", "autotile", "main area", "master", "split ratio", "max windows", "single window", "aspect ratio", "resize step", "parameters", "screens"],
+            "Anchors": [
+                "mainArea",
+                "splitRatio",
+                "masterCount",
+                "maxWindows",
+                "singleWindowAspect",
+                "algorithmParameters",
+                "allScreens",
+                "splitRatioStep"
+            ]
+        },
+        {
+            "Id": "tiling-algorithms",
+            "Name": "Algorithms",
+            "Icon": "tiling",
+            "Parent": "tiling",
+            "Keywords": ["algorithm", "algorithms", "script", "luau", "autotile", "tile", "tiling", "bsp", "dwindle", "master", "stack", "grid", "import", "export", "default"],
+            "Anchors": ["manageAlgorithms"]
+        }
+    ],
+    "Search": [
+        {"Page": "tiling-general", "Anchor": "mainArea", "Kind": "Section", "Title": "Main area"},
+        {"Page": "tiling-general", "Anchor": "splitRatio", "Title": "Main area size", "Keywords": ["split ratio", "master ratio", "main area", "width", "percent"]},
+        {"Page": "tiling-general", "Anchor": "masterCount", "Title": "Windows in main area", "Keywords": ["master count", "main area", "windows"]},
+        {"Page": "tiling-general", "Anchor": "maxWindows", "Title": "Maximum windows", "Keywords": ["max windows", "limit", "cap", "overflow"]},
+        {"Page": "tiling-general", "Anchor": "singleWindowAspect", "Title": "Single window shape", "Keywords": ["single window", "aspect ratio", "full width", "16:9", "21:9", "ultrawide"]},
+        {"Page": "tiling-general", "Anchor": "algorithmParameters", "Kind": "Section", "Title": "Algorithm parameters", "Keywords": ["custom", "parameters", "script", "split direction", "mirror"]},
+        {"Page": "tiling-general", "Anchor": "allScreens", "Kind": "Section", "Title": "All screens"},
+        {"Page": "tiling-general", "Anchor": "splitRatioStep", "Title": "Resize step", "Keywords": ["ratio step", "resize", "shortcut", "increment", "percent"]},
+        {"Page": "tiling-algorithms", "Anchor": "manageAlgorithms", "Kind": "Section", "Title": "Tiling algorithms", "Keywords": ["algorithm", "luau", "import", "export", "duplicate", "new algorithm", "default"]}
+    ]
+}

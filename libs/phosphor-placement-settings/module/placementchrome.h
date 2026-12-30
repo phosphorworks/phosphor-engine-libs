@@ -70,13 +70,14 @@ public:
 
     /// Register the switches, the notices and the footer message through
     /// @p context. The workspaces switch only when @p workspacesShown, since
-    /// the module omits the workspaces pages otherwise. The snapping switch
-    /// only when @p snappingToggleShown, since a sibling `placement-snapping`
-    /// module owns that switch when installed. The sidebar header @p headerSource
+    /// the module omits the workspaces pages otherwise. The snapping and tiling
+    /// switches only when @p snappingToggleShown and @p tilingToggleShown,
+    /// since sibling `placement-snapping` and `placement-tiling` modules own
+    /// those switches when installed. The sidebar header @p headerSource
     /// with @p headerObject only when the host made this module its primary
     /// module.
     void registerInto(PhosphorControl::ModuleContext& context, bool workspacesShown, const QUrl& headerSource,
-                      QObject* headerObject, bool snappingToggleShown = true);
+                      QObject* headerObject, bool snappingToggleShown = true, bool tilingToggleShown = true);
 
     /// Show @p text in the window of the application, when it is alive.
     /// The composition connects the toastRequested() of the domain

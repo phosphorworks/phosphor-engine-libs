@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include "algorithmscaffold.h"
+#include <PhosphorPlacementControlCore/AlgorithmScaffold.h>
 #include <PhosphorTiles/AutotileConstants.h>
 
 #include <QLatin1Char>
@@ -9,7 +9,7 @@
 #include <QRegularExpression>
 #include <QStringList>
 
-namespace PhosphorPlacementSettings {
+namespace PhosphorPlacementControlCore {
 namespace AlgorithmScaffold {
 
 namespace {
@@ -633,4 +633,4 @@ QString spliceTemplate(const QString& templateContent, const QString& newCopyrig
 }
 
 } // namespace AlgorithmScaffold
-} // namespace PhosphorPlacementSettings
+} // namespace PhosphorPlacementControlCore

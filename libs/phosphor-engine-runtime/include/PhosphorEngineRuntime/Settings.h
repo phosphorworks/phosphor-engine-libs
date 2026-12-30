@@ -1440,6 +1440,16 @@ public:
     // and SmartGaps) so its reset never wipes another card's per-monitor overrides.
     bool hasPerScreenAutotileAlgorithmSettings(const QString& screenIdOrName) const;
     void clearPerScreenAutotileAlgorithmSettings(const QString& screenIdOrName);
+    /// True when any screen's algorithm-subset per-screen autotile overrides
+    /// differ from the committed disk baseline (`m_memberBase.autotile`).
+    bool hasUnsavedPerScreenAutotileAlgorithmEdits() const;
+    /// Revert all algorithm-subset per-screen autotile overrides to the
+    /// committed disk baseline while preserving per-screen gap and SmartGaps
+    /// overrides.
+    void discardPerScreenAutotileAlgorithmEdits();
+    /// Clear algorithm-subset per-screen autotile overrides across every screen
+    /// while preserving per-screen gap and SmartGaps overrides.
+    void clearAllPerScreenAutotileAlgorithmSettings();
 
     // Per-screen scrolling config (override > global fallback). Keys are the
     // PerScreenScrollingKey namespace — engine-spelled, no prefix asymmetry.

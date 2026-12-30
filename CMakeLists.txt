@@ -328,6 +328,8 @@ else()
         PhosphorPlacementSettingsModule
         PhosphorPlacementSnapping
         PhosphorPlacementSnappingModule
+        PhosphorPlacementTiling
+        PhosphorPlacementTilingModule
     )
     if(TARGET PhosphorZoneRenderingQmlShared)
         list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)
