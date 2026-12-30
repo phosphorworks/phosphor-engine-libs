@@ -708,8 +708,10 @@ private Q_SLOTS:
 
                     Loader {
                         id: loader
-                        anchors.fill: parent
-                        anchors.margins: Metrics.space16
+                        x: Metrics.space16
+                        y: Metrics.space16
+                        width: host.width - 2 * Metrics.space16
+                        height: host.height - 2 * Metrics.space16
                         Component.onCompleted: {
                             setSource(host.pageSource, {
                                 "controller": host.pageController,
@@ -744,6 +746,38 @@ private Q_SLOTS:
             QCOMPARE(img.width(), 1000);
             QCOMPARE(img.height(), 820);
             QVERIFY2(imageHasVisualVariance(img), qPrintable(QStringLiteral("Rendered blank image: ") + fileName));
+
+            if (fileName.startsWith(QLatin1String("snapping-layouts-"))) {
+                QQuickItem* firstPreview = nullptr;
+                auto findPreview = [&firstPreview](auto& self, QQuickItem* node) -> void {
+                    if (node == nullptr || firstPreview != nullptr) {
+                        return;
+                    }
+                    if (node->objectName() == QLatin1String("layoutCardPreview")) {
+                        firstPreview = node;
+                        return;
+                    }
+                    for (QQuickItem* child : node->childItems()) {
+                        self(self, child);
+                    }
+                };
+                findPreview(findPreview, item);
+                QVERIFY(firstPreview != nullptr);
+                QVERIFY(firstPreview->width() > 200.0);
+                qreal minLeft = firstPreview->width();
+                qreal maxRight = 0.0;
+                for (const QQuickItem* child : firstPreview->childItems()) {
+                    if (child->width() > 0.0 && child->height() > 0.0) {
+                        minLeft = qMin(minLeft, child->x());
+                        maxRight = qMax(maxRight, child->x() + child->width());
+                    }
+                }
+                const qreal rightMargin = firstPreview->width() - maxRight;
+                QVERIFY2(qAbs(minLeft - rightMargin) <= 2.0,
+                         qPrintable(QStringLiteral("Zones not horizontally centered in LayoutPreview: left=%1 right=%2")
+                                        .arg(minLeft)
+                                        .arg(rightMargin)));
+            }
 
             if (!shotDir.isEmpty()) {
                 const QString outPath = shotDir + QLatin1Char('/') + fileName;

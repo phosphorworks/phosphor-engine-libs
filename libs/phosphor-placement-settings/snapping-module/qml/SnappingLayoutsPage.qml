@@ -819,7 +819,7 @@ Item {
                                 readonly property var inUseScreens: modelData.inUseScreens ?? []
                                 readonly property bool inUse: inUseScreens.length > 0
                                 readonly property bool highlighted: isDefault || inUse
-                                readonly property real previewHeight: Math.round((width - 2 * Metrics.space12) * 9 / 16)
+                                readonly property real previewHeight: Math.max(0, Math.round((width - 2 * Metrics.space12) * 9 / 16))
 
                                 function _toggleDefault(): void {
                                     if (!root.controller)
@@ -920,16 +920,23 @@ Item {
 
                                     x: Metrics.space12
                                     y: Metrics.space12
-                                    width: parent.width - 2 * Metrics.space12
+                                    width: Math.max(0, parent.width - 2 * Metrics.space12)
                                     height: card.previewHeight
                                     radius: Metrics.radiusInner
                                     color: Theme.desktop
 
                                     LayoutPreview {
-                                        anchors.fill: parent
-                                        anchors.margins: Metrics.space4
+                                        id: cardPreview
+
+                                        readonly property bool _sized: width > 0 && height > 0
+
+                                        objectName: "layoutCardPreview"
+                                        x: Metrics.space4
+                                        y: Metrics.space4
+                                        width: Math.max(0, previewWell.width - 2 * Metrics.space4)
+                                        height: Math.max(0, previewWell.height - 2 * Metrics.space4)
                                         windowColor: Theme.field
-                                        windows: (card.modelData.previewZones ?? []).map(function (z, idx) {
+                                        windows: _sized ? (card.modelData.previewZones ?? []).map(function (z, idx) {
                                             return {
                                                 "x": z.x,
                                                 "y": z.y,
@@ -938,7 +945,7 @@ Item {
                                                 "label": z.label,
                                                 "focused": card.highlighted && idx === 0
                                             };
-                                        })
+                                        }) : []
                                     }
                                 }
 
@@ -1253,16 +1260,22 @@ Item {
             }
 
             Rectangle {
+                id: templatePreviewWell
+
                 width: parent.width
                 height: 120
                 radius: Metrics.radiusInner
                 color: Theme.desktop
 
                 LayoutPreview {
-                    anchors.fill: parent
-                    anchors.margins: Metrics.space6
+                    readonly property bool _sized: width > 0 && height > 0
+
+                    x: Metrics.space6
+                    y: Metrics.space6
+                    width: Math.max(0, templatePreviewWell.width - 2 * Metrics.space6)
+                    height: Math.max(0, templatePreviewWell.height - 2 * Metrics.space6)
                     windowColor: Theme.field
-                    windows: root._templatePreviewZones(root.newLayoutTemplate)
+                    windows: _sized ? root._templatePreviewZones(root.newLayoutTemplate) : []
                 }
             }
         }
