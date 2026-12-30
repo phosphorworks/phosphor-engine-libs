@@ -54,6 +54,9 @@ endif()
 if(NOT TARGET PhosphorRules::PhosphorRules)
     find_package(PhosphorRules CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorTiles::PhosphorTiles)
+    find_package(PhosphorTiles CONFIG REQUIRED)
+endif()
 if(NOT COMMAND phosphor_install_targets)
     find_package(PhosphorPaths REQUIRED)
 endif()
@@ -68,12 +71,14 @@ if(NOT DEFINED KDE_INSTALL_LIBDIR)
 endif()
 
 add_library(PhosphorPlacementControlCore SHARED
+    include/PhosphorPlacementControlCore/AlgorithmScaffold.h
     include/PhosphorPlacementControlCore/ISettingsSession.h
     include/PhosphorPlacementControlCore/PlacementControlSession.h
     include/PhosphorPlacementControlCore/PlacementHostResolver.h
     include/PhosphorPlacementControlCore/PlacementIpcClient.h
     include/PhosphorPlacementControlCore/PlacementModeMismatch.h
     include/PhosphorPlacementControlCore/PlacementServiceWatcher.h
+    src/algorithmscaffold.cpp
     src/placementcontrolsession.cpp
     src/placementhostresolver.cpp
     src/placementipcclient.cpp
@@ -109,6 +114,7 @@ target_link_libraries(PhosphorPlacementControlCore
     PRIVATE
         PhosphorEngine::PhosphorEngine
         PhosphorProtocol::Types
+        PhosphorTiles::PhosphorTiles
 )
 
 set_target_properties(PhosphorPlacementControlCore PROPERTIES

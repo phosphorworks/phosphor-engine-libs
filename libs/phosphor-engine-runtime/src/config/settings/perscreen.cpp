@@ -1221,12 +1221,130 @@ bool Settings::hasPerScreenAutotileAlgorithmSettings(const QString& screenIdOrNa
                                  /*wantMatch=*/true);
 }
 
+namespace {
+
+QHash<QString, QVariantMap> canonicalAutotileAlgorithmSubset(const QHash<QString, QVariantMap>& source)
+{
+    QHash<QString, QVariantMap> copy = source;
+    migrateConnectorNames(copy);
+    QHash<QString, QVariantMap> projected;
+    for (auto s = copy.constBegin(); s != copy.constEnd(); ++s) {
+        QVariantMap algoKeys;
+        for (auto e = s.value().constBegin(); e != s.value().constEnd(); ++e) {
+            if (isPerScreenAutotileAlgorithmKey(e.key())) {
+                algoKeys.insert(e.key(), e.value());
+            }
+        }
+        if (!algoKeys.isEmpty()) {
+            projected.insert(s.key(), algoKeys);
+        }
+    }
+    return projected;
+}
+
+bool autotileOverrideValuesEqual(const QVariant& a, const QVariant& b)
+{
+    if ((a.typeId() == QMetaType::Double || b.typeId() == QMetaType::Double) && a.typeId() != QMetaType::Bool
+        && b.typeId() != QMetaType::Bool) {
+        bool okA = false;
+        bool okB = false;
+        const double da = a.toDouble(&okA);
+        const double db = b.toDouble(&okB);
+        if (okA && okB) {
+            return qFuzzyCompare(1.0 + da, 1.0 + db);
+        }
+    }
+    return a == b;
+}
+
+bool autotileAlgorithmMapsEqual(const QHash<QString, QVariantMap>& a, const QHash<QString, QVariantMap>& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (auto s = a.constBegin(); s != a.constEnd(); ++s) {
+        const auto otherIt = b.constFind(s.key());
+        if (otherIt == b.constEnd() || otherIt.value().size() != s.value().size()) {
+            return false;
+        }
+        for (auto e = s.value().constBegin(); e != s.value().constEnd(); ++e) {
+            if (!otherIt.value().contains(e.key())
+                || !autotileOverrideValuesEqual(e.value(), otherIt.value().value(e.key()))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 void Settings::clearPerScreenAutotileAlgorithmSettings(const QString& screenIdOrName)
 {
     forgetWrongScreenValues(ConfigDefaults::autotileScreenGroupPrefix(), screenIdOrName,
                             isPerScreenAutotileAlgorithmKey);
     if (clearPerScreenKeySubset(m_perScreenAutotileSettings, screenIdOrName, isPerScreenAutotileAlgorithmKey,
                                 /*clearMatch=*/true)) {
+        Q_EMIT perScreenAutotileSettingsChanged();
+        Q_EMIT settingsChanged();
+    }
+}
+
+bool Settings::hasUnsavedPerScreenAutotileAlgorithmEdits() const
+{
+    const QHash<QString, QVariantMap> now = canonicalAutotileAlgorithmSubset(m_perScreenAutotileSettings);
+    const QHash<QString, QVariantMap> base = canonicalAutotileAlgorithmSubset(memberBaseAfterRenames().autotile);
+    return !autotileAlgorithmMapsEqual(now, base);
+}
+
+void Settings::discardPerScreenAutotileAlgorithmEdits()
+{
+    const QHash<QString, QVariantMap> before = m_perScreenAutotileSettings;
+    const QHash<QString, QVariantMap> baseAlgo = canonicalAutotileAlgorithmSubset(memberBaseAfterRenames().autotile);
+
+    for (auto it = m_perScreenAutotileSettings.begin(); it != m_perScreenAutotileSettings.end();) {
+        QVariantMap& overrides = it.value();
+        for (auto k = overrides.begin(); k != overrides.end();) {
+            if (isPerScreenAutotileAlgorithmKey(k.key())) {
+                k = overrides.erase(k);
+            } else {
+                ++k;
+            }
+        }
+        if (overrides.isEmpty()) {
+            it = m_perScreenAutotileSettings.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto s = baseAlgo.constBegin(); s != baseAlgo.constEnd(); ++s) {
+        auto existing = findPerScreenEntryMutable(m_perScreenAutotileSettings, s.key());
+        QVariantMap& target =
+            (existing != m_perScreenAutotileSettings.end()) ? existing.value() : m_perScreenAutotileSettings[s.key()];
+        for (auto e = s.value().constBegin(); e != s.value().constEnd(); ++e) {
+            target.insert(e.key(), e.value());
+        }
+    }
+
+    if (m_perScreenAutotileSettings != before) {
+        Q_EMIT perScreenAutotileSettingsChanged();
+        Q_EMIT settingsChanged();
+    }
+}
+
+void Settings::clearAllPerScreenAutotileAlgorithmSettings()
+{
+    bool changed = false;
+    const QStringList screens = m_perScreenAutotileSettings.keys();
+    for (const QString& screen : screens) {
+        forgetWrongScreenValues(ConfigDefaults::autotileScreenGroupPrefix(), screen, isPerScreenAutotileAlgorithmKey);
+        if (clearPerScreenKeySubset(m_perScreenAutotileSettings, screen, isPerScreenAutotileAlgorithmKey,
+                                    /*clearMatch=*/true)) {
+            changed = true;
+        }
+    }
+    if (changed) {
         Q_EMIT perScreenAutotileSettingsChanged();
         Q_EMIT settingsChanged();
     }

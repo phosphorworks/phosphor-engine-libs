@@ -14,6 +14,7 @@ find_dependency(PhosphorPlacementIpc)
 find_dependency(PhosphorProtocol)
 find_dependency(PhosphorRegistry)
 find_dependency(PhosphorRules)
+find_dependency(PhosphorTiles)
 
 include("${CMAKE_CURRENT_LIST_DIR}/PhosphorPlacementControlCoreTargets.cmake")
 

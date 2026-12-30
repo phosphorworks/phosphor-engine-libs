@@ -45,7 +45,6 @@ set(phosphorplacementsettings_SRCS
     # the motion-set domain of the animation sets, and the connection of every
     # edit signal of Settings to a sink.
     src/services/algorithmscaffold.h
-    src/services/algorithmscaffold.cpp
     src/services/algorithmservice.h
     src/services/algorithmservice.cpp
     src/services/motionsetdomain.h
@@ -600,6 +599,7 @@ if(PHOSPHOR_ENGINE_LIBS_TESTS AND NOT DEFINED PHOSPHOR_PLACEMENT_SETTINGS_MODULE
 endif()
 add_subdirectory(module)
 add_subdirectory(snapping-module)
+add_subdirectory(tiling-module)
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     add_subdirectory(tests)

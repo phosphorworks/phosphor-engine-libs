@@ -27,7 +27,7 @@ PhosphorEngine::PlacementModeDescriptor AutotileModePlugin::descriptor() const
         .dragModel = PhosphorEngine::PlacementModeDragModel::DragInsert,
         .requiresHostCapabilities = {},
         .optionalHostCapabilities = {},
-        .settingsModuleId = QStringLiteral("placement"),
+        .settingsModuleId = QStringLiteral("placement-tiling"),
         .defaultEnabled = true,
         .fallbackEligible = false,
         .shortcutScope = QStringLiteral("autotile"),

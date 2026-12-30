@@ -10,7 +10,7 @@
     "DragModel": "dragInsert",
     "RequiresHostCapabilities": [],
     "OptionalHostCapabilities": [],
-    "SettingsModuleId": "placement",
+    "SettingsModuleId": "placement-tiling",
     "DefaultEnabled": true,
     "FallbackEligible": false
 }

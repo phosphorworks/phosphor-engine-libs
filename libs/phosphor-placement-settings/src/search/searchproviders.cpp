@@ -44,6 +44,9 @@ QVector<SearchEntry> LayoutsSearchProvider::searchEntries() const
         if (m.value(QStringLiteral("isScrollingTemplate")).toBool()) {
             e.pageId = scopedPageId(QStringLiteral("scrolling-templates"));
         } else if (m.value(QStringLiteral("isAutotile")).toBool()) {
+            if (!m_includeTilingAlgorithms) {
+                continue;
+            }
             e.pageId = scopedPageId(QStringLiteral("tiling-library"));
         } else {
             if (!m_includeSnappingLayouts) {
