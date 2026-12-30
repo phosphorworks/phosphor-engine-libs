@@ -48,6 +48,9 @@ foreach(_pv_test IN ITEMS test_pack_validators test_pack_validator_presets test_
     add_test(NAME ${_pv_test} COMMAND ${_pv_test})
     phosphor_apply_test_isolation(${_pv_test})
     set_property(TEST ${_pv_test} APPEND PROPERTY LABELS "phosphorpackvalidate")
+    # These suites spawn glslangValidator for each negative pack fixture and run
+    # in parallel under ctest, which can cross the 120 s default on aarch64 CI.
+    set_tests_properties(${_pv_test} PROPERTIES TIMEOUT 300)
     # QT_QPA_PLATFORM=offscreen: headless. PHOSPHOR_DISABLE_SHADER_DISK_CACHE:
     # the persistent shader cache keys on the expanded source alone, not on the
     # baker configuration, so a warm cache would answer a stage-compile
