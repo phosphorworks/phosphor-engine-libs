@@ -5,15 +5,18 @@
 #include <PhosphorPlacementControlCore/PlacementControlSession.h>
 #include <PhosphorPlacementControlCore/PlacementHostResolver.h>
 #include <PhosphorPlacementControlCore/PlacementIpcClient.h>
+#include <PhosphorPlacementControlCore/PlacementModeMismatch.h>
 #include <PhosphorPlacementControlCore/PlacementServiceWatcher.h>
 
 #include <PhosphorConfig/HostDirectory.h>
 #include <PhosphorConfig/IBackend.h>
 #include <PhosphorControl/ApplicationController.h>
+#include <PhosphorControl/Notice.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/PlacementCoreSettings.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorPlacementIpc/Names.h>
@@ -23,6 +26,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -193,6 +197,8 @@ class FakePlacementStatusTarget : public QObject
 {
     Q_OBJECT
 public:
+    QList<PhosphorPlacementIpc::ModeSummaryInfo> modes;
+
     Q_INVOKABLE QJsonValue status() const
     {
         PhosphorPlacementIpc::PlacementStatus s;
@@ -202,11 +208,27 @@ public:
         s.apiMinor = PhosphorPlacementIpc::ApiMinor;
         s.hostName = QStringLiteral("test-host");
         s.hostVersion = QStringLiteral("1.0");
+        s.modes = modes;
         return s.toJson();
     }
 
 Q_SIGNALS:
     void statusChanged(const QJsonObject& status);
+};
+
+class FakeModesTarget : public QObject
+{
+    Q_OBJECT
+public:
+    QJsonValue modesResult = QJsonArray();
+
+    Q_INVOKABLE QJsonValue list() const
+    {
+        return modesResult;
+    }
+
+Q_SIGNALS:
+    void changed(const QJsonObject& payload);
 };
 
 } // namespace
@@ -583,6 +605,286 @@ private Q_SLOTS:
         standaloneIpc.reset();
         QVERIFY(!watcher.isRunning());
         QCOMPARE(watcherSpy.count(), 2);
+    }
+
+    void modeMismatch_detectsMissingSettingsAndMissingRuntimeAndUnknownModes()
+    {
+        using PhosphorPlacementControlCore::computeModeMismatch;
+        using PhosphorPlacementControlCore::ModeMismatchResult;
+        using PhosphorPlacementControlCore::RuntimeModeEntry;
+
+        // 1. Matched pair: no mismatch.
+        {
+            const QList<RuntimeModeEntry> runtime{
+                {QStringLiteral("snapping"), QStringLiteral("Snapping"), QStringLiteral("placement-snapping")},
+            };
+            const ModeMismatchResult r =
+                computeModeMismatch(runtime, {QStringLiteral("placement"), QStringLiteral("placement-snapping")});
+            QVERIFY(!r.hasMismatch());
+            QVERIFY(r.runtimeMissingSettings.isEmpty());
+            QVERIFY(r.settingsMissingRuntime.isEmpty());
+            QVERIFY(r.noticeText().isEmpty());
+            QVERIFY(r.noticeDetail().isEmpty());
+        }
+
+        // 2. Runtime mode without settings module (generic 4th mode "monocle").
+        {
+            const QList<RuntimeModeEntry> runtime{
+                {QStringLiteral("snapping"), QStringLiteral("Snapping"), QStringLiteral("placement-snapping")},
+                {QStringLiteral("monocle"), QStringLiteral("Monocle"), QString()},
+            };
+            const ModeMismatchResult r =
+                computeModeMismatch(runtime, {QStringLiteral("placement"), QStringLiteral("placement-snapping")});
+            QVERIFY(r.hasMismatch());
+            QCOMPARE(r.runtimeMissingSettings.size(), 1);
+            QCOMPARE(r.runtimeMissingSettings.constFirst().id, QStringLiteral("monocle"));
+            QVERIFY(r.settingsMissingRuntime.isEmpty());
+            QVERIFY(r.noticeText().contains(QStringLiteral("Monocle")));
+            QVERIFY(r.noticeDetail().contains(QStringLiteral("placement-monocle")));
+            QVERIFY(r.noticeDetail().contains(QStringLiteral("stay intact")));
+        }
+
+        // 3. Settings mode module without runtime mode plugin.
+        {
+            const QList<RuntimeModeEntry> runtime{
+                {QStringLiteral("snapping"), QStringLiteral("Snapping"), QStringLiteral("placement-snapping")},
+            };
+            const ModeMismatchResult r = computeModeMismatch(
+                runtime, {QStringLiteral("placement-snapping"), QStringLiteral("placement-monocle")});
+            QVERIFY(r.hasMismatch());
+            QVERIFY(r.runtimeMissingSettings.isEmpty());
+            QCOMPARE(r.settingsMissingRuntime, QStringList{QStringLiteral("placement-monocle")});
+            QVERIFY(r.noticeText().contains(QStringLiteral("placement-monocle")));
+            QVERIFY(r.noticeDetail().contains(QStringLiteral("stay intact")));
+        }
+
+        // 4. Both directions simultaneously, including custom SettingsModuleId matching.
+        {
+            const QList<RuntimeModeEntry> runtime{
+                {QStringLiteral("monocle"), QStringLiteral("Monocle"), QStringLiteral("custom-monocle-settings")},
+                {QStringLiteral("deck"), QStringLiteral("Deck"), QString()},
+            };
+            const ModeMismatchResult r = computeModeMismatch(
+                runtime, {QStringLiteral("custom-monocle-settings"), QStringLiteral("placement-grid")});
+            QVERIFY(r.hasMismatch());
+            QCOMPARE(r.runtimeMissingSettings.size(), 1);
+            QCOMPARE(r.runtimeMissingSettings.constFirst().id, QStringLiteral("deck"));
+            QCOMPARE(r.settingsMissingRuntime, QStringList{QStringLiteral("placement-grid")});
+            QVERIFY(r.noticeDetail().contains(QStringLiteral("placement-deck")));
+            QVERIFY(r.noticeDetail().contains(QStringLiteral("Grid")));
+            QVERIFY(r.noticeDetail().contains(QStringLiteral("stay intact")));
+        }
+    }
+
+    void modeMismatchMonitor_liveIpcUpdatesAndPreservesConfigKeys()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString socketPath = dir.filePath(QStringLiteral("mismatch.sock"));
+        const QString configPath = dir.filePath(QStringLiteral("config.json"));
+
+        // Seed config.json with keys for snapping and an uninstalled mode ("monocle").
+        {
+            QFile seed(configPath);
+            QVERIFY(seed.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            seed.write(R"({
+                "Placement": { "EnabledModes": { "snapping": true, "monocle": false } },
+                "Snapping": { "Gaps": { "AdjacentThreshold": 75 } },
+                "Monocle": { "Behavior": { "KeepBar": true } }
+            })");
+        }
+        const QByteArray beforeBytes = [&configPath] {
+            QFile f(configPath);
+            (void)f.open(QIODevice::ReadOnly);
+            return f.readAll();
+        }();
+
+        FakePlacementStatusTarget statusTarget;
+        FakeModesTarget modesTarget;
+        modesTarget.modesResult = QJsonArray{
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("snapping")},
+                        {QStringLiteral("name"), QStringLiteral("Snapping")},
+                        {QStringLiteral("settingsModuleId"), QStringLiteral("placement-snapping")}},
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("monocle")},
+                        {QStringLiteral("name"), QStringLiteral("Monocle")}},
+        };
+
+        PhosphorIpc::IpcRouter router;
+        QVERIFY(router.registerTarget(QString(PhosphorPlacementIpc::Target::Placement), &statusTarget));
+        QVERIFY(router.registerTarget(QString(PhosphorPlacementIpc::Target::Modes), &modesTarget));
+        QVERIFY(router.start(socketPath));
+        const auto stopRouter = qScopeGuard([&router] {
+            router.stop();
+        });
+
+        PlacementIpcClient ipc(socketPath);
+        PhosphorPlacementControlCore::PlacementModeMismatchMonitor monitor(
+            &ipc, {QStringLiteral("placement"), QStringLiteral("placement-snapping")}, nullptr);
+        QVERIFY(monitor.notice() != nullptr);
+        QCOMPARE(monitor.notice()->severity(), PhosphorControl::Notice::Severity::Information);
+        // Before IPC connects, no false-positive offline mismatch should fire.
+        QVERIFY(!monitor.currentMismatch().hasMismatch());
+        QVERIFY(monitor.notice()->text().isEmpty());
+
+        ipc.start();
+        QTRY_COMPARE_WITH_TIMEOUT(monitor.currentMismatch().runtimeMissingSettings.size(), 1, 3000);
+        QCOMPARE(monitor.currentMismatch().runtimeMissingSettings.constFirst().id, QStringLiteral("monocle"));
+        QVERIFY(monitor.notice()->text().contains(QStringLiteral("Monocle")));
+        QVERIFY(monitor.notice()->detail().contains(QStringLiteral("stay intact")));
+
+        // Malformed modes.list object without a `modes` array falls back to placement.status().
+        PhosphorPlacementIpc::ModeSummaryInfo snappingSummary;
+        snappingSummary.id = QStringLiteral("snapping");
+        snappingSummary.name = QStringLiteral("Snapping");
+        PhosphorPlacementIpc::ModeSummaryInfo deckSummary;
+        deckSummary.id = QStringLiteral("deck");
+        deckSummary.name = QStringLiteral("Deck");
+        statusTarget.modes = {snappingSummary, deckSummary};
+        modesTarget.modesResult = QJsonObject{{QStringLiteral("unexpected"), true}};
+        router.broadcastEvent(QString(PhosphorPlacementIpc::Target::Modes),
+                              QString(PhosphorPlacementIpc::Event::Changed), {});
+        QTRY_VERIFY_WITH_TIMEOUT(monitor.currentMismatch().runtimeMissingSettings.size() == 1
+                                     && monitor.currentMismatch().runtimeMissingSettings.constFirst().id
+                                         == QStringLiteral("deck"),
+                                 3000);
+
+        // Updating runtime modes to drop extra modes clears the notice reactively.
+        modesTarget.modesResult = QJsonArray{
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("snapping")},
+                        {QStringLiteral("name"), QStringLiteral("Snapping")},
+                        {QStringLiteral("settingsModuleId"), QStringLiteral("placement-snapping")}},
+        };
+        router.broadcastEvent(QString(PhosphorPlacementIpc::Target::Modes),
+                              QString(PhosphorPlacementIpc::Event::Changed), {});
+        QTRY_VERIFY_WITH_TIMEOUT(!monitor.currentMismatch().hasMismatch(), 3000);
+        QVERIFY(monitor.notice()->text().isEmpty());
+        QVERIFY(monitor.notice()->detail().isEmpty());
+
+        // Stored config keys for both installed and uninstalled modes stay untouched.
+        QFile after(configPath);
+        QVERIFY(after.open(QIODevice::ReadOnly));
+        QCOMPARE(after.readAll(), beforeBytes);
+    }
+
+    void controlSession_acquireEnsureSettingsBaselineAndMismatchMonitor()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString configPath = root.filePath(QStringLiteral("shared/config.json"));
+        QVERIFY(QDir().mkpath(QFileInfo(configPath).absolutePath()));
+
+        auto backend = PhosphorEngineRuntime::createConfigBackend(configPath, std::nullopt);
+        QVERIFY(backend != nullptr);
+
+        ResolvedPlacementHost host;
+        host.source = ResolvedPlacementHost::Source::LegacyHost;
+        host.configPath = configPath;
+
+        const PhosphorEngineRuntime::PlacementSettingsHost savedHost = PhosphorEngineRuntime::placementSettingsHost();
+        const auto restoreHost = qScopeGuard([savedHost] {
+            PhosphorEngineRuntime::setPlacementSettingsHost(savedHost);
+        });
+
+        int settingsCreatedCalls = 0;
+        PhosphorEngineRuntime::PlacementSettingsHost testHost = savedHost;
+        testHost.settingsCreated = [&settingsCreatedCalls](PhosphorEngineRuntime::Settings&) {
+            ++settingsCreatedCalls;
+        };
+        PhosphorEngineRuntime::setPlacementSettingsHost(testHost);
+
+        PhosphorControl::ApplicationController appA;
+        PhosphorControl::ApplicationController appB;
+
+        // acquire() returns the same shared session for the same ApplicationController,
+        // and a distinct session for another ApplicationController.
+        std::shared_ptr<PlacementControlSession> s1 = PlacementControlSession::acquire(&appA, host, backend.get());
+        std::shared_ptr<PlacementControlSession> s2 = PlacementControlSession::acquire(&appA, host, backend.get());
+        std::shared_ptr<PlacementControlSession> sB = PlacementControlSession::acquire(&appB, host, backend.get());
+        QVERIFY(s1 != nullptr);
+        QCOMPARE(s1.get(), s2.get());
+        QVERIFY(sB != nullptr);
+        QVERIFY(sB.get() != s1.get());
+
+        // ensureSettings() creates Settings once and invokes settingsCreated once.
+        QCOMPARE(s1->sharedSettings(), nullptr);
+        PhosphorEngineRuntime::Settings* settings1 = s1->ensureSettings();
+        PhosphorEngineRuntime::Settings* settings2 = s2->ensureSettings();
+        QVERIFY(settings1 != nullptr);
+        QCOMPARE(settings1, settings2);
+        QCOMPARE(s1->sharedSettings(), settings1);
+        QCOMPARE(settingsCreatedCalls, 1);
+
+        // settingsBaselineChanged() fires on both notifySettingsBaselineChanged() and configFileRead().
+        QSignalSpy baselineSpy(s1.get(), &PlacementControlSession::settingsBaselineChanged);
+        s1->notifySettingsBaselineChanged();
+        QCOMPARE(baselineSpy.count(), 1);
+        settings1->load();
+        QVERIFY(baselineSpy.count() >= 2);
+
+        // ensureModeMismatchMonitor() creates once per session and reuses thereafter.
+        bool createdFirst = false;
+        bool createdSecond = true;
+        auto* mon1 =
+            s1->ensureModeMismatchMonitor({QStringLiteral("placement-snapping")}, appA.registry(), &createdFirst);
+        auto* mon2 = s2->ensureModeMismatchMonitor({QStringLiteral("placement"), QStringLiteral("placement-snapping")},
+                                                   appA.registry(), &createdSecond);
+        QVERIFY(mon1 != nullptr);
+        QCOMPARE(mon1, mon2);
+        QVERIFY(createdFirst);
+        QVERIFY(!createdSecond);
+    }
+
+    void modeMismatchMonitor_attachedAfterInitialDisconnectRunsOfflineScan()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString emptyPluginDir = dir.filePath(QStringLiteral("empty-plugins"));
+        QVERIFY(QDir().mkpath(emptyPluginDir));
+        const QString missingSocket = dir.filePath(QStringLiteral("no-such-host.sock"));
+
+        PlacementIpcClient ipc(missingSocket);
+        QVERIFY(!ipc.isConnected());
+        QVERIFY(!ipc.hasDisconnected());
+
+        QSignalSpy disconnectedSpy(&ipc, &PlacementIpcClient::disconnected);
+        ipc.start();
+        QTRY_VERIFY_WITH_TIMEOUT(disconnectedSpy.count() >= 1, 3000);
+        QVERIFY(!ipc.isConnected());
+        QVERIFY(ipc.hasDisconnected());
+
+        // Attaching the monitor AFTER the initial connect already failed must
+        // immediately run the offline scan rather than stalling indefinitely.
+        PhosphorPlacementControlCore::PlacementModeMismatchMonitor monitor(
+            &ipc, {QStringLiteral("placement-snapping")}, nullptr,
+            {{emptyPluginDir, PhosphorRegistry::PluginOrigin::Development}});
+        QVERIFY(monitor.currentMismatch().hasMismatch());
+        QCOMPARE(monitor.currentMismatch().settingsMissingRuntime, QStringList{QStringLiteral("placement-snapping")});
+        QVERIFY(!monitor.notice()->text().isEmpty());
+
+        // stop() resets hasDisconnected().
+        ipc.stop();
+        QVERIFY(!ipc.hasDisconnected());
+
+        // Reconnecting to a live router clears hasDisconnected() on ready().
+        FakePlacementStatusTarget statusTarget;
+        FakeModesTarget modesTarget;
+        modesTarget.modesResult = QJsonArray{
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("snapping")},
+                        {QStringLiteral("name"), QStringLiteral("Snapping")},
+                        {QStringLiteral("settingsModuleId"), QStringLiteral("placement-snapping")}},
+        };
+        PhosphorIpc::IpcRouter router;
+        QVERIFY(router.registerTarget(QString(PhosphorPlacementIpc::Target::Placement), &statusTarget));
+        QVERIFY(router.registerTarget(QString(PhosphorPlacementIpc::Target::Modes), &modesTarget));
+        QVERIFY(router.start(missingSocket));
+        const auto stopRouter = qScopeGuard([&router] {
+            router.stop();
+        });
+
+        ipc.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ipc.isConnected(), 3000);
+        QVERIFY(!ipc.hasDisconnected());
+        QTRY_VERIFY_WITH_TIMEOUT(!monitor.currentMismatch().hasMismatch(), 3000);
     }
 };
 

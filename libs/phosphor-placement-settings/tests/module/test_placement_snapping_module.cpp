@@ -1,0 +1,854 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+// End-to-end tests for the standalone `placement-snapping` control module:
+//   * Zero-Kirigami and zero-PhosphorMotionAnimation QML contract
+//   * Standalone load via ModuleHost (pages, toggle, search, Apply/Discard/Reset,
+//     layout CRUD, config preservation for uninstalled modes)
+//   * Coexistence with `placement.so` in the same ApplicationController (shared
+//     Settings, omitted superseded pages, no duplicate snapping toggle)
+//   * Offscreen software rendering of SnappingGeneralPage and SnappingLayoutsPage
+//     in dark and light themes (optional screenshot export via PHASE5A_SHOT_DIR)
+
+#include <PhosphorControl/ApplicationController.h>
+#include <PhosphorControl/ConfigPageController.h>
+#include <PhosphorControl/ModuleHost.h>
+#include <PhosphorControl/ModuleMetadata.h>
+#include <PhosphorControl/PageController.h>
+#include <PhosphorControl/PageRegistry.h>
+#include <PhosphorControl/PageToggle.h>
+#include <PhosphorControl/SearchEntry.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorRegistry/PluginCatalog.h>
+#include <PhosphorSurface/SurfacePackLocation.h>
+
+#include <QColor>
+#include <QCoreApplication>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocale>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQmlPropertyMap>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QScopeGuard>
+#include <QSet>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrl>
+
+#include <memory>
+#include <mutex>
+#include <unistd.h>
+
+#ifndef P_SNAPPING_MODULE_PLUGIN
+#error "P_SNAPPING_MODULE_PLUGIN must be defined by tests/CMakeLists.txt"
+#endif
+#ifndef P_MODULE_PLUGIN
+#error "P_MODULE_PLUGIN must be defined by tests/CMakeLists.txt"
+#endif
+#ifndef P_MODULE_STAGING_DIR
+#error "P_MODULE_STAGING_DIR must be defined by tests/CMakeLists.txt"
+#endif
+#ifndef P_SNAPPING_MODULE_QML_DIR
+#error "P_SNAPPING_MODULE_QML_DIR must be defined by tests/CMakeLists.txt"
+#endif
+#ifndef P_ENGINE_DATA_DIR
+#error "P_ENGINE_DATA_DIR must be defined by tests/CMakeLists.txt"
+#endif
+
+namespace {
+
+void ensureHostDefaults()
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        PhosphorSurfaceShaders::setSurfacePackDataSubdir(
+            PhosphorPaths::commonDataSubdir(QStringLiteral("shaders/surface")));
+    });
+}
+
+QString stagingTemplate(const QString& name)
+{
+    QDir().mkpath(QStringLiteral(P_MODULE_STAGING_DIR));
+    return QStringLiteral(P_MODULE_STAGING_DIR) + QLatin1Char('/') + name + QLatin1Char('-')
+        + QString::number(QCoreApplication::applicationPid()) + QStringLiteral("-XXXXXX");
+}
+
+bool stagePlugin(const QString& sourcePath, const QString& targetPath)
+{
+    if (::link(QFile::encodeName(sourcePath).constData(), QFile::encodeName(targetPath).constData()) == 0) {
+        return true;
+    }
+    return QFile::copy(sourcePath, targetPath);
+}
+
+QString stagedSnappingOnlyDir()
+{
+    static QTemporaryDir dir(stagingTemplate(QStringLiteral("snapping-only")));
+    static const QString out = [] {
+        if (!dir.isValid()) {
+            return QString();
+        }
+        const QString controlDir = dir.filePath(QStringLiteral("control"));
+        if (!QDir().mkpath(controlDir)) {
+            return QString();
+        }
+        if (!stagePlugin(QStringLiteral(P_SNAPPING_MODULE_PLUGIN),
+                         controlDir + QStringLiteral("/placement-snapping.so"))) {
+            return QString();
+        }
+        return controlDir;
+    }();
+    return out;
+}
+
+QString stagedCoexistenceDir()
+{
+    static QTemporaryDir dir(stagingTemplate(QStringLiteral("snapping-coexist")));
+    static const QString out = [] {
+        if (!dir.isValid()) {
+            return QString();
+        }
+        const QString controlDir = dir.filePath(QStringLiteral("control"));
+        if (!QDir().mkpath(controlDir)) {
+            return QString();
+        }
+        if (!stagePlugin(QStringLiteral(P_MODULE_PLUGIN), controlDir + QStringLiteral("/placement.so"))) {
+            return QString();
+        }
+        if (!stagePlugin(QStringLiteral(P_SNAPPING_MODULE_PLUGIN),
+                         controlDir + QStringLiteral("/placement-snapping.so"))) {
+            return QString();
+        }
+        return controlDir;
+    }();
+    return out;
+}
+
+bool imageHasVisualVariance(const QImage& img)
+{
+    if (img.isNull() || img.width() <= 0 || img.height() <= 0) {
+        return false;
+    }
+    QSet<QRgb> distinct;
+    const int stepX = qMax(1, img.width() / 40);
+    const int stepY = qMax(1, img.height() / 40);
+    for (int y = 0; y < img.height(); y += stepY) {
+        for (int x = 0; x < img.width(); x += stepX) {
+            distinct.insert(img.pixel(x, y));
+            if (distinct.size() >= 12) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+class TestPlacementSnappingModule : public QObject
+{
+    Q_OBJECT
+
+private:
+    std::unique_ptr<QTemporaryDir> m_xdgDataDir;
+    QByteArray m_savedXdgDataDirs;
+    bool m_hadXdgDataDirs = false;
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        ensureHostDefaults();
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
+
+        // Expose bundled data/layouts through XDG_DATA_DIRS so LayoutRegistry
+        // finds the real bundled snapping layouts during tests and screenshots.
+        m_xdgDataDir = std::make_unique<QTemporaryDir>(stagingTemplate(QStringLiteral("xdg-data")));
+        QVERIFY(m_xdgDataDir->isValid());
+        const QString dataLinkRoot = m_xdgDataDir->path();
+        const QString suiteDir = dataLinkRoot + QStringLiteral("/phosphor-works");
+        QVERIFY(QDir().mkpath(suiteDir));
+        const QString layoutsTarget = suiteDir + QStringLiteral("/layouts");
+        const QString srcLayouts = QStringLiteral(P_ENGINE_DATA_DIR) + QStringLiteral("/layouts");
+        if (QDir(srcLayouts).exists()) {
+            QVERIFY(QDir().mkpath(layoutsTarget));
+            QDirIterator it(srcLayouts, {QStringLiteral("*.json")}, QDir::Files);
+            while (it.hasNext()) {
+                const QString file = it.next();
+                QVERIFY(QFile::copy(file, layoutsTarget + QLatin1Char('/') + QFileInfo(file).fileName()));
+            }
+        }
+        m_hadXdgDataDirs = qEnvironmentVariableIsSet("XDG_DATA_DIRS");
+        m_savedXdgDataDirs = qgetenv("XDG_DATA_DIRS");
+        QByteArray updated = dataLinkRoot.toUtf8();
+        if (m_savedXdgDataDirs.isEmpty()) {
+            updated.append(":/usr/local/share:/usr/share");
+        } else {
+            updated.append(':');
+            updated.append(m_savedXdgDataDirs);
+        }
+        qputenv("XDG_DATA_DIRS", updated);
+    }
+
+    void cleanupTestCase()
+    {
+        if (m_hadXdgDataDirs) {
+            qputenv("XDG_DATA_DIRS", m_savedXdgDataDirs);
+        } else {
+            qunsetenv("XDG_DATA_DIRS");
+        }
+        m_xdgDataDir.reset();
+    }
+
+    void zeroKirigamiContract()
+    {
+        const QString qmlDir = QStringLiteral(P_SNAPPING_MODULE_QML_DIR);
+        QVERIFY2(QDir(qmlDir).exists(), qPrintable(qmlDir));
+
+        int fileCount = 0;
+        QDirIterator it(qmlDir, {QStringLiteral("*.qml")}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            ++fileCount;
+            QFile file(path);
+            QVERIFY2(file.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(path));
+            const QString content = QString::fromUtf8(file.readAll());
+            QVERIFY2(!content.contains(QLatin1String("org.kde.kirigami")), qPrintable(path));
+            QVERIFY2(!content.contains(QLatin1String("Kirigami.")), qPrintable(path));
+            QVERIFY2(!content.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(path));
+        }
+        QVERIFY2(fileCount >= 3, "Expected SnappingGeneralPage, SnappingLayoutsPage, and SnappingTriggerEditor");
+    }
+
+    void standalone_loadsPagesSearchAndStaging()
+    {
+        const QString modulesDir = stagedSnappingOnlyDir();
+        QVERIFY(!modulesDir.isEmpty());
+
+        QTemporaryDir root(stagingTemplate(QStringLiteral("standalone")));
+        QVERIFY(root.isValid());
+        const QString redirect = root.filePath(QStringLiteral("config"));
+
+        // Seed config.json with keys for uninstalled modes ("monocle" and "tiling")
+        // to prove saving Snapping never deletes or resets keys of other modes.
+        const QString configPath =
+            redirect + QFileInfo(PhosphorEngineRuntime::ConfigDefaults::configFilePath()).absoluteFilePath();
+        QVERIFY(QDir().mkpath(QFileInfo(configPath).absolutePath()));
+        {
+            QFile seed(configPath);
+            QVERIFY(seed.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            seed.write(R"({
+                "Placement": { "EnabledModes": { "monocle": false } },
+                "Tiling": { "Enabled": true, "Algorithm": { "MasterCount": 3 } }
+            })");
+        }
+
+        PhosphorControl::ApplicationController app;
+        PhosphorControl::ModuleHost host(&app);
+        host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+        host.setConfigRedirect(redirect);
+        host.setLiveReload(false);
+        host.setLocale(QLocale::c());
+        host.start();
+
+        QString error;
+        QVERIFY2(host.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+
+        // Verify metadata and registered pages.
+        const auto meta = host.metadata(QStringLiteral("placement-snapping"));
+        QVERIFY(meta.has_value());
+        QCOMPARE(meta->id, QStringLiteral("placement-snapping"));
+
+        auto* general = qobject_cast<PhosphorControl::ConfigPageController*>(
+            app.registry()->controller(QStringLiteral("placement-snapping:snapping-general")));
+        auto* layouts = app.registry()->controller(QStringLiteral("placement-snapping:snapping-layouts"));
+        QVERIFY(general != nullptr);
+        QVERIFY(layouts != nullptr);
+
+        // Verify the Enable Snapping sidebar toggle is registered on the snapping group.
+        PhosphorControl::PageToggle* toggle = app.pageToggle(QStringLiteral("placement-snapping:snapping"));
+        QVERIFY(toggle != nullptr);
+        QCOMPARE(toggle->accessibleName(), QStringLiteral("Enable Snapping"));
+
+        // Verify staged edit -> Discard -> edit -> Apply -> Reset workflow.
+        QVERIFY(!general->isDirty());
+        const int origThreshold = general->values()->value(QStringLiteral("adjacentThreshold")).toInt();
+        const int nextThreshold = origThreshold == 45 ? 80 : 45;
+        general->values()->setProperty("adjacentThreshold", nextThreshold);
+        QVERIFY(general->isDirty());
+        QVERIFY(app.isDirty());
+
+        bool modifiedFromDefault = false;
+        QVERIFY(QMetaObject::invokeMethod(general, "isModifiedFromDefault", Q_RETURN_ARG(bool, modifiedFromDefault),
+                                          Q_ARG(QString, QStringLiteral("adjacentThreshold"))));
+        QVERIFY(modifiedFromDefault);
+
+        // Discard restores the baseline value and clears dirty state.
+        app.discardAll();
+        QTRY_VERIFY(!app.isDirty());
+        QCOMPARE(general->values()->value(QStringLiteral("adjacentThreshold")).toInt(), origThreshold);
+
+        // Edit and Apply persists to disk while preserving uninstalled mode keys.
+        general->values()->setProperty("adjacentThreshold", nextThreshold);
+        general->values()->setProperty("zoneSpan", true);
+        general->values()->setProperty("zoneSpanToggleMode", true);
+        general->values()->setProperty("snapAssist", false);
+        general->values()->setProperty("snapAssistEnabled", false);
+        general->values()->setProperty("showZonesOnAllMonitors", true);
+        general->values()->setProperty("filterByAspectRatio", false);
+        QVERIFY(app.isDirty());
+        app.applyAll();
+        QTRY_VERIFY(!app.isDirty());
+
+        {
+            QFile saved(configPath);
+            QVERIFY(saved.open(QIODevice::ReadOnly));
+            const QJsonObject doc = QJsonDocument::fromJson(saved.readAll()).object();
+            QCOMPARE(doc.value(QStringLiteral("Snapping"))
+                         .toObject()
+                         .value(QStringLiteral("Gaps"))
+                         .toObject()
+                         .value(QStringLiteral("AdjacentThreshold"))
+                         .toInt(),
+                     nextThreshold);
+            // Uninstalled mode keys stay intact.
+            QCOMPARE(doc.value(QStringLiteral("Placement"))
+                         .toObject()
+                         .value(QStringLiteral("EnabledModes"))
+                         .toObject()
+                         .value(QStringLiteral("monocle"))
+                         .toBool(true),
+                     false);
+            QCOMPARE(doc.value(QStringLiteral("Tiling"))
+                         .toObject()
+                         .value(QStringLiteral("Algorithm"))
+                         .toObject()
+                         .value(QStringLiteral("MasterCount"))
+                         .toInt(),
+                     3);
+        }
+
+        // Reset to defaults resets visible settings while keeping snappingEnabled intact.
+        toggle->requestChecked(false);
+        QTRY_VERIFY(!toggle->isChecked());
+        app.applyAll();
+        QTRY_VERIFY(!app.isDirty());
+
+        general->resetToDefaults();
+        QCOMPARE(general->values()->value(QStringLiteral("snappingEnabled")).toBool(), false);
+        QCOMPARE(general->values()->value(QStringLiteral("zoneSpanToggleMode")).toBool(), false);
+
+        // Layouts CRUD + dynamic search entries.
+        const QVariantList initialLayouts = layouts->property("layouts").toList();
+        QVERIFY2(!initialLayouts.isEmpty(), "Expected bundled snapping layouts to load");
+
+        QString createdId;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "createLayout", Q_RETURN_ARG(QString, createdId),
+                                          Q_ARG(QString, QStringLiteral("Studio Split")),
+                                          Q_ARG(QString, QStringLiteral("priority"))));
+        QVERIFY(!createdId.isEmpty());
+
+        QString dupId;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "duplicateLayout", Q_RETURN_ARG(QString, dupId),
+                                          Q_ARG(QString, createdId)));
+        QVERIFY(!dupId.isEmpty());
+        QVERIFY(dupId != createdId);
+
+        // Export and re-import round-trip.
+        const QString exportPath = root.filePath(QStringLiteral("exported.json"));
+        bool exported = false;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "exportLayout", Q_RETURN_ARG(bool, exported),
+                                          Q_ARG(QString, createdId), Q_ARG(QString, exportPath)));
+        QVERIFY(exported);
+        QVERIFY(QFile::exists(exportPath));
+
+        bool imported = false;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "importLayout", Q_RETURN_ARG(bool, imported),
+                                          Q_ARG(QString, exportPath)));
+        QVERIFY(imported);
+
+        // Delete created user layout.
+        bool deleted = false;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "deleteLayout", Q_RETURN_ARG(bool, deleted), Q_ARG(QString, dupId)));
+        QVERIFY(deleted);
+
+        // createLayout("blank") creates a 1-zone layout persisted to disk and survives refresh().
+        QString blankId;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "createLayout", Q_RETURN_ARG(QString, blankId),
+                                          Q_ARG(QString, QStringLiteral("Blank Canvas")),
+                                          Q_ARG(QString, QStringLiteral("blank"))));
+        QVERIFY(!blankId.isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(layouts, "refresh"));
+        const QVariantList refreshed = layouts->property("layouts").toList();
+        bool foundBlank = false;
+        for (const QVariant& item : refreshed) {
+            const QVariantMap map = item.toMap();
+            if (map.value(QStringLiteral("id")).toString() == blankId) {
+                foundBlank = true;
+                QVERIFY(map.value(QStringLiteral("zoneCount")).toInt() >= 1);
+                break;
+            }
+        }
+        QVERIFY2(foundBlank, "Blank layout must persist on disk and survive refresh()");
+
+        // Non-local URLs and relative traversal paths are rejected by import/export.
+        bool badImport = true;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "importLayout", Q_RETURN_ARG(bool, badImport),
+                                          Q_ARG(QString, QStringLiteral("https://example.com/layout.json"))));
+        QVERIFY(!badImport);
+        bool badExport = true;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "exportLayout", Q_RETURN_ARG(bool, badExport),
+                                          Q_ARG(QString, blankId), Q_ARG(QString, QStringLiteral("../escape.json"))));
+        QVERIFY(!badExport);
+
+        // Trigger validation: reject non-trigger anchors, negative mouseButton, LeftButton, and invalid bits.
+        const QVariant origThresholdVal = general->values()->value(QStringLiteral("adjacentThreshold"));
+        QVERIFY(QMetaObject::invokeMethod(general, "setTrigger", Q_ARG(QString, QStringLiteral("adjacentThreshold")),
+                                          Q_ARG(int, 0), Q_ARG(int, static_cast<int>(Qt::ControlModifier)),
+                                          Q_ARG(int, 0)));
+        QCOMPARE(general->values()->value(QStringLiteral("adjacentThreshold")), origThresholdVal);
+
+        const QVariant origSpanTriggers = general->values()->value(QStringLiteral("spanTriggers"));
+        QVERIFY(QMetaObject::invokeMethod(general, "setTrigger", Q_ARG(QString, QStringLiteral("spanTriggers")),
+                                          Q_ARG(int, 0), Q_ARG(int, 0), Q_ARG(int, -1)));
+        QCOMPARE(general->values()->value(QStringLiteral("spanTriggers")), origSpanTriggers);
+        QVERIFY(QMetaObject::invokeMethod(general, "setTrigger", Q_ARG(QString, QStringLiteral("spanTriggers")),
+                                          Q_ARG(int, 0), Q_ARG(int, 0), Q_ARG(int, static_cast<int>(Qt::LeftButton))));
+        QCOMPARE(general->values()->value(QStringLiteral("spanTriggers")), origSpanTriggers);
+        QVERIFY(QMetaObject::invokeMethod(general, "setTrigger", Q_ARG(QString, QStringLiteral("spanTriggers")),
+                                          Q_ARG(int, 0), Q_ARG(int, 0), Q_ARG(int, 0x40000000)));
+        QCOMPARE(general->values()->value(QStringLiteral("spanTriggers")), origSpanTriggers);
+
+        // Valid trigger update succeeds and removeTrigger rejects non-trigger anchor.
+        QVERIFY(QMetaObject::invokeMethod(general, "setTrigger", Q_ARG(QString, QStringLiteral("spanTriggers")),
+                                          Q_ARG(int, 0), Q_ARG(int, static_cast<int>(Qt::ControlModifier)),
+                                          Q_ARG(int, static_cast<int>(Qt::RightButton))));
+        QVariantList labels;
+        QVERIFY(QMetaObject::invokeMethod(general, "triggerLabels", Q_RETURN_ARG(QVariantList, labels),
+                                          Q_ARG(QString, QStringLiteral("spanTriggers"))));
+        QVERIFY(!labels.isEmpty());
+        QCOMPARE(labels.constFirst().toStringList(), QStringList({QStringLiteral("Ctrl"), QStringLiteral("Right")}));
+        QVERIFY(QMetaObject::invokeMethod(general, "removeTrigger", Q_ARG(QString, QStringLiteral("adjacentThreshold")),
+                                          Q_ARG(int, 0)));
+        QCOMPARE(general->values()->value(QStringLiteral("adjacentThreshold")), origThresholdVal);
+    }
+
+    void coexistence_loadsWithPlacementModuleWithoutSingletonClash()
+    {
+        const QString modulesDir = stagedCoexistenceDir();
+        QVERIFY(!modulesDir.isEmpty());
+
+        QTemporaryDir root(stagingTemplate(QStringLiteral("coexist")));
+        QVERIFY(root.isValid());
+        const QString redirect = root.filePath(QStringLiteral("config"));
+
+        PhosphorControl::ApplicationController app;
+        PhosphorControl::ModuleHost host(&app);
+        host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+        host.setConfigRedirect(redirect);
+        host.setLiveReload(false);
+        host.setLocale(QLocale::c());
+        host.setPrimaryModule(QStringLiteral("placement"));
+        host.start();
+
+        QString error;
+        QVERIFY2(host.loadModule(QStringLiteral("placement"), &error), qPrintable(error));
+        QVERIFY2(host.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+
+        // New placement-snapping pages are registered.
+        auto* snappingGeneral = qobject_cast<PhosphorControl::ConfigPageController*>(
+            app.registry()->controller(QStringLiteral("placement-snapping:snapping-general")));
+        auto* snappingLayouts = app.registry()->controller(QStringLiteral("placement-snapping:snapping-layouts"));
+        QVERIFY(snappingGeneral != nullptr);
+        QVERIFY(snappingLayouts != nullptr);
+
+        // Superseded legacy snapping pages were omitted by placement.so.
+        const QStringList omitted = host.omittedPages(QStringLiteral("placement"));
+        QVERIFY(omitted.contains(QStringLiteral("placement:snapping-simple")));
+        QVERIFY(omitted.contains(QStringLiteral("placement:snapping-layouts")));
+        QCOMPARE(qobject_cast<PhosphorControl::ConfigPageController*>(
+                     app.registry()->controller(QStringLiteral("placement:snapping-simple"))),
+                 nullptr);
+        QCOMPARE(qobject_cast<PhosphorControl::ConfigPageController*>(
+                     app.registry()->controller(QStringLiteral("placement:snapping-layouts"))),
+                 nullptr);
+
+        // Transition pages remain reachable until Phase 5d.
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-window-behavior")) != nullptr);
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-zoneselector")) != nullptr);
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-ordering")) != nullptr);
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-shortcuts")) != nullptr);
+
+        // Only placement-snapping owns the Snapping toggle (no duplicate on placement:snapping).
+        QVERIFY(app.pageToggle(QStringLiteral("placement-snapping:snapping")) != nullptr);
+        QCOMPARE(app.pageToggle(QStringLiteral("placement:snapping")), nullptr);
+
+        // Shared Settings instance: editing adjacentThreshold in placement-snapping
+        // immediately reflects in placement:snapping-overlay-behavior and applies cleanly.
+        auto* overlayBehavior = qobject_cast<PhosphorControl::ConfigPageController*>(
+            app.registry()->controller(QStringLiteral("placement:snapping-overlay-behavior")));
+        QVERIFY(overlayBehavior != nullptr);
+
+        snappingGeneral->values()->setProperty("adjacentThreshold", 95);
+        QTRY_COMPARE(overlayBehavior->values()->value(QStringLiteral("edgeThreshold")).toInt(), 95);
+
+        app.applyAll();
+        QTRY_VERIFY(!app.isDirty());
+        QCOMPARE(snappingGeneral->values()->value(QStringLiteral("adjacentThreshold")).toInt(), 95);
+        QCOMPARE(overlayBehavior->values()->value(QStringLiteral("edgeThreshold")).toInt(), 95);
+
+        // Cross-module Discard / Reset / toggle-off consistency:
+        // Editing a remaining snapping page owned by placement.so makes
+        // placement-snapping's Snapping toggle warn before disabling and discard
+        // that pending edit when toggled off.
+        auto* windowBehavior = qobject_cast<PhosphorControl::ConfigPageController*>(
+            app.registry()->controller(QStringLiteral("placement:snapping-window-behavior")));
+        QVERIFY(windowBehavior != nullptr);
+        PhosphorControl::PageToggle* toggle = app.pageToggle(QStringLiteral("placement-snapping:snapping"));
+        QVERIFY(toggle != nullptr);
+        if (!toggle->isChecked()) {
+            toggle->requestChecked(true);
+            QTRY_VERIFY(toggle->isChecked());
+            app.applyAll();
+            QTRY_VERIFY(!app.isDirty());
+        }
+
+        // Flip a boolean anchor on placement:snapping-window-behavior.
+        QString flippedAnchor;
+        bool origBool = false;
+        for (const QString& anchor : windowBehavior->anchors()) {
+            const QVariant val = windowBehavior->values()->value(anchor);
+            if (val.typeId() == QMetaType::Bool) {
+                flippedAnchor = anchor;
+                origBool = val.toBool();
+                windowBehavior->values()->setProperty(anchor.toUtf8().constData(), !origBool);
+                break;
+            }
+        }
+        QVERIFY(!flippedAnchor.isEmpty());
+        QTRY_VERIFY(!toggle->uncheckConfirmation().isEmpty());
+
+        toggle->requestChecked(false);
+        QTRY_VERIFY(!toggle->isChecked());
+        QCOMPARE(windowBehavior->values()->value(flippedAnchor).toBool(), origBool);
+        app.discardAll();
+        QTRY_VERIFY(!app.isDirty());
+    }
+
+    void coexistence_snappingLoadedBeforePlacementAndSimultaneousControllers()
+    {
+        const QString modulesDir = stagedCoexistenceDir();
+        QVERIFY(!modulesDir.isEmpty());
+
+        QTemporaryDir root(stagingTemplate(QStringLiteral("reverse-dual")));
+        QVERIFY(root.isValid());
+        const QString redirectA = root.filePath(QStringLiteral("config-a"));
+        const QString redirectB = root.filePath(QStringLiteral("config-b"));
+
+        // Controller A loads placement-snapping BEFORE placement.
+        PhosphorControl::ApplicationController appA;
+        PhosphorControl::ModuleHost hostA(&appA);
+        hostA.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        hostA.setSentinelPath(root.filePath(QStringLiteral("control-loading-a")));
+        hostA.setConfigRedirect(redirectA);
+        hostA.setLiveReload(false);
+        hostA.setLocale(QLocale::c());
+        hostA.setPrimaryModule(QStringLiteral("placement"));
+        hostA.start();
+
+        QString error;
+        QVERIFY2(hostA.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+        QVERIFY2(hostA.loadModule(QStringLiteral("placement"), &error), qPrintable(error));
+
+        auto* generalA = qobject_cast<PhosphorControl::ConfigPageController*>(
+            appA.registry()->controller(QStringLiteral("placement-snapping:snapping-general")));
+        auto* overlayA = qobject_cast<PhosphorControl::ConfigPageController*>(
+            appA.registry()->controller(QStringLiteral("placement:snapping-overlay-behavior")));
+        QVERIFY(generalA != nullptr);
+        QVERIFY(overlayA != nullptr);
+
+        // Shared Settings works identically when placement-snapping loaded first.
+        generalA->values()->setProperty("adjacentThreshold", 65);
+        QTRY_COMPARE(overlayA->values()->value(QStringLiteral("edgeThreshold")).toInt(), 65);
+        appA.applyAll();
+        QTRY_VERIFY(!appA.isDirty());
+
+        // Simultaneous second ApplicationController stays isolated from appA.
+        PhosphorControl::ApplicationController appB;
+        PhosphorControl::ModuleHost hostB(&appB);
+        hostB.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        hostB.setSentinelPath(root.filePath(QStringLiteral("control-loading-b")));
+        hostB.setConfigRedirect(redirectB);
+        hostB.setLiveReload(false);
+        hostB.setLocale(QLocale::c());
+        hostB.setPrimaryModule(QStringLiteral("placement"));
+        hostB.start();
+
+        QVERIFY2(hostB.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+        QVERIFY2(hostB.loadModule(QStringLiteral("placement"), &error), qPrintable(error));
+
+        auto* generalB = qobject_cast<PhosphorControl::ConfigPageController*>(
+            appB.registry()->controller(QStringLiteral("placement-snapping:snapping-general")));
+        QVERIFY(generalB != nullptr);
+        QVERIFY(generalB != generalA);
+
+        generalB->values()->setProperty("adjacentThreshold", 110);
+        QTRY_VERIFY(appB.isDirty());
+        QVERIFY(!appA.isDirty());
+        QCOMPARE(generalA->values()->value(QStringLiteral("adjacentThreshold")).toInt(), 65);
+        QCOMPARE(generalB->values()->value(QStringLiteral("adjacentThreshold")).toInt(), 110);
+
+        appB.discardAll();
+        QTRY_VERIFY(!appB.isDirty());
+    }
+
+    void offscreenSoftwareRender_generalAndLayoutsLightAndDark()
+    {
+        const QString modulesDir = stagedSnappingOnlyDir();
+        QVERIFY(!modulesDir.isEmpty());
+
+        QTemporaryDir root(stagingTemplate(QStringLiteral("render")));
+        QVERIFY(root.isValid());
+        const QString redirect = root.filePath(QStringLiteral("config"));
+
+        // Isolate XDG_DATA_HOME so each render run starts with a clean user
+        // layout directory and produces deterministic screenshots.
+        const QByteArray savedDataHome = qgetenv("XDG_DATA_HOME");
+        const bool hadDataHome = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", root.filePath(QStringLiteral("data")).toUtf8());
+        const auto restoreDataHome = qScopeGuard([savedDataHome, hadDataHome] {
+            if (hadDataHome) {
+                qputenv("XDG_DATA_HOME", savedDataHome);
+            } else {
+                qunsetenv("XDG_DATA_HOME");
+            }
+        });
+
+        PhosphorControl::ApplicationController app;
+        PhosphorControl::ModuleHost host(&app);
+        host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+        host.setConfigRedirect(redirect);
+        host.setLiveReload(false);
+        host.setLocale(QLocale::c());
+        host.start();
+
+        QString error;
+        QVERIFY2(host.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+
+        auto* general = app.registry()->controller(QStringLiteral("placement-snapping:snapping-general"));
+        auto* layouts = app.registry()->controller(QStringLiteral("placement-snapping:snapping-layouts"));
+        QVERIFY(general != nullptr);
+        QVERIFY(layouts != nullptr);
+
+        // Put one modified value and one user layout in place so screenshots show
+        // per-row reset indicators, active sections, and both Included + Mine cards.
+        auto* generalConfig = qobject_cast<PhosphorControl::ConfigPageController*>(general);
+        QVERIFY(generalConfig != nullptr);
+        generalConfig->values()->setProperty("zoneSpan", true);
+        generalConfig->values()->setProperty("adjacentThreshold", 40);
+        generalConfig->values()->setProperty("snapAssist", true);
+        generalConfig->values()->setProperty("snapAssistEnabled", false);
+
+        QString customId;
+        QVERIFY(QMetaObject::invokeMethod(layouts, "createLayout", Q_RETURN_ARG(QString, customId),
+                                          Q_ARG(QString, QStringLiteral("Code and docs")),
+                                          Q_ARG(QString, QStringLiteral("priority"))));
+        QVERIFY(!customId.isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(layouts, "setDefaultLayout", Q_ARG(QString, customId)));
+
+        QQmlEngine engine;
+        const QString shotDir = qEnvironmentVariable("PHASE5A_SHOT_DIR");
+        if (!shotDir.isEmpty()) {
+            QDir().mkpath(shotDir);
+        }
+
+        const auto renderPage = [&](const QUrl& pageUrl, QObject* pageController, bool dark, const QString& fileName) {
+            // Host window wrapper sets Phosphor.Design.Theme.dark and fills the
+            // window with Theme.canvas so light and dark renders have authentic surfaces.
+            QQmlComponent wrapper(&engine);
+            wrapper.setData(QByteArrayLiteral(R"(
+                import QtQuick
+                import Phosphor.Design
+                Item {
+                    id: host
+                    property bool darkMode: true
+                    property url pageSource
+                    property var pageController
+                    property var settingsApp
+
+                    width: 1000
+                    height: 820
+
+                    Component.onCompleted: {
+                        Theme.followDesktop = false;
+                        Theme.scheme = darkMode ? "dark" : "light";
+                    }
+                    onDarkModeChanged: {
+                        Theme.followDesktop = false;
+                        Theme.scheme = darkMode ? "dark" : "light";
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Theme.surface
+                    }
+
+                    Loader {
+                        id: loader
+                        anchors.fill: parent
+                        anchors.margins: Metrics.space16
+                        Component.onCompleted: {
+                            setSource(host.pageSource, {
+                                "controller": host.pageController,
+                                "settingsApp": host.settingsApp
+                            });
+                        }
+                    }
+                }
+            )"),
+                            QUrl(QStringLiteral("qrc:/test/HostWrapper.qml")));
+            QVERIFY2(wrapper.isReady(), qPrintable(wrapper.errorString()));
+
+            QVariantMap initProps;
+            initProps.insert(QStringLiteral("darkMode"), dark);
+            initProps.insert(QStringLiteral("pageSource"), pageUrl);
+            initProps.insert(QStringLiteral("pageController"), QVariant::fromValue(pageController));
+            initProps.insert(QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&app));
+
+            std::unique_ptr<QObject> obj(wrapper.createWithInitialProperties(initProps));
+            QVERIFY2(obj != nullptr, qPrintable(wrapper.errorString()));
+            auto* item = qobject_cast<QQuickItem*>(obj.get());
+            QVERIFY(item != nullptr);
+
+            QQuickWindow window;
+            window.resize(1000, 820);
+            item->setParentItem(window.contentItem());
+            window.show();
+            QTest::qWait(120);
+
+            const QImage img = window.grabWindow();
+            QVERIFY2(!img.isNull(), qPrintable(fileName));
+            QCOMPARE(img.width(), 1000);
+            QCOMPARE(img.height(), 820);
+            QVERIFY2(imageHasVisualVariance(img), qPrintable(QStringLiteral("Rendered blank image: ") + fileName));
+
+            if (!shotDir.isEmpty()) {
+                const QString outPath = shotDir + QLatin1Char('/') + fileName;
+                QVERIFY2(img.save(outPath), qPrintable(outPath));
+            }
+            window.hide();
+        };
+
+        const QUrl generalUrl = app.registry()->entry(QStringLiteral("placement-snapping:snapping-general")).qmlSource;
+        const QUrl layoutsUrl = app.registry()->entry(QStringLiteral("placement-snapping:snapping-layouts")).qmlSource;
+        QVERIFY(generalUrl.isValid());
+        QVERIFY(layoutsUrl.isValid());
+
+        renderPage(generalUrl, general, true, QStringLiteral("snapping-general-dark.png"));
+        renderPage(generalUrl, general, false, QStringLiteral("snapping-general-light.png"));
+        renderPage(layoutsUrl, layouts, true, QStringLiteral("snapping-layouts-dark.png"));
+        renderPage(layoutsUrl, layouts, false, QStringLiteral("snapping-layouts-light.png"));
+    }
+
+    void newLayoutDialog_returnKeyCreatesExactlyOneLayout()
+    {
+        const QString modulesDir = stagedSnappingOnlyDir();
+        QVERIFY(!modulesDir.isEmpty());
+
+        QTemporaryDir root(stagingTemplate(QStringLiteral("dialog-return")));
+        QVERIFY(root.isValid());
+        const QString redirect = root.filePath(QStringLiteral("config"));
+
+        const QByteArray savedDataHome = qgetenv("XDG_DATA_HOME");
+        const bool hadDataHome = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", root.filePath(QStringLiteral("data")).toUtf8());
+        const auto restoreDataHome = qScopeGuard([savedDataHome, hadDataHome] {
+            if (hadDataHome) {
+                qputenv("XDG_DATA_HOME", savedDataHome);
+            } else {
+                qunsetenv("XDG_DATA_HOME");
+            }
+        });
+
+        PhosphorControl::ApplicationController app;
+        PhosphorControl::ModuleHost host(&app);
+        host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+        host.setConfigRedirect(redirect);
+        host.setLiveReload(false);
+        host.setLocale(QLocale::c());
+        host.start();
+
+        QString error;
+        QVERIFY2(host.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+
+        auto* layouts = app.registry()->controller(QStringLiteral("placement-snapping:snapping-layouts"));
+        QVERIFY(layouts != nullptr);
+        const QUrl layoutsUrl = app.registry()->entry(QStringLiteral("placement-snapping:snapping-layouts")).qmlSource;
+        QVERIFY(layoutsUrl.isValid());
+
+        QQmlEngine engine;
+        QQmlComponent component(&engine, layoutsUrl);
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+
+        QVariantMap initProps;
+        initProps.insert(QStringLiteral("controller"), QVariant::fromValue(layouts));
+        initProps.insert(QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&app));
+        std::unique_ptr<QObject> obj(component.createWithInitialProperties(initProps));
+        QVERIFY2(obj != nullptr, qPrintable(component.errorString()));
+        auto* pageItem = qobject_cast<QQuickItem*>(obj.get());
+        QVERIFY(pageItem != nullptr);
+
+        QQuickWindow window;
+        window.resize(1000, 820);
+        pageItem->setParentItem(window.contentItem());
+        pageItem->setSize(QSizeF(1000, 820));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.requestActivate();
+        QTest::qWait(50);
+
+        auto* popup = pageItem->findChild<QObject*>(QStringLiteral("newLayoutPopup"));
+        auto* card = pageItem->findChild<QObject*>(QStringLiteral("newLayoutCard"));
+        auto* nameField = pageItem->findChild<QQuickItem*>(QStringLiteral("newLayoutNameField"));
+        QVERIFY(popup != nullptr);
+        QVERIFY(card != nullptr);
+        QVERIFY(nameField != nullptr);
+
+        const int beforeCount = layouts->property("layouts").toList().size();
+
+        QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        nameField->forceActiveFocus();
+        QTRY_VERIFY(nameField->hasActiveFocus());
+
+        QSignalSpy acceptedSpy(card, SIGNAL(accepted()));
+        QVERIFY(nameField->setProperty("text", QStringLiteral("Return Key Layout")));
+        QCOMPARE(nameField->property("text").toString(), QStringLiteral("Return Key Layout"));
+
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_VERIFY(!popup->property("opened").toBool());
+        QTest::qWait(50);
+
+        const int afterCount = layouts->property("layouts").toList().size();
+        QCOMPARE(afterCount, beforeCount + 1);
+        QCOMPARE(acceptedSpy.count(), 1);
+        window.hide();
+    }
+};
+
+QTEST_MAIN(TestPlacementSnappingModule)
+#include "test_placement_snapping_module.moc"

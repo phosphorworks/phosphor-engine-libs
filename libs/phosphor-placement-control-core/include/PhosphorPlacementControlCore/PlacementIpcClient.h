@@ -74,6 +74,10 @@ public:
     /// Sends a one-way notification with no reply. Dropped when disconnected.
     void notify(QLatin1StringView target, QLatin1StringView fn, const QJsonArray& args = {});
 
+    /// True after an initial connect failure or disconnect, until start(),
+    /// stop(), or ready().
+    [[nodiscard]] bool hasDisconnected() const noexcept;
+
 Q_SIGNALS:
     /// Emitted when isConnected() transitions between false and true.
     void connectedChanged(bool connected);
@@ -91,6 +95,8 @@ private:
     QString m_socketPath;
     std::unique_ptr<PhosphorIpc::IpcReconnectingClient> m_client;
     bool m_connected = false;
+    bool m_hasDisconnected = false;
+    bool m_started = false;
 };
 
 } // namespace PhosphorPlacementControlCore

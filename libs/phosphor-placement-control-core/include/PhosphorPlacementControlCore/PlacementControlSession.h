@@ -24,10 +24,12 @@ class IBackend;
 namespace PhosphorControl {
 class ApplicationController;
 class ModuleContext;
+class PageRegistry;
 } // namespace PhosphorControl
 
 namespace PhosphorEngineRuntime {
 class PlacementCoreSettings;
+class Settings;
 } // namespace PhosphorEngineRuntime
 
 namespace PhosphorRules {
@@ -38,6 +40,7 @@ class RuleStoreWatcher;
 namespace PhosphorPlacementControlCore {
 
 class PlacementIpcClient;
+class PlacementModeMismatchMonitor;
 class PlacementServiceWatcher;
 
 /// Shared per-application session core for placement control modules.
@@ -85,6 +88,20 @@ public:
     /// @p host is invalid, @p backend is null, or @p backend reads no file.
     [[nodiscard]] static std::unique_ptr<PlacementControlSession>
     create(PhosphorControl::ApplicationController* app, ResolvedPlacementHost host, PhosphorConfig::IBackend* backend);
+
+    /// Acquires the shared PlacementControlSession for @p context.application().
+    /// When another placement control module (for example `placement.so` or
+    /// `placement-snapping.so`) already created a shared session for the same
+    /// application, returns a shared handle to that session so all sibling
+    /// placement modules share one Settings, one RuleStore, one IPC connection,
+    /// and one config transaction. Otherwise creates a new shared session.
+    [[nodiscard]] static std::shared_ptr<PlacementControlSession> acquire(PhosphorControl::ModuleContext& context,
+                                                                          ResolvedPlacementHost host);
+
+    /// Acquires the shared PlacementControlSession for @p app over an
+    /// already-opened @p backend (for unit tests and direct host callers).
+    [[nodiscard]] static std::shared_ptr<PlacementControlSession>
+    acquire(PhosphorControl::ApplicationController* app, ResolvedPlacementHost host, PhosphorConfig::IBackend* backend);
 
     /// Returns the first live PlacementControlSession registered for @p app, or
     /// nullptr if none is registered. Call on the GUI thread only.
@@ -160,6 +177,14 @@ public:
     {
         return m_coreSettings.get();
     }
+    /// Returns the shared PhosphorEngineRuntime::Settings instance for this
+    /// session, creating it once on first call over backend() and ruleStore().
+    /// Invokes PlacementSettingsHost::settingsCreated once when created.
+    [[nodiscard]] PhosphorEngineRuntime::Settings* ensureSettings();
+    [[nodiscard]] PhosphorEngineRuntime::Settings* sharedSettings() const noexcept
+    {
+        return m_sharedSettings.get();
+    }
     [[nodiscard]] bool isServiceRunning() const;
 
     /// Optional higher-level settings session attached by the primary
@@ -171,14 +196,38 @@ public:
     }
     void setSettingsSession(ISettingsSession* session);
 
+    /// Starts the shared IPC client at most once per session.
+    void startIpc();
+
     /// Stop the shared IPC client cleanly before teardown.
     void stopIpc();
+
+    /// Announces that a module committed, reloaded, or reset the shared
+    /// Settings baseline so sibling modules refresh their dirty/modified state.
+    void notifySettingsBaselineChanged();
+
+    /// Announces that the primary settings session's dirty page set changed so
+    /// sibling per-mode modules refresh their toggle confirmation prompts.
+    void notifySettingsDirtyChanged();
+
+    /// Returns the shared PlacementModeMismatchMonitor for this session,
+    /// creating it once on first call and updating its known module list on
+    /// subsequent calls. Sets @p created to true when this call created it.
+    [[nodiscard]] PlacementModeMismatchMonitor*
+    ensureModeMismatchMonitor(const QStringList& installedControlModules,
+                              PhosphorControl::PageRegistry* registry = nullptr, bool* created = nullptr);
+    [[nodiscard]] PlacementModeMismatchMonitor* modeMismatchMonitor() const noexcept
+    {
+        return m_modeMismatchMonitor.get();
+    }
 
     /// Disconnect all owned QObjects from @p application during teardown.
     void detachFrom(QObject* application);
 
 Q_SIGNALS:
     void serviceRunningChanged();
+    void settingsBaselineChanged();
+    void settingsDirtyChanged();
 
 private:
     PlacementControlSession(PhosphorControl::ApplicationController* app, ResolvedPlacementHost host,
@@ -196,6 +245,9 @@ private:
     std::unique_ptr<PhosphorEngineRuntime::PlacementCoreSettings> m_coreSettings;
     ISettingsSession* m_settingsSession = nullptr;
     QMetaObject::Connection m_settingsSessionDestroyed;
+    std::unique_ptr<PhosphorEngineRuntime::Settings> m_sharedSettings;
+    bool m_ipcStarted = false;
+    std::unique_ptr<PlacementModeMismatchMonitor> m_modeMismatchMonitor;
 };
 
 } // namespace PhosphorPlacementControlCore

@@ -18,6 +18,8 @@
 #include <PhosphorControl/Notice.h>
 #include <PhosphorControl/PageToggle.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorPlacementControlCore/PlacementControlSession.h>
+#include <PhosphorPlacementControlCore/PlacementModeMismatch.h>
 
 #include <QStringList>
 #include <QVariantMap>
@@ -78,7 +80,7 @@ PlacementChrome::PlacementChrome(const Sources& sources, PhosphorControl::Applic
 PlacementChrome::~PlacementChrome() = default;
 
 void PlacementChrome::registerInto(PhosphorControl::ModuleContext& context, bool workspacesShown,
-                                   const QUrl& headerSource, QObject* headerObject)
+                                   const QUrl& headerSource, QObject* headerObject, bool snappingToggleShown)
 {
     Settings& settings = m_sources.settings;
     const auto title = [&context](const QString& localId) {
@@ -89,15 +91,17 @@ void PlacementChrome::registerInto(PhosphorControl::ModuleContext& context, bool
         }
         return localId;
     };
-    addToggle(
-        QStringLiteral("snapping"), title(QStringLiteral("snapping")),
-        [&settings] {
-            return settings.snappingEnabled();
-        },
-        [&settings](bool on) {
-            settings.setSnappingEnabled(on);
-        });
-    connect(&settings, &Settings::snappingEnabledChanged, this, &PlacementChrome::refreshToggles);
+    if (snappingToggleShown) {
+        addToggle(
+            QStringLiteral("snapping"), title(QStringLiteral("snapping")),
+            [&settings] {
+                return settings.snappingEnabled();
+            },
+            [&settings](bool on) {
+                settings.setSnappingEnabled(on);
+            });
+        connect(&settings, &Settings::snappingEnabledChanged, this, &PlacementChrome::refreshToggles);
+    }
     addToggle(
         QStringLiteral("tiling"), title(QStringLiteral("tiling")),
         [&settings] {
@@ -133,6 +137,22 @@ void PlacementChrome::registerInto(PhosphorControl::ModuleContext& context, bool
         context.setPageToggle(entry.section, entry.toggle);
     }
     context.registerNotice(m_configNotice);
+    if (m_sources.controlSession != nullptr) {
+        bool createdMonitor = false;
+        m_modeMismatchMonitor = m_sources.controlSession->ensureModeMismatchMonitor(
+            context.moduleIds(), context.application() ? context.application()->registry() : nullptr, &createdMonitor);
+        if (m_modeMismatchMonitor != nullptr
+            && (createdMonitor
+                || (context.application() != nullptr
+                    && !context.application()->notices().contains(m_modeMismatchMonitor->notice())))) {
+            context.registerNotice(m_modeMismatchMonitor->notice());
+        }
+    } else {
+        m_modeMismatchMonitor = new PhosphorPlacementControlCore::PlacementModeMismatchMonitor(
+            m_sources.ipc, context.moduleIds(), context.application() ? context.application()->registry() : nullptr, {},
+            this);
+        context.registerNotice(m_modeMismatchMonitor->notice());
+    }
     context.setUnsavedChangesMessage(m_unsavedMessage);
     if (context.isPrimaryModule()) {
         context.setSidebarHeader(headerSource, headerObject);
@@ -159,6 +179,11 @@ PageToggle* PlacementChrome::toggle(const QString& localId) const
 Notice* PlacementChrome::configUnreadableNotice() const
 {
     return m_configNotice;
+}
+
+Notice* PlacementChrome::modeMismatchNotice() const
+{
+    return m_modeMismatchMonitor != nullptr ? m_modeMismatchMonitor->notice() : nullptr;
 }
 
 Notice* PlacementChrome::unsavedChangesMessage() const

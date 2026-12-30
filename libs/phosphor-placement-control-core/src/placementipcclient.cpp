@@ -27,10 +27,12 @@ PlacementIpcClient::PlacementIpcClient(QString socketPath, QObject* parent)
     }
     m_client = std::make_unique<PhosphorIpc::IpcReconnectingClient>(m_socketPath, this);
     connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::ready, this, [this] {
+        m_hasDisconnected = false;
         setConnected(true);
         Q_EMIT ready();
     });
     connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::disconnected, this, [this](const QString& reason) {
+        m_hasDisconnected = true;
         setConnected(false);
         Q_EMIT disconnected(reason);
     });
@@ -48,6 +50,11 @@ PlacementIpcClient::~PlacementIpcClient()
 
 void PlacementIpcClient::start()
 {
+    if (m_started) {
+        return;
+    }
+    m_started = true;
+    m_hasDisconnected = false;
     if (m_client) {
         m_client->start();
     }
@@ -55,6 +62,8 @@ void PlacementIpcClient::start()
 
 void PlacementIpcClient::stop()
 {
+    m_started = false;
+    m_hasDisconnected = false;
     if (m_client) {
         m_client->stop();
     }
@@ -129,6 +138,11 @@ void PlacementIpcClient::notify(QLatin1StringView target, QLatin1StringView fn, 
     if (m_client) {
         m_client->notify(QString(target), QString(fn), args);
     }
+}
+
+bool PlacementIpcClient::hasDisconnected() const noexcept
+{
+    return m_hasDisconnected;
 }
 
 void PlacementIpcClient::setConnected(bool connected)

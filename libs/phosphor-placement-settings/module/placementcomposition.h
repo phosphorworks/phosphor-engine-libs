@@ -141,9 +141,9 @@ private:
 
     // ── Lifetime order: each member outlives the ones below it. ──
 
-    std::unique_ptr<PhosphorPlacementControlCore::PlacementControlSession> m_controlSession;
+    std::shared_ptr<PhosphorPlacementControlCore::PlacementControlSession> m_controlSession;
     SettingsSession::Services m_services;
-    std::unique_ptr<Settings> m_settings;
+    Settings* m_settings = nullptr;
     std::unique_ptr<PageRegistry> m_pages;
     std::unique_ptr<StagingService> m_staging;
     std::unique_ptr<ScreenHelper> m_screenHelper;

@@ -77,6 +77,20 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
         omitted = subtree(declared, QStringLiteral("workspaces"));
     }
 
+    // When the standalone `placement-snapping` module is installed alongside
+    // `placement`, it owns the Snapping General and Snapping Layouts pages,
+    // the Snapping enable toggle, and snapping layout search entries. Keep the
+    // remaining legacy snapping pages (window behavior, overlay behavior, drag
+    // selector, priority, quick shortcuts) reachable until Phase 5d moves them
+    // to shared pages.
+    const bool snappingModulePresent = context.moduleIds().contains(QStringLiteral("placement-snapping"));
+    if (snappingModulePresent) {
+        for (const QString& superseded : {QStringLiteral("snapping-simple"), QStringLiteral("snapping-layouts")}) {
+            context.omitPage(superseded);
+            omitted.insert(superseded);
+        }
+    }
+
     // The profiles controller first, so it keeps its place ahead of the
     // pages in the Save walk. It is attached to the Profiles page below, so
     // that page is dirty while a profile switch is staged.
@@ -109,7 +123,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // The search providers, with a notifier each that says when the entries
     // changed: a layout list, a rule and a profile change.
     QObject* const parts = m_partsOwner.get();
-    m_layoutsSearch = std::make_unique<LayoutsSearchProvider>(m_layoutStore.get());
+    m_layoutsSearch = std::make_unique<LayoutsSearchProvider>(m_layoutStore.get(), nullptr, !snappingModulePresent);
     auto* layoutsNotifier = new PhosphorControl::SearchProviderNotifier(parts);
     connect(m_layoutStore.get(), &LayoutStore::layoutsChanged, layoutsNotifier,
             &PhosphorControl::SearchProviderNotifier::entriesChanged);
@@ -145,7 +159,9 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
                                                                           .configFile = *m_configFile,
                                                                           .workspaces = *m_workspaces,
                                                                           .library = *m_layoutLibrary,
-                                                                          .profiles = *m_profilesPage},
+                                                                          .profiles = *m_profilesPage,
+                                                                          .ipc = m_controlSession->ipcClient(),
+                                                                          .controlSession = m_controlSession.get()},
                                                  context.application(), parts);
     PlacementChrome* const chrome = m_chrome.get();
     const auto notify = [chrome](const QString& text) {
@@ -158,9 +174,9 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
         connect(store, &ProfileStore::toastRequested, chrome, notify);
     }
     const auto profilesSlot = m_pageSlots.constFind(QStringLiteral("profiles"));
-    chrome->registerInto(context, workspacesShown,
-                         QUrl(qmlPrefix() + QStringLiteral("pages/profiles/ProfileSwitcherHeader.qml")),
-                         profilesSlot != m_pageSlots.constEnd() ? profilesSlot->controller : nullptr);
+    chrome->registerInto(
+        context, workspacesShown, QUrl(qmlPrefix() + QStringLiteral("pages/profiles/ProfileSwitcherHeader.qml")),
+        profilesSlot != m_pageSlots.constEnd() ? profilesSlot->controller : nullptr, !snappingModulePresent);
 
     // The active page and the mode of the module follow the application.
     if (PhosphorControl::ApplicationController* app = context.application()) {
