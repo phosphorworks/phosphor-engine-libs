@@ -81,7 +81,7 @@ PlacementChrome::~PlacementChrome() = default;
 
 void PlacementChrome::registerInto(PhosphorControl::ModuleContext& context, bool workspacesShown,
                                    const QUrl& headerSource, QObject* headerObject, bool snappingToggleShown,
-                                   bool tilingToggleShown)
+                                   bool tilingToggleShown, bool scrollingToggleShown)
 {
     Settings& settings = m_sources.settings;
     const auto title = [&context](const QString& localId) {
@@ -114,15 +114,17 @@ void PlacementChrome::registerInto(PhosphorControl::ModuleContext& context, bool
             });
         connect(&settings, &Settings::autotileEnabledChanged, this, &PlacementChrome::refreshToggles);
     }
-    addToggle(
-        QStringLiteral("scrolling"), title(QStringLiteral("scrolling")),
-        [&settings] {
-            return settings.scrollingEnabled();
-        },
-        [&settings](bool on) {
-            settings.setScrollingEnabled(on);
-        });
-    connect(&settings, &Settings::scrollingEnabledChanged, this, &PlacementChrome::refreshToggles);
+    if (scrollingToggleShown) {
+        addToggle(
+            QStringLiteral("scrolling"), title(QStringLiteral("scrolling")),
+            [&settings] {
+                return settings.scrollingEnabled();
+            },
+            [&settings](bool on) {
+                settings.setScrollingEnabled(on);
+            });
+        connect(&settings, &Settings::scrollingEnabledChanged, this, &PlacementChrome::refreshToggles);
+    }
     if (workspacesShown) {
         addToggle(
             QStringLiteral("workspaces"), title(QStringLiteral("workspaces")),

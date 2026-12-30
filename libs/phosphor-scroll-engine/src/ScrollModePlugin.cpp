@@ -25,7 +25,7 @@ PhosphorEngine::PlacementModeDescriptor ScrollModePlugin::descriptor() const
         .dragModel = PhosphorEngine::PlacementModeDragModel::DragInsert,
         .requiresHostCapabilities = {},
         .optionalHostCapabilities = {},
-        .settingsModuleId = QStringLiteral("placement"),
+        .settingsModuleId = QStringLiteral("placement-scrolling"),
         .defaultEnabled = true,
         .fallbackEligible = false,
         .shortcutScope = QStringLiteral("scrolling"),

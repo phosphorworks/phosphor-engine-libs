@@ -105,6 +105,21 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
         }
     }
 
+    // When the standalone `placement-scrolling` module is installed alongside
+    // `placement`, it owns the Scrolling General, Columns, Templates, and Tabs
+    // pages, the Scrolling enable toggle, and scrolling template search
+    // entries. Keep the remaining legacy scrolling pages (window, strip
+    // selector, priority, quick shortcuts) reachable until Phase 5d moves them
+    // to shared pages.
+    const bool scrollingModulePresent = context.moduleIds().contains(QStringLiteral("placement-scrolling"));
+    if (scrollingModulePresent) {
+        for (const QString& superseded : {QStringLiteral("scrolling-simple"), QStringLiteral("scrolling-columns"),
+                                          QStringLiteral("scrolling-templates"), QStringLiteral("scrolling-tabs")}) {
+            context.omitPage(superseded);
+            omitted.insert(superseded);
+        }
+    }
+
     // The profiles controller first, so it keeps its place ahead of the
     // pages in the Save walk. It is attached to the Profiles page below, so
     // that page is dirty while a profile switch is staged.
@@ -138,7 +153,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // changed: a layout list, a rule and a profile change.
     QObject* const parts = m_partsOwner.get();
     m_layoutsSearch = std::make_unique<LayoutsSearchProvider>(m_layoutStore.get(), nullptr, !snappingModulePresent,
-                                                              !tilingModulePresent);
+                                                              !tilingModulePresent, !scrollingModulePresent);
     auto* layoutsNotifier = new PhosphorControl::SearchProviderNotifier(parts);
     connect(m_layoutStore.get(), &LayoutStore::layoutsChanged, layoutsNotifier,
             &PhosphorControl::SearchProviderNotifier::entriesChanged);
@@ -192,7 +207,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     chrome->registerInto(context, workspacesShown,
                          QUrl(qmlPrefix() + QStringLiteral("pages/profiles/ProfileSwitcherHeader.qml")),
                          profilesSlot != m_pageSlots.constEnd() ? profilesSlot->controller : nullptr,
-                         !snappingModulePresent, !tilingModulePresent);
+                         !snappingModulePresent, !tilingModulePresent, !scrollingModulePresent);
 
     // The active page and the mode of the module follow the application.
     if (PhosphorControl::ApplicationController* app = context.application()) {

@@ -37,6 +37,7 @@ path = [
     "libs/phosphor-placement-settings/module/placement-module.json",
     "libs/phosphor-placement-settings/snapping-module/placement-snapping-module.json",
     "libs/phosphor-placement-settings/tiling-module/placement-tiling-module.json",
+    "libs/phosphor-placement-settings/scrolling-module/placement-scrolling-module.json",
 ]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
