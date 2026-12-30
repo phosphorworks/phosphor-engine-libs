@@ -2,606 +2,1170 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Dialogs
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
-SettingsFlickable {
+// General settings: On-Screen Display, host extensions, Shader Effects,
+// Audio Spectrum, Audio Analysis, Layout assignment, Window filtering, and
+// Configuration backup/restore/reset.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context (PageRegistry::Entry::passesContext).
-    // `controller` is this page's ConfigPage. settingsApp reaches the
-    // ExtensionSlot of the host.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    property PhosphorControl.ApplicationController settingsApp: null
 
-    // The `general` part (GeneralPageController): the slider bounds.
-    // The options of each picker come from controller.options(anchor).
+    // Parts supplied by the General ConfigPage.
     readonly property QtObject general: root.controller.parts.general
-    // The app-wide slices this page reads: the advanced mode, the edit
-    // actions and the settings transfer.
     readonly property QtObject view: root.controller.parts.view
     readonly property QtObject edits: root.controller.parts.edits
     readonly property QtObject transfer: root.controller.parts.transfer
+    readonly property QtObject _page: root.controller
+    readonly property Item _overlay: T.Overlay.overlay
 
-    // The settings of the session under a name of its own, for a child that
-    // declares an `appSettings` property: `appSettings: appSettings` inside
-    // that child would resolve to the child's own property.
-    readonly property var settingsBackend: PlacementContext.settings
+    property int _rev: 0
 
-    contentHeight: content.implicitHeight
-    clip: true
-
-    ColumnLayout {
-        // Animations editor moved to its own top-level sidebar entry
-        // (Settings → Animations → General). The General page used to
-        // host an inline Animations card; that's been removed in the
-        // animation-UI rework so there's a single place to edit motion
-        // settings rather than two paths editing the same backing fields.
-
-        id: content
-
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
-
-        // =====================================================================
-        // ON-SCREEN DISPLAY CARD
-        // =====================================================================
-        OsdCard {
-            Layout.fillWidth: true
-            controller: root.controller
-            appSettings: root.settingsBackend
+    readonly property bool _advancedMode: root.view !== null && Boolean(root.view.advancedMode)
+    readonly property bool _audioEnabled: PlacementContext.settings ? Boolean(PlacementContext.settings.enableAudioVisualizer) : false
+    readonly property var _channelOptions: root.controller.options("audioChannelMode")
+    readonly property var _switchModeOptions: [
+        {
+            "text": PlacementI18n.i18n("Remember"),
+            "value": false
+        },
+        {
+            "text": PlacementI18n.i18n("This session only"),
+            "value": true
         }
+    ]
 
-        // The sections that other modules place after the on-screen display
-        // card.
-        ExtensionSlot {
-            Layout.fillWidth: true
-            settingsApp: root.settingsApp
-            pageId: "placement:general"
-            slot: "after:onScreenDisplay"
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
+
+    function _optionIndex(options, value): int {
+        if (!options || options.length === 0)
+            return 0;
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].value === value)
+                return i;
         }
+        return 0;
+    }
 
-        // =====================================================================
-        // SHADER EFFECTS CARD
-        // =====================================================================
-        // The frame rate applies to all shader categories (overlay, animation,
-        // surface decoration), so this card is global (moved here from
-        // Snapping → Overlay Appearance). The card deliberately has no master
-        // toggle: shader use is decided per layout (a layout whose shader is
-        // "none" draws the rectangle overlay), so a global switch would gate
-        // nothing the layouts don't already control. The audio spectrum knobs
-        // live in their own card below (Shaders.Audio config group).
-        SettingsCard {
-            headerText: PlacementI18n.i18n("Shader Effects")
-            searchAnchor: "shaderEffects"
-            collapsible: true
-            // Advanced-only: shader frame-rate tuning is a fine-grained
-            // performance knob most users never touch.
-            advancedOnly: true
-            advancedMode: root.view.advancedMode
+    function _isModified(anchor: string): bool {
+        void root._rev;
+        if (!root._page || !root._page.values)
+            return false;
+        const meta = root._page.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        const current = root._page.values[anchor];
+        const def = meta.defaultValue;
+        if (typeof def === "boolean")
+            return Boolean(current) !== def;
+        if (typeof def === "number")
+            return Math.abs(Number(current) - def) > 0.0001;
+        return String(current ?? "") !== String(def ?? "");
+    }
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+    function _reset(anchor: string): void {
+        if (root._page)
+            root._page.resetAnchors([anchor]);
+    }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Frame rate")
-                    searchAnchor: "frameRate"
-                    description: PlacementI18n.i18n("Target refresh rate for shader animations")
+    function _parsePixelSpin(text: string, locale, fallback: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "" || trimmed.toLowerCase() === PlacementI18n.i18n("Off").toLowerCase())
+            return 0;
+        const unit = PlacementI18n.i18nc("pixel unit", "px").toLowerCase();
+        const cleaned = trimmed.toLowerCase().endsWith(unit) ? trimmed.slice(0, trimmed.length - unit.length).trim() : trimmed;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed))
+                return Math.round(parsed);
+        } catch (e) {}
+        return fallback;
+    }
 
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Frame rate")
-                        from: root.general.shaderFrameRateMin
-                        to: root.general.shaderFrameRateMax
-                        tickMarkStepSize: 30
-                        value: PlacementContext.settings.shaderFrameRate
-                        valueSuffix: " " + PlacementI18n.i18nc("frames per second, unit appended to a slider value", "fps")
-                        labelWidth: Kirigami.Units.gridUnit * 4
-                        onMoved: value => PlacementContext.settings.shaderFrameRate = Math.round(value)
+    Connections {
+        target: root._page
+
+        function onChanged() {
+            root._rev = root._rev + 1;
+        }
+    }
+
+    Connections {
+        target: root.transfer
+
+        function onFailed(reason) {
+            PlacementWindow.showToast(root, reason);
+        }
+    }
+
+    component OsdSection: SettingSection {
+        id: osdSection
+
+        required property QtObject controller
+        readonly property string searchAnchor: "onScreenDisplay"
+        readonly property var _overlayOptions: osdSection.controller.options("overlayDisplayMode")
+
+        objectName: "sectionOnScreenDisplay"
+        text: PlacementI18n.i18n("On-screen display")
+
+        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, osdSection)
+        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, osdSection)
+
+        SettingGroup {
+            width: parent.width
+
+            SettingRow {
+                id: showOsdRow
+
+                readonly property string searchAnchor: "showOsd"
+
+                objectName: "rowShowOsd"
+                text: PlacementI18n.i18n("Displays")
+                modified: root._isModified(searchAnchor)
+                onReset: root._reset(searchAnchor)
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, showOsdRow)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, showOsdRow)
+
+                Style.Switch {
+                    id: showOsdSwitch
+
+                    objectName: "showOsdSwitch"
+                    Accessible.name: PlacementI18n.i18n("Show on-screen displays")
+                    onToggled: PlacementContext.settings.showOsd = checked
+
+                    Binding {
+                        target: showOsdSwitch
+                        property: "checked"
+                        value: PlacementContext.settings ? Boolean(PlacementContext.settings.showOsd) : false
+                        restoreMode: Binding.RestoreNone
                     }
                 }
             }
-        }
 
-        // =====================================================================
-        // AUDIO SPECTRUM CARD
-        // =====================================================================
-        // The enable switch and the bar count (Shaders.Audio) stay in simple
-        // mode. The bar count shows only while the switch is on. The values
-        // feed both runtimes (daemon overlays and the compositor effect) plus
-        // this app's own shader preview. The remaining analysis knobs
-        // (smoothing, gain, cutoffs, channels, filters, capture source) are
-        // advanced depth and live in the Audio Analysis card below.
-        SettingsCard {
-            headerText: PlacementI18n.i18n("Audio Spectrum")
-            searchAnchor: "audioSpectrum"
-            collapsible: true
+            SettingRow {
+                id: osdOnLayoutSwitchRow
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                readonly property string searchAnchor: "osdOnLayoutSwitch"
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Audio spectrum")
-                    searchAnchor: "audioSpectrumEnabled"
-                    description: PlacementI18n.i18n("Capture PipeWire audio and feed spectrum data to shaders that support it")
+                objectName: "rowOsdOnLayoutSwitch"
+                enabled: PlacementContext.settings ? Boolean(PlacementContext.settings.showOsd) : false
+                text: PlacementI18n.i18n("Layout switch OSD")
+                modified: root._isModified(searchAnchor)
+                onReset: root._reset(searchAnchor)
 
-                    SettingsSwitch {
-                        id: audioVizSwitch
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, osdOnLayoutSwitchRow)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, osdOnLayoutSwitchRow)
 
-                        checked: PlacementContext.settings.enableAudioVisualizer
-                        accessibleName: PlacementI18n.i18n("Enable audio spectrum")
-                        onToggled: function (newValue) {
-                            PlacementContext.settings.enableAudioVisualizer = newValue;
-                        }
-                    }
-                }
+                Style.Switch {
+                    id: osdOnLayoutSwitch
 
-                // One gate per knob stack: disabling a container propagates to
-                // every child, and SettingsRow/SettingsSeparator lead their
-                // `visible:` binding with `enabled`, so rows AND separators
-                // collapse together when the toggle is off (per-row gates left
-                // the separators behind as orphaned divider lines).
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
-                    enabled: audioVizSwitch.checked
-                    // Hide as well as disable: the rows collapse themselves
-                    // via `visible: enabled`, but a visible zero-height
-                    // container still costs the parent a spacing slot.
-                    visible: audioVizSwitch.checked
+                    objectName: "osdOnLayoutSwitchSwitch"
+                    Accessible.name: PlacementI18n.i18n("Show OSD on layout switch")
+                    onToggled: PlacementContext.settings.showOsdOnLayoutSwitch = checked
 
-                    SettingsSeparator {}
-
-                    SettingsRow {
-                        title: PlacementI18n.i18n("Spectrum bars")
-                        searchAnchor: "spectrumBars"
-                        description: PlacementI18n.i18n("Number of frequency bands in the audio visualization")
-
-                        SettingsSlider {
-                            accessibleName: PlacementI18n.i18n("Spectrum bars")
-                            from: root.general.audioSpectrumBarCountMin
-                            to: root.general.audioSpectrumBarCountMax
-                            stepSize: 2
-                            tickMarkStepSize: 16
-                            value: PlacementContext.settings.audioSpectrumBarCount
-                            valueSuffix: ""
-                            labelWidth: Kirigami.Units.gridUnit * 4
-                            onMoved: value => PlacementContext.settings.audioSpectrumBarCount = Math.round(value)
-                        }
+                    Binding {
+                        target: osdOnLayoutSwitch
+                        property: "checked"
+                        value: PlacementContext.settings ? Boolean(PlacementContext.settings.showOsdOnLayoutSwitch) : false
+                        restoreMode: Binding.RestoreNone
                     }
                 }
             }
-        }
 
-        // =====================================================================
-        // AUDIO ANALYSIS CARD (advanced)
-        // =====================================================================
-        // The rest of the audio analysis parameter set, in its own card so one
-        // advancedOnly flag governs the whole block instead of every row
-        // carrying its own. The card is gated on the same enable switch as the
-        // bar-count stack above, and is hidden as well as disabled for the same
-        // reason that stack is: a header-only card the user cannot expand still
-        // costs the page a largeSpacing slot.
-        //
-        // The advancedOnly term inside `visible` is required, not redundant. A
-        // consumer `visible:` binding REPLACES SettingsCard's own
-        // `visible: !advancedOnly || advancedMode`, so
-        // omitting it would put the card back in simple mode.
-        SettingsCard {
-            headerText: PlacementI18n.i18n("Audio Analysis")
-            searchAnchor: "audioAnalysis"
-            collapsible: true
-            advancedOnly: true
-            advancedMode: root.view.advancedMode
-            visible: (!advancedOnly || advancedMode) && audioVizSwitch.checked
+            SettingRow {
+                id: osdOnDesktopSwitchRow
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                readonly property string searchAnchor: "osdOnDesktopSwitch"
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Noise reduction")
-                    searchAnchor: "audioNoiseReduction"
-                    description: PlacementI18n.i18n("How smoothly the bars respond. Higher values are slower and calmer while lower values are fast and twitchy.")
+                objectName: "rowOsdOnDesktopSwitch"
+                enabled: PlacementContext.settings ? Boolean(PlacementContext.settings.showOsd) : false
+                text: PlacementI18n.i18n("Desktop switch OSD")
+                modified: root._isModified(searchAnchor)
+                onReset: root._reset(searchAnchor)
 
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Noise reduction")
-                        from: root.general.audioNoiseReductionMin
-                        to: root.general.audioNoiseReductionMax
-                        tickMarkStepSize: 10
-                        value: PlacementContext.settings.audioNoiseReduction
-                        valueSuffix: ""
-                        labelWidth: Kirigami.Units.gridUnit * 4
-                        onMoved: value => PlacementContext.settings.audioNoiseReduction = Math.round(value)
-                    }
-                }
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, osdOnDesktopSwitchRow)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, osdOnDesktopSwitchRow)
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Extra smoothing")
-                    searchAnchor: "audioExtraSmoothing"
-                    description: PlacementI18n.i18n("Additional smoothing applied on top of noise reduction")
+                Style.Switch {
+                    id: osdOnDesktopSwitch
 
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Extra smoothing")
-                        from: root.general.audioExtraSmoothingMin
-                        to: root.general.audioExtraSmoothingMax
-                        tickMarkStepSize: 10
-                        value: PlacementContext.settings.audioExtraSmoothing
-                        labelWidth: Kirigami.Units.gridUnit * 4
-                        onMoved: value => PlacementContext.settings.audioExtraSmoothing = Math.round(value)
-                    }
-                }
+                    objectName: "osdOnDesktopSwitchSwitch"
+                    Accessible.name: PlacementI18n.i18n("Show OSD on desktop switch")
+                    onToggled: PlacementContext.settings.showOsdOnDesktopSwitch = checked
 
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Automatic gain")
-                    searchAnchor: "audioAutosens"
-                    description: PlacementI18n.i18n("Continuously adjusts sensitivity so the bars fill the available range")
-
-                    SettingsSwitch {
-                        id: audioAutosensSwitch
-
-                        checked: PlacementContext.settings.audioAutosens
-                        accessibleName: PlacementI18n.i18n("Automatic gain")
-                        onToggled: function (newValue) {
-                            PlacementContext.settings.audioAutosens = newValue;
-                        }
-                    }
-                }
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Sensitivity")
-                    searchAnchor: "audioSensitivity"
-                    description: audioAutosensSwitch.checked ? PlacementI18n.i18n("Starting gain that automatic gain adapts from") : PlacementI18n.i18n("Fixed gain applied to the audio signal")
-
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Sensitivity")
-                        from: root.general.audioSensitivityMin
-                        to: root.general.audioSensitivityMax
-                        tickMarkStepSize: 50
-                        value: PlacementContext.settings.audioSensitivity
-                        labelWidth: Kirigami.Units.gridUnit * 4
-                        onMoved: value => PlacementContext.settings.audioSensitivity = Math.round(value)
-                    }
-                }
-
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Lowest frequency")
-                    searchAnchor: "audioLowerCutoff"
-                    description: PlacementI18n.i18n("Sounds below this frequency are ignored")
-
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Lowest frequency")
-                        from: root.general.audioLowerCutoffHzMin
-                        to: root.general.audioLowerCutoffHzMax
-                        tickMarkStepSize: 50
-                        value: PlacementContext.settings.audioLowerCutoffHz
-                        valueSuffix: " " + PlacementI18n.i18nc("hertz, unit appended to a slider value", "Hz")
-                        labelWidth: Kirigami.Units.gridUnit * 4
-                        onMoved: value => PlacementContext.settings.audioLowerCutoffHz = Math.round(value)
-                    }
-                }
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Highest frequency")
-                    searchAnchor: "audioHigherCutoff"
-                    description: PlacementI18n.i18n("Sounds above this frequency are ignored")
-
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Highest frequency")
-                        from: root.general.audioHigherCutoffHzMin
-                        to: root.general.audioHigherCutoffHzMax
-                        tickMarkStepSize: 1000
-                        value: PlacementContext.settings.audioHigherCutoffHz
-                        valueSuffix: " " + PlacementI18n.i18nc("hertz, unit appended to a slider value", "Hz")
-                        labelWidth: Kirigami.Units.gridUnit * 4
-                        onMoved: value => PlacementContext.settings.audioHigherCutoffHz = Math.round(value)
-                    }
-                }
-
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Channels")
-                    searchAnchor: "audioChannelMode"
-                    description: PlacementI18n.i18n("Stereo shows left and right bars side by side. Mono collapses to one set of bars.")
-
-                    WideComboBox {
-                        Accessible.name: PlacementI18n.i18n("Channels")
-                        textRole: "text"
-                        valueRole: "value"
-                        model: root.controller.options("audioChannelMode")
-                        storedValue: PlacementContext.settings.audioChannelMode
-                        onActivated: PlacementContext.settings.audioChannelMode = currentValue
-                    }
-                }
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Reverse bar order")
-                    searchAnchor: "audioReverse"
-                    description: PlacementI18n.i18n("Flip the frequency order of the bars")
-
-                    SettingsSwitch {
-                        checked: PlacementContext.settings.audioReverse
-                        accessibleName: PlacementI18n.i18n("Reverse bar order")
-                        onToggled: function (newValue) {
-                            PlacementContext.settings.audioReverse = newValue;
-                        }
-                    }
-                }
-
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Monstercat filter")
-                    searchAnchor: "audioMonstercat"
-                    description: PlacementI18n.i18n("Spreads each bar into its neighbors for a smoother outline")
-
-                    SettingsSwitch {
-                        checked: PlacementContext.settings.audioMonstercat
-                        accessibleName: PlacementI18n.i18n("Monstercat filter")
-                        onToggled: function (newValue) {
-                            PlacementContext.settings.audioMonstercat = newValue;
-                        }
-                    }
-                }
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Wave filter")
-                    searchAnchor: "audioWaves"
-                    description: PlacementI18n.i18n("Rounds the spectrum into soft waves")
-
-                    SettingsSwitch {
-                        checked: PlacementContext.settings.audioWaves
-                        accessibleName: PlacementI18n.i18n("Wave filter")
-                        onToggled: function (newValue) {
-                            PlacementContext.settings.audioWaves = newValue;
-                        }
-                    }
-                }
-
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Audio source")
-                    searchAnchor: "audioInputSource"
-                    description: PlacementI18n.i18n("PipeWire capture node or monitor source. Keep it set to auto to follow the default output.")
-
-                    TextField {
-                        id: audioSourceField
-
-                        // SettingsRow lays its default children out in a
-                        // plain Row positioner, so Layout.* attached
-                        // properties are ignored here. Set the width
-                        // directly or the field renders at implicit width.
-                        width: Kirigami.Units.gridUnit * 12
-                        Accessible.name: PlacementI18n.i18n("Audio source")
-                        // editingFinished also fires on focus loss, and a page
-                        // switch that does not move focus first (Ctrl+PgDown)
-                        // hides this page AFTER the controller has made the
-                        // next page active. Without the envelope, the commit
-                        // would mark that next page dirty instead of this one.
-                        onEditingFinished: {
-                            root.edits.beginExternal("general");
-                            PlacementContext.settings.audioInputSource = text;
-                            root.edits.endExternal();
-                        }
-
-                        // Defer host-driven updates while the user is
-                        // typing. A plain `text:` binding re-fires on every
-                        // audioInputSourceChanged, focused or not, so it
-                        // overwrote the edit in progress before the focus
-                        // guard was ever consulted. The guard only started
-                        // working once an unfocused change had severed the
-                        // binding it was meant to hold back.
-                        Binding on text {
-                            value: PlacementContext.settings.audioInputSource
-                            when: !audioSourceField.activeFocus
-                            restoreMode: Binding.RestoreNone
-                        }
+                    Binding {
+                        target: osdOnDesktopSwitch
+                        property: "checked"
+                        value: PlacementContext.settings ? Boolean(PlacementContext.settings.showOsdOnDesktopSwitch) : false
+                        restoreMode: Binding.RestoreNone
                     }
                 }
             }
-        }
 
-        // =====================================================================
-        // LAYOUT ASSIGNMENT CARD
-        // =====================================================================
-        // Mode-neutral: the toggle governs the synthesized default for BOTH the
-        // snapping and tiling engines, so it lives on the General page rather
-        // than either mode's behavior page.
-        SettingsCard {
-            headerText: PlacementI18n.i18n("Layout assignment")
-            collapsible: true
-            searchAnchor: "layoutAssignment"
+            SettingRow {
+                id: navigationOsdRow
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                readonly property string searchAnchor: "navigationOsd"
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Don't assign a layout by default")
-                    searchAnchor: "suppressDefaultLayoutAssignment"
-                    description: PlacementI18n.i18n("Snapping and tiling stay off until you assign a layout. A rule can re-enable the default per monitor.")
+                objectName: "rowNavigationOsd"
+                enabled: PlacementContext.settings ? Boolean(PlacementContext.settings.showOsd) : false
+                text: PlacementI18n.i18n("Keyboard navigation OSD")
+                modified: root._isModified(searchAnchor)
+                onReset: root._reset(searchAnchor)
 
-                    SettingsSwitch {
-                        checked: PlacementContext.settings.suppressDefaultLayoutAssignment
-                        accessibleName: PlacementI18n.i18n("Don't assign a layout by default")
-                        onToggled: function (newValue) {
-                            PlacementContext.settings.suppressDefaultLayoutAssignment = newValue;
-                        }
-                    }
-                }
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, navigationOsdRow)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, navigationOsdRow)
 
-                SettingsSeparator {}
+                Style.Switch {
+                    id: navigationOsdSwitch
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Layout switches")
-                    searchAnchor: "sessionOnlyLayoutSwitches"
-                    description: PlacementI18n.i18n("Remember saves a layout that you select with a shortcut, the layout picker or the zone selector. It also saves a mode change from the mode toggle. This session only keeps these changes until you log out. A layout that you assign on these pages is always saved.")
+                    objectName: "navigationOsdSwitch"
+                    Accessible.name: PlacementI18n.i18n("Show keyboard navigation OSD")
+                    onToggled: PlacementContext.settings.showNavigationOsd = checked
 
-                    WideComboBox {
-                        Accessible.name: PlacementI18n.i18n("Layout switches")
-                        textRole: "text"
-                        valueRole: "value"
-                        model: [
-                            {
-                                "text": PlacementI18n.i18n("Remember"),
-                                "value": false
-                            },
-                            {
-                                "text": PlacementI18n.i18n("This session only"),
-                                "value": true
-                            }
-                        ]
-                        storedValue: PlacementContext.settings.sessionOnlyLayoutSwitches
-                        onActivated: PlacementContext.settings.sessionOnlyLayoutSwitches = currentValue
+                    Binding {
+                        target: navigationOsdSwitch
+                        property: "checked"
+                        value: PlacementContext.settings ? Boolean(PlacementContext.settings.showNavigationOsd) : false
+                        restoreMode: Binding.RestoreNone
                     }
                 }
             }
-        }
 
-        // =====================================================================
-        // WINDOW FILTERING CARD
-        // =====================================================================
-        // The global size filters previously hosted on the standalone
-        // "Exclusions" page. The per-app and per-class lists that used to
-        // live there have folded into Rules (Application-subject
-        // Exclude rules), so the page itself was deleted; these global
-        // knobs survive here because they apply to ALL windows uniformly
-        // rather than matching specific applications. The card's transient
-        // row is hidden: snapping and tiling have no transient-window
-        // setting, because placement leaves dialogs and other transient
-        // windows alone (window_filtering.cpp names the one fullscreen
-        // exemption).
-        WindowFilterCard {
-            Layout.fillWidth: true
+            SettingRow {
+                id: overlayDisplayModeRow
 
-            showTransientRow: false
+                readonly property string searchAnchor: "overlayDisplayMode"
 
-            minWidth: PlacementContext.settings.minimumWindowWidth
-            minWidthFrom: root.general.minimumWindowWidthMin
-            minWidthTo: root.general.minimumWindowWidthMax
-            minWidthDescription: PlacementI18n.i18n("Windows narrower than this are excluded")
-            minWidthDisabledDescription: PlacementI18n.i18n("Disabled (no width threshold)")
-            minWidthAccessibleName: PlacementI18n.i18n("Minimum window width")
-            onMinWidthModified: value => {
-                PlacementContext.settings.minimumWindowWidth = value;
-            }
+                objectName: "rowOverlayDisplayMode"
+                text: PlacementI18n.i18n("Overlay style")
+                modified: root._isModified(searchAnchor)
+                onReset: root._reset(searchAnchor)
 
-            minHeight: PlacementContext.settings.minimumWindowHeight
-            minHeightFrom: root.general.minimumWindowHeightMin
-            minHeightTo: root.general.minimumWindowHeightMax
-            minHeightDescription: PlacementI18n.i18n("Windows shorter than this are excluded")
-            minHeightDisabledDescription: PlacementI18n.i18n("Disabled (no height threshold)")
-            minHeightAccessibleName: PlacementI18n.i18n("Minimum window height")
-            onMinHeightModified: value => {
-                PlacementContext.settings.minimumWindowHeight = value;
-            }
-        }
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, overlayDisplayModeRow)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, overlayDisplayModeRow)
 
-        // =====================================================================
-        // CONFIGURATION CARD
-        // =====================================================================
-        SettingsCard {
-            headerText: PlacementI18n.i18n("Configuration")
-            searchAnchor: "configuration"
-            collapsible: true
+                Style.ComboBox {
+                    id: overlayDisplayModeCombo
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Backup")
-                    searchAnchor: "backup"
-                    description: PlacementI18n.i18n("Export all settings to a file")
-
-                    Button {
-                        text: PlacementI18n.i18n("Export Settings")
-                        icon.name: "document-export"
-                        Accessible.name: text
-                        onClicked: exportConfigDialog.open()
+                    objectName: "overlayDisplayModeCombo"
+                    width: 220
+                    model: osdSection._overlayOptions.map(o => o.text)
+                    Accessible.name: PlacementI18n.i18n("Overlay style")
+                    onModelChanged: {
+                        if (!popup.visible && count > 0)
+                            currentIndex = root._optionIndex(osdSection._overlayOptions, PlacementContext.settings ? PlacementContext.settings.overlayDisplayMode : 0);
                     }
-                }
-
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Restore")
-                    searchAnchor: "restore"
-                    description: PlacementI18n.i18n("Import settings from a previously exported file")
-
-                    Button {
-                        text: PlacementI18n.i18n("Import Settings")
-                        icon.name: "document-import"
-                        Accessible.name: text
-                        onClicked: importConfigDialog.open()
+                    onActivated: idx => {
+                        if (idx >= 0 && idx < osdSection._overlayOptions.length)
+                            PlacementContext.settings.overlayDisplayMode = osdSection._overlayOptions[idx].value;
                     }
-                }
 
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Reset")
-                    description: PlacementI18n.i18n("Restore every setting on every page to its default value")
-                    searchAnchor: "resetDefaults"
-
-                    Button {
-                        text: PlacementI18n.i18n("Reset to Defaults")
-                        icon.name: "document-revert"
-                        Accessible.name: text
-                        onClicked: defaultsConfirmDialog.open()
+                    Binding {
+                        target: overlayDisplayModeCombo
+                        property: "currentIndex"
+                        value: root._optionIndex(osdSection._overlayOptions, PlacementContext.settings ? PlacementContext.settings.overlayDisplayMode : 0)
+                        when: !overlayDisplayModeCombo.popup.visible
+                        restoreMode: Binding.RestoreNone
                     }
                 }
             }
         }
     }
 
-    // Asks before every setting goes back to its default. The reset is
-    // staged, so Save or Discard ends it as any other edit.
-    Kirigami.PromptDialog {
-        id: defaultsConfirmDialog
+    SettingsFlickable {
+        id: scroller
 
-        title: PlacementI18n.i18n("Restore Defaults")
-        subtitle: PlacementI18n.i18n("Are you sure you want to reset all settings to their default values?")
-        standardButtons: Kirigami.Dialog.NoButton
-        customFooterActions: [
-            Kirigami.Action {
-                text: PlacementI18n.i18n("Restore Defaults")
-                icon.name: "document-revert"
-                onTriggered: {
-                    defaultsConfirmDialog.close();
-                    root.edits.resetAll();
-                }
-            },
-            Kirigami.Action {
-                text: PlacementI18n.i18n("Cancel")
-                icon.name: "dialog-cancel"
-                onTriggered: defaultsConfirmDialog.close()
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+
+        Column {
+            id: pageColumn
+
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
+
+            // ── On-Screen Display ────────────────────────────────────────
+            OsdSection {
+                controller: root.controller
             }
-        ]
-        // The back and forward input of the window must not leave the page
-        // while the dialog is open.
-        onVisibleChanged: PlacementWindow.holdHistoryInput(root, defaultsConfirmDialog, visible)
-        Component.onDestruction: PlacementWindow.holdHistoryInput(root, defaultsConfirmDialog, false)
+
+            // ── Host extensions after On-Screen Display ──────────────────
+            Loader {
+                id: afterOsdSlotLoader
+
+                width: parent.width
+                active: root.settingsApp !== null
+                visible: item !== null && item.shownCount > 0
+                height: visible ? item.implicitHeight : 0
+
+                sourceComponent: ExtensionSlot {
+                    width: afterOsdSlotLoader.width
+                    settingsApp: root.settingsApp
+                    pageId: "placement:general"
+                    slot: "after:onScreenDisplay"
+                }
+            }
+
+            // ── Shader Effects (advanced) ────────────────────────────────
+            SettingSection {
+                id: shaderEffectsSection
+
+                readonly property string searchAnchor: "shaderEffects"
+
+                objectName: "sectionShaderEffects"
+                visible: root._advancedMode
+                text: PlacementI18n.i18n("Shader effects")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, shaderEffectsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, shaderEffectsSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: frameRateRow
+
+                        readonly property string searchAnchor: "frameRate"
+
+                        objectName: "rowFrameRate"
+                        text: PlacementI18n.i18n("Frame rate")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, frameRateRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, frameRateRow)
+
+                        Style.Slider {
+                            id: frameRateSlider
+
+                            objectName: "frameRateSlider"
+                            from: root.general.shaderFrameRateMin
+                            to: root.general.shaderFrameRateMax
+                            stepSize: 1
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("frames per second, unit appended to a slider value", "fps")
+                            Accessible.name: PlacementI18n.i18n("Frame rate")
+                            onMoved: PlacementContext.settings.shaderFrameRate = Math.round(value)
+
+                            Binding {
+                                target: frameRateSlider
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.shaderFrameRate : root.general.shaderFrameRateMin
+                                when: !frameRateSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Audio Spectrum ───────────────────────────────────────────
+            SettingSection {
+                id: audioSpectrumSection
+
+                readonly property string searchAnchor: "audioSpectrum"
+
+                objectName: "sectionAudioSpectrum"
+                text: PlacementI18n.i18n("Audio spectrum")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioSpectrumSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioSpectrumSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: audioSpectrumEnabledRow
+
+                        readonly property string searchAnchor: "audioSpectrumEnabled"
+
+                        objectName: "rowAudioSpectrumEnabled"
+                        text: PlacementI18n.i18n("Capture audio spectrum")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioSpectrumEnabledRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioSpectrumEnabledRow)
+
+                        Style.Switch {
+                            id: audioVizSwitch
+
+                            objectName: "audioSpectrumSwitch"
+                            Accessible.name: PlacementI18n.i18n("Enable audio spectrum")
+                            onToggled: PlacementContext.settings.enableAudioVisualizer = checked
+
+                            Binding {
+                                target: audioVizSwitch
+                                property: "checked"
+                                value: root._audioEnabled
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: spectrumBarsRow
+
+                        readonly property string searchAnchor: "spectrumBars"
+
+                        objectName: "rowSpectrumBars"
+                        visible: root._audioEnabled
+                        text: PlacementI18n.i18n("Spectrum bars")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, spectrumBarsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, spectrumBarsRow)
+
+                        Style.Slider {
+                            id: spectrumBarsSlider
+
+                            objectName: "spectrumBarsSlider"
+                            from: root.general.audioSpectrumBarCountMin
+                            to: root.general.audioSpectrumBarCountMax
+                            stepSize: 2
+                            decimals: 0
+                            Accessible.name: PlacementI18n.i18n("Spectrum bars")
+                            onMoved: PlacementContext.settings.audioSpectrumBarCount = Math.round(value)
+
+                            Binding {
+                                target: spectrumBarsSlider
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.audioSpectrumBarCount : root.general.audioSpectrumBarCountMin
+                                when: !spectrumBarsSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Audio Analysis (advanced, active while audio spectrum is on) ──
+            SettingSection {
+                id: audioAnalysisSection
+
+                readonly property string searchAnchor: "audioAnalysis"
+
+                objectName: "sectionAudioAnalysis"
+                visible: root._advancedMode && root._audioEnabled
+                text: PlacementI18n.i18n("Audio analysis")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioAnalysisSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioAnalysisSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: audioNoiseReductionRow
+
+                        readonly property string searchAnchor: "audioNoiseReduction"
+
+                        objectName: "rowAudioNoiseReduction"
+                        text: PlacementI18n.i18n("Noise reduction")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioNoiseReductionRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioNoiseReductionRow)
+
+                        Style.Slider {
+                            id: audioNoiseReductionSlider
+
+                            objectName: "audioNoiseReductionSlider"
+                            from: root.general.audioNoiseReductionMin
+                            to: root.general.audioNoiseReductionMax
+                            stepSize: 1
+                            decimals: 0
+                            Accessible.name: PlacementI18n.i18n("Noise reduction")
+                            onMoved: PlacementContext.settings.audioNoiseReduction = Math.round(value)
+
+                            Binding {
+                                target: audioNoiseReductionSlider
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.audioNoiseReduction : root.general.audioNoiseReductionMin
+                                when: !audioNoiseReductionSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioExtraSmoothingRow
+
+                        readonly property string searchAnchor: "audioExtraSmoothing"
+
+                        objectName: "rowAudioExtraSmoothing"
+                        text: PlacementI18n.i18n("Extra smoothing")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioExtraSmoothingRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioExtraSmoothingRow)
+
+                        Style.Slider {
+                            id: audioExtraSmoothingSlider
+
+                            objectName: "audioExtraSmoothingSlider"
+                            from: root.general.audioExtraSmoothingMin
+                            to: root.general.audioExtraSmoothingMax
+                            stepSize: 1
+                            decimals: 0
+                            Accessible.name: PlacementI18n.i18n("Extra smoothing")
+                            onMoved: PlacementContext.settings.audioExtraSmoothing = Math.round(value)
+
+                            Binding {
+                                target: audioExtraSmoothingSlider
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.audioExtraSmoothing : root.general.audioExtraSmoothingMin
+                                when: !audioExtraSmoothingSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioAutosensRow
+
+                        readonly property string searchAnchor: "audioAutosens"
+
+                        objectName: "rowAudioAutosens"
+                        text: PlacementI18n.i18n("Automatic gain")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioAutosensRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioAutosensRow)
+
+                        Style.Switch {
+                            id: audioAutosensSwitch
+
+                            objectName: "audioAutosensSwitch"
+                            Accessible.name: PlacementI18n.i18n("Automatic gain")
+                            onToggled: PlacementContext.settings.audioAutosens = checked
+
+                            Binding {
+                                target: audioAutosensSwitch
+                                property: "checked"
+                                value: PlacementContext.settings ? Boolean(PlacementContext.settings.audioAutosens) : false
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioSensitivityRow
+
+                        readonly property string searchAnchor: "audioSensitivity"
+
+                        objectName: "rowAudioSensitivity"
+                        text: PlacementI18n.i18n("Sensitivity")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioSensitivityRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioSensitivityRow)
+
+                        Style.Slider {
+                            id: audioSensitivitySlider
+
+                            objectName: "audioSensitivitySlider"
+                            from: root.general.audioSensitivityMin
+                            to: root.general.audioSensitivityMax
+                            stepSize: 1
+                            decimals: 0
+                            Accessible.name: PlacementI18n.i18n("Sensitivity")
+                            onMoved: PlacementContext.settings.audioSensitivity = Math.round(value)
+
+                            Binding {
+                                target: audioSensitivitySlider
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.audioSensitivity : root.general.audioSensitivityMin
+                                when: !audioSensitivitySlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioLowerCutoffRow
+
+                        readonly property string searchAnchor: "audioLowerCutoff"
+
+                        objectName: "rowAudioLowerCutoff"
+                        text: PlacementI18n.i18n("Lowest frequency")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioLowerCutoffRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioLowerCutoffRow)
+
+                        Style.Slider {
+                            id: audioLowerCutoffSlider
+
+                            objectName: "audioLowerCutoffSlider"
+                            from: root.general.audioLowerCutoffHzMin
+                            to: root.general.audioLowerCutoffHzMax
+                            stepSize: 1
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("hertz, unit appended to a slider value", "Hz")
+                            Accessible.name: PlacementI18n.i18n("Lowest frequency")
+                            onMoved: PlacementContext.settings.audioLowerCutoffHz = Math.round(value)
+
+                            Binding {
+                                target: audioLowerCutoffSlider
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.audioLowerCutoffHz : root.general.audioLowerCutoffHzMin
+                                when: !audioLowerCutoffSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioHigherCutoffRow
+
+                        readonly property string searchAnchor: "audioHigherCutoff"
+
+                        objectName: "rowAudioHigherCutoff"
+                        text: PlacementI18n.i18n("Highest frequency")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioHigherCutoffRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioHigherCutoffRow)
+
+                        Style.Slider {
+                            id: audioHigherCutoffSlider
+
+                            objectName: "audioHigherCutoffSlider"
+                            from: root.general.audioHigherCutoffHzMin
+                            to: root.general.audioHigherCutoffHzMax
+                            stepSize: 1
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("hertz, unit appended to a slider value", "Hz")
+                            Accessible.name: PlacementI18n.i18n("Highest frequency")
+                            onMoved: PlacementContext.settings.audioHigherCutoffHz = Math.round(value)
+
+                            Binding {
+                                target: audioHigherCutoffSlider
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.audioHigherCutoffHz : root.general.audioHigherCutoffHzMin
+                                when: !audioHigherCutoffSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioChannelModeRow
+
+                        readonly property string searchAnchor: "audioChannelMode"
+
+                        objectName: "rowAudioChannelMode"
+                        text: PlacementI18n.i18n("Channels")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioChannelModeRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioChannelModeRow)
+
+                        Style.ComboBox {
+                            id: audioChannelModeCombo
+
+                            objectName: "audioChannelModeCombo"
+                            width: 180
+                            model: root._channelOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Channels")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = root._optionIndex(root._channelOptions, PlacementContext.settings ? PlacementContext.settings.audioChannelMode : 0);
+                            }
+                            onActivated: idx => {
+                                if (idx >= 0 && idx < root._channelOptions.length)
+                                    PlacementContext.settings.audioChannelMode = root._channelOptions[idx].value;
+                            }
+
+                            Binding {
+                                target: audioChannelModeCombo
+                                property: "currentIndex"
+                                value: root._optionIndex(root._channelOptions, PlacementContext.settings ? PlacementContext.settings.audioChannelMode : 0)
+                                when: !audioChannelModeCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioReverseRow
+
+                        readonly property string searchAnchor: "audioReverse"
+
+                        objectName: "rowAudioReverse"
+                        text: PlacementI18n.i18n("Reverse bar order")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioReverseRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioReverseRow)
+
+                        Style.Switch {
+                            id: audioReverseSwitch
+
+                            objectName: "audioReverseSwitch"
+                            Accessible.name: PlacementI18n.i18n("Reverse bar order")
+                            onToggled: PlacementContext.settings.audioReverse = checked
+
+                            Binding {
+                                target: audioReverseSwitch
+                                property: "checked"
+                                value: PlacementContext.settings ? Boolean(PlacementContext.settings.audioReverse) : false
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioMonstercatRow
+
+                        readonly property string searchAnchor: "audioMonstercat"
+
+                        objectName: "rowAudioMonstercat"
+                        text: PlacementI18n.i18n("Monstercat filter")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioMonstercatRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioMonstercatRow)
+
+                        Style.Switch {
+                            id: audioMonstercatSwitch
+
+                            objectName: "audioMonstercatSwitch"
+                            Accessible.name: PlacementI18n.i18n("Monstercat filter")
+                            onToggled: PlacementContext.settings.audioMonstercat = checked
+
+                            Binding {
+                                target: audioMonstercatSwitch
+                                property: "checked"
+                                value: PlacementContext.settings ? Boolean(PlacementContext.settings.audioMonstercat) : false
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioWavesRow
+
+                        readonly property string searchAnchor: "audioWaves"
+
+                        objectName: "rowAudioWaves"
+                        text: PlacementI18n.i18n("Wave filter")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioWavesRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioWavesRow)
+
+                        Style.Switch {
+                            id: audioWavesSwitch
+
+                            objectName: "audioWavesSwitch"
+                            Accessible.name: PlacementI18n.i18n("Wave filter")
+                            onToggled: PlacementContext.settings.audioWaves = checked
+
+                            Binding {
+                                target: audioWavesSwitch
+                                property: "checked"
+                                value: PlacementContext.settings ? Boolean(PlacementContext.settings.audioWaves) : false
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: audioInputSourceRow
+
+                        readonly property string searchAnchor: "audioInputSource"
+
+                        objectName: "rowAudioInputSource"
+                        text: PlacementI18n.i18n("Audio source")
+                        modified: root._isModified(searchAnchor)
+                        onReset: {
+                            audioSourceField.focus = false;
+                            root._reset(searchAnchor);
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, audioInputSourceRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, audioInputSourceRow)
+
+                        Style.TextField {
+                            id: audioSourceField
+
+                            objectName: "audioInputSourceField"
+                            width: 200
+                            height: Metrics.controlHeight
+                            Accessible.name: PlacementI18n.i18n("Audio source")
+                            onEditingFinished: {
+                                if (!PlacementContext.settings)
+                                    return;
+                                if (root.edits)
+                                    root.edits.beginExternal("general");
+                                try {
+                                    PlacementContext.settings.audioInputSource = text;
+                                } finally {
+                                    if (root.edits)
+                                        root.edits.endExternal();
+                                }
+                            }
+
+                            Binding {
+                                target: audioSourceField
+                                property: "text"
+                                value: PlacementContext.settings ? String(PlacementContext.settings.audioInputSource || "") : ""
+                                when: !audioSourceField.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Layout Assignment ────────────────────────────────────────
+            SettingSection {
+                id: layoutAssignmentSection
+
+                readonly property string searchAnchor: "layoutAssignment"
+
+                objectName: "sectionLayoutAssignment"
+                text: PlacementI18n.i18n("Layout assignment")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, layoutAssignmentSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, layoutAssignmentSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: suppressDefaultRow
+
+                        readonly property string searchAnchor: "suppressDefaultLayoutAssignment"
+
+                        objectName: "rowSuppressDefaultLayoutAssignment"
+                        text: PlacementI18n.i18n("Skip default layout assignment")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, suppressDefaultRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, suppressDefaultRow)
+
+                        Style.Switch {
+                            id: suppressDefaultSwitch
+
+                            objectName: "suppressDefaultLayoutAssignmentSwitch"
+                            Accessible.name: PlacementI18n.i18n("Skip default layout assignment")
+                            onToggled: PlacementContext.settings.suppressDefaultLayoutAssignment = checked
+
+                            Binding {
+                                target: suppressDefaultSwitch
+                                property: "checked"
+                                value: PlacementContext.settings ? Boolean(PlacementContext.settings.suppressDefaultLayoutAssignment) : false
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: sessionOnlySwitchesRow
+
+                        readonly property string searchAnchor: "sessionOnlyLayoutSwitches"
+
+                        objectName: "rowSessionOnlyLayoutSwitches"
+                        text: PlacementI18n.i18n("Layout switches")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, sessionOnlySwitchesRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, sessionOnlySwitchesRow)
+
+                        Segmented {
+                            id: sessionOnlySegmented
+
+                            objectName: "sessionOnlyLayoutSwitchesSegmented"
+                            label: PlacementI18n.i18n("Layout switches")
+                            options: root._switchModeOptions
+                            onPicked: value => {
+                                PlacementContext.settings.sessionOnlyLayoutSwitches = Boolean(value);
+                            }
+
+                            Binding {
+                                target: sessionOnlySegmented
+                                property: "value"
+                                value: PlacementContext.settings ? Boolean(PlacementContext.settings.sessionOnlyLayoutSwitches) : false
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Window Filtering ─────────────────────────────────────────
+            SettingSection {
+                id: windowFilteringSection
+
+                readonly property string searchAnchor: "windowFiltering"
+
+                objectName: "sectionWindowFiltering"
+                text: PlacementI18n.i18n("Window filtering")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, windowFilteringSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, windowFilteringSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: minWidthRow
+
+                        readonly property string searchAnchor: "minimumWindowWidth"
+
+                        objectName: "rowMinimumWindowWidth"
+                        text: PlacementI18n.i18n("Minimum window width")
+                        modified: root._isModified(searchAnchor)
+                        onReset: {
+                            minWidthSpin.focus = false;
+                            root._reset(searchAnchor);
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, minWidthRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, minWidthRow)
+
+                        Style.SpinBox {
+                            id: minWidthSpin
+
+                            objectName: "minimumWindowWidthSpin"
+                            width: 148
+                            from: root.general.minimumWindowWidthMin
+                            to: root.general.minimumWindowWidthMax
+                            stepSize: 10
+                            validator: null
+                            suffix: value > 0 ? PlacementI18n.i18nc("pixel unit", "px") : ""
+                            textFromValue: (value, locale) => value <= 0 ? PlacementI18n.i18n("Off") : Number(value).toLocaleString(locale, "f", 0)
+                            valueFromText: (text, locale) => root._parsePixelSpin(text, locale, minWidthSpin.value)
+                            Accessible.name: PlacementI18n.i18n("Minimum window width")
+                            onValueModified: PlacementContext.settings.minimumWindowWidth = value
+
+                            Binding {
+                                target: minWidthSpin
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.minimumWindowWidth : 0
+                                when: !minWidthSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: minHeightRow
+
+                        readonly property string searchAnchor: "minimumWindowHeight"
+
+                        objectName: "rowMinimumWindowHeight"
+                        text: PlacementI18n.i18n("Minimum window height")
+                        modified: root._isModified(searchAnchor)
+                        onReset: {
+                            minHeightSpin.focus = false;
+                            root._reset(searchAnchor);
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, minHeightRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, minHeightRow)
+
+                        Style.SpinBox {
+                            id: minHeightSpin
+
+                            objectName: "minimumWindowHeightSpin"
+                            width: 148
+                            from: root.general.minimumWindowHeightMin
+                            to: root.general.minimumWindowHeightMax
+                            stepSize: 10
+                            validator: null
+                            suffix: value > 0 ? PlacementI18n.i18nc("pixel unit", "px") : ""
+                            textFromValue: (value, locale) => value <= 0 ? PlacementI18n.i18n("Off") : Number(value).toLocaleString(locale, "f", 0)
+                            valueFromText: (text, locale) => root._parsePixelSpin(text, locale, minHeightSpin.value)
+                            Accessible.name: PlacementI18n.i18n("Minimum window height")
+                            onValueModified: PlacementContext.settings.minimumWindowHeight = value
+
+                            Binding {
+                                target: minHeightSpin
+                                property: "value"
+                                value: PlacementContext.settings ? PlacementContext.settings.minimumWindowHeight : 0
+                                when: !minHeightSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Configuration ────────────────────────────────────────────
+            SettingSection {
+                id: configurationSection
+
+                readonly property string searchAnchor: "configuration"
+
+                objectName: "sectionConfiguration"
+                text: PlacementI18n.i18n("Configuration")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, configurationSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, configurationSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: backupRow
+
+                        readonly property string searchAnchor: "backup"
+
+                        objectName: "rowBackup"
+                        text: PlacementI18n.i18n("Backup")
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, backupRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, backupRow)
+
+                        Style.Button {
+                            objectName: "exportSettingsButton"
+                            text: PlacementI18n.i18n("Export settings")
+                            Accessible.name: text
+                            onClicked: exportConfigDialog.open()
+                        }
+                    }
+
+                    SettingRow {
+                        id: restoreRow
+
+                        readonly property string searchAnchor: "restore"
+
+                        objectName: "rowRestore"
+                        text: PlacementI18n.i18n("Restore")
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, restoreRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, restoreRow)
+
+                        Style.Button {
+                            objectName: "importSettingsButton"
+                            text: PlacementI18n.i18n("Import settings")
+                            Accessible.name: text
+                            onClicked: importConfigDialog.open()
+                        }
+                    }
+
+                    SettingRow {
+                        id: resetDefaultsRow
+
+                        readonly property string searchAnchor: "resetDefaults"
+
+                        objectName: "rowResetDefaults"
+                        text: PlacementI18n.i18n("Reset")
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, resetDefaultsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, resetDefaultsRow)
+
+                        Style.Button {
+                            id: resetDefaultsButton
+
+                            objectName: "resetDefaultsButton"
+                            text: PlacementI18n.i18n("Reset to defaults")
+                            Accessible.name: text
+                            onClicked: defaultsConfirmPopup.open()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Restore defaults confirmation dialog ─────────────────────────────
+    T.Popup {
+        id: defaultsConfirmPopup
+
+        objectName: "defaultsConfirmPopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: root._overlay ?? root
+        anchors.centerIn: parent
+        width: {
+            const host = root._overlay ?? parent;
+            return Math.min(defaultsConfirmCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : defaultsConfirmCard.implicitWidth);
+        }
+        height: {
+            const host = root._overlay ?? parent;
+            return Math.min(defaultsConfirmCard.implicitHeight, host && host.height > 0 ? Math.max(180, host.height - 2 * Metrics.pageMargin) : defaultsConfirmCard.implicitHeight);
+        }
+
+        onOpened: defaultsConfirmCard.forceActiveFocus()
+        onClosed: {
+            if (root.visible && resetDefaultsButton.visible && resetDefaultsButton.enabled)
+                resetDefaultsButton.forceActiveFocus(Qt.OtherFocusReason);
+        }
+        onVisibleChanged: PlacementWindow.holdHistoryInput(root, defaultsConfirmPopup, visible)
+        Component.onDestruction: PlacementWindow.holdHistoryInput(root, defaultsConfirmPopup, false)
+
+        background: Item {}
+
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
+
+        contentItem: DialogCard {
+            id: defaultsConfirmCard
+
+            objectName: "defaultsConfirmCard"
+            width: defaultsConfirmPopup.width
+            title: PlacementI18n.i18n("Restore defaults?")
+            text: PlacementI18n.i18n("This resets every setting on every page to its default value.")
+            acceptText: PlacementI18n.i18n("Restore defaults")
+            rejectText: PlacementI18n.i18n("Cancel")
+            defaultAnswer: "reject"
+            onAccepted: {
+                if (!defaultsConfirmPopup.opened)
+                    return;
+                defaultsConfirmPopup.close();
+                if (root.edits)
+                    root.edits.resetAll();
+            }
+            onRejected: defaultsConfirmPopup.close()
+        }
     }
 
     FileDialog {
         id: exportConfigDialog
 
-        title: PlacementI18n.i18n("Export Settings")
+        title: PlacementI18n.i18n("Export settings")
         nameFilters: [PlacementI18n.i18n("Settings files (*.json)"), PlacementI18n.i18n("All files (*)")]
         defaultSuffix: "json"
         fileMode: FileDialog.SaveFile
-        // Success only. A failure toasts through the transfer's failed() with
-        // the reason, which the bool cannot carry.
         onAccepted: {
-            if (root.transfer.exportAll(FileUrl.toLocalFile(selectedFile)))
+            if (root.transfer && root.transfer.exportAll(FileUrl.toLocalFile(selectedFile)))
                 PlacementWindow.showToast(root, PlacementI18n.i18n("Settings exported"));
         }
     }
@@ -609,23 +1173,12 @@ SettingsFlickable {
     FileDialog {
         id: importConfigDialog
 
-        title: PlacementI18n.i18n("Import Settings")
+        title: PlacementI18n.i18n("Import settings")
         nameFilters: [PlacementI18n.i18n("Settings files (*.json *.conf *.ini *.rc)"), PlacementI18n.i18n("All files (*)")]
         fileMode: FileDialog.OpenFile
         onAccepted: {
-            if (root.transfer.importAll(FileUrl.toLocalFile(selectedFile)))
+            if (root.transfer && root.transfer.importAll(FileUrl.toLocalFile(selectedFile)))
                 PlacementWindow.showToast(root, PlacementI18n.i18n("Settings imported"));
         }
-    }
-
-    // Both transfers report their failures here rather than through the bool:
-    // a refused path, a file that vanished, and a file that is not settings at
-    // all are the same `false` and want different words.
-    Connections {
-        function onFailed(reason) {
-            PlacementWindow.showToast(root, reason);
-        }
-
-        target: root.transfer
     }
 }
