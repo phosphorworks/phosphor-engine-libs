@@ -2,180 +2,253 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
 /**
- * @brief Animations → General: global defaults that apply to every event.
- *
- * This is the "global" branch of the inheritance tree: any sub-page event
- * without its own override falls back through its category up to here.
- * Edits route through `PlacementContext.settings.animation*` (the existing config-driven
- * `Global` profile in `kSettingsDrivenProfilePaths`), not through the
- * per-event override tree, so this page intentionally bypasses
- * `AnimationsPageController.setOverride` and writes through the same
- * `Settings::animationProfile` Q_PROPERTYs the legacy General > Animations
- * card has always used.
+ * @brief Animations -> General: global defaults that apply to every event.
  *
  * The enable toggle and the curve / timing-mode / duration editor live in
  * the shared GlobalTimingDefaultsCard (also hosted by the simple-mode
- * Animations page), which owns the spring-string encode/parse round-trip
- * and the per-axis caching that preserves an easing curve across a Spring
- * preview. This page adds the sequencing, stagger and minimum-distance rows
- * to that card as default children, plus the animation window filter below
- * it.
- *
- * The switch and the filter settings bind through `controller.values`. The
- * sequencing, stagger and minimum-distance rows are fields of the global
- * motion Profile blob: they write through the per-field setters of Settings
- * (`PlacementContext.settings`), which merge and clamp each field, and read their bounds
- * from the `animationConstants` part.
+ * Animations page). This page adds the sequencing, stagger and
+ * minimum-distance rows to that section as default children, plus the
+ * animation window filter below it.
  */
-SettingsFlickable {
+Item {
     id: page
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context. `controller` is this page's ConfigPage
-    // (animationsGeneralPageEntries()). settingsApp is declared even though
-    // this page does not read it: PageHost passes it to every such page.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    required property PhosphorControl.ApplicationController settingsApp
 
     readonly property var constants: page.controller.parts.animationConstants
+    property bool _syncingSpinBoxes: false
+    property bool _writingMinDistance: false
 
-    contentHeight: content.implicitHeight
-    clip: true
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
 
-    ColumnLayout {
-        id: content
+    function _parseThresholdSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        if (trimmed.toLowerCase() === PlacementI18n.i18n("Off").toLowerCase())
+            return Math.max(minVal, Math.min(maxVal, 0));
+        const pxUnit = PlacementI18n.i18nc("pixel unit", "px").toLowerCase();
+        const cleaned = pxUnit.length > 0 && trimmed.toLowerCase().endsWith(pxUnit) ? trimmed.slice(0, trimmed.length - pxUnit.length).trim() : trimmed;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            // Kirigami.InlineMessage defaults to hidden; opt in explicitly.
-            visible: true
-            text: PlacementI18n.i18n("These defaults apply to every animation event unless a sub-page (Windows, OSDs, Desktops, etc.) defines its own override.")
+    function _syncSpinEditor(spin: var, targetValue: int): void {
+        if (!spin)
+            return;
+        try {
+            page._syncingSpinBoxes = true;
+            spin.focus = false;
+            spin.value = targetValue;
+            if (spin.contentItem && spin.contentItem.text !== undefined) {
+                spin.contentItem.text = spin.textFromValue(targetValue, spin.locale);
+                spin.contentItem.text = Qt.binding(() => spin.displayText);
+            }
+        } finally {
+            page._syncingSpinBoxes = false;
         }
+    }
 
-        GlobalTimingDefaultsCard {
-            id: defaultsCard
+    objectName: "animationsGeneralPage"
 
-            Layout.fillWidth: true
-            cardSettings: PlacementContext.settings
-            controller: page.controller
-            collapsible: true
+    Connections {
+        target: PlacementContext.settings
 
-            SettingsSeparator {}
-
-            SettingsRow {
-                title: PlacementI18n.i18n("Multiple windows")
-                searchAnchor: "multipleWindows"
-                description: PlacementI18n.i18n("How to animate when moving several windows at once")
-
-                WideComboBox {
-                    id: sequenceModeCombo
-
-                    // The combo index IS the SequenceMode value, so no mapping
-                    // table is needed in either direction. Named here because
-                    // the "Stagger delay" row below gates on the same value and
-                    // would otherwise read as a bare literal.
-                    readonly property int cascadeMode: 1
-
-                    Accessible.name: PlacementI18n.i18n("Multiple windows")
-                    enabled: defaultsCard.toggleChecked
-                    model: [PlacementI18n.i18n("All at once"), PlacementI18n.i18n("One by one")]
-                    onActivated: index => {
-                        PlacementContext.settings.animationSequenceMode = index;
-                    }
-
-                    // Guarded Binding so a user activation can't sever the
-                    // binding and a config change keeps refreshing the
-                    // control. RestoreNone + the popup gate keeps an open
-                    // dropdown from being clobbered mid-selection.
-                    Binding on currentIndex {
-                        value: PlacementContext.settings.animationSequenceMode
-                        when: !sequenceModeCombo.popup.visible
-                        restoreMode: Binding.RestoreNone
-                    }
-                }
-            }
-
-            SettingsRow {
-                visible: PlacementContext.settings.animationSequenceMode === sequenceModeCombo.cascadeMode
-                title: PlacementI18n.i18n("Stagger delay")
-                searchAnchor: "staggerDelay"
-                description: PlacementI18n.i18n("Pause between each window's animation start")
-
-                SettingsSlider {
-                    accessibleName: PlacementI18n.i18n("Stagger delay")
-                    enabled: defaultsCard.toggleChecked
-                    from: page.constants.staggerIntervalMin
-                    to: page.constants.staggerIntervalMax
-                    stepSize: 10
-                    value: PlacementContext.settings.animationStaggerInterval
-                    valueSuffix: " " + PlacementI18n.i18nc("milliseconds, unit appended to a slider value", "ms")
-                    labelWidth: Kirigami.Units.gridUnit * 4
-                    onMoved: value => {
-                        PlacementContext.settings.animationStaggerInterval = Math.round(value);
-                    }
-                }
-            }
-
-            SettingsSeparator {}
-
-            SettingsRow {
-                title: PlacementI18n.i18n("Minimum distance")
-                searchAnchor: "minimumDistance"
-                description: PlacementContext.settings.animationMinDistance === 0 ? PlacementI18n.i18n("Always animates with no distance threshold") : PlacementI18n.i18n("Skip animation when geometry changes less than this")
-
-                SettingsSpinBox {
-                    id: minDistanceSpin
-
-                    accessibleName: PlacementI18n.i18n("Minimum distance")
-                    enabled: defaultsCard.toggleChecked
-                    from: page.constants.minDistanceMin
-                    to: page.constants.minDistanceMax
-                    stepSize: 5
-                    // Feed value through a guarded Binding so a config change
-                    // keeps refreshing the control: a plain `value:` binding is
-                    // destroyed by SettingsSpinBox's own edit echo after the
-                    // first edit. RestoreNone + the focus gate keeps a live edit
-                    // from being clobbered.
-                    Binding on value {
-                        value: PlacementContext.settings.animationMinDistance
-                        when: !minDistanceSpin.editing
-                        restoreMode: Binding.RestoreNone
-                    }
-                    // Match the "zero = disabled, otherwise px" treatment used
-                    // by the Minimum window width / height spinboxes below so
-                    // the user sees a consistent "Off" / "%1 px" rendering
-                    // across every threshold-with-disable spinbox on the page.
-                    unitText: ""
-                    onValueModified: value => {
-                        PlacementContext.settings.animationMinDistance = value;
-                    }
-                    textFromValue: function (value) {
-                        return value === 0 ? PlacementI18n.i18n("Off") : PlacementI18n.i18nc("pixel-unit suffix in spin box", "%1 px", value);
-                    }
-                }
-            }
+        function onAnimationMinDistanceChanged() {
+            if (!page._writingMinDistance && !page._syncingSpinBoxes)
+                page._syncSpinEditor(minDistanceSpin, PlacementContext.settings.animationMinDistance);
         }
+    }
 
-        // ── Window Filtering ─────────────────────────────────────────
-        // Animation-global gating: which windows are eligible for any
-        // animation at all. Relocated here from the old Animations App
-        // Rules page. These are global config toggles, not per-window
-        // rules, so they belong on the General page. Per-window
-        // overrides now live on the unified Rules page. The card carries its
-        // own explainer banner, so both hosts get it from one declaration.
-        AnimationWindowFilterCard {
-            controller: page.controller
+    SettingsFlickable {
+        id: scroller
+
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: content.implicitHeight + 2 * Metrics.pageMargin
+        clip: true
+
+        Column {
+            id: content
+
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
+
+            InlineMessage {
+                objectName: "animationsGeneralInfoBanner"
+                width: parent.width
+                kind: "info"
+                text: PlacementI18n.i18n("These defaults apply to every animation event unless a sub-page (Windows, OSDs, Desktops, etc.) defines its own override.")
+            }
+
+            GlobalTimingDefaultsCard {
+                id: defaultsCard
+
+                width: parent.width
+                cardSettings: PlacementContext.settings
+                controller: page.controller
+                collapsible: true
+
+                SettingRow {
+                    id: multipleWindowsRow
+
+                    readonly property string searchAnchor: "multipleWindows"
+
+                    objectName: "row_multipleWindows"
+                    width: parent.width
+                    text: PlacementI18n.i18n("Multiple windows")
+
+                    Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, multipleWindowsRow)
+                    Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, multipleWindowsRow)
+
+                    Style.ComboBox {
+                        id: sequenceModeCombo
+
+                        readonly property int cascadeMode: 1
+
+                        objectName: "sequenceModeCombo"
+                        width: 180
+                        Accessible.name: PlacementI18n.i18n("Multiple windows")
+                        enabled: defaultsCard.toggleChecked
+                        model: [PlacementI18n.i18n("All at once"), PlacementI18n.i18n("One by one")]
+                        onModelChanged: {
+                            if (!popup.visible && count > 0)
+                                currentIndex = PlacementContext.settings.animationSequenceMode;
+                        }
+                        onActivated: index => {
+                            PlacementContext.settings.animationSequenceMode = index;
+                        }
+
+                        Binding {
+                            target: sequenceModeCombo
+                            property: "currentIndex"
+                            value: PlacementContext.settings.animationSequenceMode
+                            when: !sequenceModeCombo.popup.visible
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        Binding {
+                            target: sequenceModeCombo.popup
+                            property: "leftMargin"
+                            value: Metrics.space8
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        Binding {
+                            target: sequenceModeCombo.popup
+                            property: "rightMargin"
+                            value: Metrics.space8
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: staggerDelayRow
+
+                    readonly property string searchAnchor: "staggerDelay"
+
+                    objectName: "row_staggerDelay"
+                    width: parent.width
+                    visible: PlacementContext.settings.animationSequenceMode === sequenceModeCombo.cascadeMode
+                    text: PlacementI18n.i18n("Stagger delay")
+
+                    Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, staggerDelayRow)
+                    Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, staggerDelayRow)
+
+                    Style.Slider {
+                        id: staggerDelaySlider
+
+                        objectName: "staggerDelaySlider"
+                        Accessible.name: PlacementI18n.i18n("Stagger delay")
+                        enabled: defaultsCard.toggleChecked
+                        from: page.constants.staggerIntervalMin
+                        to: page.constants.staggerIntervalMax
+                        stepSize: 10
+                        suffix: PlacementI18n.i18nc("milliseconds, unit appended to a slider value", "ms")
+                        onMoved: PlacementContext.settings.animationStaggerInterval = Math.round(value)
+
+                        Binding {
+                            target: staggerDelaySlider
+                            property: "value"
+                            value: PlacementContext.settings.animationStaggerInterval
+                            when: !staggerDelaySlider.pressed
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: minimumDistanceRow
+
+                    readonly property string searchAnchor: "minimumDistance"
+
+                    objectName: "row_minimumDistance"
+                    width: parent.width
+                    text: PlacementI18n.i18n("Minimum distance")
+
+                    Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, minimumDistanceRow)
+                    Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, minimumDistanceRow)
+
+                    Style.SpinBox {
+                        id: minDistanceSpin
+
+                        objectName: "minimumDistanceSpin"
+                        width: 148
+                        Accessible.name: PlacementI18n.i18n("Minimum distance")
+                        enabled: defaultsCard.toggleChecked
+                        from: page.constants.minDistanceMin
+                        to: page.constants.minDistanceMax
+                        stepSize: 5
+                        editable: true
+                        validator: null
+                        suffix: value > 0 ? PlacementI18n.i18nc("pixel unit", "px") : ""
+                        textFromValue: (value, locale) => value <= 0 ? PlacementI18n.i18n("Off") : Number(value).toLocaleString(locale, "f", 0)
+                        valueFromText: (text, locale) => page._parseThresholdSpin(text, locale, minDistanceSpin.value, page.constants.minDistanceMin, page.constants.minDistanceMax)
+                        onValueModified: {
+                            if (page._syncingSpinBoxes)
+                                return;
+                            page._writingMinDistance = true;
+                            try {
+                                PlacementContext.settings.animationMinDistance = value;
+                            } finally {
+                                page._writingMinDistance = false;
+                            }
+                        }
+
+                        Binding {
+                            target: minDistanceSpin
+                            property: "value"
+                            value: PlacementContext.settings.animationMinDistance
+                            when: !minDistanceSpin.activeFocus
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                }
+            }
+
+            AnimationWindowFilterCard {
+                id: windowFilterCard
+
+                width: parent.width
+                controller: page.controller
+            }
         }
     }
 }

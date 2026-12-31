@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
@@ -30,31 +29,29 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: root.boxSize / 2
         anchors.rightMargin: root.boxSize / 2
-        height: Math.max(2, Math.round(Kirigami.Units.smallSpacing * 0.5))
+        height: Metrics.space2
         radius: height / 2
-        color: Kirigami.Theme.disabledTextColor
+        color: Theme.tint(Theme.muted, 0.45)
     }
 
     // Start marker
     Rectangle {
         x: root.boxSize / 2 - 1
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(1, Math.round(Kirigami.Units.smallSpacing * 0.4))
-        height: Kirigami.Units.gridUnit
-        radius: Kirigami.Units.smallSpacing / 2
-        color: Kirigami.Theme.disabledTextColor
-        opacity: 0.4
+        width: Metrics.space2
+        height: Math.max(Metrics.space12, Math.round(root.boxSize * 0.75))
+        radius: 1
+        color: Theme.tint(Theme.muted, 0.45)
     }
 
     // End marker
     Rectangle {
         x: parent.width - root.boxSize / 2 - 1
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(1, Math.round(Kirigami.Units.smallSpacing * 0.4))
-        height: Kirigami.Units.gridUnit
-        radius: Kirigami.Units.smallSpacing / 2
-        color: Kirigami.Theme.disabledTextColor
-        opacity: 0.4
+        width: Metrics.space2
+        height: Math.max(Metrics.space12, Math.round(root.boxSize * 0.75))
+        radius: 1
+        color: Theme.tint(Theme.muted, 0.45)
     }
 
     // Animated box
@@ -63,9 +60,9 @@ Item {
 
         width: root.boxSize
         height: root.boxSize
-        radius: root.boxSize / 5
+        radius: Math.max(Metrics.space4, Math.round(root.boxSize / 5))
         y: (parent.height - height) / 2
         x: 0
-        color: Kirigami.Theme.highlightColor
+        color: Theme.accent
     }
 }
