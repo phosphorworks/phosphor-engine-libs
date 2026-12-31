@@ -17,6 +17,8 @@ Item {
 
     required property string surfacePath
     required property string cardLabel
+    // The visible name of each surface path of the page.
+    property var surfaceLabels: ({})
     property bool alwaysEnabled: false
     property bool isParentNode: false
 
@@ -65,7 +67,7 @@ Item {
         if (!root.bridge)
             return "";
         const chain = root.bridge.parentChain(root.surfacePath);
-        return (chain.length > 1) ? chain.slice(1).join(" ← ") : "";
+        return chain.slice(1).map(path => root.surfaceLabels?.[path] ?? path).join(" ← ");
     }
 
     function _refreshEffects(): void {

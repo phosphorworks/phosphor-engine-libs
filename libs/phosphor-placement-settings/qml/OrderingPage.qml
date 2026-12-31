@@ -87,7 +87,10 @@ Settings.SettingsFlickable {
         root._rebuilding = false;
     }
 
+    // A drag keeps the index of its row, so the keyboard must not move a row during it.
     function moveLocal(from: int, to: int): void {
+        if (orderContainer.isDragging)
+            return;
         if (from < 0 || from >= orderModel.count || to < 0 || to >= orderModel.count || from === to)
             return;
         root._movingLocally = true;
@@ -172,8 +175,41 @@ Settings.SettingsFlickable {
                     property int dragFromIndex: -1
                     property int dropTargetIndex: -1
                     property bool isDragging: false
+                    // The row that the pointer moves, and the place of the pointer in the view of the page.
+                    property Item draggedRow: null
+                    property real pointerY: 0
+                    property real grabY: 0
+                    // The highest and the lowest place of the pointer in this drag.
+                    property real highestY: 0
+                    property real lowestY: 0
+                    readonly property real scrollTop: -root.topMargin
+                    readonly property real scrollEnd: Math.max(scrollTop, root.contentHeight - root.height)
+                    // The part of the full speed, from -1 to 1. It is higher nearer to the edge of the view. The pointer must
+                    // move to the edge, so a drag that starts near an edge can go away from it.
+                    readonly property real edgePull: {
+                        if (!draggedRow)
+                            return 0;
+                        const above = Math.min(rowHeight - pointerY, lowestY - pointerY);
+                        const below = Math.min(pointerY - (root.height - rowHeight), pointerY - highestY);
+                        const depth = above > 0 ? -above : Math.max(0, below);
+                        return Math.max(-1, Math.min(1, depth / rowHeight));
+                    }
+
+                    // Puts the row below the pointer. The page can move without a move of the pointer.
+                    function followPointer(): void {
+                        const y = mapFromItem(root, 0, pointerY).y - grabY;
+                        draggedRow.y = Math.max(0, Math.min((orderModel.count - 1) * rowHeight, y));
+                        dropTargetIndex = Math.max(0, Math.min(orderModel.count - 1, Math.floor(draggedRow.y / rowHeight + 0.5)));
+                    }
+
+                    // The full speed is ten rows in a second.
+                    function scrollAtEdge(seconds: real): void {
+                        const step = edgePull * 10 * rowHeight * Math.min(seconds, 0.05);
+                        root.contentY = Math.max(scrollTop, Math.min(scrollEnd, root.contentY + step));
+                    }
 
                     function resetDragState(): void {
+                        draggedRow = null;
                         isDragging = false;
                         dragFromIndex = -1;
                         dropTargetIndex = -1;
@@ -186,6 +222,21 @@ Settings.SettingsFlickable {
                     height: orderModel.count * rowHeight
                     visible: orderModel.count > 0
                     clip: true
+
+                    FrameAnimation {
+                        objectName: "edgeScroll"
+                        running: orderContainer.edgePull < 0 ? root.contentY > orderContainer.scrollTop : orderContainer.edgePull > 0 && root.contentY < orderContainer.scrollEnd
+                        onTriggered: orderContainer.scrollAtEdge(frameTime)
+                    }
+
+                    Connections {
+                        target: root
+
+                        function onContentYChanged() {
+                            if (orderContainer.draggedRow)
+                                orderContainer.followPointer();
+                        }
+                    }
 
                     ListModel {
                         id: orderModel
@@ -221,22 +272,32 @@ Settings.SettingsFlickable {
                             readonly property string itemName: String(delegateRoot.model[root.nameKey] || "")
                             readonly property string itemDesc: String(delegateRoot.model.description || "")
                             readonly property int itemCount: Number(delegateRoot.model[root.zoneCountKey] || 0)
-                            readonly property bool isDraggingRow: dragArea.drag.active
+                            readonly property bool isDraggingRow: orderContainer.draggedRow === delegateRoot
+                            // The row lies over other rows during the drag, and until it comes to its place after it.
+                            property bool isLifted: false
+
+                            function land(): void {
+                                if (isLifted && !isDraggingRow && y === baseY + visualOffset)
+                                    isLifted = false;
+                            }
 
                             objectName: "orderingRow_" + delegateRoot.index
                             width: orderContainer.width
                             height: orderContainer.rowHeight
                             y: baseY + visualOffset
-                            z: isDraggingRow ? 100 : 0
+                            z: isDraggingRow ? 2 : (isLifted ? 1 : 0)
                             padding: 0
                             hoverEnabled: true
                             focusPolicy: Qt.StrongFocus
                             activeFocusOnTab: true
+                            onYChanged: land()
+                            // A row can be in its new place before its index changes. Then `y` does not change again.
+                            onBaseYChanged: land()
                             Accessible.role: Accessible.ListItem
                             Accessible.name: PlacementI18n.i18nc("@info:accessibility reorderable priority row: name, position, total", "%1, position %2 of %3", delegateRoot.itemName, delegateRoot.index + 1, orderModel.count)
 
                             Keys.onPressed: event => {
-                                if (!(event.modifiers & Qt.AltModifier) || (event.key !== Qt.Key_Up && event.key !== Qt.Key_Down))
+                                if (!(event.modifiers & Qt.AltModifier) || (event.key !== Qt.Key_Up && event.key !== Qt.Key_Down) || orderContainer.isDragging)
                                     return;
                                 const targetIdx = delegateRoot.index + (event.key === Qt.Key_Up ? -1 : 1);
                                 if (targetIdx < 0 || targetIdx >= orderModel.count)
@@ -253,7 +314,7 @@ Settings.SettingsFlickable {
                             }
 
                             Behavior on y {
-                                enabled: !dragArea.drag.active
+                                enabled: !delegateRoot.isDraggingRow
 
                                 FlowSpring {}
                             }
@@ -266,6 +327,16 @@ Settings.SettingsFlickable {
 
                                 Behavior on color {
                                     Tint {}
+                                }
+
+                                // The color of a row is not opaque, and the text of other rows must not show through it.
+                                Rectangle {
+                                    objectName: "dragGround"
+                                    anchors.fill: parent
+                                    z: -1
+                                    radius: parent.radius
+                                    color: Qt.alpha(Theme.card, 1)
+                                    visible: delegateRoot.isLifted
                                 }
 
                                 FocusRing {
@@ -293,18 +364,19 @@ Settings.SettingsFlickable {
                                     id: dragArea
 
                                     function endDrag(): void {
+                                        // The scroll at the edge can stop between two pixels.
+                                        if (delegateRoot.isDraggingRow)
+                                            root.contentY = Math.round(root.contentY);
                                         orderContainer.resetDragState();
                                         delegateRoot.y = Qt.binding(() => delegateRoot.baseY + delegateRoot.visualOffset);
+                                        delegateRoot.land();
                                     }
 
                                     anchors.fill: parent
-                                    drag.target: delegateRoot
-                                    drag.axis: Drag.YAxis
-                                    drag.minimumY: 0
-                                    drag.maximumY: Math.max(0, (orderModel.count - 1) * orderContainer.rowHeight)
                                     cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                     preventStealing: true
-                                    onPressed: {
+                                    onPressed: mouse => {
+                                        orderContainer.grabY = mouse.y;
                                         orderContainer.dragFromIndex = delegateRoot.index;
                                         orderContainer.dropTargetIndex = delegateRoot.index;
                                         orderContainer.isDragging = true;
@@ -317,13 +389,19 @@ Settings.SettingsFlickable {
                                             root.moveLocal(from, to);
                                     }
                                     onCanceled: endDrag()
-                                    onPositionChanged: {
-                                        if (drag.active) {
-                                            const centerY = delegateRoot.y + orderContainer.rowHeight / 2;
-                                            const targetIndex = Math.max(0, Math.min(orderModel.count - 1, Math.floor(centerY / orderContainer.rowHeight)));
-                                            if (targetIndex !== orderContainer.dropTargetIndex)
-                                                orderContainer.dropTargetIndex = targetIndex;
-                                        }
+                                    onPositionChanged: mouse => {
+                                        if (!orderContainer.isDragging)
+                                            return;
+                                        if (!delegateRoot.isDraggingRow && Math.abs(mouse.y - orderContainer.grabY) < Application.styleHints.startDragDistance)
+                                            return;
+                                        const y = mapToItem(root, mouse.x, mouse.y).y;
+                                        const isStart = !delegateRoot.isDraggingRow;
+                                        orderContainer.highestY = isStart ? y : Math.min(orderContainer.highestY, y);
+                                        orderContainer.lowestY = isStart ? y : Math.max(orderContainer.lowestY, y);
+                                        orderContainer.pointerY = y;
+                                        orderContainer.draggedRow = delegateRoot;
+                                        delegateRoot.isLifted = true;
+                                        orderContainer.followPointer();
                                     }
                                 }
 
@@ -441,7 +519,7 @@ Settings.SettingsFlickable {
                                         enabled: delegateRoot.index > 0
                                         text: PlacementI18n.i18n("Move %1 up", delegateRoot.itemName)
                                         onClicked: {
-                                            const handOff = activeFocus && delegateRoot.index - 1 === 0;
+                                            const handOff = activeFocus && !orderContainer.isDragging && delegateRoot.index - 1 === 0;
                                             root.moveLocal(delegateRoot.index, delegateRoot.index - 1);
                                             if (handOff)
                                                 moveDownButton.forceActiveFocus(Qt.OtherFocusReason);
@@ -463,7 +541,7 @@ Settings.SettingsFlickable {
                                         enabled: delegateRoot.index < orderModel.count - 1
                                         text: PlacementI18n.i18n("Move %1 down", delegateRoot.itemName)
                                         onClicked: {
-                                            const handOff = activeFocus && delegateRoot.index + 1 === orderModel.count - 1;
+                                            const handOff = activeFocus && !orderContainer.isDragging && delegateRoot.index + 1 === orderModel.count - 1;
                                             root.moveLocal(delegateRoot.index, delegateRoot.index + 1);
                                             if (handOff)
                                                 moveUpButton.forceActiveFocus(Qt.OtherFocusReason);

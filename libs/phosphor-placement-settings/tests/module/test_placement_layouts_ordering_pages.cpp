@@ -24,6 +24,7 @@
 #include <PhosphorControl/ConfigPageController.h>
 #include <PhosphorControl/PageController.h>
 
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -955,6 +956,156 @@ private Q_SLOTS:
         }
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    // The dragged row lies over other rows. Their text must not show through it.
+    void orderingPage_draggedRowIsOpaque()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+        QVERIFY(ctrl != nullptr);
+
+        QQmlEngine engine;
+        std::unique_ptr<QObject> winObj =
+            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, true);
+        QVERIFY(winObj != nullptr);
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, page));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY((row = findVisualChild(page, QStringLiteral("orderingRow_0"))) != nullptr);
+        const QPoint start = row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        for (int step = 1; step <= 6; ++step) {
+            QTest::mouseMove(window, start + QPoint(0, step * 10));
+        }
+        QTRY_VERIFY(row->property("isDraggingRow").toBool());
+
+        QQuickItem* ground = findVisualChild(row, QStringLiteral("dragGround"));
+        QVERIFY(ground != nullptr);
+        QVERIFY(ground->isVisible());
+        QCOMPARE(ground->property("color").value<QColor>().alpha(), 255);
+        // The keyboard does not move a row during the drag.
+        const QString name = row->property("itemName").toString();
+        row->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Down, Qt::AltModifier);
+        QCOMPARE(row->property("index").toInt(), 0);
+
+        // The row is still over the other rows when it goes to its place.
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(0, 60));
+        QVERIFY(!row->property("isDraggingRow").toBool());
+        QCOMPARE(row->property("itemName").toString(), name);
+        QCOMPARE(row->property("index").toInt(), 1);
+        QVERIFY(ground->isVisible());
+        QTRY_VERIFY(!ground->isVisible());
+        QCOMPARE(row->y(), row->property("baseY").toReal());
+
+        // A row that is dropped above the list is in its place at the release.
+        const QPoint again = row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, again);
+        for (int step = 1; step <= 6; ++step) {
+            QTest::mouseMove(window, again - QPoint(0, step * 15));
+        }
+        QVERIFY(ground->isVisible());
+        QCOMPARE(row->y(), 0.0);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, again - QPoint(0, 90));
+        QCOMPARE(row->property("index").toInt(), 0);
+        QTRY_VERIFY(!ground->isVisible());
+    }
+
+    // A row that is held at the edge of the view scrolls the page, and it stays below the pointer.
+    void orderingPage_scrollsAtTheEdgeDuringADrag()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+        QVERIFY(ctrl != nullptr);
+
+        QQmlEngine engine;
+        std::unique_ptr<QObject> winObj =
+            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, true);
+        QVERIFY(winObj != nullptr);
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, page));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        // The list must be longer than the view.
+        window->resize(1000, 400);
+        QTRY_VERIFY(page->property("contentHeight").toReal() > page->height() + 200.0);
+
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY((row = findVisualChild(page, QStringLiteral("orderingRow_0"))) != nullptr);
+        const QString name = row->property("itemName").toString();
+        const QPoint start = row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint();
+        const QPoint edge(start.x(), page->mapToScene(QPointF(0, page->height())).toPoint().y() - 8);
+        const auto rowCenter = [&] {
+            return row->mapToScene(QPointF(0, row->height() / 2)).y();
+        };
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        for (int step = 1; step <= 6; ++step) {
+            QTest::mouseMove(window, start + (edge - start) * step / 6);
+        }
+        // The pointer does not move now.
+        const qreal highest = page->property("contentHeight").toReal() - page->height();
+        QTRY_COMPARE(page->property("contentY").toReal(), highest);
+        const QObject* const edgeScroll = page->findChild<QObject*>(QStringLiteral("edgeScroll"));
+        QVERIFY(edgeScroll != nullptr);
+        QVERIFY(!edgeScroll->property("running").toBool());
+
+        // Away from the edge the page rests, and the row is below the pointer.
+        const QPoint middle(start.x(), page->mapToScene(QPointF(0, page->height() / 2)).toPoint().y());
+        QTest::mouseMove(window, middle);
+        QVERIFY(qAbs(rowCenter() - middle.y()) <= 1.0);
+        QTest::qWait(100);
+        QCOMPARE(page->property("contentY").toReal(), highest);
+
+        // The top edge brings the page back.
+        const QPoint top(start.x(), page->mapToScene(QPointF(0, 0)).toPoint().y() + 8);
+        QTest::mouseMove(window, top);
+        QTRY_COMPARE(page->property("contentY").toReal(), -page->property("topMargin").toReal());
+
+        // A drag that starts at the lower edge and goes up does not scroll down.
+        QTest::mouseMove(window, edge);
+        QTRY_COMPARE(page->property("contentY").toReal(), highest);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, edge);
+        QCOMPARE(row->property("itemName").toString(), name);
+        const int last = row->property("index").toInt();
+        QVERIFY(findVisualChild(page, QStringLiteral("orderingRow_%1").arg(last + 1)) == nullptr);
+        QVERIFY(page->setProperty("contentY", 0.0));
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, edge);
+        for (int step = 1; step <= 3; ++step) {
+            QTest::mouseMove(window, edge - QPoint(0, step * 8));
+        }
+        const auto draggedRow = [&]() -> QQuickItem* {
+            for (int i = 0; i <= last; ++i) {
+                QQuickItem* const item = findVisualChild(page, QStringLiteral("orderingRow_%1").arg(i));
+                if (item != nullptr && item->property("isDraggingRow").toBool()) {
+                    return item;
+                }
+            }
+            return nullptr;
+        };
+        QVERIFY(draggedRow() != nullptr);
+        QTest::qWait(100);
+        QCOMPARE(page->property("contentY").toReal(), 0.0);
+
+        // A new model ends the drag, and the page does not scroll any more.
+        QTest::mouseMove(window, edge);
+        QTest::mouseMove(window, edge + QPoint(0, 4));
+        QTRY_VERIFY(page->property("contentY").toReal() > 0.0);
+        QVERIFY(QMetaObject::invokeMethod(page, "rebuildModel"));
+        QVERIFY(draggedRow() == nullptr);
+        const qreal rest = page->property("contentY").toReal();
+        QTest::qWait(100);
+        QCOMPARE(page->property("contentY").toReal(), rest);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, edge);
     }
 
     void renderScreenshots_darkAndLight()
