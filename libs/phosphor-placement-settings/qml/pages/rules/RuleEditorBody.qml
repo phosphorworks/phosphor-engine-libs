@@ -117,12 +117,22 @@ Column {
     /// a rule is valid and its other actions still apply.
     property string modeScopedHint: ""
 
+    /// Recompute validation issues and mode-scoped hints synchronously,
+    /// stopping any pending debounce timer, and return whether the rule can
+    /// be saved right now. Hosts call this before accepting so a Save click
+    /// inside the 50 ms debounce window cannot accept an invalid rule.
+    function revalidateNow(): bool {
+        validationTimer.stop();
+        root.validationIssues = root.controller.validationIssuesForJson(root.workingRule);
+        root.modeScopedHint = root.controller.modeScopedInertHint(root.workingRule);
+        return root.canSave;
+    }
+
     onWorkingRuleChanged: validationTimer.restart()
     Component.onCompleted: {
         // Seed the cache so the consumer's footer doesn't flash a
         // "no issues" state on first paint before the 50 ms timer fires.
-        validationIssues = root.controller.validationIssuesForJson(root.workingRule);
-        modeScopedHint = root.controller.modeScopedInertHint(root.workingRule);
+        root.revalidateNow();
         root._recalcOperatorWidth();
     }
 
@@ -131,10 +141,7 @@ Column {
 
         interval: 50
         repeat: false
-        onTriggered: {
-            root.validationIssues = root.controller.validationIssuesForJson(root.workingRule);
-            root.modeScopedHint = root.controller.modeScopedInertHint(root.workingRule);
-        }
+        onTriggered: root.revalidateNow()
     }
     /// True iff the working rule is structurally complete (≥1 action,
     /// every leaf filled) AND semantically clean (no action/match domain

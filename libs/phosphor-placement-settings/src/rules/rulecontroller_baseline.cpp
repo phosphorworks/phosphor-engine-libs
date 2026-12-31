@@ -53,9 +53,11 @@ bool RuleController::userRulesDirty() const
 void RuleController::stageUserRules(const QList<PhosphorRules::Rule>& userRules)
 {
     // Replace the user subset with the profile's resolved rules, keeping any
-    // managed rules the store owns. The incoming list already carries the
-    // desired order; renormalizePriorities re-stamps priority from list order
-    // (and pins managed rules to lowest precedence), exactly as the CRUD path.
+    // managed rules the store owns. When the staged user subset diverges from
+    // the committed snapshot, renormalizePriorities re-stamps priority from
+    // list order (keeping managed rules pinned at lowest precedence) and marks
+    // the controller dirty; matching the committed snapshot leaves priorities
+    // untouched and clears dirty unless a daemon conflict is active.
     QSet<QUuid> managedIds;
     for (const PhosphorRules::Rule& r : m_model.rules()) {
         if (r.managed)
@@ -92,23 +94,26 @@ void RuleController::stageUserRules(const QList<PhosphorRules::Rule>& userRules)
         if (r.managed)
             next.append(r);
     }
-    m_model.setRules(next);
-    renormalizePriorities();
+    if (next != m_model.rules()) {
+        m_model.setRules(next);
+    }
+    if (userSubset(m_model.rules()) != userSubset(m_savedRules)) {
+        renormalizePriorities();
+    }
 
     // Deliberately NOT captureSavedSnapshot(): the staged rules must read dirty
-    // so the Rules page badges AND the global Save commits them. Badging and
-    // committing ride two different mechanisms and BOTH need driving here:
-    // reconcileRuleBackedDirty derives the badge from the value-based
-    // userRulesDirty(), but asyncCommit gates the actual setAllRules push on
-    // m_dirty, and reload() overwrites the model from the daemon whenever
-    // m_dirty is false. So a bare dirtyChanged emit badged the page while the
-    // Save silently pushed nothing and the next rulesChanged broadcast erased
-    // the staged rules. setDirty(true) flips the commit gate and emits on the
-    // transition; the re-stage-while-already-dirty case still needs its own
-    // emit so the reconcile re-runs against the new model contents.
+    // iff they actually diverge from the saved snapshot (or a daemon conflict
+    // is still unresolved, preserving m_daemonChangedWhileDirty => m_dirty so
+    // "Save anyway" and Discard keep working). Badging and committing ride two
+    // different mechanisms and BOTH need driving here: reconcileRuleBackedDirty
+    // derives the badge from value-based userRulesDirty(), while asyncCommit
+    // gates setAllRules on m_dirty and reload() overwrites the model whenever
+    // m_dirty is false. Re-staging while already dirty still emits so reconcile
+    // re-runs against the new model contents.
     const bool wasDirty = m_dirty;
-    setDirty(true);
-    if (wasDirty) {
+    const bool dirty = userRulesDirty() || m_daemonChangedWhileDirty;
+    setDirty(dirty);
+    if (wasDirty && dirty) {
         Q_EMIT dirtyChanged();
     }
 }

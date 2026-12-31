@@ -32,6 +32,7 @@ RuleDialog {
         const cloned = JSON.parse(JSON.stringify(ruleJson));
         sheet._workingRule = cloned;
         sheet._initialSnapshot = JSON.stringify(cloned);
+        editorBody.revalidateNow();
         sheet.open();
     }
 
@@ -50,8 +51,13 @@ RuleDialog {
     acceptEnabled: editorBody.canSave
     rejectText: PlacementI18n.i18n("Cancel")
     escapeEnabled: !discardQuestion.visible
+    beforeAccept: function () {
+        editorBody.revalidateNow();
+    }
 
     onAccepted: {
+        if (!editorBody.revalidateNow())
+            return;
         sheet.ruleSaved(sheet._workingRule);
         sheet.close();
     }

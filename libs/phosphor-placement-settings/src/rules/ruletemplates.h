@@ -11,17 +11,11 @@ namespace PhosphorPlacementSettings::RuleTemplates {
 
 /// Default priority bases by section.
 ///
-/// Two separate uses, and only the second one reaches the stored rule.
-/// The `rule.priority` each builder below stamps is what the editor sheet's
-/// Priority row SHOWS while the rule is being created; it does not survive the
-/// commit, because `RuleController::addRuleFromJson` calls
-/// `renormalizePriorities()` unconditionally and that re-stamps every
-/// non-managed rule from its list position. Editing an EXISTING rule goes
-/// through `updateRuleFromJson` and does keep the value.
-///
-/// What actually places a new rule is `RuleController::bandBaseForSection`,
-/// which `bandSeededInsertIndex` derives from the rule's SECTION (its match and
-/// action shape), never from the priority field. Renormalization itself is a
+/// Used by `RuleController::bandBaseForSection` and `bandSeededInsertIndex` to
+/// seed a new rule's initial list position from its section (its match and
+/// action shape). The create wizard replaces `rule.priority` with
+/// `RuleController::defaultPriorityForRule` so the Priority field matches the
+/// normalized value `addRuleFromJson` assigns. Renormalization itself is a
 /// flat global list-order, not banded (see
 /// `RuleController::renormalizePriorities`). The user reorders freely
 /// afterwards.

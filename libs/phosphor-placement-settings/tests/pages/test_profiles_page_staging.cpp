@@ -61,10 +61,11 @@ struct Fixture
 {
     IsolatedConfigGuard guard;
     Settings settings;
-    RuleController rules{scopedPageId(QStringLiteral("rules"))};
     SettingsValueSource values{settings};
+    QObject rulesOwner;
     QObject owner;
-    ProfilePageController* profiles = new ProfilePageController(settings, rules, &owner);
+    RuleController* rules = new RuleController(scopedPageId(QStringLiteral("rules")), &rulesOwner);
+    ProfilePageController* profiles = new ProfilePageController(settings, *rules, &owner);
     ConfigPage* page =
         new ConfigPage(scopedPageId(QStringLiteral("profiles")), values, {},
                        {{QStringLiteral("profiles"), QVariant::fromValue<QObject*>(profiles->bridge())}}, &owner);
@@ -214,6 +215,48 @@ private Q_SLOTS:
         QVERIFY(f.store()->activateProfile(work));
         QVERIFY(!f.profiles->property("dirty").toBool());
         QVERIFY(!f.app.isDirty());
+    }
+
+    /// Using a profile with zero rules when there are no saved rules does not
+    /// mark the Rules page dirty. Using a profile that changes rules does.
+    void activate_zeroRulesDoesNotDirtyRulesPage()
+    {
+        Fixture f;
+        f.app.registerPage(f.rules, QString(), QStringLiteral("Rules"),
+                           QUrl(QStringLiteral("qrc:/pages/rules/RulesPage.qml")));
+
+        const QString work = f.store()->createProfile(QStringLiteral("Work"), QString(), QString());
+        const QString home = f.store()->createProfile(QStringLiteral("Home"), QString(), QString());
+        f.app.applyAll();
+        QVERIFY(!f.app.isDirty());
+        QVERIFY(!f.rules->isDirty());
+
+        // Switching between two zero-rule profiles dirties Profiles only.
+        QVERIFY(f.store()->activateProfile(work));
+        QVERIFY(f.profiles->isDirty());
+        QVERIFY(!f.rules->isDirty());
+        QVERIFY(f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("profiles"))));
+        QVERIFY(!f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("rules"))));
+
+        // Adding a rule to a third profile and activating it DOES dirty Rules.
+        QVariantMap rule = f.rules->newEmptyRule(QStringLiteral("application"));
+        QVariantMap match = rule.value(QStringLiteral("match")).toMap();
+        match[QStringLiteral("value")] = QStringLiteral("firefox");
+        rule[QStringLiteral("match")] = match;
+        rule[QStringLiteral("actions")] = QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("float")}}};
+        QVERIFY(!f.rules->addRuleFromJson(rule).isEmpty());
+        const QString withRule = f.store()->createProfile(QStringLiteral("WithRule"), QString(), QString());
+        QVERIFY(!withRule.isEmpty());
+
+        // Stage back to zero-rule profile: Rules returns clean (matches saved empty set).
+        QVERIFY(f.store()->activateProfile(home));
+        QVERIFY(!f.rules->isDirty());
+        QVERIFY(!f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("rules"))));
+
+        // Activating the profile that has a rule dirties Rules.
+        QVERIFY(f.store()->activateProfile(withRule));
+        QVERIFY(f.rules->isDirty());
+        QVERIFY(f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("rules"))));
     }
 
     /// The page reads its store and its catalogs from the parts, and never

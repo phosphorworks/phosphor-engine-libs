@@ -54,6 +54,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string_view>
 
 using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
 
@@ -532,6 +533,38 @@ private Q_SLOTS:
         QVERIFY(question != nullptr);
 
         QObject* picker = nullptr;
+        QQuickItem* colorSwatch = nullptr;
+        if (pickerName == QLatin1String("colorPicker")) {
+            QVariantMap colorRule = ruleWithNestedConditionAndCurve();
+            colorRule[QStringLiteral("actions")] =
+                QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("setBorderColorActive")},
+                                         {QStringLiteral("value"), QStringLiteral("#FF3B82F6")}}};
+            QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(colorRule))));
+            QTRY_VERIFY(sheet->property("opened").toBool());
+            QTRY_VERIFY((colorSwatch = host.shown(QStringLiteral("actionColorSwatchButton"))) != nullptr);
+            QVERIFY(host.page->findChild<QObject*>(QStringLiteral("ruleColorDialog")) == nullptr);
+            QCOMPARE(colorSwatch->property("picker").toBool(), true);
+            host.click(colorSwatch);
+            QTRY_VERIFY(colorSwatch->property("open").toBool());
+            host.settle();
+            // In-window ColorPicker popup: no separate native ColorDialog window.
+            QWindow* mainWindow = host.quickWindow();
+            const auto windows = QGuiApplication::topLevelWindows();
+            const auto extraVisible = std::ranges::find_if(windows, [mainWindow](const QWindow* window) {
+                return window != mainWindow && window->isVisible();
+            });
+            QVERIFY(extraVisible == windows.end());
+
+            QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
+            QTRY_VERIFY(!colorSwatch->property("open").toBool());
+            QVERIFY(sheet->property("opened").toBool());
+            QVERIFY(!question->property("visible").toBool());
+
+            // The next Escape is for the editor, which has no edit.
+            QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
+            QTRY_VERIFY(!sheet->property("visible").toBool());
+            return;
+        }
         if (pickerName.isEmpty()) {
             picker = host.shown(QStringLiteral("matchFieldCombo"))->property("popup").value<QObject*>();
         } else {
@@ -547,19 +580,7 @@ private Q_SLOTS:
         }
         QTRY_VERIFY(picker->property("visible").toBool());
         host.settle();
-        // The color dialog is a window of its own.
-        QWindow* target = host.quickWindow();
-        if (pickerName == QLatin1String("colorPicker")) {
-            const auto windows = QGuiApplication::topLevelWindows();
-            const auto it = std::ranges::find_if(windows, [target](const QWindow* window) {
-                return window != target && window->isVisible();
-            });
-            QVERIFY(it != windows.end());
-            target = *it;
-            target->requestActivate();
-            QVERIFY(QTest::qWaitForWindowFocused(target));
-        }
-        QTest::keyClick(target, Qt::Key_Escape);
+        QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
         QTRY_VERIFY(!picker->property("visible").toBool());
         QVERIFY(sheet->property("opened").toBool());
         QVERIFY(!question->property("visible").toBool());
@@ -697,8 +718,8 @@ private Q_SLOTS:
         }
     }
 
-    /// The text of the field with the keyboard can make the rule incomplete.
-    /// Save then does nothing, also when no click moved the keyboard first.
+    /// Clearing the match value disables Save immediately, and Save does
+    /// nothing while the rule is incomplete.
     void ruleEditorSheet_doesNotSaveAnIncompleteRule()
     {
         ModuleHarness h;
@@ -719,7 +740,7 @@ private Q_SLOTS:
         QTRY_VERIFY(host.shown(QStringLiteral("matchStringValueField"))->hasActiveFocus());
         QTest::keyClick(host.quickWindow(), Qt::Key_A, Qt::ControlModifier);
         QTest::keyClick(host.quickWindow(), Qt::Key_Delete);
-        QVERIFY(sheet->property("acceptEnabled").toBool());
+        QVERIFY(!sheet->property("acceptEnabled").toBool());
 
         QSignalSpy accepted(sheet, SIGNAL(accepted()));
         QVERIFY(accepted.isValid());
@@ -727,6 +748,203 @@ private Q_SLOTS:
         QCOMPARE(accepted.count(), 0);
         QVERIFY(!sheet->property("acceptEnabled").toBool());
         QVERIFY(sheet->property("opened").toBool());
+    }
+
+    /// Accepting inside the 50 ms validation debounce window synchronously
+    /// recomputes validationIssues and blocks saving an invalid rule.
+    void ruleEditorSheet_rejectsInvalidRuleBeforeValidationDebounceFires()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QQmlEngine engine;
+        const RulesPageHost host = createRulesPageHost(h, engine);
+        QVERIFY(host.page != nullptr && host.window != nullptr);
+        QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
+
+        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
+        QVERIFY(sheet != nullptr);
+        QVariantMap validRule{
+            {QStringLiteral("id"), QStringLiteral("{22222222-2222-2222-2222-222222222222}")},
+            {QStringLiteral("name"), QStringLiteral("Debounce Test")},
+            {QStringLiteral("enabled"), true},
+            {QStringLiteral("priority"), 16},
+            {QStringLiteral("match"),
+             QVariantMap{{QStringLiteral("field"), QStringLiteral("appId")},
+                         {QStringLiteral("op"), QStringLiteral("equals")},
+                         {QStringLiteral("value"), QStringLiteral("firefox")}}},
+            {QStringLiteral("actions"), QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("float")}}}}};
+        QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(validRule))));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        QTRY_VERIFY(sheet->property("acceptEnabled").toBool());
+
+        // Replace action with a context-only action against a window match:
+        // structurally complete, but validationIssuesForJson flags it.
+        // Without waiting 50 ms, the debounced validationIssues is still empty
+        // and acceptEnabled is still true.
+        QVariantMap invalidRule = validRule;
+        invalidRule[QStringLiteral("actions")] =
+            QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("setEngineMode")},
+                                     {QStringLiteral("mode"), QStringLiteral("snapping")}}};
+        QVERIFY(sheet->setProperty("_workingRule", invalidRule));
+        QVERIFY(sheet->property("acceptEnabled").toBool());
+
+        QSignalSpy accepted(sheet, SIGNAL(accepted()));
+        QSignalSpy saved(sheet, SIGNAL(ruleSaved(QVariant)));
+        QVERIFY(accepted.isValid());
+        QVERIFY(saved.isValid());
+        QVERIFY(QMetaObject::invokeMethod(host.shown(QStringLiteral("ruleDialogCard")), "accepted"));
+        QCOMPARE(accepted.count(), 0);
+        QCOMPARE(saved.count(), 0);
+        QVERIFY(!sheet->property("acceptEnabled").toBool());
+        QVERIFY(sheet->property("opened").toBool());
+
+        // Same synchronous guard in AddRuleWizard step 2.
+        QVERIFY(QMetaObject::invokeMethod(sheet, "close"));
+        QTRY_VERIFY(!sheet->property("visible").toBool());
+
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QTRY_VERIFY(host.shown(QStringLiteral("ruleStart_floatApp")) != nullptr);
+        host.click(host.shown(QStringLiteral("ruleStart_floatApp")));
+        host.click(host.shown(QStringLiteral("accept")));
+        QTRY_COMPARE(wizard->property("currentStep").toInt(), 1);
+        QVERIFY(wizard->setProperty("_workingRule", validRule));
+        QTRY_VERIFY(wizard->property("acceptEnabled").toBool());
+
+        QVERIFY(wizard->setProperty("_workingRule", invalidRule));
+        QVERIFY(wizard->property("acceptEnabled").toBool());
+
+        QSignalSpy wizardSaved(wizard, SIGNAL(ruleSaved(QVariant)));
+        QVERIFY(wizardSaved.isValid());
+        QVERIFY(QMetaObject::invokeMethod(host.shown(QStringLiteral("ruleDialogCard")), "accepted"));
+        QCOMPARE(wizardSaved.count(), 0);
+        QVERIFY(!wizard->property("acceptEnabled").toBool());
+        QVERIFY(wizard->property("opened").toBool());
+    }
+
+    /// Typing into matchStringValueField enables Add rule immediately without
+    /// leaving focus or disrupting cursor position.
+    void addRuleWizard_typingMatchValueEnablesAddRuleWithoutFocusLoss()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QQmlEngine engine;
+        const RulesPageHost host = createRulesPageHost(h, engine);
+        QVERIFY(host.page != nullptr && host.window != nullptr);
+        QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
+
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QTRY_VERIFY(host.shown(QStringLiteral("ruleStart_floatApp")) != nullptr);
+        host.click(host.shown(QStringLiteral("ruleStart_floatApp")));
+        host.click(host.shown(QStringLiteral("accept")));
+        QTRY_COMPARE(wizard->property("currentStep").toInt(), 1);
+        QVERIFY(!wizard->property("acceptEnabled").toBool());
+
+        QQuickItem* valueField = nullptr;
+        QTRY_VERIFY((valueField = host.shown(QStringLiteral("matchStringValueField"))) != nullptr);
+        host.click(valueField);
+        QTRY_VERIFY(valueField->hasActiveFocus());
+
+        for (const char ch : std::string_view("firefox")) {
+            QTest::keyClick(host.quickWindow(), ch);
+        }
+        QVERIFY(valueField->hasActiveFocus());
+        QCOMPARE(valueField->property("text").toString(), QStringLiteral("firefox"));
+        QCOMPARE(valueField->property("cursorPosition").toInt(), 7);
+        QVERIFY(wizard->property("acceptEnabled").toBool());
+
+        // Mid-string insertion preserves cursor position and focus.
+        QTest::keyClick(host.quickWindow(), Qt::Key_Left);
+        QTest::keyClick(host.quickWindow(), Qt::Key_Left);
+        QTest::keyClick(host.quickWindow(), 'x');
+        QVERIFY(valueField->hasActiveFocus());
+        QCOMPARE(valueField->property("text").toString(), QStringLiteral("firefxox"));
+        QCOMPARE(valueField->property("cursorPosition").toInt(), 6);
+    }
+
+    /// AddRuleWizard displays the priority the controller will assign (16 for
+    /// the first rule, not the 200 band seed) and preserves an explicit
+    /// user-edited priority on commit.
+    void addRuleWizard_displayedPriorityMatchesAddedRule()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QObject* rules = h.controller(QStringLiteral("rules"));
+        QVERIFY(rules != nullptr);
+        QQmlEngine engine;
+        const RulesPageHost host = createRulesPageHost(h, engine);
+        QVERIFY(host.page != nullptr && host.window != nullptr);
+        QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
+
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QTRY_VERIFY(host.shown(QStringLiteral("ruleStart_floatApp")) != nullptr);
+        host.click(host.shown(QStringLiteral("ruleStart_floatApp")));
+        host.click(host.shown(QStringLiteral("accept")));
+        QTRY_COMPARE(wizard->property("currentStep").toInt(), 1);
+
+        QQuickItem* prioritySpin = nullptr;
+        QTRY_VERIFY((prioritySpin = host.shown(QStringLiteral("rulePrioritySpin"))) != nullptr);
+        const int displayedDefault = prioritySpin->property("value").toInt();
+        QCOMPARE(displayedDefault, 16);
+
+        QQuickItem* valueField = host.shown(QStringLiteral("matchStringValueField"));
+        QVERIFY(valueField != nullptr);
+        host.click(valueField);
+        QTRY_VERIFY(valueField->hasActiveFocus());
+        for (const char ch : std::string_view("firefox")) {
+            QTest::keyClick(host.quickWindow(), ch);
+        }
+        QVERIFY(wizard->property("acceptEnabled").toBool());
+
+        host.click(host.shown(QStringLiteral("accept")));
+        QTRY_VERIFY(!wizard->property("visible").toBool());
+
+        QVariantList snapshot;
+        QVERIFY(QMetaObject::invokeMethod(rules, "rulesSnapshot", Q_RETURN_ARG(QVariantList, snapshot)));
+        QCOMPARE(snapshot.size(), 1);
+        QCOMPARE(snapshot.first().toMap().value(QStringLiteral("priority")).toInt(), displayedDefault);
+
+        // Second rule with an explicit user-edited priority keeps that priority.
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QTRY_VERIFY(host.shown(QStringLiteral("ruleStart_floatApp")) != nullptr);
+        host.click(host.shown(QStringLiteral("ruleStart_floatApp")));
+        host.click(host.shown(QStringLiteral("accept")));
+        QTRY_COMPARE(wizard->property("currentStep").toInt(), 1);
+
+        QTRY_VERIFY((prioritySpin = host.shown(QStringLiteral("rulePrioritySpin"))) != nullptr);
+        QVERIFY(prioritySpin->setProperty("value", 42));
+        QVERIFY(QMetaObject::invokeMethod(prioritySpin, "valueModified"));
+        valueField = host.shown(QStringLiteral("matchStringValueField"));
+        QVERIFY(valueField != nullptr);
+        host.click(valueField);
+        QTRY_VERIFY(valueField->hasActiveFocus());
+        for (const char ch : std::string_view("kitty")) {
+            QTest::keyClick(host.quickWindow(), ch);
+        }
+        QVERIFY(wizard->property("acceptEnabled").toBool());
+
+        host.click(host.shown(QStringLiteral("accept")));
+        QTRY_VERIFY(!wizard->property("visible").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(rules, "rulesSnapshot", Q_RETURN_ARG(QVariantList, snapshot)));
+        QCOMPARE(snapshot.size(), 2);
+        bool foundCustom = false;
+        for (const QVariant& entry : snapshot) {
+            const QVariantMap map = entry.toMap();
+            if (map.value(QStringLiteral("priority")).toInt() == 42) {
+                foundCustom = true;
+            }
+        }
+        QVERIFY(foundCustom);
     }
 
     /// An option of the filter menu changes and the menu stays open and in its
@@ -1844,7 +2062,13 @@ private Q_SLOTS:
         QVERIFY(externalPicker != nullptr);
         QVERIFY(snapZoneRow != nullptr);
 
-        // 1. Omitted colorPicker -> standalone ColorButton picker is enabled and emits edits.
+        // RulesPage uses Phosphor.Design's in-window ColorButton picker with no
+        // native QtQuick.Dialogs ColorDialog.
+        const QString rulesPageSrc = PlacementTest::readModuleFile(QStringLiteral("qml/pages/rules/RulesPage.qml"));
+        QVERIFY(!rulesPageSrc.contains(QStringLiteral("ColorDialog")));
+        QVERIFY(!rulesPageSrc.contains(QStringLiteral("QtQuick.Dialogs")));
+
+        // 1. Minimal settings -> built-in ColorButton picker is enabled and emits edits.
         QQuickItem* minimalSwatch = nullptr;
         QTRY_VERIFY((minimalSwatch = findVisualChild(minimalColorRow, QStringLiteral("actionColorSwatchButton")))
                     != nullptr);
@@ -1854,20 +2078,20 @@ private Q_SLOTS:
         QTRY_COMPARE(winObj->property("minimalColorAction").toMap().value(QStringLiteral("value")).toString(),
                      QStringLiteral("#FF112233"));
 
-        // 2. External colorPicker disables built-in popup, guards double-open, and applies accepted color.
+        // 2. ColorButton uses its built-in in-window popup even when settings carry extra properties.
         QQuickItem* externalSwatch = nullptr;
         QTRY_VERIFY((externalSwatch = findVisualChild(externalColorRow, QStringLiteral("actionColorSwatchButton")))
                     != nullptr);
-        QCOMPARE(externalSwatch->property("picker").toBool(), false);
+        QCOMPARE(externalSwatch->property("picker").toBool(), true);
         QVERIFY(QMetaObject::invokeMethod(externalSwatch, "clicked"));
-        QCOMPARE(externalPicker->property("openCount").toInt(), 1);
-        QVERIFY(QMetaObject::invokeMethod(externalSwatch, "clicked"));
-        QCOMPARE(externalPicker->property("openCount").toInt(), 1);
-        externalPicker->setProperty("selectedColor", QColor(QStringLiteral("#FF224466")));
-        QVERIFY(QMetaObject::invokeMethod(externalPicker, "accepted"));
-        externalPicker->setProperty("visible", false);
+        QTRY_COMPARE(externalSwatch->property("open").toBool(), true);
+        QCOMPARE(externalPicker->property("openCount").toInt(), 0);
+        externalSwatch->setProperty("color", QColor(QStringLiteral("#FF224466")));
+        QVERIFY(QMetaObject::invokeMethod(externalSwatch, "edited"));
         QTRY_COMPARE(winObj->property("externalColorAction").toMap().value(QStringLiteral("value")).toString(),
                      QStringLiteral("#FF224466"));
+        QVERIFY(QMetaObject::invokeMethod(externalSwatch, "clicked"));
+        QTRY_COMPARE(externalSwatch->property("open").toBool(), false);
 
         // 3. C++ QVariantList inputs for zoneOrdinals and zoneNames render and append cleanly.
         QQuickItem* ordinalsField = nullptr;

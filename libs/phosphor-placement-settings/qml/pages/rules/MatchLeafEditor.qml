@@ -534,15 +534,24 @@ GridLayout {
                 Style.TextField {
                     id: stringValueField
 
+                    function _commitText(): void {
+                        const stored = leaf.node.value !== undefined ? String(leaf.node.value) : "";
+                        if (text !== stored)
+                            leaf._emit(leaf.node.field, leaf.node.op, text);
+                    }
+
                     objectName: "matchStringValueField"
                     Accessible.name: PlacementI18n.i18n("Match value")
                     Layout.fillWidth: true
                     placeholderText: PlacementI18n.i18n("Value")
-                    text: leaf.node.value !== undefined ? String(leaf.node.value) : ""
-                    onEditingFinished: {
-                        const stored = leaf.node.value !== undefined ? String(leaf.node.value) : "";
-                        if (text !== stored)
-                            leaf._emit(leaf.node.field, leaf.node.op, text);
+                    onTextEdited: stringValueField._commitText()
+                    onEditingFinished: stringValueField._commitText()
+
+                    Binding {
+                        target: stringValueField
+                        property: "text"
+                        value: leaf.node.value !== undefined ? String(leaf.node.value) : ""
+                        restoreMode: Binding.RestoreNone
                     }
                 }
 

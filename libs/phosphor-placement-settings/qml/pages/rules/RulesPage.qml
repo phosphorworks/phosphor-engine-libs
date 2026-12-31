@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import Phosphor.Design
@@ -60,7 +59,7 @@ Settings.SettingsFlickable {
     // reference resolves regardless of lexical order. No bridge is needed, and
     // reading .visible here (not the old onOpened/onClosed bridge) closes the
     // same transition-edge gap the note above describes.
-    readonly property bool anyModalOpen: addRuleWizard.visible || windowPickerDialog.visible || ruleEditorSheet.visible || colorParamDialog.visible || curveParamDialog.visible || forceSaveConfirm.visible
+    readonly property bool anyModalOpen: addRuleWizard.visible || windowPickerDialog.visible || ruleEditorSheet.visible || curveParamDialog.visible || forceSaveConfirm.visible
 
     onAnyModalOpenChanged: {
         // A window that offers no hold ignores the call.
@@ -163,11 +162,7 @@ Settings.SettingsFlickable {
         // constrains its content area to the sheet bounds, so the page-level
         // instance is the supported pattern here.
         readonly property var windowPicker: windowPickerDialog
-        // Page-level color picker (see colorParamDialog above), exposed so
-        // ActionRow's color-param swatch opens it without owning a
-        // delegate-scoped ColorDialog that a rule-list rebuild could tear down.
-        readonly property var colorPicker: colorParamDialog
-        // Page-level curve editor (see curveParamDialog above).
+        // Page-level curve editor (see curveParamDialog below).
         readonly property var curvePicker: curveParamDialog
         readonly property string defaultLayoutId: PlacementContext.settings.defaultLayoutId
         readonly property string defaultAutotileAlgorithm: PlacementContext.settings.defaultAutotileAlgorithm
@@ -435,7 +430,7 @@ Settings.SettingsFlickable {
         controller: page.controller
         appSettings: page._editorAppSettings
         onRuleSaved: function (ruleJson) {
-            page.controller.addRuleFromJson(ruleJson);
+            page.controller.addRuleFromJson(ruleJson, addRuleWizard.priorityEditedByUser);
         }
     }
 
@@ -449,25 +444,10 @@ Settings.SettingsFlickable {
         runningWindows: page.controller.parts.runningWindows
     }
 
-    // Page-level color picker for ActionRow's color-param swatches, exposed
-    // through the PlacementContext.settings bridge as `colorPicker`. Page-level (not inside
-    // the per-param Component) so a modelRevision-driven rule-list rebuild
-    // cannot destroy the delegate hosting it while it is open. This is the same
-    // popup-teardown hazard windowPickerDialog and AnimationsPresetsPage's
-    // deletePresetConfirm are page-level to avoid. The caller connects to
-    // `accepted` transiently, reads `selectedColor`, and disconnects on close.
-    ColorDialog {
-        id: colorParamDialog
-
-        objectName: "ruleColorDialog"
-        title: PlacementI18n.i18n("Choose Color")
-        options: ColorDialog.ShowAlphaChannel
-    }
-
     // Page-level curve editor for ActionRow's curve-param slots, exposed via the
-    // bridge as `curvePicker`, page-level for the same popup-teardown reason as
-    // colorParamDialog. The caller reconfigures it per open through openFor()
-    // and connects transiently to curveApplied / springApplied.
+    // bridge as `curvePicker` so a modelRevision-driven rule-list rebuild cannot
+    // tear it down while it is open. The caller reconfigures it per open through
+    // openFor() and connects transiently to curveApplied / springApplied.
     CurveEditorDialog {
         id: curveParamDialog
 

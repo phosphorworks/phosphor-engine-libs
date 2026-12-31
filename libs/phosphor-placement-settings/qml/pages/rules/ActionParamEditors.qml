@@ -418,10 +418,8 @@ QtObject {
         }
     }
 
-    // Color swatch + hex + optional Accent reset using Phosphor.Design ColorButton.
-    // When a page-level `appSettings.colorPicker` is supplied (RulesPage), opens
-    // it with self-disconnecting handlers; otherwise uses ColorButton's built-in
-    // ColorPicker popup directly.
+    // Color swatch + hex + optional Accent reset using Phosphor.Design
+    // ColorButton and its built-in in-window ColorPicker popup.
     property Component _colorParamEditor: Component {
         RowLayout {
             id: colorEditorRoot
@@ -436,14 +434,6 @@ QtObject {
                 const candidate = row.action.type === "setBorderColorInactive" ? row.appSettings.inactiveColor : row.appSettings.highlightColor;
                 return (candidate !== undefined && candidate !== null && candidate !== "") ? candidate : Theme.accent;
             }
-            readonly property var _externalPicker: (row.appSettings && row.appSettings.colorPicker) ? row.appSettings.colorPicker : null
-
-            property var _disconnectPending: null
-
-            Component.onDestruction: {
-                if (colorEditorRoot._disconnectPending)
-                    colorEditorRoot._disconnectPending();
-            }
 
             spacing: Metrics.space8
 
@@ -455,41 +445,8 @@ QtObject {
                 text: colorEditorRoot._param.label
                 showValue: false
                 alpha: true
-                picker: colorEditorRoot._externalPicker === null
                 Accessible.description: colorEditorRoot._followsAccent ? PlacementI18n.i18n("Following the system accent color") : PlacementI18n.i18n("Current color: %1", swatchButton.color.toString())
-                onEdited: {
-                    if (colorEditorRoot._externalPicker === null)
-                        row.actionEdited(row._withParam(colorEditorRoot._param.key, editors._toHexArgb(color)));
-                }
-                onClicked: {
-                    const dialog = colorEditorRoot._externalPicker;
-                    if (!dialog || dialog.visible)
-                        return;
-
-                    function acceptedHandler() {
-                        colorEditorRoot._disconnectPending = null;
-                        dialog.accepted.disconnect(acceptedHandler);
-                        dialog.rejected.disconnect(rejectedHandler);
-                        row.actionEdited(row._withParam(colorEditorRoot._param.key, editors._toHexArgb(dialog.selectedColor)));
-                    }
-
-                    function rejectedHandler() {
-                        colorEditorRoot._disconnectPending = null;
-                        dialog.accepted.disconnect(acceptedHandler);
-                        dialog.rejected.disconnect(rejectedHandler);
-                    }
-
-                    dialog.accepted.connect(acceptedHandler);
-                    dialog.rejected.connect(rejectedHandler);
-                    colorEditorRoot._disconnectPending = function () {
-                        if (!dialog)
-                            return;
-                        dialog.accepted.disconnect(acceptedHandler);
-                        dialog.rejected.disconnect(rejectedHandler);
-                    };
-                    dialog.selectedColor = swatchButton.color;
-                    dialog.open();
-                }
+                onEdited: row.actionEdited(row._withParam(colorEditorRoot._param.key, editors._toHexArgb(color)))
 
                 Binding {
                     target: swatchButton

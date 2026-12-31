@@ -299,7 +299,7 @@ void PlacementChrome::refreshUnsavedChangesMessage()
     // A plain "Unsaved changes" would hide that the staged edits are the
     // settings of the selected profile.
     m_unsavedMessage->setText(
-        name.isEmpty() ? QString() : PlacementI18n::tr("Unsaved changes. Saving applies the profile “%1”.").arg(name));
+        name.isEmpty() ? QString() : PlacementI18n::tr("Unsaved changes. Apply activates the profile “%1”.").arg(name));
 }
 
 void PlacementChrome::onResetFailed(const QString& page, const QString& reason)

@@ -29,6 +29,10 @@ T.Popup {
     /// False while a question about this dialog is open. Escape then belongs
     /// to the question.
     property bool escapeEnabled: true
+    /// Optional synchronous hook run after `takeKeyboard()` and before
+    /// `acceptEnabled` is checked. Hosts use it to flush debounced validation
+    /// so an accept within the debounce window never passes stale state.
+    property var beforeAccept: null
     default property alias content: body.data
 
     /// Whether the card or an item in it has the keyboard. The card then gets
@@ -135,8 +139,10 @@ T.Popup {
             if (!dialog.opened)
                 return;
             // The text of the field with the keyboard goes into the rule first,
-            // and the rule can be incomplete with it.
+            // and the rule can be incomplete or invalid with it.
             dialog.takeKeyboard();
+            if (dialog.beforeAccept)
+                dialog.beforeAccept();
             if (dialog.acceptEnabled)
                 dialog.accepted();
         }
