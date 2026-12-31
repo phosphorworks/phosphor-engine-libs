@@ -231,6 +231,12 @@ SettingRow {
         onAddRequested: triggerRow._startCapture(triggerRow._triggers.length, true)
 
         onRemoved: index => triggerRow._removeTrigger(index)
+
+        TriggerCaptureHints {
+            id: captureHints
+
+            capturing: triggerRow._capturingIndex >= 0
+        }
     }
 
     T.Popup {
@@ -327,6 +333,7 @@ SettingRow {
                     }
                     const bit = Number(mouse.button);
                     if (bit < 2 || bit > 128) {
+                        captureHints.refuse();
                         mouse.accepted = true;
                         return;
                     }
