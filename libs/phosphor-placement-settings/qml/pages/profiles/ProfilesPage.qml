@@ -336,7 +336,7 @@ Item {
             const keys = Object.keys(value);
             if (keys.length === 0)
                 return PlacementI18n.i18nc("a structured setting holding nothing", "None");
-            return keys.length === 1 ? PlacementI18n.i18n("1 entry") : PlacementI18n.i18n("%1 entries", keys.length);
+            return PlacementI18n.i18np("%n entry", "%n entries", keys.length);
         }
 
         function formatValue(value, kind: string, resolved): string {

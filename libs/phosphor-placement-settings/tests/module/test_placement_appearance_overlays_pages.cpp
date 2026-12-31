@@ -5,7 +5,7 @@
 // (Phosphor.Design + Phosphor.Settings + Phosphor.Style, zero Kirigami and
 // zero QtQuick.Controls):
 //   * Static source purity (zero Kirigami, zero QtQuick.Controls, zero
-//     PhosphorMotionAnimation, zero %n plural forms, zero typed-parameter
+//     PhosphorMotionAnimation, zero typed-parameter
 //     functions missing an explicit return type) across all 4 QML files
 //   * OverlaysAppearancePage: all 17 manifest search anchors, theme-fallback
 //     colors (opaque fill + alpha border/label) + resets, percent sliders,
@@ -546,7 +546,6 @@ private Q_SLOTS:
             QStringLiteral("qml/pages/decoration/WindowAppearancePage.qml"),
         };
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
-        const QRegularExpression percentNRe(QStringLiteral(R"(\b(qsTr|i18np|i18ncp)\s*\([^)]*%n)"));
         const QRegularExpression unannotatedTypedFnRe(
             QStringLiteral(R"(\bfunction\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*:[^)]*\)\s*\{)"));
 
@@ -557,7 +556,6 @@ private Q_SLOTS:
             QVERIFY2(!src.contains(QLatin1String("Kirigami.")), qPrintable(rel));
             QVERIFY2(!controlsRe.match(src).hasMatch(), qPrintable(rel));
             QVERIFY2(!src.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(rel));
-            QVERIFY2(!percentNRe.match(src).hasMatch(), qPrintable(rel));
             const QString stripped = PlacementTest::stripComments(src);
             const auto match = unannotatedTypedFnRe.match(stripped);
             QVERIFY2(!match.hasMatch(), qPrintable(rel + QStringLiteral(": ") + match.captured(0)));

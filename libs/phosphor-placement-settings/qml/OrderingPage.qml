@@ -59,8 +59,8 @@ Settings.SettingsFlickable {
 
     function _countBadgeText(count: int): string {
         if (root.countNoun === "width")
-            return count === 1 ? PlacementI18n.i18n("1 width") : PlacementI18n.i18n("%1 widths", count);
-        return count === 1 ? PlacementI18n.i18n("1 zone") : PlacementI18n.i18n("%1 zones", count);
+            return PlacementI18n.i18np("%n width", "%n widths", count);
+        return PlacementI18n.i18np("%n zone", "%n zones", count);
     }
 
     function rebuildModel(): void {

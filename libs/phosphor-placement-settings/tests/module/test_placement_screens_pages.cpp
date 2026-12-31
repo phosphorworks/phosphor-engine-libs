@@ -4,7 +4,7 @@
 // End-to-end verification for the ported Overview (`MonitorStatePage`) and
 // Virtual Screens (`VirtualScreensPage`) pages and their subcomponents in
 // `placement.so` (Phosphor.Design + Phosphor.Settings + Phosphor.Style, zero
-// Kirigami, zero QtQuick.Controls, zero PhosphorMotionAnimation, zero %n):
+// Kirigami, zero QtQuick.Controls, zero PhosphorMotionAnimation):
 //   * Static source contract across all ported screens QML files
 //   * MonitorOverview + MonitorOverviewTile singular/plural rule labels & toggle
 //   * MonitorStatePage multi-monitor DisplayMap selection, mode switching,
@@ -662,7 +662,6 @@ private Q_SLOTS:
             QStringLiteral("qml/pages/screens/VirtualScreensPage.qml"),
         };
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
-        const QRegularExpression percentNRe(QStringLiteral(R"(\b(qsTr|i18np|i18ncp)\s*\([^)]*%n)"));
 
         for (const QString& rel : files) {
             const QString src = PlacementTest::readModuleFile(rel);
@@ -671,7 +670,6 @@ private Q_SLOTS:
             QVERIFY2(!src.contains(QLatin1String("Kirigami.")), qPrintable(rel));
             QVERIFY2(!controlsRe.match(src).hasMatch(), qPrintable(rel));
             QVERIFY2(!src.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(rel));
-            QVERIFY2(!percentNRe.match(src).hasMatch(), qPrintable(rel));
         }
     }
 

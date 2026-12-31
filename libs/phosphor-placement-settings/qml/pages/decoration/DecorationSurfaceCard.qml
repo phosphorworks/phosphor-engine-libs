@@ -197,7 +197,7 @@ Item {
             width: parent.width
             kind: "warning"
             visible: root.isParentNode && root._shadowingChildrenCount > 0
-            text: root._shadowingChildrenCount === 1 ? PlacementI18n.i18n("1 descendant surface has its own override that shadows this parent.") : PlacementI18n.i18n("%1 descendant surfaces have overrides that shadow this parent.", root._shadowingChildrenCount)
+            text: PlacementI18n.i18np("%n descendant surface has its own override that shadows this parent.", "%n descendant surfaces have overrides that shadow this parent.", root._shadowingChildrenCount)
 
             PushButton {
                 objectName: "clearShadowingButton"

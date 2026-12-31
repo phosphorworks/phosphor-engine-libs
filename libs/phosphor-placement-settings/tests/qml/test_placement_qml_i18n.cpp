@@ -6,7 +6,11 @@
 
 #include "qml/placementqmli18n.h"
 
+#include "qmlsource.h"
+
 #include <QCoreApplication>
+#include <QDirIterator>
+#include <QRegularExpression>
 #include <QTest>
 #include <QTranslator>
 
@@ -111,6 +115,64 @@ private Q_SLOTS:
         QCOMPARE(i18n.i18np(QStringLiteral("%n window"), QStringLiteral("%n windows"), 3),
                  QStringLiteral("3 Fenster (viele)"));
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    /// The pages leave the choice of the form to i18np(). A choice between a
+    /// text for one and a text for many fits only the languages that have two
+    /// forms.
+    void pages_leaveTheFormToTheCatalog()
+    {
+        // `count === 1 ? PlacementI18n.i18n("1 zone") : ...`, the same as an
+        // `if` with a return, and `count > 1 ? ... : PlacementI18n.i18n("1 zone")`,
+        // also with i18nc() and parentheses. A number that the text only
+        // names ("%1", "100") does not count, except after the name of a
+        // count. A quote is \x22 here, because moc loses the class with
+        // quotes in this raw string.
+        static const QString call =
+            QStringLiteral(R"(\(?\s*PlacementI18n\.i18nc?\(\s*(?:\x22[^\x22]*\x22\s*,\s*(?=\x22))?+\x22[^\x22]*)");
+        static const QString one = call + QStringLiteral(R"((?<![%\d])\b1(?!\d))");
+        static const QRegularExpression choice(
+            QStringLiteral(
+                R"((?:(?:===?|<=)\s*1|\b1\s*===?\s*[\w.]+)\s*\)?\s*(?:\?|\{?\s*return\b)\s*@one)"
+                R"(|(?:!==?|>)\s*1\s*\)?\s*\?[^;?]*?:\s*@one)"
+                R"(|(?:\bn|[cC]ount|length|cap|limit)\s*(?:===?|!==?|<=|>)\s*1\s*\)?\s*(?:\?|\{?\s*return\b)\s*@call%1)")
+                .replace(QLatin1String("@one"), one)
+                .replace(QLatin1String("@call"), call));
+        QVERIFY2(choice.isValid(), qPrintable(choice.errorString()));
+        const QStringList choices{
+            QStringLiteral(R"(n === 1 ? PlacementI18n.i18n("1 zone") : x)"),
+            QStringLiteral(R"((n === 1) ? PlacementI18n.i18nc("@info (count) label", "In 1 event") : x)"),
+            QStringLiteral(R"(1 === n ? PlacementI18n.i18n("1 zone") : x)"),
+            QStringLiteral(R"(if (n === 1) return PlacementI18n.i18n("1 zone");)"),
+            QStringLiteral(R"(n > 1 ? PlacementI18n.i18n("%1 zones", n) : PlacementI18n.i18n("1 zone"))"),
+            QStringLiteral(R"(n !== 1 ? PlacementI18n.i18n("%1 zones", n) : PlacementI18n.i18n("1 zone"))"),
+            QStringLiteral(R"(n <= 1 ? PlacementI18n.i18n("1 zone") : x)"),
+            QStringLiteral(R"(root._zoneCount === 1 ? PlacementI18n.i18n("%1 zone", n) : x)"),
+        };
+        for (const QString& text : choices) {
+            QVERIFY2(choice.match(text).hasMatch(), qPrintable(text));
+        }
+        const QStringList others{
+            QStringLiteral(R"(mode === 1 ? PlacementI18n.i18n("Quick tiling %1", n) : x)"),
+            QStringLiteral(R"(PlacementI18n.i18np("%n zone", "%n zones", n))"),
+            QStringLiteral(R"(mode === 1 ? PlacementI18n.i18nc("@info for 1 item", "Foo") : x)"),
+        };
+        for (const QString& text : others) {
+            QVERIFY2(!choice.match(text).hasMatch(), qPrintable(text));
+        }
+
+        int files = 0;
+        QDirIterator it(QStringLiteral(P_MODULE_QML_DIR), {QStringLiteral("*.qml")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            const QString source = PlacementTest::stripComments(PlacementTest::readFile(path));
+            QVERIFY2(!source.isEmpty(), qPrintable(path));
+            ++files;
+            const QRegularExpressionMatch match = choice.match(source);
+            QVERIFY2(!match.hasMatch(), qPrintable(path + QStringLiteral(": ") + match.captured()));
+        }
+        QVERIFY(files > 0);
     }
 };
 

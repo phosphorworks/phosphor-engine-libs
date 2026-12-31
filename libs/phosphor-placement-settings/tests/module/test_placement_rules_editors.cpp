@@ -599,9 +599,15 @@ private Q_SLOTS:
                 color: Theme.surface
 
                 property string lastPicked: ""
+                property int pageFinds: 0
                 property alias triggerButton: triggerBtn
                 property alias picker: pickerDialog
                 property alias windowsPart: fakeWindows
+
+                Shortcut {
+                    sequences: [StandardKey.Find]
+                    onActivated: win.pageFinds++
+                }
 
                 Component.onCompleted: {
                     Motion.reduced = true;
@@ -679,6 +685,15 @@ private Q_SLOTS:
         // Filter narrows to kitty.
         searchField->setProperty("text", QStringLiteral("Terminal"));
         QTRY_COMPARE(listView->property("count").toInt(), 1);
+
+        // Ctrl+F goes to the filter field and selects its text, also when the
+        // page below the dialog has a search field of its own.
+        listView->forceActiveFocus();
+        QVERIFY(!searchField->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(searchField->hasActiveFocus());
+        QCOMPARE(searchField->property("selectedText").toString(), QStringLiteral("Terminal"));
+        QCOMPARE(winObj->property("pageFinds").toInt(), 0);
 
         // Return picks kitty and restores focus to triggerBtn.
         QTest::keyClick(window, Qt::Key_Return);

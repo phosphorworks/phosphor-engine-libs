@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // End-to-end tests for the standalone `placement-scrolling` control module:
-//   * Zero-Kirigami, zero-PhosphorMotionAnimation, and zero-`%n` QML contract
+//   * Zero-Kirigami and zero-PhosphorMotionAnimation QML contract
 //   * Standalone load via ModuleHost (4 pages, toggle, search, Apply/Discard/Reset,
 //     triggers, presets, tabs, template CRUD, config preservation for other modes)
 //   * Mode-mismatch passive notice (missing "scrolling" runtime mode vs present)
@@ -329,7 +329,6 @@ private Q_SLOTS:
             QVERIFY2(!content.contains(QLatin1String("org.kde.kirigami")), qPrintable(path));
             QVERIFY2(!content.contains(QLatin1String("Kirigami.")), qPrintable(path));
             QVERIFY2(!content.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(path));
-            QVERIFY2(!content.contains(QLatin1String("qsTr(\"%n")), qPrintable(path));
         }
         QVERIFY2(fileCount >= 6,
                  "Expected ScrollingGeneralPage, ScrollingColumnsPage, ScrollingTemplatesPage, ScrollingTabsPage, "

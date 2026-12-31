@@ -150,7 +150,7 @@ T.AbstractButton {
                     font.weight: Metrics.weightBody
                     text: {
                         const n = tile._ruleCount;
-                        const countLabel = n === 1 ? PlacementI18n.i18n("1 rule") : PlacementI18n.i18n("%1 rules", n);
+                        const countLabel = PlacementI18n.i18np("%n rule", "%n rules", n);
                         if (!tile._assigned)
                             return PlacementI18n.i18nc("@label monitor caption", "%1 \u00b7 %2", PlacementI18n.i18n("Not assigned"), countLabel);
 

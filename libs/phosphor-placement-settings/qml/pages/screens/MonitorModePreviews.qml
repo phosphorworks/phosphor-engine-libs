@@ -185,7 +185,7 @@ Item {
             case "empty":
                 return PlacementI18n.i18nc("accessible name of the scrolling strip preview", "Scrolling strip preview, no windows on the strip yet");
             default:
-                return previews._scrollingWindowCount === 1 ? PlacementI18n.i18nc("accessible name of the scrolling strip preview", "Scrolling strip preview with 1 window") : PlacementI18n.i18nc("accessible name of the scrolling strip preview", "Scrolling strip preview with %1 windows", previews._scrollingWindowCount);
+                return PlacementI18n.i18ncp("accessible name of the scrolling strip preview", "Scrolling strip preview with %n window", "Scrolling strip preview with %n windows", previews._scrollingWindowCount);
             }
         }
         if (previews.view.isTiling) {

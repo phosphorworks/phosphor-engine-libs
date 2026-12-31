@@ -292,7 +292,7 @@ SettingsFlickable {
 
             trailing: Text {
                 objectName: "savedSetsCountLabel"
-                text: root.setsList.length === 1 ? PlacementI18n.i18n("1 set") : PlacementI18n.i18n("%1 sets", root.setsList.length)
+                text: PlacementI18n.i18np("%n set", "%n sets", root.setsList.length)
                 textFormat: Text.PlainText
                 color: Theme.muted
                 font.family: Metrics.fontUi

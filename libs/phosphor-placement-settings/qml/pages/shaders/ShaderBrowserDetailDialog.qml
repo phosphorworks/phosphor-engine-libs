@@ -28,7 +28,7 @@ T.Popup {
     property Item hostItem: null
     property Item focusReturnItem: null
     property var usageHeaderTextFn: function (count) {
-        return count === 1 ? PlacementI18n.i18nc("@info shader usage section header", "Used in 1 event") : PlacementI18n.i18nc("@info shader usage section header", "Used in %1 events", count);
+        return PlacementI18n.i18ncp("@info shader usage section header", "Used in %n event", "Used in %n events", count);
     }
     property var usageCountFn: function (effectId, usages) {
         return usages.length;
@@ -418,7 +418,7 @@ T.Popup {
                                 visible: root._hasParameters
                                 horizontalAlignment: Text.AlignRight
                                 elide: Text.ElideRight
-                                text: root._paramCount === 1 ? PlacementI18n.i18n("1 parameter") : PlacementI18n.i18n("%1 parameters", root._paramCount)
+                                text: PlacementI18n.i18np("%n parameter", "%n parameters", root._paramCount)
                                 textFormat: Text.PlainText
                                 color: Theme.muted
                                 font.family: Metrics.fontUi
