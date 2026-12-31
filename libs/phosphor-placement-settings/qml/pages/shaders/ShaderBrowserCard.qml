@@ -2,242 +2,241 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.animation
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 /**
  * @brief Compact shader card for a shader-browser grid.
  *
- * Renders one effect as a fixed-width card: name + badges row, two-line
- * description, and a small footer chip showing parameter count and a
- * usage count. Clicking the card emits `showDetails(effect)`. Previews
- * are the detail dialog's job; the card is a text catalog entry.
- *
- * Pack-agnostic: drives the animation, overlay and decoration shader
- * browsers. The host passes a `bridge` property exposing
- * `shaderEffectUsages(id)` so the usage chip works for every domain
- * (per-event paths for animations, per-layout names for overlays).
- *
- * Required:
- *   - `effect`: var, effect map (id, name, description, parameters,
- *      isUserEffect, ...).
- *   - `bridge`: QtObject that exposes `shaderEffectUsages(id)`.
- *
- * Optional:
- *   - `usagesRev`: int, host-owned tick that invalidates the
- *      `shaderEffectUsages(id)` Q_INVOKABLE result on registry /
- *      override mutations. Forwarded into the binding's dependency set.
- *   - `usageChipTextFn`: function(count) → string, domain-tuned copy
- *      for the small "N use(s)" chip in the card footer. Host passes a
- *      closure that calls `PlacementI18n.i18ncp(..., count)` with the LIVE count so
- *      the right plural form is picked per locale, and so the chip
- *      stays consistent with the dialog header's wording (animations
- *      use "event"; overlays use "layout"). Default: a generic
- *      "%n use" / "%n uses".
- *   - `usageCountFn`: function(effectId, usages) → int, the count the chip
- *      shows. At 0 with usages present the chip shows their labels instead,
- *      and with no usages it is hidden. Default: every usage row. See
- *      ShaderBrowserPage.usageCountFn.
+ * Renders one effect as a focusable card: name + badges row, two-line
+ * description, and a footer showing parameter count and usage count.
+ * Clicking or pressing Enter/Space emits `showDetails(effect)`.
  */
-ItemDelegate {
+T.AbstractButton {
     id: root
 
-    // On the delegate root (not just the background Rectangle) so the fill,
-    // the content chrome, and the labels all resolve the same View set.
-    Kirigami.Theme.colorSet: Kirigami.Theme.View
-    Kirigami.Theme.inherit: false
-
-    // ItemDelegate defaults to Qt.NoFocus, which left every shader card out of the
-    // tab chain: opening a pack's details was mouse-only, and the focus-border
-    // branch below could never fire. AbstractButton gives Space to clicked() for
-    // free, but only Space. Return and Enter have to be wired, and they are the
-    // keys a user actually reaches for. Same trio as SettingsCard's header.
-    focusPolicy: Qt.StrongFocus
-    Keys.onReturnPressed: root.clicked()
-    Keys.onEnterPressed: root.clicked()
+    Keys.forwardTo: HeldKeys
 
     required property var effect
     required property var bridge
     property int usagesRev: 0
     property var usageChipTextFn: function (count) {
-        return PlacementI18n.i18ncp("@info shader usage count", "%n use", "%n uses", count);
+        return count === 1 ? PlacementI18n.i18nc("@info shader usage count", "1 use") : PlacementI18n.i18nc("@info shader usage count", "%1 uses", count);
     }
     /// Above 0 the chip shows usageChipTextFn(count); at 0 with usages
     /// present it shows the usage rows' own labels.
     property var usageCountFn: function (effectId, usages) {
         return usages.length;
     }
-    /// Returns a short capability label for the card badge (e.g. "Geometry"),
-    /// or "" to render no badge (universal shaders, the default majority). The
-    /// host supplies the mapping so the badge stays consistent with the
-    /// browser's Type filter and Type grouping.
+    /// Returns a short capability label for the card badge, or "" for universal.
     property var typeBadgeFn: function (e) {
         return "";
     }
     readonly property string _typeBadge: (root.effect && root.typeBadgeFn) ? String(root.typeBadgeFn(root.effect)) : ""
+    readonly property int _paramCount: (root.effect && root.effect.parameters) ? root.effect.parameters.length : 0
+    readonly property string _description: root.effect && typeof root.effect.description === "string" ? root.effect.description : ""
+    readonly property bool _isUser: Boolean(root.effect && root.effect.isUserEffect)
 
     signal showDetails(var effect)
 
-    width: Kirigami.Units.gridUnit * 14
+    objectName: root.effect && root.effect.id ? ("shaderBrowserCard_" + root.effect.id) : "shaderBrowserCard"
+    width: 260
     implicitWidth: width
     implicitHeight: contentItem.implicitHeight
-    // The inner padding (card border -> text) is applied as a MARGIN inside our
-    // own contentItem (anchors.margins on the inner ColumnLayout below), NOT via
-    // the Control's padding. The org.kde.desktop ItemDelegate style overrides
-    // per-side padding, so `padding:`/`leftPadding:` set here are ignored and the
-    // text hugged the border. Control padding is zeroed so contentItem fills the
-    // card and the margin is the sole, style-proof inset.
     padding: 0
-    readonly property real _cardPad: Math.round(Kirigami.Units.largeSpacing * 1.5)
     hoverEnabled: true
-    Accessible.name: effect ? (effect.name || effect.id || "") : ""
-    Accessible.description: effect && effect.description ? effect.description : PlacementI18n.i18nc("@info:tooltip generic shader card", "Shader effect details")
+    focusPolicy: Qt.StrongFocus
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: root.effect ? String(root.effect.name || root.effect.id || "") : ""
+    Accessible.description: root._description.length > 0 ? root._description : PlacementI18n.i18nc("@info:tooltip generic shader card", "Shader effect details")
+
+    Keys.onReturnPressed: event => {
+        if (event.isAutoRepeat) {
+            event.accepted = true;
+            return;
+        }
+        event.accepted = true;
+        root.clicked();
+    }
+    Keys.onEnterPressed: event => {
+        if (event.isAutoRepeat) {
+            event.accepted = true;
+            return;
+        }
+        event.accepted = true;
+        root.clicked();
+    }
+
     onClicked: {
-        if (effect)
-            root.showDetails(effect);
+        if (root.effect)
+            root.showDetails(root.effect);
     }
 
     background: Rectangle {
-        radius: Kirigami.Units.smallSpacing
-        // Subtle altBg fill; hover signals through the hover border plus a
-        // faint hover tint on the fill itself (this card tints its fill on
-        // hover, unlike SettingsCard's border-only hover).
-        color: root.hovered ? Qt.tint(Kirigami.Theme.alternateBackgroundColor, Qt.alpha(Kirigami.Theme.hoverColor, 0.1)) : Kirigami.Theme.alternateBackgroundColor
-        border.width: 1
-        border.color: {
-            if (root.activeFocus)
-                return Kirigami.Theme.focusColor;
-
-            if (root.hovered)
-                return Kirigami.Theme.hoverColor;
-
-            return Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast);
-        }
+        radius: Metrics.radiusCard
+        color: Theme.card
+        border.width: Metrics.lineWidth
+        border.color: root.hovered ? Theme.accent : Theme.line
 
         Behavior on border.color {
-            PhosphorMotionAnimation {
-                profile: "widget.hover"
-                durationOverride: Kirigami.Units.shortDuration
+            Tint {}
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: root.hovered ? Theme.hover : "transparent"
+
+            Behavior on color {
+                Tint {}
             }
+        }
+
+        FocusRing {
+            target: root
+            around: parent.radius
         }
     }
 
     contentItem: Item {
-        implicitWidth: cardLayout.implicitWidth + root._cardPad * 2
-        implicitHeight: cardLayout.implicitHeight + root._cardPad * 2
+        implicitWidth: cardColumn.implicitWidth + 2 * Metrics.padCard
+        implicitHeight: cardColumn.implicitHeight + 2 * Metrics.padCard
 
-        ColumnLayout {
-            id: cardLayout
+        Column {
+            id: cardColumn
 
-            anchors.fill: parent
-            anchors.margins: root._cardPad
-            spacing: Kirigami.Units.smallSpacing
+            x: Metrics.padCard
+            y: Metrics.padCard
+            width: Math.max(0, parent.width - 2 * Metrics.padCard)
+            spacing: Metrics.space8
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
+            Item {
+                width: parent.width
+                height: Math.max(titleText.implicitHeight, badgesRow.implicitHeight)
 
-                Label {
-                    Layout.fillWidth: true
-                    text: root.effect ? (root.effect.name || root.effect.id || "") : ""
-                    font.weight: Font.DemiBold
+                Text {
+                    id: titleText
+
+                    anchors.left: parent.left
+                    anchors.right: badgesRow.visible ? badgesRow.left : parent.right
+                    anchors.rightMargin: badgesRow.visible ? Metrics.space8 : 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.effect ? String(root.effect.name || root.effect.id || "") : ""
+                    textFormat: Text.PlainText
                     elide: Text.ElideRight
+                    color: Theme.text
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textBody
+                    font.weight: Metrics.weightStrong
                 }
 
-                // Capability badge: a small rounded chip showing which event
-                // class this shader targets, labeled from ShaderBrowserPage's
-                // typeCatalog (the six classes: geometry, drag motion,
-                // appearance, desktop, scrolling strip, tab switch). Hidden for universal
-                // shaders so the grid only calls out the ones that behave
-                // differently.
-                MetadataChip {
-                    visible: root._typeBadge.length > 0
-                    text: root._typeBadge
-                    highlighted: true
-                    pill: true
-                }
+                Row {
+                    id: badgesRow
 
-                Label {
-                    visible: root.effect && root.effect.isUserEffect
-                    text: PlacementI18n.i18nc("@info shader source badge", "User")
-                    font.pointSize: SmallText.pointSize
-                    color: Kirigami.Theme.highlightColor
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Metrics.space6
+                    visible: typeBadgeChip.visible || userBadgeChip.visible
+
+                    Chip {
+                        id: typeBadgeChip
+
+                        objectName: "typeBadgeChip"
+                        visible: root._typeBadge.length > 0
+                        text: root._typeBadge
+                        tone: "accent"
+                    }
+
+                    Chip {
+                        id: userBadgeChip
+
+                        objectName: "userBadgeChip"
+                        visible: root._isUser
+                        text: PlacementI18n.i18nc("@info shader source badge", "User")
+                        tone: "accent"
+                    }
                 }
             }
 
-            Label {
-                readonly property string _description: root.effect && typeof root.effect.description === "string" ? root.effect.description : ""
-
-                Layout.fillWidth: true
-                Layout.preferredHeight: visible ? Kirigami.Units.gridUnit * 2 : 0
-                visible: _description.length > 0
-                text: _description
-                color: Kirigami.Theme.disabledTextColor
-                font.pointSize: SmallText.pointSize
+            Text {
+                width: parent.width
+                height: visible ? Metrics.lineLabel * 2 : 0
+                visible: root._description.length > 0
+                text: root._description
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
+                lineHeight: Metrics.lineLabel
+                lineHeightMode: Text.FixedHeight
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignTop
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
+            Item {
+                width: parent.width
+                height: Math.max(paramCountText.implicitHeight, usageLabel.visible ? usageLabel.implicitHeight : 0)
 
-                Label {
-                    text: PlacementI18n.i18np("%n parameter", "%n parameters", (root.effect && root.effect.parameters) ? root.effect.parameters.length : 0)
-                    font.pointSize: SmallText.pointSize
-                    color: Kirigami.Theme.disabledTextColor
+                Text {
+                    id: paramCountText
+
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root._paramCount === 1 ? PlacementI18n.i18n("1 parameter") : PlacementI18n.i18n("%1 parameters", root._paramCount)
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textCaption
+                    font.weight: Metrics.weightBody
                 }
 
-                Item {
-                    Layout.fillWidth: true
-                }
+                Text {
+                    id: usageLabel
 
-                // Usage chip, visible only when this shader is assigned
-                // somewhere. Tooltip carries the full list, and the detail dialog
-                // renders them inline.
-                //
-                // When usages exist but none of them is a counted one (the
-                // overlay browser's "Global default" row, which is not a
-                // layout), the chip shows those rows' own labels instead of a
-                // count of zero. The labels come from the bridge, so the
-                // wording is the same catalog entry the dialog lists. With the
-                // default usageCountFn the count is zero only when there are
-                // no usages at all, so the other browsers never take this arm.
-                Label {
                     readonly property var _usages: {
-                        root.usagesRev; // reactive dep
-                        var id = root.effect ? root.effect.id : "";
+                        void root.usagesRev;
+                        const id = root.effect ? root.effect.id : "";
                         if (!id || id.length === 0 || !root.bridge)
                             return [];
-
                         return root.bridge.shaderEffectUsages(id) || [];
                     }
                     readonly property int _count: _usages.length > 0 ? root.usageCountFn(root.effect.id, _usages) : 0
-                    // Every usage's label, joined. The tooltip always shows it,
-                    // and the chip shows it in the no-counted-usage arm, where
-                    // every usage is an uncounted one.
                     readonly property string _usageLabels: {
-                        var names = [];
-                        for (var i = 0; i < _usages.length; i++)
+                        const names = [];
+                        for (let i = 0; i < _usages.length; ++i)
                             names.push(_usages[i].label || _usages[i].path);
                         return names.join(", ");
                     }
 
+                    objectName: "usageLabel"
+                    anchors.right: parent.right
+                    anchors.left: paramCountText.right
+                    anchors.leftMargin: Metrics.space8
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
                     visible: _usages.length > 0
                     text: _count > 0 ? root.usageChipTextFn(_count) : _usageLabels
-                    font.pointSize: SmallText.pointSize
-                    color: Kirigami.Theme.disabledTextColor
-                    ToolTip.visible: chipHover.hovered && _usages.length > 0
-                    ToolTip.text: _usageLabels
-                    ToolTip.delay: Kirigami.Units.toolTipDelay
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textCaption
+                    font.weight: Metrics.weightBody
 
                     HoverHandler {
                         id: chipHover
+                    }
+
+                    Style.ToolTip {
+                        visible: chipHover.hovered && usageLabel._usages.length > 0
+                        text: usageLabel._usageLabels
+                        delay: 500
                     }
                 }
             }

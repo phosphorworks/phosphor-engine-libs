@@ -4,121 +4,61 @@
 import "../../js/GroupSortLogic.js" as Core
 import QtCore
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
  * @brief Pack-agnostic shader browser page.
  *
- * Read-only listing with drop-zone install card, filter bar, grouped
- * card grid, and a detail dialog. Drives the Animations → Shaders page
- * (for `packs/animation/` packs), the Overlays → Library → Shaders page (for
- * `packs/overlay/` overlay packs), and the Decoration → Shaders page (for
- * phosphor-shader-packs' packs/surface packs).
- *
- * The host supplies a `bridge` QObject implementing the contract:
- *
- *   QVariantList availableShaderEffects()
- *   bool         installShaderPack(const QString& url)
- *   void         openUserShaderDirectory()
- *   QVariantList shaderEffectUsages(const QString& effectId)
- *
- *   signal shaderEffectsChanged()
- *   signal shaderProfileChanged(const QString& path)  // optional
- *   signal toastRequested(const QString& text)        // optional
- *
- * Plus a few labels the host can override to suit its domain (e.g. the
- * overlay browser's info banner and its "%n layout" usage wording vs the
- * animation copy).
- *
- * ## Layout
- *
- *   • Optional info banner (`infoBannerText`).
- *   • User shaders card: drop zone for installing user shader packs +
- *     "Open Folder" button.
- *   • Search row: text search + a multi-select filter button (source
- *     toggles, one checkbox per capability type when the catalog spans
- *     more than one, and one per category), modeled on the library pages.
- *   • Group / sort row: a GroupSortBar to group (Category / Type / Source
- *     / None) and sort (Name / Category / Type) the catalog.
- *   • Grouped sections: each group renders as a collapsible card of shader
- *     thumbnails (count shown in the header). Card click opens
- *     ShaderBrowserDetailDialog.
+ * Listing with drop-zone install card, search and filter toolbar, group/sort
+ * controls, grouped card grid, and detail dialog. Drives the Animations,
+ * Overlays, and Decoration shader browser pages.
  */
 SettingsFlickable {
     id: root
 
+    readonly property Item _overlay: T.Overlay.overlay
+
     required property var bridge
     /// The preset bridge (ShaderPresetBridge) of the family that the detail
-    /// dialog previews. The host page gives it from its ConfigPage.
+    /// dialog previews.
     required property QtObject presets
-    /// The preset bridge of the pointer packs. Only the decoration browser,
-    /// which has two families, gives it.
+    /// The preset bridge of the pointer packs (decoration browser only).
     property QtObject pointerPresets: null
-    /// Distinct QtCore.Settings category so each host page (Animations /
-    /// Overlays / Decoration shaders) remembers its own group/sort choice
-    /// independently. Hosts should set this to a unique, stable string.
+    /// Distinct QtCore.Settings category so each host page remembers its own
+    /// group/sort choice independently.
     property string settingsCategory: "ShaderBrowserPage"
+
     // ── Domain-tuned copy ────────────────────────────────────────────────
     property string infoBannerText: ""
     property string userShadersDescription: PlacementI18n.i18n("User-installed shader packs live under your data directory. Drop a shader pack folder here to make it available.")
     property string dropZoneIdleText: PlacementI18n.i18nc("@info drop-zone idle label", "Drop a shader pack folder here")
     property string dropZoneHoverText: PlacementI18n.i18nc("@info drop-zone hover label", "Release to install shader pack")
     property string emptyCatalogueText: PlacementI18n.i18n("No shader effects installed.")
-    /// Closure plumbed through to the detail dialog. Hosts pass an
-    /// `PlacementI18n.i18ncp(..., count)` closure so the plural form is selected with
-    /// the LIVE count. Pre-baking singular/plural strings here would
-    /// break locales with >2 plural forms (Polish, Russian, Arabic, …)
-    /// and would lie about `%n` (it would substitute the wrapper's
-    /// hard-coded count instead of `_usages.length`).
     property var usageHeaderTextFn: function (count) {
-        return PlacementI18n.i18ncp("@info shader usage section header", "Used in %n event", "Used in %n events", count);
+        return count === 1 ? PlacementI18n.i18nc("@info shader usage section header", "Used in 1 event") : PlacementI18n.i18nc("@info shader usage section header", "Used in %1 events", count);
     }
-    /// Closure plumbed through to each ShaderBrowserCard's footer chip.
-    /// Same plural-form / live-count rationale as `usageHeaderTextFn`,
-    /// and lets the card chip stay consistent with the dialog header
-    /// (animations: "event"; overlays: "layout"; default: generic "use").
     property var usageChipTextFn: function (count) {
-        return PlacementI18n.i18ncp("@info shader usage count", "%n use", "%n uses", count);
+        return count === 1 ? PlacementI18n.i18nc("@info shader usage count", "1 use") : PlacementI18n.i18nc("@info shader usage count", "%1 uses", count);
     }
-    /// The count the chip and the dialog header show for an effect, given its
-    /// id and its `shaderEffectUsages` rows. Default: every row. A host whose
-    /// usage list carries a row that is not one of the things its wording
-    /// counts supplies its own (the overlay browser lists a "Global default"
-    /// row, which is not a layout). At 0 with usages present, the chip shows
-    /// the usage rows' own labels and the dialog lists them with no count
-    /// line, so a shader that is only the Global default reads as that.
     property var usageCountFn: function (effectId, usages) {
         return usages.length;
     }
-    // Loaded from a Q_INVOKABLE; Connections below manually refreshes it
-    // on `shaderEffectsChanged`. Q_INVOKABLE results aren't reactive
-    // across the QML binding boundary.
+
+    // Loaded from a Q_INVOKABLE; refreshed on shaderEffectsChanged.
     property var effectList: bridge ? bridge.availableShaderEffects() : []
+
     // ── Filter state ────────────────────────────────────────────────────
     property string filterText: ""
-    // Source + category filters are multi-select checkboxes in the filter
-    // button (modeled on the library pages). These derive its unchecked-key set
-    // into the booleans / predicate the effect filter below consumes:
-    //   "src:builtin" / "src:user" gate source; "cat:<name>" gate a category.
-    readonly property bool showBuiltIn: !shaderFilterButton.isExcluded("src:builtin")
-    readonly property bool showUser: !shaderFilterButton.isExcluded("src:user")
+    property var _excludedFilters: []
+    readonly property bool showBuiltIn: !root._isFilterExcluded("src:builtin")
+    readonly property bool showUser: !root._isFilterExcluded("src:user")
+    readonly property bool _hasActiveFilters: root._excludedFilters.length > 0
+
     // ── Type axis (`appliesTo` capability) ──────────────────────────────
-    // Ordered catalog of the type keys a row's `appliesTo` may name. Universal
-    // (an empty `appliesTo`) is the synthetic order-0 bucket resolved in the
-    // helpers below. The whole axis (a Type filter group, a Type group-by /
-    // sort option, and the card badge) only surfaces when the installed packs
-    // actually span more than one type (`_hasTypeAxis`).
-    //
-    // Host-supplied, like this page's copy properties: the default below is
-    // the animation event-class catalog, so the animations browser reads
-    // unchanged, and a host serving more than one pack family (the decoration
-    // browser, which carries surface and pointer packs) supplies its own. A
-    // key a row names that is absent from the catalog still buckets. It just
-    // sorts last and badges with its raw token.
     property var typeCatalog: [
         {
             "key": "geometry",
@@ -152,48 +92,42 @@ SettingsFlickable {
         }
     ]
     readonly property string _universalKey: "universal"
-    // Distinct type keys present across the catalog, ordered by catalog
-    // order, each with a count. Drives the Type filter group.
+
     readonly property var _allTypes: {
-        var counts = {};
-        for (var i = 0; i < effectList.length; i++) {
+        const counts = {};
+        for (let i = 0; i < effectList.length; ++i) {
             if (!effectList[i])
                 continue;
-
-            var key = root._effectTypeKey(effectList[i]);
+            const key = root._effectTypeKey(effectList[i]);
             counts[key] = (counts[key] || 0) + 1;
         }
-        var keys = Object.keys(counts);
-        keys.sort(function (a, b) {
-            return root._typeOrder(a) - root._typeOrder(b);
-        });
-        var result = [];
-        for (var k = 0; k < keys.length; k++)
+        const keys = Object.keys(counts);
+        keys.sort((a, b) => root._typeOrder(a) - root._typeOrder(b));
+        const result = [];
+        for (let k = 0; k < keys.length; ++k) {
             result.push({
                 "key": keys[k],
                 "label": root._typeLabel(keys[k]),
                 "count": counts[keys[k]]
             });
+        }
         return result;
     }
     readonly property bool _hasTypeAxis: _allTypes.length > 1
-    // ── Group / sort options (data-driven; dispatched by option id) ─────
-    // The Type option only appears when the type axis is live. Grouping and
-    // sorting dispatch on the option `id`, never a raw index, so a model that
-    // grows or drops the Type option can never mis-dispatch.
+
     readonly property var _groupOptions: {
-        var opts = [
+        const opts = [
             {
                 "id": "category",
                 "label": PlacementI18n.i18nc("@item:inlistbox group shaders by", "Category")
             }
         ];
-        if (root._hasTypeAxis)
+        if (root._hasTypeAxis) {
             opts.push({
                 "id": "type",
                 "label": PlacementI18n.i18nc("@item:inlistbox group shaders by", "Type")
             });
-
+        }
         opts.push({
             "id": "source",
             "label": PlacementI18n.i18nc("@item:inlistbox group shaders by", "Source")
@@ -204,8 +138,9 @@ SettingsFlickable {
         });
         return opts;
     }
+
     readonly property var _sortOptions: {
-        var opts = [
+        const opts = [
             {
                 "id": "name",
                 "label": PlacementI18n.i18nc("@item:inlistbox sort shaders by", "Name")
@@ -215,89 +150,77 @@ SettingsFlickable {
                 "label": PlacementI18n.i18nc("@item:inlistbox sort shaders by", "Category")
             }
         ];
-        if (root._hasTypeAxis)
+        if (root._hasTypeAxis) {
             opts.push({
                 "id": "type",
                 "label": PlacementI18n.i18nc("@item:inlistbox sort shaders by", "Type")
             });
-
+        }
         return opts;
     }
-    /// The chosen options, by id. The id is the state and the combo index is
-    /// derived from it, never the other way around: the option lists gain and
-    /// lose the Type entry as the type axis appears, so a stored index would
-    /// silently re-point the selection at whatever option moved into that slot.
+
     property string _preferredGroupId: "category"
     property string _preferredSortId: "name"
     property bool sortAscending: true
-    /// True once the persisted selection has been adopted. The derived indices
-    /// settle several times while the page builds, and pushing those into the
-    /// bar before it exists is both pointless and a null dereference.
-    property bool _completed: false
     readonly property int groupByIndex: root._indexOfOption(root._groupOptions, root._preferredGroupId)
     readonly property int sortByIndex: root._indexOfOption(root._sortOptions, root._preferredSortId)
-    /// The option actually in force. Same as the preferred id whenever that
-    /// option is present. It differs only while the preferred one is absent (a
-    /// remembered Type choice on a page whose type axis is currently hidden),
-    /// where _indexOfOption falls back to the first entry, so what the page
-    /// groups by always matches what the combo shows.
     readonly property string _groupId: (_groupOptions[groupByIndex] || _groupOptions[0]).id
     readonly property string _sortId: (_sortOptions[sortByIndex] || _sortOptions[0]).id
 
-    onGroupByIndexChanged: root._syncGroupSortBar()
-    onSortByIndexChanged: root._syncGroupSortBar()
-    // The option lists themselves change shape when the type axis appears, and a
-    // ComboBox silently resets currentIndex to 0 on a model change. Re-point it,
-    // or the bar shows Name while the page is still sorting by Category.
-    on_GroupOptionsChanged: root._syncGroupSortBar()
-    on_SortOptionsChanged: root._syncGroupSortBar()
-    // ── Derived: category index (sorted, with counts) ───────────────────
     readonly property var _allCategories: {
-        var counts = {};
-        for (var i = 0; i < effectList.length; i++) {
-            var cat = (effectList[i] && effectList[i].category) ? effectList[i].category : "";
+        const counts = {};
+        for (let i = 0; i < effectList.length; ++i) {
+            const cat = (effectList[i] && effectList[i].category) ? effectList[i].category : "";
             if (cat.length === 0)
                 continue;
-
             counts[cat] = (counts[cat] || 0) + 1;
         }
-        var keys = Object.keys(counts);
-        keys.sort(function (a, b) {
-            return a.localeCompare(b);
-        });
-        var result = [];
-        for (var k = 0; k < keys.length; k++)
+        const keys = Object.keys(counts);
+        keys.sort((a, b) => a.localeCompare(b));
+        const result = [];
+        for (let k = 0; k < keys.length; ++k) {
             result.push({
                 "name": keys[k],
                 "count": counts[keys[k]]
             });
+        }
         return result;
     }
-    // ── Derived: filtered + grouped effects ─────────────────────────────
+
+    readonly property var _filterSourceOptions: [
+        {
+            "key": "src:builtin",
+            "label": PlacementI18n.i18nc("@option:check", "Built-in")
+        },
+        {
+            "key": "src:user",
+            "label": PlacementI18n.i18nc("@option:check", "User-installed")
+        }
+    ]
+
     readonly property var _filteredEffects: {
-        var needle = root.filterText.trim().toLowerCase();
-        var out = [];
-        for (var i = 0; i < effectList.length; i++) {
-            var e = effectList[i];
+        const needle = root.filterText.trim().toLowerCase();
+        const out = [];
+        for (let i = 0; i < effectList.length; ++i) {
+            const e = effectList[i];
             if (!e)
                 continue;
 
-            var isUser = !!e.isUserEffect;
+            const isUser = !!e.isUserEffect;
             if (isUser && !root.showUser)
                 continue;
-
             if (!isUser && !root.showBuiltIn)
                 continue;
 
-            var cat = e.category || "";
-            if (cat.length > 0 && shaderFilterButton.isExcluded("cat:" + cat))
+            const cat = e.category || "";
+            if (cat.length > 0 && root._isFilterExcluded("cat:" + cat))
                 continue;
 
-            if (root._hasTypeAxis && shaderFilterButton.isExcluded("type:" + root._effectTypeKey(e)))
+            if (root._hasTypeAxis && root._isFilterExcluded("type:" + root._effectTypeKey(e)))
                 continue;
 
             if (needle.length > 0) {
-                var hay = (String(e.name || "") + " " + String(e.id || "") + " " + String(e.description || "") + " " + String(e.category || "") + " " + String(e.author || "")).toLowerCase();
+                const hay = (String(e.name || "") + " " + String(e.id || "") + " " + String(e.description || "") + " " + String(e.category || "") + " " + String(e.author || "")).toLowerCase();
                 if (hay.indexOf(needle) === -1)
                     continue;
             }
@@ -305,107 +228,128 @@ SettingsFlickable {
         }
         return out;
     }
-    /// Filtered effects grouped and sorted per the toolbar selection, as an
-    /// ordered `[{label, items}]` array ready for the section Repeater. Reuses
-    /// the neutral GroupSortLogic primitives (Core); the groupers stay here
-    /// because their bucket labels need the QML i18n context.
+
     readonly property var _displayGroups: {
-        var groups = root._buildGroups(root._filteredEffects, root._groupId);
+        const groups = root._buildGroups(root._filteredEffects, root._groupId);
         Core.applySort(groups, root._comparatorFor(root._sortId), root.sortAscending);
-        // Keep the header for real groupings (even when they collapse to one
-        // section, matching the prior always-headed category cards); the
-        // "None" grouping carries an empty label so it renders header-less.
         return Core.finalizeGroups(groups, root._groupId !== "none");
     }
 
-    // ── Type-axis helpers ────────────────────────────────────────────────
-    // A pack's primary bucket is the FIRST class it declares in catalog
-    // order, not the first in its own declaration order. `appliesTo` is a set
-    // as far as every other consumer is concerned (they all ask "does it
-    // contain X"), so a hybrid declaring ["strip", "appearance"] must land in
-    // the same bucket as one declaring ["appearance", "strip"]. Reading
-    // appliesTo[0] made two behaviorally identical packs badge and sort
-    // differently based on nothing but the order their metadata happened to
-    // list. An empty `appliesTo` is universal. A pack declaring only tokens
-    // this catalog does not know falls back to its first declared token so a
-    // future class still shows something rather than vanishing into
-    // "Universal".
-    function _effectTypeKey(e) {
+    property int _usagesRev: 0
+
+    // ── Filter helpers ──────────────────────────────────────────────────
+    function _isFilterExcluded(key: string): bool {
+        return root._excludedFilters.indexOf(key) >= 0;
+    }
+
+    function _setFilterIncluded(key: string, included: bool): void {
+        const next = root._excludedFilters.slice();
+        const idx = next.indexOf(key);
+        if (included && idx >= 0)
+            next.splice(idx, 1);
+        else if (!included && idx < 0)
+            next.push(key);
+        root._excludedFilters = next;
+    }
+
+    function _pruneExcludedFilters(): void {
+        if (root._excludedFilters.length === 0)
+            return;
+        const live = ["src:builtin", "src:user"];
+        if (root._hasTypeAxis) {
+            for (let t = 0; t < root._allTypes.length; ++t)
+                live.push("type:" + root._allTypes[t].key);
+        }
+        for (let c = 0; c < root._allCategories.length; ++c)
+            live.push("cat:" + root._allCategories[c].name);
+        const next = root._excludedFilters.filter(k => live.indexOf(k) >= 0);
+        if (next.length !== root._excludedFilters.length)
+            root._excludedFilters = next;
+    }
+
+    function _clearAllFilters(): void {
+        root._excludedFilters = [];
+        searchDebounce.stop();
+        searchField.clear();
+        root.filterText = "";
+    }
+
+    // ── Type-axis helpers ───────────────────────────────────────────────
+    function _effectTypeKey(e: var): string {
         if (!e || !e.appliesTo || e.appliesTo.length === 0)
             return root._universalKey;
 
-        for (var i = 0; i < root.typeCatalog.length; i++) {
-            var key = root.typeCatalog[i].key;
-            for (var j = 0; j < e.appliesTo.length; j++)
+        for (let i = 0; i < root.typeCatalog.length; ++i) {
+            const key = root.typeCatalog[i].key;
+            for (let j = 0; j < e.appliesTo.length; ++j) {
                 if (String(e.appliesTo[j]) === key)
                     return key;
+            }
         }
         return String(e.appliesTo[0]);
     }
-    function _typeLabel(key) {
+
+    function _typeLabel(key: string): string {
         if (key === root._universalKey)
             return PlacementI18n.i18nc("@item shader capability (applies to every event)", "Universal");
 
-        for (var i = 0; i < root.typeCatalog.length; i++)
+        for (let i = 0; i < root.typeCatalog.length; ++i) {
             if (root.typeCatalog[i].key === key)
                 return root.typeCatalog[i].label;
-
-        // Unknown future token. Show it capitalized rather than dropping it.
+        }
         return key.length > 0 ? key.charAt(0).toUpperCase() + key.slice(1) : key;
     }
-    function _typeOrder(key) {
+
+    function _typeOrder(key: string): int {
         if (key === root._universalKey)
             return 0;
 
-        for (var i = 0; i < root.typeCatalog.length; i++)
+        for (let i = 0; i < root.typeCatalog.length; ++i) {
             if (root.typeCatalog[i].key === key)
                 return root.typeCatalog[i].order;
-
+        }
         return 99;
     }
-    /// Non-empty capability label for a card badge; "" for universal (the
-    /// default majority, with no badge to keep the grid uncluttered).
-    function _typeBadgeLabel(e) {
-        var key = root._effectTypeKey(e);
+
+    function _typeBadgeLabel(e: var): string {
+        const key = root._effectTypeKey(e);
         return key === root._universalKey ? "" : root._typeLabel(key);
     }
 
-    // ── Grouping / sorting ───────────────────────────────────────────────
-    function _buildGroups(effects, groupId) {
+    // ── Grouping / sorting ──────────────────────────────────────────────
+    function _buildGroups(effects: var, groupId: string): var {
         if (groupId === "none")
             return Core.ungrouped(effects, "");
 
-        if (groupId === "source")
-            return Core.groupByBoolKey(effects, function (e) {
-                return !e.isUserEffect;
-            }, "builtin", PlacementI18n.i18nc("@title:group built-in shaders", "Built-in"), "user", PlacementI18n.i18nc("@title:group user-installed shaders", "User"));
+        if (groupId === "source") {
+            return Core.groupByBoolKey(effects, e => !e.isUserEffect, "builtin", PlacementI18n.i18nc("@title:group built-in shaders", "Built-in"), "user", PlacementI18n.i18nc("@title:group user-installed shaders", "User"));
+        }
 
-        if (groupId === "type")
-            return Core.groupByKeyed(effects, function (e) {
-                var key = root._effectTypeKey(e);
+        if (groupId === "type") {
+            return Core.groupByKeyed(effects, e => {
+                const key = root._effectTypeKey(e);
                 return {
                     "key": key,
                     "order": root._typeOrder(key),
                     "label": root._typeLabel(key)
                 };
             });
+        }
 
-        // Default: category. Order groups alphabetically via the pre-sorted
-        // category index, with "Uncategorized" pinned last.
-        var uncategorised = PlacementI18n.i18nc("@title:group fallback for shaders without a category", "Uncategorized");
-        var orderOf = {};
-        for (var i = 0; i < root._allCategories.length; i++)
+        const uncategorised = PlacementI18n.i18nc("@title:group fallback for shaders without a category", "Uncategorized");
+        const orderOf = {};
+        for (let i = 0; i < root._allCategories.length; ++i)
             orderOf[root._allCategories[i].name] = i;
 
-        return Core.groupByKeyed(effects, function (e) {
-            var cat = (e.category && e.category.length > 0) ? e.category : "";
-            if (cat.length === 0)
+        return Core.groupByKeyed(effects, e => {
+            const cat = (e.category && e.category.length > 0) ? e.category : "";
+            if (cat.length === 0) {
                 return {
                     "key": uncategorised,
                     "order": 1000000,
                     "label": uncategorised
                 };
-
+            }
             return {
                 "key": cat,
                 "order": orderOf[cat] !== undefined ? orderOf[cat] : 999999,
@@ -413,53 +357,61 @@ SettingsFlickable {
             };
         });
     }
-    function _nameOf(e) {
+
+    function _nameOf(e: var): string {
         return String((e && (e.name || e.id)) || "");
     }
-    function _comparatorFor(sortId) {
-        if (sortId === "category")
-            return function (a, b) {
-                var c = String(a.category || "").localeCompare(String(b.category || ""));
+
+    function _comparatorFor(sortId: string): var {
+        if (sortId === "category") {
+            return (a, b) => {
+                const c = String(a.category || "").localeCompare(String(b.category || ""));
                 return c !== 0 ? c : root._nameOf(a).localeCompare(root._nameOf(b));
             };
+        }
 
-        if (sortId === "type")
-            return function (a, b) {
-                var d = root._typeOrder(root._effectTypeKey(a)) - root._typeOrder(root._effectTypeKey(b));
+        if (sortId === "type") {
+            return (a, b) => {
+                const d = root._typeOrder(root._effectTypeKey(a)) - root._typeOrder(root._effectTypeKey(b));
                 return d !== 0 ? d : root._nameOf(a).localeCompare(root._nameOf(b));
             };
+        }
 
-        return function (a, b) {
-            return root._nameOf(a).localeCompare(root._nameOf(b));
-        };
+        return (a, b) => root._nameOf(a).localeCompare(root._nameOf(b));
     }
-    // Per-row "Used in:" labels resolve via Q_INVOKABLE. QML can't
-    // observe the result of an invokable across mutations, so each row
-    // re-evaluates against this tick whenever any usage source mutates.
-    property int _usagesRev: 0
 
-    // `naturalContentHeight`, not `contentHeight`: re-evaluating _displayGroups
-    // swaps the section Repeater's model, which tears every card down for a few
-    // frames. See the model-swap scroll guard in SettingsFlickable.
-    naturalContentHeight: content.implicitHeight
+    function _indexOfOption(options: var, id: string): int {
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].id === id)
+                return i;
+        }
+        return 0;
+    }
+
+    function _savePrefs(): void {
+        prefs.groupId = root._preferredGroupId;
+        prefs.sortId = root._preferredSortId;
+        prefs.sortAscending = root.sortAscending;
+    }
+
+    objectName: "shaderBrowserPage"
+    contentWidth: width
+    naturalContentHeight: content.implicitHeight + 2 * Metrics.pageMargin
     clip: true
 
-    // Hold the current height across that teardown. Layout runs on polish, so
-    // this handler still sees the pre-swap height even though _displayGroups
-    // has already been re-evaluated.
     on_DisplayGroupsChanged: root.holdContentHeight()
+    onEffectListChanged: root._pruneExcludedFilters()
 
     Connections {
+        target: root.bridge
+        ignoreUnknownSignals: true
+
         function onShaderEffectsChanged() {
             root.effectList = root.bridge ? root.bridge.availableShaderEffects() : [];
-            // The open detail dialog holds the row it was opened with, which
-            // the fresh list has now replaced. An uninstalled pack would keep
-            // previewing from the stale row, so close on it; a pack still
-            // present re-points at its fresh row so edited metadata shows.
             if (!detailDialog.opened || !detailDialog.effect)
                 return;
-            var fresh = null;
-            for (var i = 0; i < root.effectList.length; i++) {
+            let fresh = null;
+            for (let i = 0; i < root.effectList.length; ++i) {
                 if (root.effectList[i] && root.effectList[i].id === detailDialog.effect.id) {
                     fresh = root.effectList[i];
                     break;
@@ -474,13 +426,6 @@ SettingsFlickable {
         function onShaderProfileChanged(path) {
             ++root._usagesRev;
         }
-
-        target: root.bridge
-        // Bridges that do not expose `shaderProfileChanged` simply never fire it.
-        // Toasts are NOT handled here: the composition of the module owns that
-        // for every bridge, so a refusal raised while another page is loaded
-        // still lands.
-        ignoreUnknownSignals: true
     }
 
     Timer {
@@ -490,233 +435,488 @@ SettingsFlickable {
         onTriggered: root.filterText = searchField.text
     }
 
-    ColumnLayout {
+    Column {
         id: content
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+        x: root.centeredContentX
+        y: Metrics.space8
+        width: root.centeredContentWidth
+        spacing: Metrics.gapSection
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
+        InlineMessage {
+            objectName: "shaderBrowserInfoBanner"
+            width: parent.width
+            kind: "info"
             visible: root.infoBannerText.length > 0
             text: root.infoBannerText
         }
 
         ImportDropCard {
+            id: userShadersCard
+
+            objectName: "userShadersImportCard"
+            width: parent.width
             headerText: PlacementI18n.i18n("User shaders")
             searchAnchor: "userShaders"
             description: root.userShadersDescription
             idleText: root.dropZoneIdleText
             hoverText: root.dropZoneHoverText
-            // A shader pack is a FOLDER, unlike the single-file set import.
-            idleIcon: "folder-download"
-            hoverIcon: "folder-add"
-            iconSize: Kirigami.Units.iconSizes.large
-            dropZoneHeight: Kirigami.Units.gridUnit * 5
+            idleIcon: "folder"
+            hoverIcon: "download"
             importFn: url => root.bridge ? root.bridge.installShaderPack(url) : false
             openFolderFn: root.bridge ? () => root.bridge.openUserShaderDirectory() : null
             openFolderAccessibleName: PlacementI18n.i18n("Open user shader directory")
             successTextFn: name => PlacementI18n.i18nc("@info shader install success", "Installed shader pack “%1”.", name)
             failureTextFn: name => PlacementI18n.i18nc("@info shader install failure", "Could not install “%1”. The folder must contain a metadata.json and not collide with an existing pack.", name)
+
+            Component.onCompleted: root.registerSearchAnchor(searchAnchor, userShadersCard)
+            Component.onDestruction: root.unregisterSearchAnchor(searchAnchor, userShadersCard)
         }
 
-        // ── Search row ──────────────────────────────────────────────────
-        // Full-width search + a multi-select filter button (source +
-        // categories), mirroring the Rules page's search row.
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
+        // ── Search, Filter, Group & Sort toolbar ────────────────────────
+        Column {
+            width: parent.width
+            spacing: Metrics.space8
 
-            Kirigami.SearchField {
-                id: searchField
+            Item {
+                width: parent.width
+                height: Math.max(searchField.implicitHeight, filterButton.implicitHeight)
 
-                Layout.fillWidth: true
-                placeholderText: PlacementI18n.i18nc("@info:placeholder shader search", "Search shaders…")
-                Accessible.name: PlacementI18n.i18n("Search shaders")
-                onTextChanged: searchDebounce.restart()
+                SearchField {
+                    id: searchField
+
+                    objectName: "shaderBrowserSearchField"
+                    anchors.left: parent.left
+                    anchors.right: filterButton.left
+                    anchors.rightMargin: Metrics.gap
+                    anchors.verticalCenter: parent.verticalCenter
+                    placeholderText: PlacementI18n.i18nc("@info:placeholder shader search", "Search shaders…")
+                    Accessible.name: PlacementI18n.i18n("Search shaders")
+                    onTextChanged: searchDebounce.restart()
+                }
+
+                PushButton {
+                    id: filterButton
+
+                    objectName: "shaderBrowserFilterButton"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    highlighted: root._hasActiveFilters
+                    icon.name: "filter"
+                    text: root._hasActiveFilters ? PlacementI18n.i18nc("@action:button", "Filter (%1)", root._excludedFilters.length) : PlacementI18n.i18nc("@action:button", "Filter")
+                    Accessible.name: root._hasActiveFilters ? PlacementI18n.i18nc("@action:button", "Filter (active)") : PlacementI18n.i18nc("@action:button", "Filter")
+                    onClicked: {
+                        if (filterPopup.opened)
+                            filterPopup.close();
+                        else
+                            filterPopup.open();
+                    }
+
+                    T.Popup {
+                        id: filterPopup
+
+                        objectName: "shaderBrowserFilterPopup"
+                        parent: filterButton
+                        x: Math.max(-filterButton.x + Metrics.space8, filterButton.width - width)
+                        y: filterButton.height + Metrics.space4
+                        width: 240
+                        height: Math.min(filterMenuColumn.implicitHeight + 2 * Metrics.space12, 360)
+                        padding: Metrics.space12
+                        margins: Metrics.space8
+                        modal: false
+                        focus: true
+                        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
+                        onVisibleChanged: PlacementWindow.holdHistoryInput(root, filterPopup, visible)
+                        Component.onDestruction: PlacementWindow.holdHistoryInput(root, filterPopup, false)
+
+                        background: Rectangle {
+                            radius: Metrics.radiusCard
+                            color: Theme.surface
+                            border.width: Metrics.lineWidth
+                            border.color: Theme.line
+                        }
+
+                        contentItem: Style.ScrollView {
+                            id: filterScroll
+
+                            contentWidth: availableWidth
+                            clip: true
+
+                            Column {
+                                id: filterMenuColumn
+
+                                width: filterScroll.availableWidth
+                                spacing: Metrics.space6
+
+                                Text {
+                                    width: parent.width
+                                    text: PlacementI18n.i18nc("@title:menu", "Filter Shaders")
+                                    textFormat: Text.PlainText
+                                    color: Theme.muted
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textCaption
+                                    font.weight: Metrics.weightStrong
+                                }
+
+                                Repeater {
+                                    model: root._filterSourceOptions
+
+                                    Style.CheckBox {
+                                        id: srcCheck
+
+                                        required property var modelData
+
+                                        objectName: "filterOption_" + modelData.key
+                                        width: parent.width
+                                        text: modelData.label
+                                        onToggled: root._setFilterIncluded(modelData.key, checked)
+
+                                        Binding {
+                                            target: srcCheck
+                                            property: "checked"
+                                            value: !root._isFilterExcluded(srcCheck.modelData.key)
+                                            restoreMode: Binding.RestoreNone
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: parent.width
+                                    height: Metrics.lineWidth
+                                    color: Theme.line
+                                    visible: root._hasTypeAxis
+                                }
+
+                                Repeater {
+                                    model: root._hasTypeAxis ? root._allTypes : []
+
+                                    Style.CheckBox {
+                                        id: typeCheck
+
+                                        required property var modelData
+
+                                        objectName: "filterOption_type:" + modelData.key
+                                        width: parent.width
+                                        text: PlacementI18n.i18nc("@option:check filter item with item count", "%1 (%2)", modelData.label, modelData.count)
+                                        onToggled: root._setFilterIncluded("type:" + modelData.key, checked)
+
+                                        Binding {
+                                            target: typeCheck
+                                            property: "checked"
+                                            value: !root._isFilterExcluded("type:" + typeCheck.modelData.key)
+                                            restoreMode: Binding.RestoreNone
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: parent.width
+                                    height: Metrics.lineWidth
+                                    color: Theme.line
+                                    visible: root._allCategories.length > 0
+                                }
+
+                                Repeater {
+                                    model: root._allCategories
+
+                                    Style.CheckBox {
+                                        id: catCheck
+
+                                        required property var modelData
+
+                                        objectName: "filterOption_cat:" + modelData.name
+                                        width: parent.width
+                                        text: PlacementI18n.i18nc("@option:check filter item with item count", "%1 (%2)", modelData.name, modelData.count)
+                                        onToggled: root._setFilterIncluded("cat:" + modelData.name, checked)
+
+                                        Binding {
+                                            target: catCheck
+                                            property: "checked"
+                                            value: !root._isFilterExcluded("cat:" + catCheck.modelData.name)
+                                            restoreMode: Binding.RestoreNone
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: parent.width
+                                    height: Metrics.lineWidth
+                                    color: Theme.line
+                                }
+
+                                PushButton {
+                                    objectName: "resetShaderFiltersButton"
+                                    width: parent.width
+                                    flat: true
+                                    icon.name: "restart"
+                                    text: PlacementI18n.i18nc("@action reset all filter checkboxes", "Reset Filters")
+                                    enabled: root._hasActiveFilters
+                                    onClicked: {
+                                        root._excludedFilters = [];
+                                        filterPopup.close();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            // One multi-select filter button (source + categories), modeled on
-            // the library pages. Source toggles come first, then one checkbox per
-            // discovered category; the button's `excluded` set drives showBuiltIn
-            // / showUser and the per-category predicate above. Reset lives in the
-            // menu; the search field clears via its own affordance.
-            FilterMenuButton {
-                id: shaderFilterButton
+            // ── Group / sort controls ───────────────────────────────────
+            Flow {
+                width: parent.width
+                spacing: Metrics.space8
 
-                menuTitle: PlacementI18n.i18nc("@title:menu", "Filter Shaders")
-                // Groups (source, [type,] categories), a divider between each,
-                // plus the trailing divider + Reset, mirroring the Layouts menu.
-                // The Type group is present only when the type axis is live.
-                groups: {
-                    var source = [
-                        {
-                            "key": "src:builtin",
-                            "label": PlacementI18n.i18nc("@option:check", "Built-in")
-                        },
-                        {
-                            "key": "src:user",
-                            "label": PlacementI18n.i18nc("@option:check", "User-installed")
-                        }
-                    ];
-                    var types = [];
-                    if (root._hasTypeAxis) {
-                        var allTypes = root._allTypes;
-                        for (var t = 0; t < allTypes.length; t++)
-                            types.push({
-                                "key": "type:" + allTypes[t].key,
-                                "label": allTypes[t].label,
-                                "count": allTypes[t].count
-                            });
+                Row {
+                    spacing: Metrics.space6
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: PlacementI18n.i18n("Group:")
+                        textFormat: Text.PlainText
+                        color: Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textLabel
+                        font.weight: Metrics.weightBody
                     }
-                    var cats = [];
-                    var all = root._allCategories;
-                    for (var i = 0; i < all.length; i++)
-                        cats.push({
-                            "key": "cat:" + all[i].name,
-                            "label": all[i].name,
-                            "count": all[i].count
-                        });
-                    return root._hasTypeAxis ? [source, types, cats] : [source, cats];
+
+                    Style.ComboBox {
+                        id: groupCombo
+
+                        objectName: "shaderBrowserGroupCombo"
+                        width: 140
+                        model: root._groupOptions.map(o => o.label)
+                        Accessible.name: PlacementI18n.i18n("Group by")
+                        onModelChanged: {
+                            if (!popup.visible && count > 0)
+                                currentIndex = root.groupByIndex;
+                        }
+                        onActivated: index => {
+                            if (index < 0 || index >= root._groupOptions.length)
+                                return;
+                            root._preferredGroupId = root._groupOptions[index].id;
+                            root._savePrefs();
+                        }
+
+                        Binding {
+                            target: groupCombo
+                            property: "currentIndex"
+                            value: root.groupByIndex
+                            when: !groupCombo.popup.visible
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        Binding {
+                            target: groupCombo.popup
+                            property: "leftMargin"
+                            value: Metrics.space8
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        Binding {
+                            target: groupCombo.popup
+                            property: "rightMargin"
+                            value: Metrics.space8
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                }
+
+                Row {
+                    spacing: Metrics.space6
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: PlacementI18n.i18n("Sort:")
+                        textFormat: Text.PlainText
+                        color: Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textLabel
+                        font.weight: Metrics.weightBody
+                    }
+
+                    Style.ComboBox {
+                        id: sortCombo
+
+                        objectName: "shaderBrowserSortCombo"
+                        width: 140
+                        model: root._sortOptions.map(o => o.label)
+                        Accessible.name: PlacementI18n.i18n("Sort by")
+                        onModelChanged: {
+                            if (!popup.visible && count > 0)
+                                currentIndex = root.sortByIndex;
+                        }
+                        onActivated: index => {
+                            if (index < 0 || index >= root._sortOptions.length)
+                                return;
+                            root._preferredSortId = root._sortOptions[index].id;
+                            root._savePrefs();
+                        }
+
+                        Binding {
+                            target: sortCombo
+                            property: "currentIndex"
+                            value: root.sortByIndex
+                            when: !sortCombo.popup.visible
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        Binding {
+                            target: sortCombo.popup
+                            property: "leftMargin"
+                            value: Metrics.space8
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        Binding {
+                            target: sortCombo.popup
+                            property: "rightMargin"
+                            value: Metrics.space8
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+
+                    IconButton {
+                        id: sortDirButton
+
+                        objectName: "shaderBrowserSortDirButton"
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: root.sortAscending ? "arrowUp" : "arrowDown"
+                        text: root.sortAscending ? PlacementI18n.i18n("Sort ascending") : PlacementI18n.i18n("Sort descending")
+                        onClicked: {
+                            root.sortAscending = !root.sortAscending;
+                            root._savePrefs();
+                        }
+
+                        Style.ToolTip {
+                            visible: sortDirButton.hovered
+                            text: root.sortAscending ? PlacementI18n.i18n("Ascending") : PlacementI18n.i18n("Descending")
+                            delay: 500
+                        }
+                    }
                 }
             }
         }
 
-        // ── Group / sort row ────────────────────────────────────────────
-        // On its own row beneath the search field, matching the library pages.
-        // The host owns the selection and its persistence (see the Settings
-        // block below); after loading persisted state we call syncFromState()
-        // to re-point the combos.
-        GroupSortBar {
-            id: groupSortBar
-
-            Layout.fillWidth: true
-            groupModel: {
-                var m = [];
-                for (var i = 0; i < root._groupOptions.length; i++)
-                    m.push(root._groupOptions[i].label);
-                return m;
-            }
-            sortModel: {
-                var m = [];
-                for (var i = 0; i < root._sortOptions.length; i++)
-                    m.push(root._sortOptions[i].label);
-                return m;
-            }
-            // Initial-only bindings. syncFromState() re-syncs after the
-            // host imperatively writes these (persisted-state load).
-            groupByIndex: root.groupByIndex
-            sortByIndex: root.sortByIndex
-            sortAscending: root.sortAscending
-            // Qualified deliberately: `root` carries identically-named
-            // groupByIndex / sortByIndex / sortAscending properties, and reading
-            // those here instead of the bar's would be a silent no-op.
-            // Adopt a preference only from the control the user actually
-            // activated. Inferring it from an index delta silently dropped an
-            // explicit pick that happened to land on the index a fallback was
-            // already showing, leaving a stale preference the user could not
-            // clear.
-            onGroupPicked: function (index) {
-                root._preferredGroupId = (root._groupOptions[index] || root._groupOptions[0]).id;
-            }
-            onSortPicked: function (index) {
-                root._preferredSortId = (root._sortOptions[index] || root._sortOptions[0]).id;
-            }
-            onChanged: {
-                root.sortAscending = groupSortBar.sortAscending;
-                root._savePrefs();
-            }
-        }
-
         // ── Empty states ────────────────────────────────────────────────
-        Kirigami.PlaceholderMessage {
-            Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.gridUnit * 2
+        EmptyState {
+            objectName: "emptyCatalogueState"
+            width: parent.width
             visible: root.effectList.length === 0
-            icon.name: "image-missing"
+            iconName: "package"
             text: root.emptyCatalogueText
         }
 
-        Kirigami.PlaceholderMessage {
-            Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.gridUnit * 2
+        EmptyState {
+            objectName: "emptyFilterState"
+            width: parent.width
             visible: root.effectList.length > 0 && root._filteredEffects.length === 0
-            icon.name: "view-filter"
+            iconName: "filter"
             text: PlacementI18n.i18n("No shaders match the current filter")
-            explanation: PlacementI18n.i18n("Try a different filter or search term.")
+
+            PushButton {
+                objectName: "clearFilterEmptyStateButton"
+                flat: true
+                icon.name: "restart"
+                text: PlacementI18n.i18n("Clear filters")
+                onClicked: root._clearAllFilters()
+            }
         }
 
-        // ── Grouped shader catalog ────────────────────────────────────
-        // Each group (per the group-by selection: category, type, source, or a
-        // single "None" bucket) renders as its own collapsible SettingsCard
-        // (the same grouped-section treatment as the Rules page), with the group
-        // label as the header and the shader count as the trailing hint.
+        // ── Grouped shader catalog ──────────────────────────────────────
         Repeater {
             model: root._displayGroups
 
-            delegate: SettingsCard {
-                id: groupCard
+            delegate: Column {
+                id: groupContainer
 
                 required property var modelData
+                property bool expanded: true
+                readonly property bool hasHeader: modelData.label.length > 0
+                readonly property int itemCount: modelData.items ? modelData.items.length : 0
 
-                Layout.fillWidth: true
-                headerText: modelData.label
-                // "None" grouping yields an empty label. Render it as a plain
-                // header-less card rather than a collapsible section.
-                collapsible: modelData.label.length > 0
-                headerTrailingText: PlacementI18n.i18np("%n shader", "%n shaders", modelData.items.length)
+                objectName: hasHeader ? ("shaderGroup_" + modelData.label) : "shaderGroup_ungrouped"
+                width: content.width
+                spacing: Metrics.space8
 
-                contentItem: ColumnLayout {
-                    spacing: Kirigami.Units.smallSpacing
+                // Section header (hidden for "None" grouping).
+                Item {
+                    width: parent.width
+                    height: visible ? Math.max(Metrics.lineHeading, groupTrailing.implicitHeight) : 0
+                    visible: groupContainer.hasHeader
 
-                    // Cards in a Flow wrap to the next row when out of
-                    // horizontal space, as many per row as the minimum card
-                    // width below allows. The inner delegate declares its
-                    // own `required property var modelData` so the section
-                    // delegate's identically-named `modelData` doesn't shadow
-                    // the Repeater's auto-injection.
-                    Flow {
-                        id: shaderFlow
+                    Text {
+                        anchors.left: parent.left
+                        anchors.right: groupTrailing.left
+                        anchors.rightMargin: Metrics.space12
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: groupContainer.modelData.label
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Theme.text
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textHeading
+                        font.weight: Metrics.weightStrong
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: text
+                    }
 
-                        Layout.fillWidth: true
-                        // Standard card-content inset (matches SettingsRow / the
-                        // section header), so the cards line up with everything
-                        // else rather than hugging the category card edge.
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.rightMargin: Kirigami.Units.largeSpacing
-                        spacing: Kirigami.Units.smallSpacing
+                    Row {
+                        id: groupTrailing
 
-                        // Responsive columns: fit as many cards as the minimum
-                        // card width allows, then stretch each card to fill the
-                        // row evenly so there's no dead gap on the right edge.
-                        // The width must be floored: a fractional card width
-                        // accumulates float error in Flow's x positions, and a
-                        // sub-pixel overshoot wraps the last card of every row,
-                        // leaving a full empty slot on the right.
-                        readonly property real _minCardWidth: Kirigami.Units.gridUnit * 13
-                        readonly property int _columns: Math.max(1, Math.floor((width + spacing) / (_minCardWidth + spacing)))
-                        readonly property real _cardWidth: Math.floor((width - spacing * (_columns - 1)) / _columns)
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Metrics.space8
 
-                        Repeater {
-                            model: modelData.items
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: groupContainer.itemCount === 1 ? PlacementI18n.i18n("1 shader") : PlacementI18n.i18n("%1 shaders", groupContainer.itemCount)
+                            textFormat: Text.PlainText
+                            color: Theme.muted
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textLabel
+                            font.weight: Metrics.weightBody
+                        }
 
-                            delegate: ShaderBrowserCard {
-                                required property var modelData
+                        IconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: groupContainer.expanded ? "chevronDown" : "chevronRight"
+                            text: groupContainer.expanded ? PlacementI18n.i18n("Collapse") : PlacementI18n.i18n("Expand")
+                            onClicked: groupContainer.expanded = !groupContainer.expanded
+                        }
+                    }
+                }
 
-                                width: shaderFlow._cardWidth
-                                effect: modelData
-                                bridge: root.bridge
-                                usagesRev: root._usagesRev
-                                usageChipTextFn: root.usageChipTextFn
-                                usageCountFn: root.usageCountFn
-                                typeBadgeFn: function (e) {
-                                    return root._hasTypeAxis ? root._typeBadgeLabel(e) : "";
-                                }
-                                onShowDetails: function (e) {
-                                    detailDialog.effect = e;
-                                    detailDialog.open();
-                                }
+                Flow {
+                    id: shaderFlow
+
+                    readonly property real _minCardWidth: 240
+                    readonly property int _columns: Math.max(1, Math.floor((width + spacing) / (_minCardWidth + spacing)))
+                    readonly property real _cardWidth: Math.floor((width - spacing * (_columns - 1)) / _columns)
+
+                    width: parent.width
+                    visible: !groupContainer.hasHeader || groupContainer.expanded
+                    spacing: Metrics.gap
+
+                    Repeater {
+                        model: groupContainer.modelData.items
+
+                        delegate: ShaderBrowserCard {
+                            id: browserCard
+
+                            required property var modelData
+
+                            width: shaderFlow._cardWidth
+                            effect: modelData
+                            bridge: root.bridge
+                            usagesRev: root._usagesRev
+                            usageChipTextFn: root.usageChipTextFn
+                            usageCountFn: root.usageCountFn
+                            typeBadgeFn: e => root._hasTypeAxis ? root._typeBadgeLabel(e) : ""
+                            onShowDetails: e => {
+                                detailDialog.effect = e;
+                                detailDialog.focusReturnItem = browserCard;
+                                detailDialog.open();
                             }
                         }
                     }
@@ -725,9 +925,6 @@ SettingsFlickable {
         }
     }
 
-    // ── Persisted group / sort selection (per host page) ────────────────
-    // Stored by option id, not index, so the choice survives a model whose
-    // Type option appears or disappears between sessions.
     Settings {
         id: prefs
 
@@ -737,55 +934,17 @@ SettingsFlickable {
         property bool sortAscending: true
     }
 
-    function _savePrefs() {
-        // The PREFERRED ids, not the effective ones: a Type choice made on a
-        // page whose axis is currently hidden must survive to the session where
-        // it is back.
-        prefs.groupId = root._preferredGroupId;
-        prefs.sortId = root._preferredSortId;
-        prefs.sortAscending = root.sortAscending;
-    }
-    // The bar's combo bindings are initial-only (they break on the first user
-    // pick), so a derived index change has to be pushed into it.
-    //
-    // Deferred by a tick on purpose. The option lists and the bar's model
-    // bindings update in the same pass, and pushing an index against the model
-    // the bar has NOT yet rebuilt gets rejected as out of range: the ComboBox
-    // then resets itself to 0 and the bar silently shows Name while the page
-    // sorts by Type. Waiting a tick means the model is already the new one.
-    function _syncGroupSortBar() {
-        if (!root._completed)
-            return;
-
-        Qt.callLater(root._applyGroupSortBarSync);
-    }
-    function _applyGroupSortBarSync() {
-        groupSortBar.groupByIndex = root.groupByIndex;
-        groupSortBar.sortByIndex = root.sortByIndex;
-        // The bar's `sortAscending: root.sortAscending` binding breaks the first
-        // time the direction button writes it, so push this one too.
-        groupSortBar.sortAscending = root.sortAscending;
-        groupSortBar.syncFromState();
-    }
-    function _indexOfOption(options, id) {
-        for (var i = 0; i < options.length; i++)
-            if (options[i].id === id)
-                return i;
-
-        return 0;
-    }
-
     Component.onCompleted: {
         root._preferredGroupId = prefs.groupId;
         root._preferredSortId = prefs.sortId;
         root.sortAscending = prefs.sortAscending;
-        root._completed = true;
-        root._syncGroupSortBar();
     }
 
     ShaderBrowserDetailDialog {
         id: detailDialog
 
+        overlayParent: root._overlay ?? root
+        hostItem: root
         bridge: root.bridge
         presets: root.presets
         pointerPresets: root.pointerPresets

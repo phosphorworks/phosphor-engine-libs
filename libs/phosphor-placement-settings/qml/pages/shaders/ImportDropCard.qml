@@ -2,83 +2,65 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
- * @brief A "bring your own files" card: description, drop zone, result banner,
- *        and the Import / Open Folder actions.
+ * @brief A "bring your own files" section: description, drop zone, result
+ *        banner, and the Import / Open Folder actions.
  *
- * The shape the shader browser and the sets pages both need. Both used to carry
- * their own copy, and the copies had already drifted (one trimmed a trailing
- * slash off a dropped directory URL, the other did not).
- *
- * The host supplies the copy and the actions. `importFn` takes the dropped or
- * chosen URL and returns the outcome (a bool or the stored name, see the
- * property), which drives the banner. The optional `openFolderFn` adds the
- * "Open Folder" button, and `importFn` alone is enough for a card whose only
- * entry point is the drop zone.
+ * Shared by the shader browser and the shader sets pages. The host supplies
+ * the copy and the actions. `importFn` takes the dropped or chosen URL and
+ * returns the outcome (a bool or the stored name), which drives the result
+ * banner.
  */
-SettingsCard {
+SettingSection {
     id: card
 
+    /// Section title (alias to SettingSection.text for caller compatibility).
+    property alias headerText: card.text
+    /// Optional search anchor id registered by the host page.
+    property string searchAnchor: ""
+    /// Whether the section can collapse.
+    property bool collapsible: true
+    /// Expanded state (also recognized by SettingsFlickable.revealAnchor).
+    property bool expanded: true
+
     /// Called with a URL (dropped, or chosen in the host's file dialog).
-    /// @return the outcome: a bool, or the name the imported item was stored
-    /// under ("" when it failed). A host whose store can rename on import
-    /// returns the name, so the banner names what the user will find in the
-    /// list rather than the file they dropped. `true` is a success with no
-    /// stored name to report (a plain bool host, or an import that worked but
-    /// whose stored name could not be looked up), and the banner then names
-    /// the dropped file.
+    /// Returns a bool or the stored name ("" on failure).
     required property var importFn
     /// Opens the destination folder in the file manager. Null hides the button.
     property var openFolderFn: null
-    /// Opens the host's file dialog. Null hides the Import… button, leaving the
-    /// drop zone as the only way in.
+    /// Opens the host's file dialog. Null hides the Import button.
     property var openImportDialogFn: null
 
     property string description: ""
     property string idleText: ""
     property string hoverText: ""
-    /// Icon + zone geometry, defaulting to the single-FILE case. The shader
-    /// browser takes a folder and overrides all four.
-    property string idleIcon: "document-open"
-    property string hoverIcon: "document-import"
-    property real iconSize: Kirigami.Units.iconSizes.medium
-    property real dropZoneHeight: Kirigami.Units.gridUnit * 4
+    property string idleIcon: "download"
+    property string hoverIcon: "upload"
+    property real iconSize: Metrics.iconLarge
+    property real dropZoneHeight: 0
     /// Given the imported item's name, the banner text for each outcome.
     required property var successTextFn
-    /// Null when the host's import already reports every failure itself (a
-    /// store toast naming the cause), so the card shows no failure banner and
-    /// the user is not told the same thing twice.
+    /// Null when the host's import already reports every failure itself.
     property var failureTextFn: null
 
     property string importButtonText: PlacementI18n.i18n("Import…")
     property string importButtonAccessibleName: ""
     property string openFolderAccessibleName: ""
 
-    /// Show the outcome of importing @p url, given what `importFn` returned
-    /// for it. Public so a host whose import runs from its own file dialog
-    /// reports through the same banner as the drop.
-    function showResult(result, url) {
+    /// Show the outcome of importing @p url, given what `importFn` returned.
+    function showResult(result: var, url: var): void {
         const storedName = typeof result === "string" ? result : "";
         const ok = result === true || storedName.length > 0;
         if (!ok && card.failureTextFn === null) {
-            // The host reported the failure. Drop any earlier result rather
-            // than leave a stale success banner standing beside it.
             autoHideTimer.stop();
             resultBanner.visible = false;
             return;
         }
         let name = storedName;
         if (name.length === 0) {
-            // A dropped URL is percent-encoded, so decode before showing the
-            // name ("My%20Pack" is not what the user called it). Some drag
-            // sources hand over a directory URL with a trailing slash, which
-            // would otherwise split to an empty tail.
             const trimmed = String(url).replace(/\/+$/, "");
             try {
                 name = decodeURIComponent(trimmed.split("/").pop());
@@ -89,86 +71,104 @@ SettingsCard {
         if (name.length === 0)
             name = PlacementI18n.i18nc("@item fallback name for a file with no usable name", "the file");
 
-        resultBanner.type = ok ? Kirigami.MessageType.Positive : Kirigami.MessageType.Error;
+        resultBanner.kind = ok ? "success" : "error";
         resultBanner.text = ok ? card.successTextFn(name) : card.failureTextFn(name);
         resultBanner.visible = true;
         autoHideTimer.restart();
     }
 
-    collapsible: true
+    width: parent ? parent.width : Metrics.pageWidth
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
+    trailing: IconButton {
+        objectName: "importCardToggleButton"
+        visible: card.collapsible
+        iconName: card.expanded ? "chevronDown" : "chevronRight"
+        text: card.expanded ? PlacementI18n.i18n("Collapse") : PlacementI18n.i18n("Expand")
+        onClicked: card.expanded = !card.expanded
+    }
 
-        Label {
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
-            text: card.description
-            wrapMode: Text.WordWrap
-            color: Kirigami.Theme.disabledTextColor
+    Column {
+        width: parent.width
+        visible: !card.collapsible || card.expanded
+        spacing: Metrics.gapLoose
+
+        Text {
+            width: parent.width
             visible: text.length > 0
+            text: card.description
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: Theme.muted
+            font.family: Metrics.fontUi
+            font.pixelSize: Metrics.textBody
+            font.weight: Metrics.weightBody
+            lineHeight: Metrics.lineBody
+            lineHeightMode: Text.FixedHeight
         }
 
-        FileDropZone {
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
-            idleText: card.idleText
-            hoverText: card.hoverText
-            idleIcon: card.idleIcon
-            hoverIcon: card.hoverIcon
-            iconSize: card.iconSize
-            Layout.preferredHeight: card.dropZoneHeight
-            onFileDropped: function (url) {
-                card.showResult(card.importFn(url), url);
+        DropZone {
+            id: dropZone
+
+            objectName: "importDropZone"
+            width: parent.width
+            height: Math.max(implicitHeight, card.dropZoneHeight)
+            iconName: card.idleIcon
+            text: card.idleText
+            onDropped: urls => {
+                if (!urls || urls.length === 0)
+                    return;
+                card.showResult(card.importFn(urls[0]), urls[0]);
+            }
+
+            Row {
+                spacing: Metrics.gap
+                visible: card.openImportDialogFn !== null || card.openFolderFn !== null
+
+                PushButton {
+                    objectName: "importDialogButton"
+                    visible: card.openImportDialogFn !== null
+                    text: card.importButtonText
+                    icon.name: "download"
+                    Accessible.name: card.importButtonAccessibleName.length > 0 ? card.importButtonAccessibleName : card.importButtonText
+                    onClicked: {
+                        if (card.openImportDialogFn)
+                            card.openImportDialogFn();
+                    }
+                }
+
+                PushButton {
+                    objectName: "openFolderButton"
+                    visible: card.openFolderFn !== null
+                    flat: card.openImportDialogFn !== null
+                    text: PlacementI18n.i18n("Open Folder")
+                    icon.name: "folder"
+                    Accessible.name: card.openFolderAccessibleName.length > 0 ? card.openFolderAccessibleName : text
+                    onClicked: {
+                        if (card.openFolderFn)
+                            card.openFolderFn();
+                    }
+                }
             }
         }
 
-        Kirigami.InlineMessage {
+        InlineMessage {
             id: resultBanner
 
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
+            objectName: "importResultBanner"
+            width: parent.width
             visible: false
-            showCloseButton: true
+            kind: "success"
+            dismissable: true
+            onDismissed: {
+                autoHideTimer.stop();
+                resultBanner.visible = false;
+            }
 
             Timer {
                 id: autoHideTimer
 
-                // Long enough to read the result without leaving a stale banner
-                // pinned to the card.
-                interval: Kirigami.Units.humanMoment * 3
+                interval: 6000
                 onTriggered: resultBanner.visible = false
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
-
-            Item {
-                Layout.fillWidth: true
-            }
-
-            Button {
-                visible: card.openImportDialogFn !== null
-                text: card.importButtonText
-                icon.name: "document-import"
-                flat: true
-                Accessible.name: card.importButtonAccessibleName.length > 0 ? card.importButtonAccessibleName : card.importButtonText
-                onClicked: card.openImportDialogFn()
-            }
-
-            Button {
-                visible: card.openFolderFn !== null
-                text: PlacementI18n.i18n("Open Folder")
-                icon.name: "folder-open"
-                flat: true
-                Accessible.name: card.openFolderAccessibleName.length > 0 ? card.openFolderAccessibleName : text
-                onClicked: card.openFolderFn()
             }
         }
     }
