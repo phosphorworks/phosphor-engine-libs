@@ -200,7 +200,7 @@ Column {
                     font.weight: Metrics.weightStrong
                 }
 
-                IconButton {
+                TipIconButton {
                     id: removeButton
 
                     objectName: "removePresetButton_" + presetCard.index

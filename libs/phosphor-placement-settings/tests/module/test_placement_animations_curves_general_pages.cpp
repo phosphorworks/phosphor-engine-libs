@@ -501,6 +501,13 @@ private Q_SLOTS:
         QTRY_VERIFY((deleteEasingBtn = findVisualChild(page, QStringLiteral("deleteUserEasingPreset_0"))) != nullptr);
         QTRY_VERIFY((userSpringRow = findVisualChild(page, QStringLiteral("userSpringPresetRow_0"))) != nullptr);
         QVERIFY(userSpringRow->isVisible());
+        for (const char* name : {"deleteUserEasingPreset_0", "deleteUserSpringPreset_0"}) {
+            QQuickItem* button = nullptr;
+            QTRY_VERIFY((button = findVisualChild(page, QLatin1String(name))) != nullptr);
+            QObject* tip = button->findChild<QObject*>(QStringLiteral("hoverTip"));
+            QVERIFY2(tip != nullptr, name);
+            QCOMPARE(tip->property("text").toString(), button->property("text").toString());
+        }
 
         // Apply built-in and user easing preset and verify settings update.
         QObject* placementCtx = engine.singletonInstance<QObject*>(QStringLiteral("org.phosphor.placementsettings"),
@@ -702,6 +709,13 @@ private Q_SLOTS:
         QTRY_VERIFY((saveField = findVisualChild(dialogCard, QStringLiteral("savePresetNameField"))) != nullptr);
         QTRY_VERIFY(saveField->isVisible());
         QTRY_VERIFY(saveField->hasActiveFocus());
+        for (const char* name : {"confirmSavePresetButton", "cancelSavePresetButton"}) {
+            QQuickItem* button = findVisualChild(dialogCard, QLatin1String(name));
+            QVERIFY2(button != nullptr, name);
+            QObject* tip = button->findChild<QObject*>(QStringLiteral("hoverTip"));
+            QVERIFY2(tip != nullptr, name);
+            QCOMPARE(tip->property("text").toString(), button->property("text").toString());
+        }
         // Rejected preset name keeps savePresetNameField visible with its text intact.
         saveField->setProperty("text", QStringLiteral("window.appearance.open"));
         QTest::keyClick(window, Qt::Key_Return);

@@ -224,7 +224,7 @@ T.Popup {
                 }
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "confirmSavePresetButton"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root._savingPreset
@@ -234,7 +234,7 @@ T.Popup {
                 onClicked: root._savePreset()
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "cancelSavePresetButton"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root._savingPreset

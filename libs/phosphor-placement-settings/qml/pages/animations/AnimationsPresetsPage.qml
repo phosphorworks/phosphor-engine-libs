@@ -330,7 +330,7 @@ Item {
                                     onClicked: root.applyAsDefault(userEasingRow.modelData.curve, userEasingRow.modelData.duration)
                                 }
 
-                                IconButton {
+                                TipIconButton {
                                     id: deleteUserEasingBtn
 
                                     objectName: "deleteUserEasingPreset_" + userEasingRow.index
@@ -567,7 +567,7 @@ Item {
                                     onClicked: root.applyAsDefault(userSpringRow.modelData.curve, undefined)
                                 }
 
-                                IconButton {
+                                TipIconButton {
                                     id: deleteUserSpringBtn
 
                                     objectName: "deleteUserSpringPreset_" + userSpringRow.index

@@ -260,6 +260,21 @@ public:
                             {QStringLiteral("default"), QStringLiteral("#FF44AAFF")}},
             };
         }
+        if (effectId == QLatin1String("neon-wire")) {
+            return {
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("glow")},
+                            {QStringLiteral("name"), QStringLiteral("Glow")},
+                            {QStringLiteral("description"), QStringLiteral("The light around the wire")},
+                            {QStringLiteral("group"), QStringLiteral("Light")},
+                            {QStringLiteral("type"), QStringLiteral("float")},
+                            {QStringLiteral("default"), 0.5}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("dashes")},
+                            {QStringLiteral("name"), QStringLiteral("Dashes")},
+                            {QStringLiteral("group"), QStringLiteral("Shape")},
+                            {QStringLiteral("type"), QStringLiteral("int")},
+                            {QStringLiteral("default"), 4}},
+            };
+        }
         return {};
     }
 
@@ -845,6 +860,27 @@ private Q_SLOTS:
                      .value(QStringLiteral("shaderId"))
                      .toString(),
                  QStringLiteral("neon-wire"));
+
+        // The parameters are in the groups of the pack, with the text of the pack.
+        QQuickItem* lightGroup = findVisualChild(colsCard, QStringLiteral("paramGroup_0"));
+        QQuickItem* shapeGroup = findVisualChild(colsCard, QStringLiteral("paramGroup_1"));
+        QVERIFY(lightGroup != nullptr);
+        QVERIFY(shapeGroup != nullptr);
+        QCOMPARE(lightGroup->property("text").toString(), QStringLiteral("Light"));
+        QCOMPARE(shapeGroup->property("text").toString(), QStringLiteral("Shape"));
+        QTRY_VERIFY(lightGroup->property("expanded").toBool());
+        QVERIFY(!shapeGroup->property("expanded").toBool());
+        QQuickItem* glowRow = findVisualChild(colsCard, QStringLiteral("paramRow_glow"));
+        QVERIFY(glowRow != nullptr);
+        QObject* glowTip = nullptr;
+        const auto rowItems = glowRow->childItems();
+        for (QQuickItem* item : rowItems) {
+            if (QObject* tip = item->findChild<QObject*>(QStringLiteral("paramTip_glow"))) {
+                glowTip = tip;
+            }
+        }
+        QVERIFY(glowTip != nullptr);
+        QCOMPARE(glowTip->property("text").toString(), QStringLiteral("The light around the wire"));
 
         // Toggling override OFF clears the override.
         overrideSwitch->setProperty("checked", false);

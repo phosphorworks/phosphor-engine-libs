@@ -360,6 +360,7 @@ set(phosphorplacementsettings_QML
     qml/components/FilterMenuButton.qml
     qml/components/GlobalTimingDefaultsCard.qml
     qml/components/GroupSortBar.qml
+        qml/components/HoverTip.qml
     qml/components/InputCapture.qml
     qml/components/MatchValueCombo.qml
     qml/components/MetadataChip.qml
@@ -370,6 +371,7 @@ set(phosphorplacementsettings_QML
     qml/components/StayOpenMenuItem.qml
     qml/components/ThemeFallbackColorControl.qml
     qml/components/ThemeFallbackColorRow.qml
+    qml/components/TipIconButton.qml
     qml/components/TriggerGraceRow.qml
     qml/components/TriggerLabels.qml
     qml/components/WindowFilterCard.qml

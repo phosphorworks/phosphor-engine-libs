@@ -515,6 +515,7 @@ Item {
                     return 0;
                 }
 
+                objectName: "easingDragArea"
                 Accessible.name: PlacementI18n.i18n("Drag to adjust easing curve control points")
                 anchors.fill: parent
                 hoverEnabled: true
@@ -575,6 +576,12 @@ Item {
                 onClicked: {
                     if (!dragStarted)
                         root.replay();
+                }
+
+                HoverTip {
+                    objectName: "easingPreviewTip"
+                    text: root.isBezier ? PlacementI18n.i18n("Drag control points to customize the animation curve. Click to replay.") : PlacementI18n.i18n("Click to replay the animation preview.")
+                    shown: dragArea.containsMouse && !dragArea.pressed
                 }
             }
         }
