@@ -35,6 +35,7 @@ QVariantMap scrollingConstants()
         {QStringLiteral("proportionMax"), ConfigDefaults::scrollingDefaultColumnWidthProportionMax()},
         {QStringLiteral("fixedMin"), ConfigDefaults::scrollingDefaultColumnWidthFixedMin()},
         {QStringLiteral("fixedMax"), ConfigDefaults::scrollingDefaultColumnWidthFixedMax()},
+        {QStringLiteral("fixedDefault"), ConfigDefaults::scrollingDefaultColumnWidthFixedPx()},
         {QStringLiteral("proportionStep"), ConfigDefaults::scrollingDefaultColumnWidthProportionStep()},
         {QStringLiteral("fixedStep"), ConfigDefaults::scrollingDefaultColumnWidthFixedStep()},
         // Preset kind + the schema's stored-index ceiling. The QML spins take

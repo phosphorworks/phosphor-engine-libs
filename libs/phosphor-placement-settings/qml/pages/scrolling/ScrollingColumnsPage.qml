@@ -2,412 +2,865 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import "../../js/PresetList.js" as PresetList
 import org.phosphor.placementsettings
 
-/**
- * @brief Scrolling → Columns: what a fresh column and a fresh tile look like
- * (default width and height, display mode). One of the three advanced
- * scrolling leaves (Columns / Tabs / Window).
- *
- * The New columns card is per-monitor overridable through its scope chip
- * (the Columns sub-domain of the per-screen scrolling map). Templates own
- * both the preset vocabularies the cycling shortcuts step through and the
- * DEFAULT template itself, so neither is edited here: a template is made
- * default from its card's context menu on Scrolling → Templates. Every row
- * on this page answers only for screens whose template does not override it,
- * which is what the width and display descriptions say.
- *
- * This page decides WHICH columns open tabbed (the display row on the New
- * columns card). How a tabbed column's indicator is drawn is the Tabs leaf.
- */
-SettingsFlickable {
+// Scrolling > Columns: default column width/display, default window height
+// (per-monitor overridable via the sizing section), and global width/height
+// preset lists.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context (PageRegistry::Entry::passesContext).
-    // `controller` is this page's ConfigPage, with the data
-    // scrollingColumnsPageEntries() in pagedata.cpp, and the parts `scope`,
-    // `overrides` (the scrolling overrides) and `scrollingConstants`.
-    // settingsApp is declared even though this page does not read it:
-    // PageHost passes it to every such page, and assigning it to a page that
-    // lacks the property logs an error.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    property QtObject settingsApp: null
 
-    // Kind vocabularies and value bounds, mirroring ConfigDefaults (the
-    // scrollingConstants part). The C++ side is the single home for these
-    // numbers (kind ints, slider and spin ranges, the preset-index ceiling).
-    // The width value key holds a fraction or pixels, so its schema range
-    // spans both kinds, and each width row takes its own range from here.
-    readonly property var _scrollConsts: root.controller.parts.scrollingConstants
-    readonly property int widthKindProportion: _scrollConsts.kindProportion
-    readonly property int widthKindFixed: _scrollConsts.kindFixed
-    readonly property int widthKindPreset: _scrollConsts.kindPreset
-    readonly property int heightKindFixed: _scrollConsts.heightKindFixed
-    readonly property int heightKindPreset: _scrollConsts.heightKindPreset
+    readonly property QtObject _values: root.controller ? root.controller.values : null
+    readonly property QtObject _scope: root.controller && root.controller.parts ? root.controller.parts.scope : null
+    readonly property QtObject _overrides: root.controller && root.controller.parts ? root.controller.parts.overrides : null
+    readonly property var _scrollConsts: root.controller && root.controller.parts ? root.controller.parts.scrollingConstants : ({})
 
-    // Live preset counts, through the shared PresetList.js parse
-    // so the page has exactly one implementation of "how many presets".
-    readonly property int widthPresetCount: PresetList.count(root.controller.values.presetColumnWidths)
-    readonly property int heightPresetCount: PresetList.count(root.controller.values.presetWindowHeights)
+    readonly property int _widthKindProportion: Number(root._scrollConsts.kindProportion ?? 0)
+    readonly property int _widthKindFixed: Number(root._scrollConsts.kindFixed ?? 1)
+    readonly property int _widthKindPreset: Number(root._scrollConsts.kindPreset ?? 3)
+    readonly property int _heightKindFixed: Number(root._scrollConsts.heightKindFixed ?? 1)
+    readonly property int _heightKindPreset: Number(root._scrollConsts.heightKindPreset ?? 2)
+
+    readonly property var _widthKindOptions: root.controller ? root.controller.options("defaultColumnWidthKind") : []
+    readonly property var _columnDisplayOptions: root.controller ? root.controller.options("defaultColumnDisplay") : []
+    readonly property var _heightKindOptions: root.controller ? root.controller.options("defaultWindowHeightKind") : []
+
+    property int _rev: 0
+    property bool _built: false
+    property bool _syncingSpinBoxes: false
+    property var _perScreenOverrides: ({})
+    property bool _hasSizingOverrides: false
+
+    readonly property string _scopeScreenName: root._scope ? String(root._scope.scopeScreenName || "") : ""
+    readonly property bool _isPerScreen: root._scopeScreenName !== ""
+
+    readonly property var _screenBarItems: {
+        if (!root._scope || !root._scope.screens)
+            return [];
+        const raw = root._scope.screens;
+        const seen = {};
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const entry = raw[i];
+            if (!entry)
+                continue;
+            const nm = String(entry.name || "");
+            const phys = root._scope.physicalScreenId ? String(root._scope.physicalScreenId(nm) || nm) : nm;
+            if (phys === "" || seen[phys])
+                continue;
+            seen[phys] = true;
+            const label = String(entry.connectorName || phys || nm);
+            out.push({
+                "id": phys,
+                "label": label
+            });
+        }
+        return out;
+    }
+
+    readonly property string _presetColumnWidths: root._stringValue("presetColumnWidths")
+    readonly property string _presetWindowHeights: root._stringValue("presetWindowHeights")
+    readonly property int _widthPresetCount: PresetList.count(root._presetColumnWidths)
+    readonly property int _heightPresetCount: PresetList.count(root._presetWindowHeights)
+
+    readonly property int _effectiveWidthKind: root._scopedIntValue("defaultColumnWidthKind", "DefaultColumnWidthKind", 0)
+    readonly property real _effectiveWidthValue: root._scopedRealValue("defaultColumnWidthValue", "DefaultColumnWidthValue", 0.5)
+    readonly property int _effectiveWidthPresetIndex: root._scopedIntValue("defaultColumnWidthPresetIndex", "DefaultColumnWidthPresetIndex", 0)
+    readonly property int _effectiveColumnDisplay: root._scopedIntValue("defaultColumnDisplay", "DefaultColumnDisplay", 0)
+    readonly property int _effectiveHeightKind: root._scopedIntValue("defaultWindowHeightKind", "DefaultWindowHeightKind", 0)
+    readonly property real _effectiveHeightValue: root._scopedRealValue("defaultWindowHeightValue", "DefaultWindowHeightValue", 600)
+    readonly property int _effectiveHeightPresetIndex: root._scopedIntValue("defaultWindowHeightPresetIndex", "DefaultWindowHeightPresetIndex", 0)
+
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
 
     // The global setters of the column width kind and value are hand-written
     // on Settings: a kind change seeds a value that fits the new kind, and
-    // the value is clamped to the range of the kind. So the two width keys
-    // write through them, not through the values of the page.
-    function setWidthKind(v) {
-        PlacementContext.settings.scrollingDefaultColumnWidthKind = v;
+    // the value is clamped to the range of the kind.
+    function setWidthKind(v: int): void {
+        if (PlacementContext.settings)
+            PlacementContext.settings.scrollingDefaultColumnWidthKind = v;
     }
 
-    function setWidthValue(v) {
-        PlacementContext.settings.scrollingDefaultColumnWidthValue = v;
+    function setWidthValue(v: real): void {
+        if (PlacementContext.settings)
+            PlacementContext.settings.scrollingDefaultColumnWidthValue = v;
     }
 
-    // Largest 1-based preset number a spin may offer: the shorter of the live
-    // list and the schema's stored-index ceiling.
-    function presetSpinCeiling(count) {
-        return Math.max(1, Math.min(count, root._scrollConsts.presetIndexMax + 1));
+    function presetSpinCeiling(count: int): int {
+        const maxIdx = Number(root._scrollConsts.presetIndexMax ?? 15);
+        return Math.max(1, Math.min(count, maxIdx + 1));
     }
 
-    // Gate on construction being finished: the count bindings settle while the
-    // page is built, and a write from that first evaluation would badge the
-    // page dirty before the user has touched anything.
-    property bool built: false
-
-    Component.onCompleted: root.built = true
-
-    // A preset list can shrink under a stored index. The spin would then
-    // display-clamp without firing onValueModified, leaving config holding an
-    // index the user can no longer see, so write the clamped value back.
-    function clampPresetIndex(count, anchor) {
-        if (!root.built)
+    function clampPresetIndex(count: int, anchor: string): void {
+        if (!root._built || !root._values)
             return;
-        var maxIndex = root.presetSpinCeiling(count) - 1;
-        // Clamp the GLOBAL value directly. Routing through the scope helper
-        // while a monitor happens to be scoped would materialize a stray
-        // per-screen override holding the clamp and leave the global index
-        // unclamped. A scoped override past the ceiling display-clamps in the
-        // spin and re-clamps at relayout, so it needs no write-back here.
-        if (root.controller.values[anchor] > maxIndex)
-            root.controller.values[anchor] = maxIndex;
+        const maxIndex = root.presetSpinCeiling(count) - 1;
+        if (Number(root._values[anchor]) > maxIndex)
+            root._values[anchor] = maxIndex;
     }
 
-    onWidthPresetCountChanged: root.clampPresetIndex(root.widthPresetCount, "defaultColumnWidthPresetIndex")
-    onHeightPresetCountChanged: root.clampPresetIndex(root.heightPresetCount, "defaultWindowHeightPresetIndex")
-
-    PerScreenOverrideHelper {
-        id: psHelper
-
-        controller: root.controller
-        // Shared app-wide scope. A monitor picked on any per-monitor page
-        // stays picked here.
-        scope: root.controller.parts.scope
-        overrides: root.controller.parts.overrides
+    function _stringValue(anchor: string): string {
+        void root._rev;
+        return root._values ? String(root._values[anchor] ?? "") : "";
     }
 
-    contentHeight: content.implicitHeight
-    clip: true
+    function _scopedValue(anchor: string, overrideKey: string): var {
+        void root._rev;
+        if (root._scopeScreenName !== "" && root._perScreenOverrides && root._perScreenOverrides.hasOwnProperty(overrideKey))
+            return root._perScreenOverrides[overrideKey];
+        return root._values ? root._values[anchor] : undefined;
+    }
 
-    ColumnLayout {
-        id: content
+    function _scopedIntValue(anchor: string, overrideKey: string, fallback: int): int {
+        const raw = root._scopedValue(anchor, overrideKey);
+        if (raw === undefined || raw === null)
+            return fallback;
+        const n = Number(raw);
+        return isFinite(n) ? Math.round(n) : fallback;
+    }
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+    function _scopedRealValue(anchor: string, overrideKey: string, fallback: real): real {
+        const raw = root._scopedValue(anchor, overrideKey);
+        if (raw === undefined || raw === null)
+            return fallback;
+        const n = Number(raw);
+        return isFinite(n) ? n : fallback;
+    }
 
-        // =================================================================
-        // New Columns Card
-        // =================================================================
-        ScopedSettingsCard {
-            id: newColumnsCard
+    function _isModified(anchor: string): bool {
+        void root._rev;
+        if (!root.controller || !root._values)
+            return false;
+        const meta = root.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        const current = root._values[anchor];
+        const def = meta.defaultValue;
+        if (typeof def === "boolean")
+            return Boolean(current) !== def;
+        if (typeof def === "number")
+            return Math.abs(Number(current) - def) > 0.0001;
+        return String(current ?? "") !== String(def ?? "");
+    }
 
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("New columns")
-            searchAnchor: "newColumns"
-            collapsible: true
-            // Per-monitor like the Tiling Algorithm card: default column/tile
-            // sizing is layout tuning a monitor legitimately owns. The map
-            // ALSO carries the strip axis, which the Strip direction card on
-            // the Window page scopes with a chip of its own, so this chip
-            // scopes to the sizing sub-domain and its reset leaves the
-            // monitor's strip direction alone. Everything else scrolling
-            // offers is app-wide, with rules as the per-context escape hatch.
-            scope: root.controller.parts.scope
-            scopeOverrides: root.controller.parts.overrides
-            scopeSection: "sizing"
+    function _writeScoped(anchor: string, overrideKey: string, value: var, globalSetter: var): void {
+        if (root._scopeScreenName !== "" && root._overrides) {
+            root._overrides.setOverride(root._scopeScreenName, overrideKey, value);
+        } else if (globalSetter) {
+            globalSetter(value);
+        } else if (root._values) {
+            root._values[anchor] = value;
+        }
+    }
 
-            // The kind the size rows key off: the scoped monitor's override
-            // when present, else the global.
-            readonly property int effectiveWidthKind: psHelper.value("defaultColumnWidthKind", "DefaultColumnWidthKind")
-            readonly property int effectiveHeightKind: psHelper.value("defaultWindowHeightKind", "DefaultWindowHeightKind")
+    function _reset(anchor: string): void {
+        if (root.controller)
+            root.controller.resetAnchors([anchor]);
+    }
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+    function _optionIndex(options: var, value: int): int {
+        if (!options || options.length === 0)
+            return 0;
+        for (let i = 0; i < options.length; ++i) {
+            if (Number(options[i].value) === value)
+                return i;
+        }
+        return 0;
+    }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Default width")
-                    searchAnchor: "defaultColumnWidthKind"
-                    description: PlacementI18n.i18n("How wide a column is when it first opens. A screen with a layout template of its own takes the width from that template instead, including the width set for this monitor.")
+    function _parseUnitSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int, unitText: string): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        const unit = unitText.toLowerCase();
+        const cleaned = unit !== "" && trimmed.toLowerCase().endsWith(unit) ? trimmed.slice(0, trimmed.length - unit.length).trim() : trimmed;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
 
-                    ConfigComboBox {
-                        Accessible.name: PlacementI18n.i18n("Default column width")
-                        controller: root.controller
-                        anchor: "defaultColumnWidthKind"
-                        scopeHelper: psHelper
-                        overrideKey: "DefaultColumnWidthKind"
-                        setter: root.setWidthKind
+    function _syncSpinEditor(spin: var, targetValue: int): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.focus = false;
+            spin.value = targetValue;
+            if (spin.contentItem && spin.contentItem.text !== undefined) {
+                spin.contentItem.text = spin.textFromValue(targetValue, spin.locale);
+                spin.contentItem.text = Qt.binding(() => spin.displayText);
+            }
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
+
+    function _clearSpinFocus(spin: var): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.focus = false;
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
+
+    function _clearSizingSpinFocus(): void {
+        root._clearSpinFocus(fixedWidthSpin);
+        root._clearSpinFocus(widthPresetIndexSpin);
+        root._clearSpinFocus(fixedHeightSpin);
+        root._clearSpinFocus(heightPresetIndexSpin);
+    }
+
+    function _syncSizingSpinEditors(): void {
+        root._syncSpinEditor(fixedWidthSpin, Math.round(root._effectiveWidthValue));
+        root._syncSpinEditor(widthPresetIndexSpin, root._effectiveWidthPresetIndex + 1);
+        root._syncSpinEditor(fixedHeightSpin, Math.round(root._effectiveHeightValue));
+        root._syncSpinEditor(heightPresetIndexSpin, root._effectiveHeightPresetIndex + 1);
+    }
+
+    function _reloadPerScreenOverrides(): void {
+        if (root._scopeScreenName === "" || !root._overrides) {
+            root._perScreenOverrides = ({});
+            root._hasSizingOverrides = false;
+        } else {
+            root._perScreenOverrides = root._overrides.overrides(root._scopeScreenName);
+            root._hasSizingOverrides = root._overrides.hasOverrides(root._scopeScreenName, "sizing") === true;
+        }
+    }
+
+    on_WidthPresetCountChanged: root.clampPresetIndex(root._widthPresetCount, "defaultColumnWidthPresetIndex")
+    on_HeightPresetCountChanged: root.clampPresetIndex(root._heightPresetCount, "defaultWindowHeightPresetIndex")
+    on_ScopeScreenNameChanged: {
+        root._clearSizingSpinFocus();
+        root._reloadPerScreenOverrides();
+        root._syncSizingSpinEditors();
+    }
+    Component.onCompleted: {
+        root._reloadPerScreenOverrides();
+        root._built = true;
+    }
+
+    Connections {
+        target: root.controller
+
+        function onChanged(): void {
+            root._rev = root._rev + 1;
+        }
+    }
+
+    Connections {
+        target: root._overrides
+
+        function onChanged(): void {
+            root._reloadPerScreenOverrides();
+        }
+    }
+
+    SettingsFlickable {
+        id: scroller
+
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+
+        Column {
+            id: pageColumn
+
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
+
+            // ── New columns ──────────────────────────────────────────────
+            SettingSection {
+                id: newColumnsSection
+
+                readonly property string searchAnchor: "newColumns"
+
+                objectName: "sectionNewColumns"
+                text: PlacementI18n.i18n("New columns")
+
+                trailing: ScreenBar {
+                    id: columnsScreenBar
+
+                    objectName: "columnsScreenBar"
+                    visible: root._scope !== null
+                    screens: root._screenBarItems
+                    currentScreen: root._scopeScreenName
+                    currentScreenModified: root._hasSizingOverrides
+                    label: PlacementI18n.i18n("Monitor scope")
+                    onScreenPicked: screenId => {
+                        if (root._scope)
+                            root._scope.scopeScreenName = screenId;
                     }
-                }
-
-                // The three width controls share one stored value, so only the
-                // one matching the selected kind is live. They stay VISIBLE
-                // while disabled rather than taking SettingsRow's default
-                // collapse: each carries a search anchor, and a deep link that
-                // reveals nothing is worse than a grayed row that shows which
-                // kind owns it. Separator convention on this page: a dependent
-                // row hugs the row that gates it, so no separator sits between
-                // a kind combo and the controls it governs.
-                SettingsRow {
-                    title: PlacementI18n.i18n("Proportion of the strip")
-                    searchAnchor: "defaultColumnWidthProportion"
-                    description: PlacementI18n.i18n("How much of the strip a new column takes")
-                    enabled: newColumnsCard.effectiveWidthKind === root.widthKindProportion
-                    visible: true
-
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Proportion of the strip")
-                        // Percent units, not the stored fraction: the step is
-                        // 1% and the tick-mark hint is an int, so ticks can
-                        // only stay readable (one per 5%) in whole percent.
-                        from: Math.round(root._scrollConsts.proportionMin * 100)
-                        to: Math.round(root._scrollConsts.proportionMax * 100)
-                        stepSize: Math.max(1, Math.round(root._scrollConsts.proportionStep * 100))
-                        tickMarkStepSize: 5
-                        value: psHelper.value("defaultColumnWidthValue", "DefaultColumnWidthValue") * 100
-                        formatValue: function (v) {
-                            return PlacementI18n.i18nc("a whole-number percentage", "%1%", Math.round(v));
+                    onResetScreenRequested: screenId => {
+                        if (root._overrides) {
+                            root._clearSizingSpinFocus();
+                            root._overrides.clearOverrides(screenId, "sizing");
+                            root._syncSizingSpinEditors();
                         }
-                        onMoved: function (newValue) {
-                            psHelper.write("defaultColumnWidthValue", "DefaultColumnWidthValue", Math.round(newValue) / 100, root.setWidthValue);
+                    }
+                }
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, newColumnsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, newColumnsSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: widthKindRow
+
+                        readonly property string searchAnchor: "defaultColumnWidthKind"
+
+                        objectName: "row_defaultColumnWidthKind"
+                        text: PlacementI18n.i18n("Default width")
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        Accessible.description: PlacementI18n.i18n("How wide a column is when it first opens. A screen with a layout template of its own takes the width from that template instead, including the width set for this monitor.")
+                        onReset: {
+                            root._clearSizingSpinFocus();
+                            const meta = root.controller ? root.controller.meta(searchAnchor) : null;
+                            root.setWidthKind(Number(meta && meta.defaultValue !== undefined ? meta.defaultValue : 0));
+                            root._syncSizingSpinEditors();
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, widthKindRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, widthKindRow)
+
+                        Style.ComboBox {
+                            id: widthKindCombo
+
+                            objectName: "defaultColumnWidthKindCombo"
+                            width: 240
+                            model: root._widthKindOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Default column width")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = root._optionIndex(root._widthKindOptions, root._effectiveWidthKind);
+                            }
+                            onActivated: idx => {
+                                if (idx >= 0 && idx < root._widthKindOptions.length)
+                                    root._writeScoped("defaultColumnWidthKind", "DefaultColumnWidthKind", Number(root._widthKindOptions[idx].value), root.setWidthKind);
+                            }
+
+                            Binding {
+                                target: widthKindCombo
+                                property: "currentIndex"
+                                value: root._optionIndex(root._widthKindOptions, root._effectiveWidthKind)
+                                when: !widthKindCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: widthKindCombo.popup
+                                property: "width"
+                                value: Math.max(widthKindCombo.width, 280)
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: widthKindCombo.popup
+                                property: "x"
+                                value: widthKindCombo.width - widthKindCombo.popup.width
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: widthKindCombo.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: widthKindCombo.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
-                }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Fixed width")
-                    searchAnchor: "defaultColumnWidthFixed"
-                    description: PlacementI18n.i18n("How many pixels a new column takes along the strip")
-                    enabled: newColumnsCard.effectiveWidthKind === root.widthKindFixed
-                    visible: true
+                    SettingRow {
+                        id: widthProportionRow
 
-                    SettingsSpinBox {
-                        id: fixedWidthSpin
+                        readonly property string searchAnchor: "defaultColumnWidthProportion"
 
-                        accessibleName: PlacementI18n.i18n("Fixed column width")
-                        from: root._scrollConsts.fixedMin
-                        to: root._scrollConsts.fixedMax
-                        stepSize: root._scrollConsts.fixedStep
-                        onValueModified: value => psHelper.write("defaultColumnWidthValue", "DefaultColumnWidthValue", value, root.setWidthValue)
-                        // Fed through a guarded Binding rather than a plain
-                        // `value:` one: SettingsSpinBox echoes each edit back
-                        // into its own `value`, which would destroy a plain
-                        // binding after the first edit and strand every later
-                        // config-side change.
-                        Binding on value {
-                            value: Math.round(psHelper.value("defaultColumnWidthValue", "DefaultColumnWidthValue"))
-                            when: !fixedWidthSpin.editing
-                            restoreMode: Binding.RestoreNone
+                        objectName: "row_defaultColumnWidthProportion"
+                        text: PlacementI18n.i18n("Proportion of the strip")
+                        enabled: root._effectiveWidthKind === root._widthKindProportion
+                        modified: !root._isPerScreen && root._effectiveWidthKind === root._widthKindProportion && root._isModified("defaultColumnWidthValue")
+                        onReset: root._reset("defaultColumnWidthValue")
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, widthProportionRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, widthProportionRow)
+
+                        Style.Slider {
+                            id: widthProportionSlider
+
+                            objectName: "defaultColumnWidthProportionSlider"
+                            from: Math.round(Number(root._scrollConsts.proportionMin ?? 0.05) * 100)
+                            to: Math.round(Number(root._scrollConsts.proportionMax ?? 1.0) * 100)
+                            stepSize: Math.max(1, Math.round(Number(root._scrollConsts.proportionStep ?? 0.01) * 100))
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("percent unit", "%")
+                            Accessible.name: PlacementI18n.i18n("Proportion of the strip")
+                            onMoved: root._writeScoped("defaultColumnWidthValue", "DefaultColumnWidthValue", Math.round(value) / 100, root.setWidthValue)
+
+                            Binding {
+                                target: widthProportionSlider
+                                property: "value"
+                                value: Math.round(root._effectiveWidthValue * 100)
+                                when: !widthProportionSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
-                }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Preset width")
-                    searchAnchor: "defaultColumnWidthPresetIndex"
-                    description: PlacementI18n.i18n("Which width a new column opens at, counted from 1 into the widths of the screen's layout template. Screens with no template of their own use the default template from Scrolling → Templates, and with no template at all the built-in width steps apply. Columns opened this way follow later changes to the list they came from.")
-                    enabled: newColumnsCard.effectiveWidthKind === root.widthKindPreset
-                    visible: true
+                    SettingRow {
+                        id: widthFixedRow
 
-                    SettingsSpinBox {
-                        id: widthPresetIndexSpin
+                        readonly property string searchAnchor: "defaultColumnWidthFixed"
+                        readonly property int minVal: Math.round(Number(root._scrollConsts.fixedMin ?? 100))
+                        readonly property int maxVal: Math.round(Number(root._scrollConsts.fixedMax ?? 10000))
+                        readonly property int defaultVal: Math.round(Number(root._scrollConsts.fixedDefault ?? 800))
+                        readonly property string unitPx: PlacementI18n.i18nc("pixel unit", "px")
 
-                        accessibleName: PlacementI18n.i18n("Column width preset number")
-                        // An ordinal, not a measurement. SettingsSpinBox's
-                        // default unit would render it as pixels.
-                        unitText: ""
-                        from: 1
-                        to: root.presetSpinCeiling(root.widthPresetCount)
-                        stepSize: 1
-                        // Stored 0-based, shown 1-based to match the preset
-                        // cycling OSD.
-                        onValueModified: value => psHelper.write("defaultColumnWidthPresetIndex", "DefaultColumnWidthPresetIndex", value - 1)
-                        Binding on value {
-                            value: psHelper.value("defaultColumnWidthPresetIndex", "DefaultColumnWidthPresetIndex") + 1
-                            when: !widthPresetIndexSpin.editing
-                            restoreMode: Binding.RestoreNone
+                        objectName: "row_defaultColumnWidthFixed"
+                        text: PlacementI18n.i18n("Fixed width")
+                        enabled: root._effectiveWidthKind === root._widthKindFixed
+                        modified: !root._isPerScreen && root._effectiveWidthKind === root._widthKindFixed && Math.round(root._effectiveWidthValue) !== widthFixedRow.defaultVal
+                        onReset: {
+                            root._clearSpinFocus(fixedWidthSpin);
+                            root.setWidthValue(widthFixedRow.defaultVal);
+                            root._syncSpinEditor(fixedWidthSpin, Math.round(root._effectiveWidthValue));
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, widthFixedRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, widthFixedRow)
+
+                        Style.SpinBox {
+                            id: fixedWidthSpin
+
+                            objectName: "defaultColumnWidthFixedSpin"
+                            width: 152
+                            from: widthFixedRow.minVal
+                            to: widthFixedRow.maxVal
+                            stepSize: Math.round(Number(root._scrollConsts.fixedStep ?? 10))
+                            editable: true
+                            validator: null
+                            suffix: widthFixedRow.unitPx
+                            valueFromText: (text, locale) => root._parseUnitSpin(text, locale, fixedWidthSpin.value, widthFixedRow.minVal, widthFixedRow.maxVal, widthFixedRow.unitPx)
+                            Accessible.name: PlacementI18n.i18n("Fixed column width")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._writeScoped("defaultColumnWidthValue", "DefaultColumnWidthValue", value, root.setWidthValue);
+                            }
+
+                            Binding {
+                                target: fixedWidthSpin
+                                property: "value"
+                                value: Math.round(root._effectiveWidthValue)
+                                when: !fixedWidthSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
-                }
 
-                SettingsSeparator {}
+                    SettingRow {
+                        id: widthPresetIndexRow
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Open new columns as")
-                    searchAnchor: "defaultColumnDisplay"
-                    description: PlacementI18n.i18n("Normal stacks the windows of a column above each other. Tabbed shows one window at a time behind a tab strip. A screen with a layout template of its own takes this from that template instead, and the template's starting columns each carry their own.")
+                        readonly property string searchAnchor: "defaultColumnWidthPresetIndex"
+                        readonly property int maxVal: root.presetSpinCeiling(root._widthPresetCount)
 
-                    ConfigComboBox {
-                        Accessible.name: PlacementI18n.i18n("Open new columns as")
-                        controller: root.controller
-                        anchor: "defaultColumnDisplay"
-                        scopeHelper: psHelper
-                        overrideKey: "DefaultColumnDisplay"
-                    }
-                }
+                        objectName: "row_defaultColumnWidthPresetIndex"
+                        text: PlacementI18n.i18n("Preset width")
+                        enabled: root._effectiveWidthKind === root._widthKindPreset
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        onReset: {
+                            root._clearSpinFocus(widthPresetIndexSpin);
+                            root._reset(searchAnchor);
+                            root._syncSpinEditor(widthPresetIndexSpin, root._effectiveWidthPresetIndex + 1);
+                        }
 
-                SettingsSeparator {}
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, widthPresetIndexRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, widthPresetIndexRow)
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Default height")
-                    searchAnchor: "defaultWindowHeightKind"
-                    description: PlacementI18n.i18n("How tall a window is when it joins a column. With Share the column evenly, a new window splits the remaining space with its neighbors. With Window decides, it opens at the height the application asked for.")
+                        Style.SpinBox {
+                            id: widthPresetIndexSpin
 
-                    ConfigComboBox {
-                        Accessible.name: PlacementI18n.i18n("Default window height")
-                        controller: root.controller
-                        anchor: "defaultWindowHeightKind"
-                        scopeHelper: psHelper
-                        overrideKey: "DefaultWindowHeightKind"
-                    }
-                }
+                            objectName: "defaultColumnWidthPresetIndexSpin"
+                            width: 132
+                            from: 1
+                            to: widthPresetIndexRow.maxVal
+                            stepSize: 1
+                            editable: true
+                            validator: null
+                            suffix: ""
+                            valueFromText: (text, locale) => root._parseUnitSpin(text, locale, widthPresetIndexSpin.value, 1, widthPresetIndexRow.maxVal, "")
+                            Accessible.name: PlacementI18n.i18n("Column width preset number")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._writeScoped("defaultColumnWidthPresetIndex", "DefaultColumnWidthPresetIndex", value - 1, null);
+                            }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Fixed height")
-                    searchAnchor: "defaultWindowHeightFixed"
-                    description: PlacementI18n.i18n("How much space a new window takes inside its column, in pixels")
-                    enabled: newColumnsCard.effectiveHeightKind === root.heightKindFixed
-                    visible: true
-
-                    SettingsSpinBox {
-                        id: fixedHeightSpin
-
-                        accessibleName: PlacementI18n.i18n("Fixed window height")
-                        from: root._scrollConsts.heightFixedMin
-                        to: root._scrollConsts.heightFixedMax
-                        stepSize: root._scrollConsts.heightFixedStep
-                        onValueModified: value => psHelper.write("defaultWindowHeightValue", "DefaultWindowHeightValue", value)
-                        // Same guarded-binding rationale as the fixed width.
-                        Binding on value {
-                            value: Math.round(psHelper.value("defaultWindowHeightValue", "DefaultWindowHeightValue"))
-                            when: !fixedHeightSpin.editing
-                            restoreMode: Binding.RestoreNone
+                            Binding {
+                                target: widthPresetIndexSpin
+                                property: "value"
+                                value: root._effectiveWidthPresetIndex + 1
+                                when: !widthPresetIndexSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
-                }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Preset height")
-                    searchAnchor: "defaultWindowHeightPresetIndex"
-                    description: PlacementI18n.i18n("Which height a new window opens at, counted from 1 into the heights of the screen's layout template. Screens with no template of their own use the default template from Scrolling → Templates, and with no template at all the built-in height steps apply.")
-                    enabled: newColumnsCard.effectiveHeightKind === root.heightKindPreset
-                    visible: true
+                    SettingRow {
+                        id: columnDisplayRow
 
-                    SettingsSpinBox {
-                        id: heightPresetIndexSpin
+                        readonly property string searchAnchor: "defaultColumnDisplay"
 
-                        accessibleName: PlacementI18n.i18n("Window height preset number")
-                        unitText: ""
-                        from: 1
-                        to: root.presetSpinCeiling(root.heightPresetCount)
-                        stepSize: 1
-                        // Stored 0-based, shown 1-based (see the width twin).
-                        onValueModified: value => psHelper.write("defaultWindowHeightPresetIndex", "DefaultWindowHeightPresetIndex", value - 1)
-                        Binding on value {
-                            value: psHelper.value("defaultWindowHeightPresetIndex", "DefaultWindowHeightPresetIndex") + 1
-                            when: !heightPresetIndexSpin.editing
-                            restoreMode: Binding.RestoreNone
+                        objectName: "row_defaultColumnDisplay"
+                        text: PlacementI18n.i18n("Open new columns as")
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, columnDisplayRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, columnDisplayRow)
+
+                        Style.ComboBox {
+                            id: columnDisplayCombo
+
+                            objectName: "defaultColumnDisplayCombo"
+                            width: 240
+                            model: root._columnDisplayOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Open new columns as")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = root._optionIndex(root._columnDisplayOptions, root._effectiveColumnDisplay);
+                            }
+                            onActivated: idx => {
+                                if (idx >= 0 && idx < root._columnDisplayOptions.length)
+                                    root._writeScoped("defaultColumnDisplay", "DefaultColumnDisplay", Number(root._columnDisplayOptions[idx].value), null);
+                            }
+
+                            Binding {
+                                target: columnDisplayCombo
+                                property: "currentIndex"
+                                value: root._optionIndex(root._columnDisplayOptions, root._effectiveColumnDisplay)
+                                when: !columnDisplayCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: columnDisplayCombo.popup
+                                property: "width"
+                                value: Math.max(columnDisplayCombo.width, 280)
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: columnDisplayCombo.popup
+                                property: "x"
+                                value: columnDisplayCombo.width - columnDisplayCombo.popup.width
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: columnDisplayCombo.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: columnDisplayCombo.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: heightKindRow
+
+                        readonly property string searchAnchor: "defaultWindowHeightKind"
+
+                        objectName: "row_defaultWindowHeightKind"
+                        text: PlacementI18n.i18n("Default height")
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, heightKindRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, heightKindRow)
+
+                        Style.ComboBox {
+                            id: heightKindCombo
+
+                            objectName: "defaultWindowHeightKindCombo"
+                            width: 240
+                            model: root._heightKindOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Default window height")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = root._optionIndex(root._heightKindOptions, root._effectiveHeightKind);
+                            }
+                            onActivated: idx => {
+                                if (idx >= 0 && idx < root._heightKindOptions.length)
+                                    root._writeScoped("defaultWindowHeightKind", "DefaultWindowHeightKind", Number(root._heightKindOptions[idx].value), null);
+                            }
+
+                            Binding {
+                                target: heightKindCombo
+                                property: "currentIndex"
+                                value: root._optionIndex(root._heightKindOptions, root._effectiveHeightKind)
+                                when: !heightKindCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: heightKindCombo.popup
+                                property: "width"
+                                value: Math.max(heightKindCombo.width, 280)
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: heightKindCombo.popup
+                                property: "x"
+                                value: heightKindCombo.width - heightKindCombo.popup.width
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: heightKindCombo.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: heightKindCombo.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: heightFixedRow
+
+                        readonly property string searchAnchor: "defaultWindowHeightFixed"
+                        readonly property int minVal: Math.round(Number(root._scrollConsts.heightFixedMin ?? 100))
+                        readonly property int maxVal: Math.round(Number(root._scrollConsts.heightFixedMax ?? 10000))
+                        readonly property string unitPx: PlacementI18n.i18nc("pixel unit", "px")
+
+                        objectName: "row_defaultWindowHeightFixed"
+                        text: PlacementI18n.i18n("Fixed height")
+                        enabled: root._effectiveHeightKind === root._heightKindFixed
+                        modified: !root._isPerScreen && root._effectiveHeightKind === root._heightKindFixed && root._isModified("defaultWindowHeightValue")
+                        onReset: {
+                            root._clearSpinFocus(fixedHeightSpin);
+                            root._reset("defaultWindowHeightValue");
+                            root._syncSpinEditor(fixedHeightSpin, Math.round(root._effectiveHeightValue));
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, heightFixedRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, heightFixedRow)
+
+                        Style.SpinBox {
+                            id: fixedHeightSpin
+
+                            objectName: "defaultWindowHeightFixedSpin"
+                            width: 152
+                            from: heightFixedRow.minVal
+                            to: heightFixedRow.maxVal
+                            stepSize: Math.round(Number(root._scrollConsts.heightFixedStep ?? 10))
+                            editable: true
+                            validator: null
+                            suffix: heightFixedRow.unitPx
+                            valueFromText: (text, locale) => root._parseUnitSpin(text, locale, fixedHeightSpin.value, heightFixedRow.minVal, heightFixedRow.maxVal, heightFixedRow.unitPx)
+                            Accessible.name: PlacementI18n.i18n("Fixed window height")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._writeScoped("defaultWindowHeightValue", "DefaultWindowHeightValue", value, null);
+                            }
+
+                            Binding {
+                                target: fixedHeightSpin
+                                property: "value"
+                                value: Math.round(root._effectiveHeightValue)
+                                when: !fixedHeightSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: heightPresetIndexRow
+
+                        readonly property string searchAnchor: "defaultWindowHeightPresetIndex"
+                        readonly property int maxVal: root.presetSpinCeiling(root._heightPresetCount)
+
+                        objectName: "row_defaultWindowHeightPresetIndex"
+                        text: PlacementI18n.i18n("Preset height")
+                        enabled: root._effectiveHeightKind === root._heightKindPreset
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        onReset: {
+                            root._clearSpinFocus(heightPresetIndexSpin);
+                            root._reset(searchAnchor);
+                            root._syncSpinEditor(heightPresetIndexSpin, root._effectiveHeightPresetIndex + 1);
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, heightPresetIndexRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, heightPresetIndexRow)
+
+                        Style.SpinBox {
+                            id: heightPresetIndexSpin
+
+                            objectName: "defaultWindowHeightPresetIndexSpin"
+                            width: 132
+                            from: 1
+                            to: heightPresetIndexRow.maxVal
+                            stepSize: 1
+                            editable: true
+                            validator: null
+                            suffix: ""
+                            valueFromText: (text, locale) => root._parseUnitSpin(text, locale, heightPresetIndexSpin.value, 1, heightPresetIndexRow.maxVal, "")
+                            Accessible.name: PlacementI18n.i18n("Window height preset number")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._writeScoped("defaultWindowHeightPresetIndex", "DefaultWindowHeightPresetIndex", value - 1, null);
+                            }
+
+                            Binding {
+                                target: heightPresetIndexSpin
+                                property: "value"
+                                value: root._effectiveHeightPresetIndex + 1
+                                when: !heightPresetIndexSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // =================================================================
-        // Width and Height Presets Card
-        // =================================================================
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Width and height presets")
-            searchAnchor: "scrollingPresets"
-            collapsible: true
+            // ── Width and height presets ─────────────────────────────────
+            SettingSection {
+                id: presetsSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                readonly property string searchAnchor: "scrollingPresets"
 
-                // Template precedence note. Plain label rather than an
-                // InlineMessage: this is standing behavior, not a condition
-                // the page can detect (templates resolve per screen, desktop
-                // and activity, the lists here are app-wide).
-                Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                objectName: "sectionScrollingPresets"
+                text: PlacementI18n.i18n("Width and height presets")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, presetsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, presetsSection)
+
+                Text {
+                    width: parent.width
                     text: PlacementI18n.i18n("These are the steps the cycling shortcuts walk on a screen with no layout template. A screen using a template walks that template's own lists instead, and each list is replaced whole, so a template that carries widths but no heights leaves the heights here in play.")
-                    font.pointSize: SmallText.pointSize
-                    color: Kirigami.Theme.disabledTextColor
+                    textFormat: Text.PlainText
                     wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightBody
                 }
 
-                // Section header + full-width card grid, the Virtual Screens
-                // presets shape: the rows carry the titles, the editors get
-                // the card content width with the page's standard margins.
-                SettingsRow {
-                    title: PlacementI18n.i18n("Column widths")
-                    searchAnchor: "presetColumnWidths"
-                    description: PlacementI18n.i18n("Percentages of the work area along the strip, cycled in this order by the preset shortcuts")
-                }
+                SettingGroup {
+                    width: parent.width
 
-                PresetListEditor {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    presets: root.controller.values.presetColumnWidths
-                    maxEntries: root._scrollConsts.presetIndexMax + 1
-                    cardName: PlacementI18n.i18nc("accessible name for one preset card, %1 is a percentage", "%1% column width preset")
-                    removeName: PlacementI18n.i18nc("accessible name for a preset card's remove button, %1 is a percentage", "Remove the %1% column width preset")
-                    addValueName: PlacementI18n.i18nc("accessible name for the add-preset percentage field", "New column width preset percentage")
-                    addName: PlacementI18n.i18nc("accessible name for the add-preset button", "Add a column width preset")
-                    commit: function (joined) {
-                        root.controller.values.presetColumnWidths = joined;
+                    SettingRow {
+                        id: presetColumnWidthsRow
+
+                        readonly property string searchAnchor: "presetColumnWidths"
+
+                        objectName: "row_presetColumnWidths"
+                        text: PlacementI18n.i18n("Column widths")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, presetColumnWidthsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, presetColumnWidthsRow)
                     }
-                }
 
-                SettingsSeparator {}
+                    Item {
+                        width: parent.width
+                        implicitHeight: widthPresetsEditor.implicitHeight + Metrics.space12
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Window heights")
-                    searchAnchor: "presetWindowHeights"
-                    description: PlacementI18n.i18n("Percentages of the work area across the strip, cycled in this order by the preset shortcuts")
-                }
+                        PresetListEditor {
+                            id: widthPresetsEditor
 
-                PresetListEditor {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    Layout.bottomMargin: Kirigami.Units.largeSpacing
-                    presets: root.controller.values.presetWindowHeights
-                    maxEntries: root._scrollConsts.presetIndexMax + 1
-                    cardName: PlacementI18n.i18nc("accessible name for one preset card, %1 is a percentage", "%1% window height preset")
-                    removeName: PlacementI18n.i18nc("accessible name for a preset card's remove button, %1 is a percentage", "Remove the %1% window height preset")
-                    addValueName: PlacementI18n.i18nc("accessible name for the add-preset percentage field", "New window height preset percentage")
-                    addName: PlacementI18n.i18nc("accessible name for the add-preset button", "Add a window height preset")
-                    vertical: true
-                    commit: function (joined) {
-                        root.controller.values.presetWindowHeights = joined;
+                            objectName: "presetColumnWidthsEditor"
+                            width: parent.width
+                            presets: root._presetColumnWidths
+                            maxEntries: Number(root._scrollConsts.presetIndexMax ?? 15) + 1
+                            cardName: PlacementI18n.i18nc("accessible name for one preset card, %1 is a percentage", "%1% column width preset")
+                            removeName: PlacementI18n.i18nc("accessible name for a preset card's remove button, %1 is a percentage", "Remove the %1% column width preset")
+                            addValueName: PlacementI18n.i18nc("accessible name for the add-preset percentage field", "New column width preset percentage")
+                            addName: PlacementI18n.i18nc("accessible name for the add-preset button", "Add a column width preset")
+                            commit: function (joined) {
+                                if (root._values)
+                                    root._values.presetColumnWidths = joined;
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: presetWindowHeightsRow
+
+                        readonly property string searchAnchor: "presetWindowHeights"
+
+                        objectName: "row_presetWindowHeights"
+                        text: PlacementI18n.i18n("Window heights")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, presetWindowHeightsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, presetWindowHeightsRow)
+                    }
+
+                    Item {
+                        width: parent.width
+                        implicitHeight: heightPresetsEditor.implicitHeight + Metrics.space12
+
+                        PresetListEditor {
+                            id: heightPresetsEditor
+
+                            objectName: "presetWindowHeightsEditor"
+                            width: parent.width
+                            presets: root._presetWindowHeights
+                            maxEntries: Number(root._scrollConsts.presetIndexMax ?? 15) + 1
+                            cardName: PlacementI18n.i18nc("accessible name for one preset card, %1 is a percentage", "%1% window height preset")
+                            removeName: PlacementI18n.i18nc("accessible name for a preset card's remove button, %1 is a percentage", "Remove the %1% window height preset")
+                            addValueName: PlacementI18n.i18nc("accessible name for the add-preset percentage field", "New window height preset percentage")
+                            addName: PlacementI18n.i18nc("accessible name for the add-preset button", "Add a window height preset")
+                            vertical: true
+                            commit: function (joined) {
+                                if (root._values)
+                                    root._values.presetWindowHeights = joined;
+                            }
+                        }
                     }
                 }
             }

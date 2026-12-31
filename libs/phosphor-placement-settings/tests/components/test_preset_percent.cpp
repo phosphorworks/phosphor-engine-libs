@@ -7,8 +7,6 @@
  *        the number, and no label with a sign of its own.
  */
 
-#include "helpers/KirigamiGuard.h"
-
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -52,14 +50,13 @@ class TestPresetPercent : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     }
 
     void theSignIsInTheNumber()
     {
         QTest::failOnWarning(QRegularExpression(QStringLiteral("\\.qml:\\d+|<Unknown File>")));
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
 
         const QByteArray import =
             "import \"" + QUrl::fromLocalFile(QStringLiteral(P_MODULE_QML_DIR "/pages/scrolling")).toEncoded() + "\"";

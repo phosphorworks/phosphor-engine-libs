@@ -223,7 +223,7 @@ private Q_SLOTS:
             QStringLiteral("anchor: \"tabIndicatorStyle\"\\s+setter: root\\.setTabIndicatorStyle\\b"));
         QVERIFY(bound.match(text).hasMatch());
         static const QRegularExpression setter(
-            QStringLiteral("function setTabIndicatorStyle\\(v\\) \\{\\s+"
+            QStringLiteral("function setTabIndicatorStyle\\(v(?::\\s*int)?\\)(?::\\s*void)?\\s*\\{\\s+"
                            "PlacementContext\\.settings\\.scrollingTabIndicatorStyle = v;"));
         QVERIFY(setter.match(text).hasMatch());
     }

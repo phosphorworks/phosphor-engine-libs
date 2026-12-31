@@ -1,89 +1,105 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import "../../js/PresetList.js" as PresetList
 import org.phosphor.placementsettings
-import org.phosphor.control
 
-/**
- * @brief Editor for one scrolling preset list (column widths or window
- * heights), following the Virtual Screens page's preset-card convention: a
- * uniform card grid where each preset draws its share as a highlight band
- * inside a screen-shaped thumbnail well (horizontal share for widths,
- * vertical for heights), with a per-card remove button and an add row
- * beneath the grid. Cards read left to right, top to bottom in cycle
- * order; new entries append.
- *
- * The stored value stays the canonical comma-joined fraction string. Every
- * edit joins the working array and writes it through `commit`, then the
- * `presets` binding delivers back whatever the schema's canonicalizer kept
- * (dropped duplicates, the 16-entry cap, the nothing-survives default), so
- * the grid always shows the effective presets. The editor refuses the adds
- * the canonicalizer would silently swallow instead of letting the button
- * look like it did nothing.
- *
- * Accessible names arrive as whole sentences from the call site rather than
- * being composed from a noun fragment here, so a translator sees each full
- * string and can order its parts freely.
- */
-ColumnLayout {
+// Editor for one scrolling preset list (column widths or window heights): a
+// uniform 4-column card grid where each preset draws its share as a highlight
+// band inside a 16:9 screen-shaped thumbnail well, with a per-card remove
+// button and an add row beneath the grid.
+Column {
     id: editor
 
-    /// Canonical comma-joined fraction string (bind the value of the page).
     required property string presets
-    /// Called with the new comma-joined string on every edit.
     required property var commit
-    /// Accessible name for one preset card. Receives the percent as %1.
     required property string cardName
-    /// Accessible name for a card's remove button. Receives the percent as %1.
     required property string removeName
-    /// Accessible name for the add row's percentage field.
     required property string addValueName
-    /// Accessible name for the add button.
     required property string addName
-    /// Heights preview as a vertical share of the well; widths (the
-    /// default) as a horizontal one.
     property bool vertical: false
-
-    /// The canonicalizer's entry cap: one more than the schema's stored-index
-    /// ceiling (presetIndexMax of the scrollingConstants part), so the button
-    /// gate cannot drift from the store's.
     required property int maxEntries
 
-    readonly property var _values: PresetList.values(presets)
-    /// The percentages already on screen. An add that rounds onto one of
-    /// these would render a second, indistinguishable card.
+    property int _typedRevision: 0
+
+    readonly property var _values: PresetList.values(editor.presets)
     readonly property var _shownPercents: {
-        var out = [];
-        for (var i = 0; i < editor._values.length; i++)
+        const out = [];
+        for (let i = 0; i < editor._values.length; ++i)
             out.push(PresetList.percent(editor._values[i]));
         return out;
     }
     readonly property bool _atCap: editor._values.length >= editor.maxEntries
-    readonly property bool _wouldCollide: editor._shownPercents.indexOf(addSpin.value) >= 0
+    readonly property bool _inputValid: {
+        void editor._typedRevision;
+        const input = addSpin.contentItem;
+        if (!input || input.text === undefined)
+            return true;
+        return editor._isValidPercentInput(String(input.text), addSpin.locale);
+    }
+    readonly property int _pendingPercent: {
+        void editor._typedRevision;
+        const input = addSpin.contentItem;
+        if (input && input.text !== undefined) {
+            const parsed = editor._tryParsePercent(String(input.text), addSpin.locale);
+            if (!isNaN(parsed))
+                return parsed;
+        }
+        return addSpin.value;
+    }
+    readonly property bool _wouldCollide: editor._inputValid && editor._shownPercents.indexOf(editor._pendingPercent) >= 0
 
-    spacing: Kirigami.Units.smallSpacing
+    spacing: Metrics.space8
 
-    function _commitList(list) {
-        commit(list.join(","));
+    function _commitList(list: var): void {
+        editor.commit(list.join(","));
     }
 
-    /// The first percentage on the spin's own step grid that no card already
-    /// shows, searched outward from the midpoint so the seed stays somewhere
-    /// sensible rather than at an edge. Falls back to the midpoint when the
-    /// list somehow occupies every step, which the entry cap makes
-    /// unreachable but which must still answer a number.
-    ///
-    /// The downward arm stops at the spin's own floor. Walking to 50 - 50
-    /// would answer 0, which is below `from` and so a value the control
-    /// cannot hold; the spin would silently clamp it and the seed would no
-    /// longer be the free percentage this function promised.
-    function _firstFreePercent() {
-        for (var delta = 0; delta <= 50; delta += 5) {
+    function _tryParsePercent(text: string, locale: var): real {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return NaN;
+        const cleaned = trimmed.endsWith("%") ? trimmed.slice(0, trimmed.length - 1).trim() : trimmed;
+        if (cleaned === "")
+            return NaN;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed)) {
+                const rounded = Math.round(parsed);
+                if (rounded >= addSpin.from && rounded <= addSpin.to)
+                    return rounded;
+                return NaN;
+            }
+        } catch (e) {}
+        return NaN;
+    }
+
+    function _isValidPercentInput(text: string, locale: var): bool {
+        return !isNaN(editor._tryParsePercent(text, locale));
+    }
+
+    function _parsePercentSpin(text: string, locale: var, fallback: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        const cleaned = trimmed.endsWith("%") ? trimmed.slice(0, trimmed.length - 1).trim() : trimmed;
+        if (cleaned === "")
+            return fallback;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed))
+                return Math.max(addSpin.from, Math.min(addSpin.to, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
+
+    function _firstFreePercent(): int {
+        for (let delta = 0; delta <= 50; delta += 5) {
             if (editor._shownPercents.indexOf(50 + delta) < 0)
                 return 50 + delta;
             if (delta > 0 && 50 - delta >= addSpin.from && editor._shownPercents.indexOf(50 - delta) < 0)
@@ -92,33 +108,34 @@ ColumnLayout {
         return 50;
     }
 
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        type: Kirigami.MessageType.Information
-        // Exactly one, not one-or-fewer: at zero entries there is no card on
-        // screen for the floor message to be about, and it claimed a preset
-        // could not be removed while none was shown.
+    InlineMessage {
+        objectName: "presetStatusMessage"
+        width: parent.width
+        kind: "info"
         visible: editor._atCap || editor._wouldCollide || editor._values.length === 1
         text: {
             if (editor._atCap)
                 return PlacementI18n.i18n("This list is full at %1 presets. Remove one to add another.", editor.maxEntries);
             if (editor._wouldCollide)
                 return PlacementI18n.i18n("There is already a preset at this percentage.");
-            // The floor the Remove buttons are grayed at. Explained here
-            // because a disabled button receives no hover and so can carry no
-            // tooltip of its own.
             return PlacementI18n.i18n("A list needs at least one preset, so this one cannot be removed.");
         }
     }
 
-    GridLayout {
-        Layout.fillWidth: true
-        columns: 4
-        uniformCellWidths: true
-        columnSpacing: Kirigami.Units.smallSpacing
-        rowSpacing: Kirigami.Units.smallSpacing
+    Grid {
+        id: presetGrid
+
+        readonly property int colCount: 4
+        readonly property real cellWidth: Math.max(0, (width - columnSpacing * (colCount - 1)) / colCount)
+
+        width: parent.width
+        columns: colCount
+        columnSpacing: Metrics.space8
+        rowSpacing: Metrics.space8
 
         Repeater {
+            id: presetRepeater
+
             model: editor._values
 
             delegate: Rectangle {
@@ -126,158 +143,164 @@ ColumnLayout {
 
                 required property string modelData
                 required property int index
+                readonly property Item removeControl: removeButton
 
                 readonly property real fraction: PresetList.fraction(presetCard.modelData)
                 readonly property int percent: PresetList.percent(presetCard.modelData)
-                readonly property real _cardPad: Kirigami.Units.largeSpacing
 
-                Layout.fillWidth: true
-                implicitHeight: cardRow.implicitHeight + presetCard._cardPad * 2
-                radius: Kirigami.Units.smallSpacing * 1.5
-                color: Kirigami.Theme.backgroundColor
-                border.width: 1
-                border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-                // AT-SPI clients skip items reporting NoRole, which would make
-                // the per-card percent unreadable, so the card claims a role.
+                objectName: "presetCard_" + presetCard.index
+                width: presetGrid.cellWidth
+                height: Math.max(thumbnail.height, removeButton.implicitHeight) + 2 * Metrics.space8
+                radius: Metrics.radiusInner
+                color: Theme.field
+                border.width: Metrics.lineWidth
+                border.color: Theme.line
+
                 Accessible.role: Accessible.ListItem
                 Accessible.name: editor.cardName.arg(presetCard.percent)
 
-                RowLayout {
-                    id: cardRow
+                Rectangle {
+                    id: thumbnail
 
-                    anchors.fill: parent
-                    anchors.margins: presetCard._cardPad
-                    spacing: Kirigami.Units.largeSpacing
+                    readonly property real innerPad: Metrics.space4
 
-                    // Thumbnail: an inset screen-shaped well with the preset's
-                    // share drawn as an accent band. This is the same visual grammar
-                    // as the Virtual Screens preset thumbnails.
+                    anchors.left: parent.left
+                    anchors.leftMargin: Metrics.space8
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 28
+                    width: Math.round(height * 16 / 9)
+                    radius: Metrics.radiusInner - 2
+                    color: Theme.desktop
+                    border.width: Metrics.lineWidth
+                    border.color: Theme.line
+
                     Rectangle {
-                        id: thumbnail
-
-                        readonly property real innerPad: Kirigami.Units.smallSpacing
-
-                        Layout.preferredHeight: Kirigami.Units.gridUnit * 2.5
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 2.5 * 16 / 9
-                        Layout.alignment: Qt.AlignVCenter
-                        radius: Kirigami.Units.smallSpacing
-                        color: Kirigami.Theme.alternateBackgroundColor
-                        border.width: 1
-                        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: editor.vertical ? parent.width - thumbnail.innerPad * 2 : Math.max(2, (parent.width - thumbnail.innerPad * 2) * presetCard.fraction)
-                            height: editor.vertical ? Math.max(2, (parent.height - thumbnail.innerPad * 2) * presetCard.fraction) : parent.height - thumbnail.innerPad * 2
-                            radius: Kirigami.Units.smallSpacing / 2
-                            color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.25)
-                            border.width: 1
-                            border.color: Kirigami.Theme.highlightColor
-                        }
+                        anchors.centerIn: parent
+                        width: editor.vertical ? parent.width - thumbnail.innerPad * 2 : Math.max(2, (parent.width - thumbnail.innerPad * 2) * presetCard.fraction)
+                        height: editor.vertical ? Math.max(2, (parent.height - thumbnail.innerPad * 2) * presetCard.fraction) : parent.height - thumbnail.innerPad * 2
+                        radius: 2
+                        color: Theme.tint(Theme.accent, 0.25)
+                        border.width: Metrics.lineWidth
+                        border.color: Theme.accent
                     }
+                }
 
-                    Label {
-                        Layout.fillWidth: true
-                        text: PlacementI18n.i18nc("a preset size as a percentage of the work area", "%1%", presetCard.percent)
-                        font.weight: Font.Medium
-                        elide: Text.ElideRight
-                    }
+                Text {
+                    anchors.left: thumbnail.right
+                    anchors.leftMargin: Metrics.space6
+                    anchors.right: removeButton.left
+                    anchors.rightMargin: Metrics.space2
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: PlacementI18n.i18nc("a preset size as a percentage of the work area", "%1%", presetCard.percent)
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.text
+                    font.family: Metrics.fontMono
+                    font.pixelSize: Metrics.textBody
+                    font.weight: Metrics.weightStrong
+                }
 
-                    ToolButton {
-                        Layout.alignment: Qt.AlignTop
-                        icon.name: "edit-delete-remove"
-                        Accessible.name: editor.removeName.arg(presetCard.percent)
-                        display: AbstractButton.IconOnly
-                        // Removing the last entry commits an empty string and
-                        // the canonicalizer answers with the factory list, so
-                        // three cards would reappear unexplained. Floor the
-                        // button at one and leave the canonicalizer as the
-                        // backstop for values that reach the store elsewhere.
-                        enabled: editor._values.length > 1
-                        onClicked: {
-                            var next = editor._values.slice();
-                            next.splice(presetCard.index, 1);
-                            editor._commitList(next);
-                        }
-                        // Only the enabled text: a disabled QQC2 control gets
-                        // no hover events, so the disabled variant could
-                        // never be shown. The floor is explained by the
-                        // InlineMessage above instead, which is visible
-                        // exactly when the button is grayed.
-                        ToolTip.text: PlacementI18n.i18n("Remove this preset")
-                        ToolTip.visible: hovered
+                IconButton {
+                    id: removeButton
+
+                    objectName: "removePresetButton_" + presetCard.index
+                    anchors.right: parent.right
+                    anchors.rightMargin: Metrics.space4
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "close"
+                    enabled: editor._values.length > 1
+                    text: editor.removeName.arg(presetCard.percent)
+                    onClicked: {
+                        const removedIdx = presetCard.index;
+                        const next = editor._values.slice();
+                        next.splice(removedIdx, 1);
+                        editor._commitList(next);
+                        Qt.callLater(() => {
+                            if (!editor || !editor.visible)
+                                return;
+                            if (presetRepeater.count > 1) {
+                                const targetIdx = Math.min(removedIdx, presetRepeater.count - 1);
+                                const card = presetRepeater.itemAt(targetIdx);
+                                const btn = card ? card.removeControl : null;
+                                if (btn && btn.visible && btn.enabled) {
+                                    btn.forceActiveFocus(Qt.OtherFocusReason);
+                                    return;
+                                }
+                            }
+                            if (addSpin.visible && addSpin.enabled)
+                                addSpin.forceActiveFocus(Qt.OtherFocusReason);
+                        });
                     }
                 }
             }
         }
-
-        // The grid materializes only as many columns as it has items, so a
-        // short list would stretch two or three cards across the full width
-        // and break the uniform card size. Spacers hold the missing cells.
-        Repeater {
-            model: (4 - editor._values.length % 4) % 4
-
-            delegate: Item {
-                Layout.fillWidth: true
-            }
-        }
     }
 
-    RowLayout {
-        spacing: Kirigami.Units.smallSpacing
+    Row {
+        spacing: Metrics.space8
 
-        Label {
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
             text: PlacementI18n.i18n("Add preset:")
+            textFormat: Text.PlainText
+            color: Theme.muted
+            font.family: Metrics.fontUi
+            font.pixelSize: Metrics.textBody
+            font.weight: Metrics.weightBody
         }
 
-        SettingsSpinBox {
+        Style.SpinBox {
             id: addSpin
 
-            accessibleName: editor.addValueName
-            // The sign is in the text of the number, because no space goes
-            // before it. A unit label would stand apart from the number.
-            unitText: ""
-            textFromValue: value => PlacementI18n.i18nc("a preset size as a percentage of the work area", "%1%", value)
+            objectName: "addPresetSpin"
+            anchors.verticalCenter: parent.verticalCenter
+            width: 136
             from: 1
             to: 100
             stepSize: 5
-            // An imperative seed, not a `value:` binding: SettingsSpinBox
-            // writes its own `value` back on every edit, which would sever a
-            // binding here on the first keystroke.
-            //
-            // Seeded to the first percentage the list does not already hold,
-            // walking the step grid from the midpoint. A flat 50 collided
-            // with the shipped 0.5 default in BOTH lists, so the card opened
-            // with a collision warning showing and Add grayed out before the
-            // user had touched anything.
+            editable: true
+            // Keep the percent sign inside displayText rather than as a
+            // separate suffix label so the sign sits flush with the digits.
+            suffix: ""
+            validator: null
+            textFromValue: (value, locale) => PlacementI18n.i18nc("a preset size as a percentage of the work area", "%1%", value)
+            valueFromText: (text, locale) => editor._parsePercentSpin(text, locale, addSpin.value)
+            Accessible.name: editor.addValueName
             Component.onCompleted: addSpin.value = editor._firstFreePercent()
+
+            Connections {
+                target: addSpin.contentItem
+                ignoreUnknownSignals: true
+
+                function onTextChanged(): void {
+                    ++editor._typedRevision;
+                }
+
+                function onTextEdited(): void {
+                    ++editor._typedRevision;
+                }
+            }
         }
 
-        Button {
+        Style.Button {
+            id: addButton
+
+            objectName: "addPresetButton"
+            anchors.verticalCenter: parent.verticalCenter
             text: PlacementI18n.i18n("Add")
-            icon.name: "list-add"
-            flat: true
+            icon.name: "plus"
+            enabled: !editor._atCap && !editor._wouldCollide && editor._inputValid
             Accessible.name: editor.addName
-            // Both refusals the canonicalizer would otherwise make silently:
-            // the entry cap, and a value that rounds onto a percentage already
-            // on a card (0.330 beside the default 0.333 would draw two cards
-            // both reading "33%").
-            enabled: !editor._atCap && !editor._wouldCollide
             onClicked: {
-                var next = editor._values.slice();
-                // Three decimals keeps 1/3-style entries distinct without
-                // fighting the canonicalizer's number formatting.
-                next.push((addSpin.value / 100).toFixed(3));
+                const pct = editor._pendingPercent;
+                addSpin.value = pct;
+                if (editor._atCap || editor._wouldCollide || !editor._inputValid)
+                    return;
+                const next = editor._values.slice();
+                next.push((pct / 100).toFixed(3));
                 editor._commitList(next);
-                // The box keeps the percentage that was just added. It used
-                // to step itself off that value so Add would not immediately
-                // gray out, but a spin box that moves on its own after a
-                // click is worse than a grayed button: the next Add press
-                // then commits a percentage the user never chose, which is
-                // exactly what a re-add after a Remove looked like. Add
-                // graying with "There is already a preset at this
-                // percentage" is the honest reading of the state, and one
-                // arrow press clears it.
+                if (addSpin.visible && addSpin.enabled)
+                    addSpin.forceActiveFocus(Qt.OtherFocusReason);
             }
         }
     }
