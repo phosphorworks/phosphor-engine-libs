@@ -119,7 +119,10 @@ Column {
 
     function refresh(): void {
         root._rows = (root.presetBridge && root.packId.length > 0) ? root.presetBridge.presetsFor(root.packId) : [];
-        root._presetParams = (root.presetBridge && root._hasPreset && root.packId.length > 0) ? root.presetBridge.presetParams(root.packId, root.presetId) : ({});
+        // Reads presetId and not _hasPreset. This runs in onPresetIdChanged, where the binding of _hasPreset can
+        // still have its old value. After None, the row then had no values of the preset, and Update preset
+        // removed each value that the user did not change.
+        root._presetParams = (root.presetBridge && root.presetId.length > 0 && root.packId.length > 0) ? root.presetBridge.presetParams(root.packId, root.presetId) : ({});
     }
 
     function _openPresetDialog(existingName: string, mode: string, returnFocus: Item): void {
