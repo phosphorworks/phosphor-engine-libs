@@ -40,6 +40,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: Update preset keeps each value of the preset that you did not change, also when you
+  selected the preset after None. Save as new preset keeps these values too. Before, the preset then kept only the
+  changed values.
+  ([workspace#315](https://github.com/phosphorworks/workspace/issues/315))
 - `phosphor-placement-settings`: a shortcut field records Shift with a letter. Before, Meta+Shift+T became Meta+T. A
   shortcut of the settings window, such as Ctrl+PgDown, does not run while the field records.
 - `phosphor-engine-runtime`: the end of `OverlayService` does not crash when a layout file or a shader file changes at
