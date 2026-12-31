@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
+import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Settings
 import Phosphor.Style as Style
@@ -36,6 +36,7 @@ Item {
     readonly property var _allLayouts: root.controller ? root.controller.layouts : []
     readonly property list<string> _screens: root.controller ? root.controller.screens : []
     readonly property bool _hasActiveFilters: root.showHidden || root.aspectFilter >= 0 || root.autoAssignFilter >= 0
+    readonly property Item _overlay: T.Overlay.overlay
 
     readonly property var _groupOptions: [
         {
@@ -658,10 +659,15 @@ Item {
                     }
 
                     Style.Button {
+                        id: newLayoutBtn
+
                         objectName: "newLayoutButton"
                         text: qsTr("New layout")
                         highlighted: true
-                        onClicked: newLayoutPopup.open()
+                        onClicked: {
+                            newLayoutPopup._focusReturn = root.Window.activeFocusItem ?? newLayoutBtn;
+                            newLayoutPopup.open();
+                        }
                     }
                 }
             }
@@ -1139,6 +1145,7 @@ Item {
                 exportDialog.open();
             } else if (id === "delete") {
                 root.pendingDeleteLayout = item;
+                deleteConfirmPopup._focusReturn = root.Window.activeFocusItem;
                 deleteConfirmPopup.open();
             }
         }
@@ -1163,23 +1170,25 @@ Item {
     }
 
     // ── New layout modal dialog ──────────────────────────────────────────
-    QQC2.Popup {
+    T.Popup {
         id: newLayoutPopup
+
+        property Item _focusReturn: null
 
         objectName: "newLayoutPopup"
         modal: true
         dim: true
         focus: true
         padding: 0
-        closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
-        parent: QQC2.Overlay.overlay
-        anchors.centerIn: QQC2.Overlay.overlay
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: root._overlay ?? root
+        anchors.centerIn: parent
         width: {
-            const host = QQC2.Overlay.overlay ?? parent;
+            const host = root._overlay ?? parent;
             return Math.min(newLayoutCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : newLayoutCard.implicitWidth);
         }
         height: {
-            const host = QQC2.Overlay.overlay ?? parent;
+            const host = root._overlay ?? parent;
             return Math.min(newLayoutCard.implicitHeight, host && host.height > 0 ? Math.max(200, host.height - 2 * Metrics.pageMargin) : newLayoutCard.implicitHeight);
         }
 
@@ -1195,11 +1204,15 @@ Item {
             root.newLayoutError = "";
             if (root.controller)
                 root.controller.clearError();
+            const target = (newLayoutPopup._focusReturn && newLayoutPopup._focusReturn.visible && newLayoutPopup._focusReturn.enabled) ? newLayoutPopup._focusReturn : newLayoutBtn;
+            newLayoutPopup._focusReturn = null;
+            if (target && target.visible && target.enabled)
+                target.forceActiveFocus();
         }
 
         background: Item {}
 
-        QQC2.Overlay.modal: Rectangle {
+        T.Overlay.modal: Rectangle {
             color: Theme.shade
         }
 
@@ -1282,31 +1295,39 @@ Item {
     }
 
     // ── Delete confirmation modal dialog ─────────────────────────────────
-    QQC2.Popup {
+    T.Popup {
         id: deleteConfirmPopup
+
+        property Item _focusReturn: null
 
         modal: true
         dim: true
         focus: true
         padding: 0
-        closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
-        parent: QQC2.Overlay.overlay
-        anchors.centerIn: QQC2.Overlay.overlay
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: root._overlay ?? root
+        anchors.centerIn: parent
         width: {
-            const host = QQC2.Overlay.overlay ?? parent;
+            const host = root._overlay ?? parent;
             return Math.min(deleteConfirmCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : deleteConfirmCard.implicitWidth);
         }
         height: {
-            const host = QQC2.Overlay.overlay ?? parent;
+            const host = root._overlay ?? parent;
             return Math.min(deleteConfirmCard.implicitHeight, host && host.height > 0 ? Math.max(200, host.height - 2 * Metrics.pageMargin) : deleteConfirmCard.implicitHeight);
         }
 
         onOpened: deleteConfirmCard.forceActiveFocus()
-        onClosed: root.pendingDeleteLayout = null
+        onClosed: {
+            root.pendingDeleteLayout = null;
+            const target = (deleteConfirmPopup._focusReturn && deleteConfirmPopup._focusReturn.visible && deleteConfirmPopup._focusReturn.enabled) ? deleteConfirmPopup._focusReturn : newLayoutBtn;
+            deleteConfirmPopup._focusReturn = null;
+            if (target && target.visible && target.enabled)
+                target.forceActiveFocus();
+        }
 
         background: Item {}
 
-        QQC2.Overlay.modal: Rectangle {
+        T.Overlay.modal: Rectangle {
             color: Theme.shade
         }
 
@@ -1320,6 +1341,8 @@ Item {
             rejectText: qsTr("Cancel")
             defaultAnswer: "reject"
             onAccepted: {
+                if (!deleteConfirmPopup.opened)
+                    return;
                 if (root.controller && root.pendingDeleteLayout) {
                     scroller.holdContentHeight();
                     root.controller.deleteLayout(root.pendingDeleteLayout.id);

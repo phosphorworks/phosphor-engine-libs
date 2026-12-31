@@ -2,163 +2,346 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-// Snapping → Overlay → Behavior. The drag-time zone overlay's activation:
-// when it shows (triggers), multi-zone span, and which monitors it spans.
-SettingsFlickable {
+// Snapping > Overlay > Behavior: drag-time zone overlay triggers, shared Zone
+// Span section, and multi-monitor display filtering.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context (PageRegistry::Entry::passesContext).
-    // `controller` is this page's ConfigPage: each setting is bound by its
-    // anchor through `controller.values`, and its range and choices come from
-    // `controller.meta()` and `controller.options()`. The trigger lists come
-    // from its `triggers` part (SnappingTriggers). The data of the page is
-    // snappingOverlayBehaviorPageEntries() in pagedata.cpp. settingsApp is declared even though this
-    // page does not read it: PageHost passes it to every such page, and
-    // assigning it to a page that lacks the property logs an error.
     required property QtObject controller
-    required property ApplicationController settingsApp
-    readonly property int sliderPreferredWidth: Kirigami.Units.gridUnit * 16
+    property QtObject settingsApp: null
 
-    contentHeight: content.implicitHeight
-    clip: true
+    readonly property QtObject _values: root.controller ? root.controller.values : null
+    readonly property QtObject _triggersPart: root.controller && root.controller.parts ? root.controller.parts.triggers : null
+    property int _rev: 0
+    property bool _syncingSpinBoxes: false
 
-    ColumnLayout {
-        id: content
+    readonly property bool _alwaysActive: root._triggersPart ? Boolean(root._triggersPart.alwaysActivateOnDrag) : false
+    readonly property bool _triggersToggleMode: root._boolValue("triggersToggleMode")
+    readonly property bool _showZonesOnAllMonitors: root._boolValue("showZonesOnAllMonitors")
+    readonly property bool _filterByAspectRatio: root._boolValue("filterByAspectRatio")
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
 
-        // =================================================================
-        // TRIGGERS
-        // =================================================================
-        SettingsCard {
-            headerText: PlacementI18n.i18n("Triggers")
-            searchAnchor: "triggers"
-            collapsible: true
+    function _meta(anchor: string): var {
+        return root.controller ? root.controller.meta(anchor) : ({});
+    }
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+    function _boolValue(anchor: string): bool {
+        void root._rev;
+        return root._values ? Boolean(root._values[anchor]) : false;
+    }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Activate on every drag")
-                    searchAnchor: "activateOnEveryDrag"
-                    description: PlacementI18n.i18n("Show the zone overlay on every window drag without requiring a modifier key or mouse button")
+    function _intValue(anchor: string, fallback: int): int {
+        void root._rev;
+        if (!root._values || root._values[anchor] === undefined)
+            return fallback;
+        const n = Number(root._values[anchor]);
+        return isFinite(n) ? Math.round(n) : fallback;
+    }
 
-                    SettingsSwitch {
-                        id: alwaysActivateSwitch
+    function _isModified(anchor: string): bool {
+        void root._rev;
+        if (!root.controller || !root._values)
+            return false;
+        const meta = root.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        const current = root._values[anchor];
+        const def = meta.defaultValue;
+        if (typeof def === "boolean")
+            return Boolean(current) !== def;
+        if (typeof def === "number")
+            return Math.abs(Number(current) - def) > 0.0001;
+        return String(current ?? "") !== String(def ?? "");
+    }
 
-                        checked: root.controller.parts.triggers.alwaysActivateOnDrag
-                        accessibleName: PlacementI18n.i18n("Activate on every window drag")
-                        onToggled: function (newValue) {
-                            root.controller.parts.triggers.alwaysActivateOnDrag = newValue;
+    function _setValue(anchor: string, value: var): void {
+        if (root._values)
+            root._values[anchor] = value;
+    }
+
+    function _reset(anchor: string): void {
+        if (root.controller)
+            root.controller.resetAnchors([anchor]);
+    }
+
+    function _parseUnitSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int, unitText: string): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        const lowerUnit = unitText.toLowerCase();
+        const cleaned = lowerUnit.length > 0 && trimmed.toLowerCase().endsWith(lowerUnit) ? trimmed.slice(0, trimmed.length - lowerUnit.length).trim() : trimmed;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
+
+    function _syncSpinEditor(spin: var, targetValue: int): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.value = targetValue;
+            if (spin.contentItem && spin.contentItem.text !== undefined) {
+                spin.contentItem.text = spin.textFromValue(targetValue, spin.locale);
+                spin.contentItem.text = Qt.binding(() => spin.displayText);
+            }
+            spin.focus = false;
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
+
+    Connections {
+        target: root.controller
+
+        function onChanged() {
+            root._rev = root._rev + 1;
+        }
+    }
+
+    SettingsFlickable {
+        id: scroller
+
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+
+        Column {
+            id: pageColumn
+
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
+
+            // ── Triggers ─────────────────────────────────────────────────
+            SettingSection {
+                id: triggersSection
+
+                readonly property string searchAnchor: "triggers"
+
+                objectName: "sectionTriggers"
+                text: PlacementI18n.i18n("Triggers")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, triggersSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, triggersSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: activateOnEveryDragRow
+
+                        readonly property string searchAnchor: "activateOnEveryDrag"
+
+                        objectName: "row_activateOnEveryDrag"
+                        text: PlacementI18n.i18n("Activate on every drag")
+                        modified: root._alwaysActive
+                        onReset: {
+                            if (root._triggersPart)
+                                root._triggersPart.alwaysActivateOnDrag = false;
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, activateOnEveryDragRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, activateOnEveryDragRow)
+
+                        Style.Switch {
+                            id: alwaysActivateSwitch
+
+                            objectName: "activateOnEveryDragSwitch"
+                            Accessible.name: PlacementI18n.i18n("Activate on every window drag")
+                            onToggled: {
+                                if (root._triggersPart)
+                                    root._triggersPart.alwaysActivateOnDrag = checked;
+                            }
+
+                            Binding {
+                                target: alwaysActivateSwitch
+                                property: "checked"
+                                value: root._alwaysActive
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SnappingDragTriggerRow {
+                        scroller: scroller
+                        searchAnchor: "holdToActivate"
+                        controller: root.controller
+                        alwaysActive: root._alwaysActive
+                    }
+
+                    SettingRow {
+                        id: triggersToggleModeRow
+
+                        readonly property string searchAnchor: "triggersToggleMode"
+
+                        objectName: "row_triggersToggleMode"
+                        text: PlacementI18n.i18n("Toggle mode")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+                        Accessible.description: root._alwaysActive ? PlacementI18n.i18n("Tap the trigger once to hide the overlay, tap again to show it") : PlacementI18n.i18n("Tap the activation trigger once to show the overlay, tap again to hide it")
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, triggersToggleModeRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, triggersToggleModeRow)
+
+                        Style.Switch {
+                            id: toggleActivationSwitch
+
+                            objectName: "triggersToggleModeSwitch"
+                            Accessible.name: PlacementI18n.i18n("Toggle mode")
+                            onToggled: root._setValue("triggersToggleMode", checked)
+
+                            Binding {
+                                target: toggleActivationSwitch
+                                property: "checked"
+                                value: root._triggersToggleMode
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: releaseGraceRow
+
+                        readonly property string searchAnchor: "releaseGracePeriod"
+                        readonly property var meta: root._meta(searchAnchor)
+                        readonly property int minVal: Math.round(Number(meta.minimum ?? 0))
+                        readonly property int maxVal: Math.round(Number(meta.maximum ?? 1000))
+                        readonly property string unitMs: PlacementI18n.i18nc("milliseconds unit suffix in a spin box", "ms")
+
+                        objectName: "row_releaseGracePeriod"
+                        enabled: !root._alwaysActive && !root._triggersToggleMode
+                        text: PlacementI18n.i18n("Release grace period")
+                        modified: root._isModified(searchAnchor)
+                        onReset: {
+                            root._reset(searchAnchor);
+                            root._syncSpinEditor(releaseGraceSpin, root._intValue(searchAnchor, releaseGraceRow.minVal));
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, releaseGraceRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, releaseGraceRow)
+
+                        Style.SpinBox {
+                            id: releaseGraceSpin
+
+                            objectName: "releaseGracePeriodSpin"
+                            width: 148
+                            from: releaseGraceRow.minVal
+                            to: releaseGraceRow.maxVal
+                            stepSize: 10
+                            editable: true
+                            validator: null
+                            suffix: releaseGraceRow.unitMs
+                            valueFromText: (text, locale) => root._parseUnitSpin(text, locale, releaseGraceSpin.value, releaseGraceRow.minVal, releaseGraceRow.maxVal, releaseGraceRow.unitMs)
+                            Accessible.name: PlacementI18n.i18n("Release grace period for drag activation")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._setValue("releaseGracePeriod", value);
+                            }
+
+                            Binding {
+                                target: releaseGraceSpin
+                                property: "value"
+                                value: root._intValue("releaseGracePeriod", releaseGraceRow.minVal)
+                                when: !releaseGraceSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
                 }
-
-                SettingsSeparator {}
-
-                // Shared row, also hosted on SnappingSimplePage. It owns the
-                // dual-purpose inversion (#249): when "Activate on every drag"
-                // is on, the same triggers DEACTIVATE the overlay. The Toggle
-                // mode row below inverts with it (tap to flip off the
-                // implicitly-on overlay).
-                SnappingDragTriggerRow {
-                    searchAnchor: "holdToActivate"
-                    controller: root.controller
-                    alwaysActive: alwaysActivateSwitch.checked
-                    controlPreferredWidth: root.sliderPreferredWidth
-                }
-
-                SettingsSeparator {}
-
-                SettingsRow {
-                    readonly property string activeDescription: alwaysActivateSwitch.checked ? PlacementI18n.i18n("Tap the trigger once to hide the overlay, tap again to show it") : PlacementI18n.i18n("Tap the activation trigger once to show the overlay, tap again to hide it")
-
-                    title: PlacementI18n.i18n("Toggle mode")
-                    searchAnchor: "triggersToggleMode"
-                    description: activeDescription
-
-                    ConfigSwitch {
-                        id: toggleActivationSwitch
-
-                        accessibleName: PlacementI18n.i18n("Toggle mode")
-                        controller: root.controller
-                        anchor: "triggersToggleMode"
-                    }
-                }
-
-                // Hold mode only: toggle mode has no release to extend, and
-                // with "Activate on every drag" the trigger deactivates
-                // while held, where a grace would prolong the suppression.
-                SettingsSeparator {
-                    enabled: !alwaysActivateSwitch.checked && !toggleActivationSwitch.checked
-                }
-
-                ConfigTriggerGraceRow {
-                    title: PlacementI18n.i18n("Release grace period")
-                    searchAnchor: "releaseGracePeriod"
-                    description: PlacementI18n.i18n("How long the overlay stays active after the activation trigger is released, so a window dropped just after letting go of the trigger still snaps. Helps when the trigger is a mouse button released with the drop. Set 0 to turn it off.")
-                    // Qualified: this page also hosts the zone span card's own
-                    // grace row, so a bare "Release grace period" would give a
-                    // screen reader two identical control names.
-                    accessibleName: PlacementI18n.i18n("Release grace period for drag activation")
-                    enabled: !alwaysActivateSwitch.checked && !toggleActivationSwitch.checked
-                    controller: root.controller
-                }
             }
-        }
 
-        // =================================================================
-        // ZONE SPAN
-        // =================================================================
-        // Shared card, also hosted on SnappingSimplePage.
-        SnappingZoneSpanCard {
-            Layout.fillWidth: true
-            controller: root.controller
-            sliderPreferredWidth: root.sliderPreferredWidth
-        }
+            // ── Zone span (shared) ───────────────────────────────────────
+            SnappingZoneSpanCard {
+                width: parent.width
+                controller: root.controller
+                scroller: scroller
+            }
 
-        // =================================================================
-        // DISPLAY
-        // =================================================================
-        SettingsCard {
-            headerText: PlacementI18n.i18n("Display")
-            searchAnchor: "display"
-            collapsible: true
+            // ── Display ──────────────────────────────────────────────────
+            SettingSection {
+                id: displaySection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                readonly property string searchAnchor: "display"
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Show zones on all monitors")
-                    searchAnchor: "showZonesOnAllMonitors"
-                    description: PlacementI18n.i18n("Display zone overlays on every monitor while dragging a window")
+                objectName: "sectionDisplay"
+                text: PlacementI18n.i18n("Display")
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Show zones on all monitors")
-                        controller: root.controller
-                        anchor: "showZonesOnAllMonitors"
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, displaySection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, displaySection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: showZonesOnAllMonitorsRow
+
+                        readonly property string searchAnchor: "showZonesOnAllMonitors"
+
+                        objectName: "row_showZonesOnAllMonitors"
+                        text: PlacementI18n.i18n("Show zones on all monitors")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, showZonesOnAllMonitorsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, showZonesOnAllMonitorsRow)
+
+                        Style.Switch {
+                            id: showZonesOnAllMonitorsSwitch
+
+                            objectName: "showZonesOnAllMonitorsSwitch"
+                            Accessible.name: PlacementI18n.i18n("Show zones on all monitors")
+                            onToggled: root._setValue("showZonesOnAllMonitors", checked)
+
+                            Binding {
+                                target: showZonesOnAllMonitorsSwitch
+                                property: "checked"
+                                value: root._showZonesOnAllMonitors
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
-                }
 
-                SettingsSeparator {}
+                    SettingRow {
+                        id: filterByAspectRatioRow
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Filter by aspect ratio")
-                    searchAnchor: "filterByAspectRatio"
-                    description: PlacementI18n.i18n("Only show layouts matching the current monitor's aspect ratio")
+                        readonly property string searchAnchor: "filterByAspectRatio"
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Filter layouts by aspect ratio")
-                        controller: root.controller
-                        anchor: "filterByAspectRatio"
+                        objectName: "row_filterByAspectRatio"
+                        text: PlacementI18n.i18n("Filter by aspect ratio")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, filterByAspectRatioRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, filterByAspectRatioRow)
+
+                        Style.Switch {
+                            id: filterByAspectRatioSwitch
+
+                            objectName: "filterByAspectRatioSwitch"
+                            Accessible.name: PlacementI18n.i18n("Filter layouts by aspect ratio")
+                            onToggled: root._setValue("filterByAspectRatio", checked)
+
+                            Binding {
+                                target: filterByAspectRatioSwitch
+                                property: "checked"
+                                value: root._filterByAspectRatio
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
                 }
             }

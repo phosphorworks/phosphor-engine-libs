@@ -2,189 +2,285 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
-/**
- * @brief The snapping Window Handling card, shared between the advanced
- * Snapping → Window page and the simple-mode Snapping page. The hosting
- * page passes its ConfigPage in, and each row binds its setting by anchor.
- */
-SettingsCard {
+// Snapping Window Handling section shared by Snapping > Window > Behavior and
+// Snapping > General (SimpleOnly).
+SettingSection {
     id: card
 
-    /// The ConfigPage of the hosting page.
     required property QtObject controller
+    property Item scroller: null
 
-    /// True when the selected overflow choice can move windows to another
-    /// desktop (SnappingOverflowBehavior::NextDesktop = 3 or
-    /// NextScreenThenDesktop = 4).
-    readonly property bool canMoveToDesktop: Number(card.controller.values.snappingOverflowBehavior) === 3 || Number(card.controller.values.snappingOverflowBehavior) === 4
+    readonly property string searchAnchor: "windowHandling"
+    readonly property QtObject _values: card.controller ? card.controller.values : null
+    readonly property var _overflowOptions: card.controller ? card.controller.options("snappingOverflowBehavior") : []
+    readonly property var _stickyOptions: card.controller ? card.controller.options("stickyWindows") : []
+    property int _rev: 0
 
-    headerText: PlacementI18n.i18n("Window handling")
-    searchAnchor: "windowHandling"
-    collapsible: true
+    // SnappingOverflowBehavior::NextDesktop (3) or NextScreenThenDesktop (4).
+    readonly property int _overflowBehavior: card._intValue("snappingOverflowBehavior", 0)
+    readonly property bool canMoveToDesktop: card._overflowBehavior === 3 || card._overflowBehavior === 4
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
+    objectName: "sectionWindowHandling"
+    text: PlacementI18n.i18n("Window handling")
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Re-snap on resolution change")
-            searchAnchor: "reSnapOnResolutionChange"
-            description: PlacementI18n.i18n("Move windows back to their zones after the screen resolution changes")
+    Component.onCompleted: {
+        if (card.scroller)
+            card.scroller.registerSearchAnchor(card.searchAnchor, card);
+    }
+    Component.onDestruction: {
+        if (card.scroller)
+            card.scroller.unregisterSearchAnchor(card.searchAnchor, card);
+    }
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Re-snap on resolution change")
-                controller: card.controller
-                anchor: "reSnapOnResolutionChange"
-            }
+    function _boolValue(anchor: string): bool {
+        void card._rev;
+        return card._values ? Boolean(card._values[anchor]) : false;
+    }
+
+    function _intValue(anchor: string, fallback: int): int {
+        void card._rev;
+        if (!card._values || card._values[anchor] === undefined)
+            return fallback;
+        const n = Number(card._values[anchor]);
+        return isFinite(n) ? Math.round(n) : fallback;
+    }
+
+    function _isModified(anchor: string): bool {
+        void card._rev;
+        if (!card.controller || !card._values)
+            return false;
+        const meta = card.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        const current = card._values[anchor];
+        const def = meta.defaultValue;
+        if (typeof def === "boolean")
+            return Boolean(current) !== def;
+        if (typeof def === "number")
+            return Math.abs(Number(current) - def) > 0.0001;
+        return String(current ?? "") !== String(def ?? "");
+    }
+
+    function _setValue(anchor: string, value: var): void {
+        if (card._values)
+            card._values[anchor] = value;
+    }
+
+    function _reset(anchor: string): void {
+        if (card.controller)
+            card.controller.resetAnchors([anchor]);
+    }
+
+    function _optionIndex(options: var, value: var): int {
+        if (!options || options.length === 0)
+            return 0;
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].value === value)
+                return i;
+        }
+        return 0;
+    }
+
+    Connections {
+        target: card.controller
+
+        function onChanged() {
+            card._rev = card._rev + 1;
+        }
+    }
+
+    component SwitchRow: SettingRow {
+        id: switchRow
+
+        required property string anchor
+        property string accessibleName: ""
+
+        readonly property string searchAnchor: switchRow.anchor
+
+        objectName: "row_" + switchRow.anchor
+        modified: card._isModified(switchRow.anchor)
+        onReset: card._reset(switchRow.anchor)
+
+        Component.onCompleted: {
+            if (card.scroller)
+                card.scroller.registerSearchAnchor(switchRow.searchAnchor, switchRow);
+        }
+        Component.onDestruction: {
+            if (card.scroller)
+                card.scroller.unregisterSearchAnchor(switchRow.searchAnchor, switchRow);
         }
 
-        SettingsSeparator {}
+        Style.Switch {
+            id: rowSwitch
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Open new windows in the last-used zone")
-            searchAnchor: "openNewWindowsInLastUsedZone"
-            description: PlacementI18n.i18n("Snap every newly opened window into whichever zone you most recently snapped a window into")
+            objectName: switchRow.anchor + "Switch"
+            Accessible.name: switchRow.accessibleName !== "" ? switchRow.accessibleName : switchRow.text
+            onToggled: card._setValue(switchRow.anchor, checked)
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Open new windows in the last-used zone")
-                controller: card.controller
-                anchor: "openNewWindowsInLastUsedZone"
+            Binding {
+                target: rowSwitch
+                property: "checked"
+                value: card._boolValue(switchRow.anchor)
+                restoreMode: Binding.RestoreNone
             }
         }
+    }
 
-        SettingsSeparator {}
+    component ChoiceRow: SettingRow {
+        id: choiceRow
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Auto-assign new windows for all layouts")
-            searchAnchor: "autoAssignNewWindowsAllLayouts"
-            description: PlacementI18n.i18n("Fill the first empty zone when a new window opens. When on, this overrides each layout's individual auto-assign toggle and applies to every layout.")
+        required property string anchor
+        required property var optionsModel
+        property string accessibleName: ""
+        property string accessibleDescription: ""
+        property int comboWidth: 240
+        property int popupMinWidth: 280
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Auto-assign new windows for all layouts")
-                controller: card.controller
-                anchor: "autoAssignNewWindowsAllLayouts"
-            }
+        readonly property string searchAnchor: choiceRow.anchor
+
+        objectName: "row_" + choiceRow.anchor
+        modified: card._isModified(choiceRow.anchor)
+        onReset: card._reset(choiceRow.anchor)
+
+        Component.onCompleted: {
+            if (card.scroller)
+                card.scroller.registerSearchAnchor(choiceRow.searchAnchor, choiceRow);
+        }
+        Component.onDestruction: {
+            if (card.scroller)
+                card.scroller.unregisterSearchAnchor(choiceRow.searchAnchor, choiceRow);
         }
 
-        SettingsSeparator {}
+        Style.ComboBox {
+            id: rowCombo
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Overflow behavior")
-            searchAnchor: "snappingOverflowBehavior"
-            description: PlacementI18n.i18n("When auto-assign fills every zone, Leave on this screen uses normal fallback. Move choices send the window to another screen or desktop with an empty zone.")
+            objectName: choiceRow.anchor + "Combo"
+            width: choiceRow.comboWidth
+            model: choiceRow.optionsModel.map(o => o.text)
+            Accessible.name: choiceRow.accessibleName !== "" ? choiceRow.accessibleName : choiceRow.text
+            Accessible.description: choiceRow.accessibleDescription
+            onModelChanged: {
+                if (!popup.visible && count > 0)
+                    currentIndex = card._optionIndex(choiceRow.optionsModel, card._intValue(choiceRow.anchor, 0));
+            }
+            onActivated: idx => {
+                if (idx >= 0 && idx < choiceRow.optionsModel.length)
+                    card._setValue(choiceRow.anchor, choiceRow.optionsModel[idx].value);
+            }
 
-            ConfigComboBox {
-                Accessible.name: PlacementI18n.i18n("Snapping overflow behavior")
-                Accessible.description: PlacementI18n.i18n("Selects what happens to a new window when auto-assign is on and every zone is full.")
-                controller: card.controller
-                anchor: "snappingOverflowBehavior"
+            Binding {
+                target: rowCombo
+                property: "currentIndex"
+                value: card._optionIndex(choiceRow.optionsModel, card._intValue(choiceRow.anchor, 0))
+                when: !rowCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "width"
+                value: Math.max(rowCombo.width, choiceRow.popupMinWidth)
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "x"
+                value: rowCombo.width - rowCombo.popup.width
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
             }
         }
+    }
 
-        SettingsSeparator {
+    SettingGroup {
+        width: parent.width
+
+        SwitchRow {
+            anchor: "reSnapOnResolutionChange"
+            text: PlacementI18n.i18n("Re-snap on resolution change")
+            accessibleName: PlacementI18n.i18n("Re-snap on resolution change")
+        }
+
+        SwitchRow {
+            anchor: "openNewWindowsInLastUsedZone"
+            text: PlacementI18n.i18n("Open new windows in the last-used zone")
+            accessibleName: PlacementI18n.i18n("Open new windows in the last-used zone")
+        }
+
+        SwitchRow {
+            anchor: "autoAssignNewWindowsAllLayouts"
+            text: PlacementI18n.i18n("Auto-assign new windows for all layouts")
+            accessibleName: PlacementI18n.i18n("Auto-assign new windows for all layouts")
+        }
+
+        ChoiceRow {
+            anchor: "snappingOverflowBehavior"
+            text: PlacementI18n.i18n("Overflow behavior")
+            accessibleName: PlacementI18n.i18n("Snapping overflow behavior")
+            accessibleDescription: PlacementI18n.i18n("Selects what happens to a new window when auto-assign is on and every zone is full.")
+            optionsModel: card._overflowOptions
+        }
+
+        SwitchRow {
+            anchor: "snappingOverflowFollowWindow"
             enabled: card.canMoveToDesktop
+            text: PlacementI18n.i18n("Show the moved window")
+            accessibleName: PlacementI18n.i18n("Show the moved window")
         }
 
-        SettingsRow {
-            enabled: card.canMoveToDesktop
-            title: PlacementI18n.i18n("Show the moved window")
-            searchAnchor: "snappingOverflowFollowWindow"
-            description: PlacementI18n.i18n("When a window moves to another desktop, switch that screen to the desktop and focus the window.")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Show the moved window")
-                controller: card.controller
-                anchor: "snappingOverflowFollowWindow"
-            }
+        SwitchRow {
+            anchor: "restoreSizeOnUnsnap"
+            text: PlacementI18n.i18n("Restore size on unsnap")
+            accessibleName: PlacementI18n.i18n("Restore original size on unsnap")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Restore size on unsnap")
-            searchAnchor: "restoreSizeOnUnsnap"
-            description: PlacementI18n.i18n("Return a window to its original size when dragged out of a zone")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Restore original size on unsnap")
-                controller: card.controller
-                anchor: "restoreSizeOnUnsnap"
-            }
+        SwitchRow {
+            anchor: "restoreWindowsToPreviousZone"
+            text: PlacementI18n.i18n("Restore windows to their previous zone")
+            accessibleName: PlacementI18n.i18n("Restore windows to their previous zone")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Restore windows to their previous zone")
-            searchAnchor: "restoreWindowsToPreviousZone"
-            description: PlacementI18n.i18n("When an app reopens, during the session or after a logout, return it to the zone it was last snapped in")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Restore windows to their previous zone")
-                controller: card.controller
-                anchor: "restoreWindowsToPreviousZone"
-            }
+        SwitchRow {
+            anchor: "restoreUnsnappedWindowsPosition"
+            text: PlacementI18n.i18n("Restore unsnapped windows to their previous position and size")
+            accessibleName: PlacementI18n.i18n("Restore unsnapped windows to their previous position and size")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Restore unsnapped windows to their previous position and size")
-            searchAnchor: "restoreUnsnappedWindowsPosition"
-            description: PlacementI18n.i18n("When an unsnapped window reopens, during the session or after a logout, it returns to the position, size and monitor it was last on instead of wherever the compositor would place it and whatever size the app asked for. A rule can override this either way, opting individual windows in or out.")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Restore unsnapped windows to their previous position and size")
-                controller: card.controller
-                anchor: "restoreUnsnappedWindowsPosition"
-            }
+        SwitchRow {
+            anchor: "keepFloatingAbove"
+            text: PlacementI18n.i18n("Keep floating windows above")
+            accessibleName: PlacementI18n.i18n("Keep floating windows above")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Keep floating windows above")
-            searchAnchor: "keepFloatingAbove"
-            description: PlacementI18n.i18n("Keep the windows you float stacked above the windows snapped into zones. A rule that sets a window layer takes precedence for the windows it matches.")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Keep floating windows above")
-                controller: card.controller
-                anchor: "keepFloatingAbove"
-            }
+        SwitchRow {
+            anchor: "unfloatToZoneFallback"
+            text: PlacementI18n.i18n("Unfloat to a zone when there is no previous zone")
+            accessibleName: PlacementI18n.i18n("Unfloat to a zone when there is no previous zone")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Unfloat to a zone when there is no previous zone")
-            searchAnchor: "unfloatToZoneFallback"
-            description: PlacementI18n.i18n("When you unfloat a window with no zone to return to on its monitor and desktop, snap it to a fallback zone (last used, then first empty, then the first zone) instead of leaving it floating.")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Unfloat to a zone when there is no previous zone")
-                controller: card.controller
-                anchor: "unfloatToZoneFallback"
-            }
-        }
-
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Sticky windows")
-            searchAnchor: "stickyWindows"
-            description: PlacementI18n.i18n("How to handle windows that appear on all desktops")
-
-            ConfigComboBox {
-                Accessible.name: PlacementI18n.i18n("Sticky windows")
-                controller: card.controller
-                anchor: "stickyWindows"
-            }
+        ChoiceRow {
+            anchor: "stickyWindows"
+            text: PlacementI18n.i18n("Sticky windows")
+            accessibleName: PlacementI18n.i18n("Sticky windows")
+            optionsModel: card._stickyOptions
         }
     }
 }

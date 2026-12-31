@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls as QQC2
+import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Settings
 import Phosphor.Style as Style
@@ -18,6 +18,7 @@ Item {
     readonly property QtObject _values: root.controller ? root.controller.values : null
     readonly property int _rev: root.controller ? root.controller.revision : 0
     readonly property var _consts: root.controller ? root.controller.constants : ({})
+    readonly property Item _overlay: T.Overlay.overlay
 
     // Font picker dialog staging state
     property string _draftFamily: ""
@@ -171,7 +172,7 @@ Item {
             root.controller.resetAnchors([anchor]);
     }
 
-    function _setValue(anchor: string, value): void {
+    function _setValue(anchor: string, value: var): void {
         if (root._values)
             root._values[anchor] = value;
     }
@@ -185,7 +186,7 @@ Item {
         return -1;
     }
 
-    function _handleFontSearchConfirm(event): void {
+    function _handleFontSearchConfirm(event: var): void {
         if (event.isAutoRepeat) {
             event.accepted = true;
             return;
@@ -214,6 +215,7 @@ Item {
         root._draftStrikeout = root._fontStrikeout;
         root._fontSearch = "";
         fontSearchField.clear();
+        fontPickerPopup._focusReturn = root.Window.activeFocusItem ?? tabIndicatorFontBtn;
         fontPickerPopup.open();
     }
 
@@ -674,6 +676,8 @@ Item {
                         Component.onDestruction: scroller.unregisterSearchAnchor("tabIndicatorFont", fontRow)
 
                         Style.Button {
+                            id: tabIndicatorFontBtn
+
                             objectName: "tabIndicatorFontButton"
                             text: root._fontSummary
                             font.family: root._fontFamily !== "" ? root._fontFamily : (root.controller ? root.controller.defaultFontFamily : Metrics.fontUi)
@@ -681,7 +685,7 @@ Item {
                             font.italic: root._fontItalic
                             font.underline: root._fontUnderline
                             font.strikeout: root._fontStrikeout
-                            Accessible.name: qsTr("Tab font: %1").arg(root._fontSummary)
+                            Accessible.name: qsTr("Tab font, %1").arg(root._fontSummary)
                             onClicked: root._openFontDialog()
                         }
                     }
@@ -691,23 +695,25 @@ Item {
     }
 
     // ── Font picker modal dialog ─────────────────────────────────────────
-    QQC2.Popup {
+    T.Popup {
         id: fontPickerPopup
+
+        property Item _focusReturn: null
 
         objectName: "tabFontPickerPopup"
         modal: true
         dim: true
         focus: true
         padding: 0
-        closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
-        parent: QQC2.Overlay.overlay
-        anchors.centerIn: QQC2.Overlay.overlay
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: root._overlay ?? root
+        anchors.centerIn: parent
         width: {
-            const host = QQC2.Overlay.overlay ?? parent;
+            const host = root._overlay ?? parent;
             return Math.min(440, host && host.width > 0 ? Math.max(300, host.width - 2 * Metrics.pageMargin) : 440);
         }
         height: {
-            const host = QQC2.Overlay.overlay ?? parent;
+            const host = root._overlay ?? parent;
             return Math.min(fontPickerCard.implicitHeight, host && host.height > 0 ? Math.max(260, host.height - 2 * Metrics.pageMargin) : fontPickerCard.implicitHeight);
         }
 
@@ -719,10 +725,16 @@ Item {
                 fontListView.positionViewAtIndex(idx, ListView.Center);
             }
         }
+        onClosed: {
+            const target = (fontPickerPopup._focusReturn && fontPickerPopup._focusReturn.visible && fontPickerPopup._focusReturn.enabled) ? fontPickerPopup._focusReturn : tabIndicatorFontBtn;
+            fontPickerPopup._focusReturn = null;
+            if (target && target.visible && target.enabled)
+                target.forceActiveFocus();
+        }
 
         background: Item {}
 
-        QQC2.Overlay.modal: Rectangle {
+        T.Overlay.modal: Rectangle {
             color: Theme.shade
         }
 
@@ -797,7 +809,7 @@ Item {
                     Accessible.role: Accessible.List
                     Accessible.name: qsTr("Font family")
 
-                    QQC2.ScrollIndicator.vertical: Style.ScrollIndicator {}
+                    T.ScrollIndicator.vertical: Style.ScrollIndicator {}
 
                     Keys.onUpPressed: event => {
                         if (count <= 0)
