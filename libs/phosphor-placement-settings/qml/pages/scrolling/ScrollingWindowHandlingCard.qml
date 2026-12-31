@@ -1,202 +1,334 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// QtQuick is load-bearing here: the Accessible attached type on the combo
-// boxes below comes from it, not from Layouts or Kirigami.
 import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
-/**
- * @brief The scrolling Window Handling card, the peer of
- * TilingWindowHandlingCard and SnappingWindowHandlingCard. The hosting page
- * passes its ConfigPage in, and each row binds its setting by anchor. App-wide
- * only like its two siblings: per-context insert position is a rules job (the
- * SetScrollInsertPosition context action).
- *
- * Smart gaps lives here rather than being borrowed from tiling: the gap
- * VALUES are shared and mode-neutral, but whether a single column drops them
- * is per-mode behavior, and scrolling keeps its own under Scrolling.
- */
-SettingsCard {
-    id: root
+// Scrolling Window Handling section shared by Scrolling > Window and the
+// simple Scrolling page.
+SettingSection {
+    id: card
 
-    /// The ConfigPage of the hosting page.
     required property QtObject controller
+    property Item scroller: null
 
-    headerText: PlacementI18n.i18n("Window handling")
-    searchAnchor: "scrollingWindowHandling"
-    collapsible: true
+    readonly property string searchAnchor: "scrollingWindowHandling"
+    readonly property QtObject _values: card.controller ? card.controller.values : null
+    readonly property var _newWindowPlacementOptions: card.controller ? card.controller.options("scrollingNewWindowPlacement") : []
+    readonly property var _stickyOptions: card.controller ? card.controller.options("scrollingStickyWindows") : []
+    property int _rev: 0
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
+    objectName: "sectionScrollingWindowHandling"
+    text: PlacementI18n.i18n("Window handling")
 
-        SettingsRow {
-            title: PlacementI18n.i18n("New window placement")
-            searchAnchor: "scrollingNewWindowPlacement"
-            description: PlacementI18n.i18n("Where a new window's column enters the strip. Restored windows and per-window rules keep their own position.")
+    Component.onCompleted: {
+        if (card.scroller)
+            card.scroller.registerSearchAnchor(card.searchAnchor, card);
+    }
+    Component.onDestruction: {
+        if (card.scroller)
+            card.scroller.unregisterSearchAnchor(card.searchAnchor, card);
+    }
 
-            ConfigComboBox {
-                Accessible.name: PlacementI18n.i18n("New window placement")
-                controller: root.controller
-                anchor: "scrollingNewWindowPlacement"
-            }
+    function _meta(anchor: string): var {
+        return card.controller ? card.controller.meta(anchor) : ({});
+    }
+
+    function _boolValue(anchor: string): bool {
+        void card._rev;
+        return card._values ? Boolean(card._values[anchor]) : false;
+    }
+
+    function _intValue(anchor: string, fallback: int): int {
+        void card._rev;
+        if (!card._values || card._values[anchor] === undefined)
+            return fallback;
+        const n = Number(card._values[anchor]);
+        return isFinite(n) ? Math.round(n) : fallback;
+    }
+
+    function _isModified(anchor: string): bool {
+        void card._rev;
+        if (!card.controller || !card._values)
+            return false;
+        const meta = card.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        const current = card._values[anchor];
+        const def = meta.defaultValue;
+        if (typeof def === "boolean")
+            return Boolean(current) !== def;
+        if (typeof def === "number")
+            return Math.abs(Number(current) - def) > 0.0001;
+        return String(current ?? "") !== String(def ?? "");
+    }
+
+    function _setValue(anchor: string, value: var): void {
+        if (card._values)
+            card._values[anchor] = value;
+    }
+
+    function _reset(anchor: string): void {
+        if (card.controller)
+            card.controller.resetAnchors([anchor]);
+    }
+
+    function _optionIndex(options: var, value: var): int {
+        if (!options || options.length === 0)
+            return 0;
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].value === value)
+                return i;
+        }
+        return 0;
+    }
+
+    Connections {
+        target: card.controller
+
+        function onChanged(): void {
+            card._rev = card._rev + 1;
+        }
+    }
+
+    component SwitchRow: SettingRow {
+        id: switchRow
+
+        required property string anchor
+        property string accessibleName: ""
+
+        readonly property string searchAnchor: switchRow.anchor
+
+        objectName: "row_" + switchRow.anchor
+        modified: card._isModified(switchRow.anchor)
+        onReset: card._reset(switchRow.anchor)
+
+        Component.onCompleted: {
+            if (card.scroller)
+                card.scroller.registerSearchAnchor(switchRow.searchAnchor, switchRow);
+        }
+        Component.onDestruction: {
+            if (card.scroller)
+                card.scroller.unregisterSearchAnchor(switchRow.searchAnchor, switchRow);
         }
 
-        SettingsSeparator {}
+        Style.Switch {
+            id: rowSwitch
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Group windows of the same application as tabs")
-            searchAnchor: "scrollingGroupSameAppAsTabs"
-            description: PlacementI18n.i18n("When a window opens and the strip already holds a window of the same application, the new window joins that window's column as a tab instead of taking a column of its own. The column it joins is turned into tabs if it is not already. Per-window rules still take precedence.")
+            objectName: switchRow.anchor + "Switch"
+            Accessible.name: switchRow.accessibleName !== "" ? switchRow.accessibleName : switchRow.text
+            onToggled: card._setValue(switchRow.anchor, checked)
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Group windows of the same application as tabs")
-                controller: root.controller
-                anchor: "scrollingGroupSameAppAsTabs"
+            Binding {
+                target: rowSwitch
+                property: "checked"
+                value: card._boolValue(switchRow.anchor)
+                restoreMode: Binding.RestoreNone
             }
         }
+    }
 
-        SettingsSeparator {}
+    component ChoiceRow: SettingRow {
+        id: choiceRow
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Smart gaps")
-            searchAnchor: "scrollingSmartGaps"
-            description: PlacementI18n.i18n("Remove the outer gaps while the strip holds a single column, so that column sits against the screen edge at its own width")
+        required property string anchor
+        required property var optionsModel
+        property string accessibleName: ""
+        property int comboWidth: 240
+        property int popupMinWidth: 280
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Smart gaps")
-                controller: root.controller
-                anchor: "scrollingSmartGaps"
-            }
+        readonly property string searchAnchor: choiceRow.anchor
+
+        objectName: "row_" + choiceRow.anchor
+        modified: card._isModified(choiceRow.anchor)
+        onReset: card._reset(choiceRow.anchor)
+
+        Component.onCompleted: {
+            if (card.scroller)
+                card.scroller.registerSearchAnchor(choiceRow.searchAnchor, choiceRow);
+        }
+        Component.onDestruction: {
+            if (card.scroller)
+                card.scroller.unregisterSearchAnchor(choiceRow.searchAnchor, choiceRow);
         }
 
-        SettingsSeparator {}
+        Style.ComboBox {
+            id: rowCombo
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Respect minimum size")
-            searchAnchor: "scrollingRespectMinimumSize"
-            description: PlacementI18n.i18n("Keep columns at least as wide and tall as their windows' minimum size, and grow a column to fit a window that stays larger than it. Both can push other windows off screen.")
+            objectName: choiceRow.anchor + "Combo"
+            width: choiceRow.comboWidth
+            model: choiceRow.optionsModel.map(o => o.text)
+            Accessible.name: choiceRow.accessibleName !== "" ? choiceRow.accessibleName : choiceRow.text
+            onModelChanged: {
+                if (!popup.visible && count > 0)
+                    currentIndex = card._optionIndex(choiceRow.optionsModel, card._intValue(choiceRow.anchor, 0));
+            }
+            onActivated: idx => {
+                if (idx >= 0 && idx < choiceRow.optionsModel.length)
+                    card._setValue(choiceRow.anchor, choiceRow.optionsModel[idx].value);
+            }
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Respect window minimum size")
-                controller: root.controller
-                anchor: "scrollingRespectMinimumSize"
+            Binding {
+                target: rowCombo
+                property: "currentIndex"
+                value: card._optionIndex(choiceRow.optionsModel, card._intValue(choiceRow.anchor, 0))
+                when: !rowCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "width"
+                value: Math.max(rowCombo.width, choiceRow.popupMinWidth)
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "x"
+                value: rowCombo.width - rowCombo.popup.width
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: rowCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
             }
         }
+    }
 
-        SettingsSeparator {}
+    component IntPercentRow: SettingRow {
+        id: percentRow
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Center short columns")
-            searchAnchor: "scrollingCenterShortColumns"
-            description: PlacementI18n.i18n("Center the windows in a column that does not fill the screen, rather than leaving the unused space at the end of the column")
+        required property string anchor
+        property string accessibleName: ""
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Center short columns")
-                controller: root.controller
-                anchor: "scrollingCenterShortColumns"
-            }
+        readonly property string searchAnchor: percentRow.anchor
+        readonly property var meta: card._meta(percentRow.anchor)
+        readonly property int minVal: Math.round(Number(percentRow.meta.minimum ?? 1))
+        readonly property int maxVal: Math.round(Number(percentRow.meta.maximum ?? 50))
+
+        objectName: "row_" + percentRow.anchor
+        modified: card._isModified(percentRow.anchor)
+        onReset: card._reset(percentRow.anchor)
+
+        Component.onCompleted: {
+            if (card.scroller)
+                card.scroller.registerSearchAnchor(percentRow.searchAnchor, percentRow);
+        }
+        Component.onDestruction: {
+            if (card.scroller)
+                card.scroller.unregisterSearchAnchor(percentRow.searchAnchor, percentRow);
         }
 
-        SettingsSeparator {}
+        Style.Slider {
+            id: percentSlider
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Restore columns on login")
-            searchAnchor: "scrollingRestoreStripsOnLogin"
-            description: PlacementI18n.i18n("When windows reopen after a restart, rebuild their columns with the same order, widths, and tab groups")
+            objectName: percentRow.anchor + "Slider"
+            from: percentRow.minVal
+            to: percentRow.maxVal
+            stepSize: 1
+            decimals: 0
+            suffix: PlacementI18n.i18nc("percent unit", "%")
+            Accessible.name: percentRow.accessibleName !== "" ? percentRow.accessibleName : percentRow.text
+            onMoved: card._setValue(percentRow.anchor, Math.round(value))
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Restore columns on login")
-                controller: root.controller
-                anchor: "scrollingRestoreStripsOnLogin"
+            Binding {
+                target: percentSlider
+                property: "value"
+                value: card._intValue(percentRow.anchor, percentRow.minVal)
+                when: !percentSlider.pressed
+                restoreMode: Binding.RestoreNone
             }
         }
+    }
 
-        SettingsSeparator {}
+    SettingGroup {
+        width: parent.width
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Restore floated windows to their previous position and size")
-            searchAnchor: "scrollingRestoreFloatedOnLogin"
-            description: PlacementI18n.i18n("When a floated window reopens, it returns to the position and size it had before, rather than being placed by the compositor. A rule can override this either way, opting individual windows in or out.")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Restore floated windows to their previous position and size")
-                controller: root.controller
-                anchor: "scrollingRestoreFloatedOnLogin"
-            }
+        ChoiceRow {
+            anchor: "scrollingNewWindowPlacement"
+            text: PlacementI18n.i18n("New window placement")
+            accessibleName: PlacementI18n.i18n("New window placement")
+            optionsModel: card._newWindowPlacementOptions
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Keep floating windows above")
-            searchAnchor: "scrollingKeepFloatingAbove"
-            description: PlacementI18n.i18n("Keep the windows you float stacked above the columns of the strip. A rule that sets a window layer takes precedence for the windows it matches.")
-
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Keep floating windows above")
-                controller: root.controller
-                anchor: "scrollingKeepFloatingAbove"
-            }
+        SwitchRow {
+            anchor: "scrollingGroupSameAppAsTabs"
+            text: PlacementI18n.i18n("Group windows of the same application as tabs")
+            accessibleName: PlacementI18n.i18n("Group windows of the same application as tabs")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Sticky windows")
-            searchAnchor: "scrollingStickyWindows"
-            description: PlacementI18n.i18n("How to handle windows that are shown on all virtual desktops")
-
-            ConfigComboBox {
-                Accessible.name: PlacementI18n.i18n("Sticky window handling")
-                controller: root.controller
-                anchor: "scrollingStickyWindows"
-            }
+        SwitchRow {
+            anchor: "scrollingSmartGaps"
+            text: PlacementI18n.i18n("Smart gaps")
+            accessibleName: PlacementI18n.i18n("Smart gaps")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Width adjustment step")
-            searchAnchor: "scrollingColumnWidthStep"
-            description: PlacementI18n.i18n("How far the increase and decrease column width shortcuts resize a column per press, as a share of the strip")
-
-            ConfigIntPercentSlider {
-                accessibleName: PlacementI18n.i18n("Column width adjustment step")
-                controller: root.controller
-                anchor: "scrollingColumnWidthStep"
-            }
+        SwitchRow {
+            anchor: "scrollingRespectMinimumSize"
+            text: PlacementI18n.i18n("Respect minimum size")
+            accessibleName: PlacementI18n.i18n("Respect window minimum size")
         }
 
-        SettingsSeparator {}
-
-        SettingsRow {
-            title: PlacementI18n.i18n("Height adjustment step")
-            searchAnchor: "scrollingWindowHeightStep"
-            description: PlacementI18n.i18n("How far the increase and decrease window height shortcuts resize a window per press, as a share of the work area across the strip")
-
-            ConfigIntPercentSlider {
-                accessibleName: PlacementI18n.i18n("Window height adjustment step")
-                controller: root.controller
-                anchor: "scrollingWindowHeightStep"
-            }
+        SwitchRow {
+            anchor: "scrollingCenterShortColumns"
+            text: PlacementI18n.i18n("Center short columns")
+            accessibleName: PlacementI18n.i18n("Center short columns")
         }
 
-        SettingsSeparator {}
+        SwitchRow {
+            anchor: "scrollingRestoreStripsOnLogin"
+            text: PlacementI18n.i18n("Restore columns on login")
+            accessibleName: PlacementI18n.i18n("Restore columns on login")
+        }
 
-        SettingsRow {
-            title: PlacementI18n.i18n("View scroll step")
-            searchAnchor: "scrollingViewScrollStep"
-            description: PlacementI18n.i18n("How far one notch of Meta+Shift+wheel moves the strip without changing focus, as a share of the work area along the strip")
+        SwitchRow {
+            anchor: "scrollingRestoreFloatedOnLogin"
+            text: PlacementI18n.i18n("Restore floated windows to their previous position and size")
+            accessibleName: PlacementI18n.i18n("Restore floated windows to their previous position and size")
+        }
 
-            ConfigIntPercentSlider {
-                accessibleName: PlacementI18n.i18n("View scroll step")
-                controller: root.controller
-                anchor: "scrollingViewScrollStep"
-            }
+        SwitchRow {
+            anchor: "scrollingKeepFloatingAbove"
+            text: PlacementI18n.i18n("Keep floating windows above")
+            accessibleName: PlacementI18n.i18n("Keep floating windows above")
+        }
+
+        ChoiceRow {
+            anchor: "scrollingStickyWindows"
+            text: PlacementI18n.i18n("Sticky windows")
+            accessibleName: PlacementI18n.i18n("Sticky window handling")
+            optionsModel: card._stickyOptions
+        }
+
+        IntPercentRow {
+            anchor: "scrollingColumnWidthStep"
+            text: PlacementI18n.i18n("Width adjustment step")
+            accessibleName: PlacementI18n.i18n("Column width adjustment step")
+        }
+
+        IntPercentRow {
+            anchor: "scrollingWindowHeightStep"
+            text: PlacementI18n.i18n("Height adjustment step")
+            accessibleName: PlacementI18n.i18n("Window height adjustment step")
+        }
+
+        IntPercentRow {
+            anchor: "scrollingViewScrollStep"
+            text: PlacementI18n.i18n("View scroll step")
+            accessibleName: PlacementI18n.i18n("View scroll step")
         }
     }
 }
