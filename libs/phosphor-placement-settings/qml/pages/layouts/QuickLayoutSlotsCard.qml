@@ -145,8 +145,10 @@ SettingSection {
                         resolvedDefaultId: ""
                         Accessible.name: root.viewMode === 2 ? PlacementI18n.i18n("Scrolling template for quick shortcut %1", slotRow.slotNumber) : (root.viewMode === 1 ? PlacementI18n.i18n("Tiling algorithm for quick shortcut %1", slotRow.slotNumber) : PlacementI18n.i18n("Zone layout for quick shortcut %1", slotRow.slotNumber))
                         currentLayoutId: slotRow.currentLayoutId
-                        onActivated: {
-                            const entry = model[currentIndex];
+                        // A slot can have a layout that is no longer installed. It shows the id.
+                        displayText: currentIndex >= 0 ? currentText : slotRow.currentLayoutId.replace(/^autotile:/, "")
+                        onActivated: idx => {
+                            const entry = model[idx];
                             root.setSlot(slotRow.slotNumber, entry ? String(entry.value || "") : "");
                         }
                     }

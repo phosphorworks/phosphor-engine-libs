@@ -263,9 +263,9 @@ private:
         if (combo == nullptr) {
             return -1;
         }
-        const QStringList model = combo->property("model").toStringList();
+        const QVariantList model = combo->property("model").toList();
         for (int i = 0; i < model.size(); ++i) {
-            if (model.at(i).contains(needle, Qt::CaseInsensitive)) {
+            if (model.at(i).toMap().value(QStringLiteral("text")).toString().contains(needle, Qt::CaseInsensitive)) {
                 return i;
             }
         }
