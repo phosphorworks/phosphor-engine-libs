@@ -15,9 +15,6 @@
  * value pill of a condition elides.
  */
 
-#include "helpers/KirigamiGuard.h"
-
-#include <QFileInfo>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -34,12 +31,10 @@ namespace {
 
 const QByteArray kScene = R"(
 import QtQuick
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 Window {
-    readonly property real gridUnit: Kirigami.Units.gridUnit
-
     width: 940
     height: 200
 
@@ -64,11 +59,11 @@ Window {
 
 const QByteArray kMatchScene = R"(
 import QtQuick
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 Window {
-    readonly property real gridUnit: Kirigami.Units.gridUnit
+    readonly property real unitStep: Metrics.space16
 
     width: 940
     height: 300
@@ -145,16 +140,7 @@ class TestRuleRowWidth : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        // The desktop style when it is installed, as in the settings app.
-        QQmlEngine probe;
-        const QStringList paths = probe.importPathList();
-        for (const QString& path : paths) {
-            if (QFileInfo::exists(path + QStringLiteral("/org/kde/desktop/Label.qml"))) {
-                QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
-                return;
-            }
-        }
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     }
 
     void init()
@@ -178,7 +164,6 @@ private Q_SLOTS:
     {
         QFETCH(QString, shape);
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         QQmlComponent component(&engine);
         component.setData(kScene, QUrl(QStringLiteral("file:///test_rule_row_width/Scene.qml")));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -192,8 +177,6 @@ private Q_SLOTS:
         QVERIFY(row);
         QVERIFY(waitForFrame(window));
 
-        const qreal gridUnit = root->property("gridUnit").toReal();
-        QVERIFY(gridUnit > 0.0);
         QQuickItem* const summary = findText(row, QStringLiteral("Excluded from placement and decorations"));
         QVERIFY(summary);
         QQuickItem* const name = findText(row, QStringLiteral("Steam notifications and dialogs"));
@@ -201,12 +184,13 @@ private Q_SLOTS:
         QQuickItem* const nameColumn = name->parentItem();
         QVERIFY(nameColumn);
 
-        // The summary is 18 grid units wide at most and 6 at least.
-        const qreal summaryWidest = gridUnit * 18;
-        const qreal summaryNarrowest = gridUnit * 6;
+        const qreal summaryWidest = row->property("actionSummaryMaxWidth").toReal();
+        const qreal summaryNarrowest = row->property("actionSummaryMinWidth").toReal();
+        QVERIFY(summaryWidest > summaryNarrowest);
+        QVERIFY(summaryNarrowest > 0.0);
         int width = qRound(row->implicitWidth());
         if (shape == QLatin1String("wide")) {
-            width += qRound(gridUnit * 20);
+            width += 320;
         } else if (shape == QLatin1String("narrow")) {
             // All of the name column and half of what the summary can give.
             width -= qRound(nameColumn->implicitWidth() + (summaryWidest - summaryNarrowest) / 2);
@@ -249,7 +233,6 @@ private Q_SLOTS:
     {
         QFETCH(bool, narrow);
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         QQmlComponent component(&engine);
         component.setData(kMatchScene, QUrl(QStringLiteral("file:///test_rule_row_width/MatchScene.qml")));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -268,8 +251,8 @@ private Q_SLOTS:
         QQuickItem* const valuePill = value->parentItem();
         QVERIFY(valuePill);
 
-        const qreal gridUnit = root->property("gridUnit").toReal();
-        QVERIFY(gridUnit > 0.0);
+        const qreal unitStep = root->property("unitStep").toReal();
+        QVERIFY(unitStep > 0.0);
         int width = 940;
         window->setWidth(width);
         QTRY_COMPARE(view->width(), qreal(width));
@@ -278,16 +261,15 @@ private Q_SLOTS:
             // Measure the parts left of the pill in the wide view, so the
             // narrow width does not depend on the font. The narrow view
             // gives the pill about half of its text, which is more than its
-            // minimum of 3 grid units. One grid unit holds the margin and
-            // the spacing right of the pill.
+            // minimum of 48 px (3 * unitStep).
             const qreal pillLeft = valuePill->mapToItem(view, QPointF()).x();
-            width = qCeil(pillLeft + valuePill->implicitWidth() / 2 + gridUnit);
+            width = qCeil(pillLeft + valuePill->implicitWidth() / 2 + unitStep);
             window->setWidth(width);
             QTRY_COMPARE(view->width(), qreal(width));
             QVERIFY(waitForFrame(window));
             // A pill at its minimum would show a test setup that is wrong,
             // not a layout bug.
-            QVERIFY2(valuePill->width() > gridUnit * 3, qPrintable(QString::number(valuePill->width())));
+            QVERIFY2(valuePill->width() > unitStep * 3, qPrintable(QString::number(valuePill->width())));
             QVERIFY2(value->property("truncated").toBool(), qPrintable(QString::number(value->width())));
         } else {
             QVERIFY(!value->property("truncated").toBool());

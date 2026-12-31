@@ -3,15 +3,13 @@
 
 /**
  * @file test_small_text_font.cpp
- * @brief The small text of the pages has the font of the application.
+ * @brief The small text of the pages uses the font of the application.
  *
- * Kirigami.Theme.smallFont has the family of the desktop. A text that takes
- * the whole font ignores the font that the host selected, so each text takes
- * only a size, from SmallText. That size is never larger than the normal text,
- * also on a desktop that sets no small font.
+ * Every text item takes the UI font family from Metrics.fontUi and a caption
+ * or body pixel size from Metrics. No page reads a desktop smallFont token,
+ * and the caption size stays smaller than the body text size.
  */
 
-#include "helpers/KirigamiGuard.h"
 #include "qmlsource.h"
 
 #include <QDirIterator>
@@ -30,19 +28,17 @@ namespace {
 
 const QByteArray kScene = R"(
 import QtQuick
-import QtQuick.Controls
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-ApplicationWindow {
-    property real smallSize: SmallText.pointSize
-    property real themeSize: Kirigami.Theme.smallFont.pointSize
-    property real normalSize: Qt.application.font.pointSize
+Style.ApplicationWindow {
+    property string uiFamily: Metrics.fontUi
+    property int captionSize: Metrics.textCaption
+    property int bodySize: Metrics.textBody
 
     width: 940
     height: 200
-    font.family: "Test Family"
-    font.pointSize: 30
 
     RuleRow {
         width: parent.width
@@ -80,13 +76,12 @@ class TestSmallTextFont : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     }
 
     void aRuleRowHasTheFontOfTheApplication()
     {
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         QQmlComponent component(&engine);
         component.setData(kScene, QUrl(QStringLiteral("qrc:/test_small_text_font.qml")));
         std::unique_ptr<QObject> root(component.create());
@@ -94,21 +89,25 @@ private Q_SLOTS:
         auto* const window = qobject_cast<QQuickWindow*>(root.get());
         QVERIFY(window);
 
+        const QString uiFamily = window->property("uiFamily").toString();
+        const int captionSize = window->property("captionSize").toInt();
+        const int bodySize = window->property("bodySize").toInt();
+        QVERIFY(!uiFamily.isEmpty());
+        QVERIFY(captionSize > 0);
+        QVERIFY(captionSize < bodySize);
+
         QList<QQuickItem*> texts;
         collectTexts(window->contentItem(), texts);
         int small = 0;
         for (const QQuickItem* const text : std::as_const(texts)) {
             const QFont font = text->property("font").value<QFont>();
-            QVERIFY2(font.family() == QLatin1String("Test Family"),
+            QVERIFY2(font.family() == uiFamily,
                      qPrintable(text->property("text").toString() + QStringLiteral(": ") + font.family()));
-            if (font.pointSizeF() == window->property("smallSize").toReal())
+            if (font.pixelSize() == captionSize)
                 ++small;
         }
-        // A text that sets no size has the 30 points of the window.
         QVERIFY(small > 0);
         QVERIFY(small < texts.size());
-        QCOMPARE(window->property("smallSize").toReal(),
-                 qMin(window->property("themeSize").toReal(), window->property("normalSize").toReal()));
     }
 
     void noFontReadsTheSmallFontOfTheDesktop()

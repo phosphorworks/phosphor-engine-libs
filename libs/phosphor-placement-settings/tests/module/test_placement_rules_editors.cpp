@@ -788,7 +788,7 @@ private Q_SLOTS:
         QVERIFY2(h.loaded, qPrintable(h.error));
         auto* rules = h.controller(QStringLiteral("rules"));
         QVERIFY(rules != nullptr);
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 8; ++i) {
             QVariantMap rule = ruleWithNestedConditionAndCurve();
             rule[QStringLiteral("id")] = QStringLiteral("{11111111-1111-1111-1111-11111111111%1}").arg(i);
             QString id;
