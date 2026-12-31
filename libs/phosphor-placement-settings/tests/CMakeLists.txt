@@ -288,6 +288,17 @@ target_link_libraries(test_placement_scrolling_pages
         Qt6::QuickControls2
 )
 phosphor_append_test_environment(test_placement_scrolling_pages "QSG_RHI_BACKEND=software")
+phosphor_placement_settings_add_test(module/test_placement_restored_functions.cpp MODULE)
+target_link_libraries(test_placement_restored_functions
+    PRIVATE
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+        PhosphorSettingsQmlplugin
+        PhosphorControlQmlplugin
+        Qt6::Quick
+        Qt6::QuickControls2
+)
+phosphor_append_test_environment(test_placement_restored_functions "QSG_RHI_BACKEND=software")
 phosphor_placement_settings_add_test(module/test_placement_layouts_ordering_pages.cpp MODULE)
 target_link_libraries(test_placement_layouts_ordering_pages
     PRIVATE

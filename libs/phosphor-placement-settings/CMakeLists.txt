@@ -360,6 +360,7 @@ set(phosphorplacementsettings_QML
     qml/components/FilterMenuButton.qml
     qml/components/GlobalTimingDefaultsCard.qml
     qml/components/GroupSortBar.qml
+    qml/components/FontPreviewSizeRow.qml
         qml/components/HoverTip.qml
     qml/components/InputCapture.qml
     qml/components/MatchValueCombo.qml

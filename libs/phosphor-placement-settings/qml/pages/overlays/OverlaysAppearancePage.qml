@@ -45,7 +45,6 @@ Item {
     property var _allFontFamilies: []
     property string _fontSearch: ""
     property var _availableStyles: []
-    property int _previewSize: 28
 
     readonly property string _defaultFontFamily: Metrics.fontMono
 
@@ -746,6 +745,13 @@ Item {
         contentItem: DialogCard {
             id: fontPickerCard
 
+            readonly property real _maxHeight: {
+                const host = root._overlay ?? fontPickerPopup.parent;
+                return host && host.height > 0 ? Math.max(0, host.height - 2 * Metrics.pageMargin) : 640;
+            }
+            // A low window has no room for the size of the sample.
+            readonly property real _listHeight: Math.max(64, Math.min(156, _maxHeight - (previewSizeRow.visible ? 450 : 384)))
+
             objectName: "overlayFontPickerCard"
             width: fontPickerPopup.width
             title: PlacementI18n.i18n("Choose Label Font")
@@ -806,7 +812,7 @@ Item {
                         id: familyFrame
 
                         width: parent.width
-                        height: 156
+                        height: fontPickerCard._listHeight
                         radius: Metrics.radiusInner
                         color: Theme.field
                         border.width: Metrics.lineWidth
@@ -919,7 +925,7 @@ Item {
                         id: styleFrame
 
                         width: parent.width
-                        height: 156
+                        height: fontPickerCard._listHeight
                         radius: Metrics.radiusInner
                         color: Theme.field
                         border.width: Metrics.lineWidth
@@ -1069,19 +1075,29 @@ Item {
                 }
             }
 
+            FontPreviewSizeRow {
+                id: previewSizeRow
+
+                objectName: "overlayFontPreviewSizeRow"
+                width: parent.width
+                visible: fontPickerCard._maxHeight >= 520
+            }
+
             Rectangle {
                 width: parent.width
-                height: 52
+                height: 72
                 radius: Metrics.radiusInner
                 color: Theme.desktop
+                clip: true
 
                 Text {
                     anchors.centerIn: parent
+                    objectName: "overlayFontPreviewText"
                     text: PlacementI18n.i18n("AaBbCc 123")
                     textFormat: Text.PlainText
                     color: Theme.text
                     font.family: root._draftFamily !== "" ? root._draftFamily : root._defaultFontFamily
-                    font.pixelSize: root._previewSize
+                    font.pixelSize: previewSizeRow.value
                     font.weight: root._draftWeight
                     font.italic: root._requestedItalic
                     font.underline: root._draftUnderline

@@ -937,11 +937,12 @@ Item {
         contentItem: DialogCard {
             id: fontPickerCard
 
-            readonly property real _listHeight: {
+            readonly property real _maxHeight: {
                 const host = root._overlay ?? fontPickerPopup.parent;
-                const maxH = host && host.height > 0 ? Math.max(0, host.height - 2 * fontPickerPopup.margins) : 640;
-                return Math.max(64, Math.min(156, maxH - 360));
+                return host && host.height > 0 ? Math.max(0, host.height - 2 * fontPickerPopup.margins) : 640;
             }
+            // A low window has no room for the size of the sample.
+            readonly property real _listHeight: Math.max(64, Math.min(156, _maxHeight - (previewSizeRow.visible ? 450 : 384)))
 
             objectName: "tabFontPickerCard"
             width: fontPickerPopup.width
@@ -1288,19 +1289,29 @@ Item {
                 }
             }
 
+            FontPreviewSizeRow {
+                id: previewSizeRow
+
+                objectName: "tabFontPreviewSizeRow"
+                width: parent.width
+                visible: fontPickerCard._maxHeight >= 520
+            }
+
             Rectangle {
                 width: parent.width
-                height: 48
+                height: 72
                 radius: Metrics.radiusInner
                 color: Theme.desktop
+                clip: true
 
                 Text {
                     anchors.centerIn: parent
+                    objectName: "tabFontPreviewText"
                     text: PlacementI18n.i18n("Active tab label")
                     textFormat: Text.PlainText
                     color: Theme.text
                     font.family: root._draftFamily !== "" ? root._draftFamily : root._defaultFontFamily
-                    font.pixelSize: Metrics.textRow
+                    font.pixelSize: previewSizeRow.value
                     font.weight: root._draftWeight
                     font.italic: root._requestedItalic
                     font.underline: root._draftUnderline
