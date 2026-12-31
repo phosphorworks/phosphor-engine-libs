@@ -481,6 +481,34 @@ private Q_SLOTS:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
+    /// The button of the tiling library opens the wizard for a new algorithm,
+    /// the first time and again after the user closed it.
+    void layoutBrowserPage_newAlgorithmButtonOpensTheWizard()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QString pageId = QStringLiteral("tiling-library");
+        QQmlEngine engine;
+        std::unique_ptr<QObject> winObj =
+            createWindowHost(engine, h.qmlSource(pageId), h.controller(pageId), &h.app, true);
+        QVERIFY(winObj != nullptr);
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, page));
+
+        auto* button = page->findChild<QQuickItem*>(QStringLiteral("layoutBrowserNewButton"));
+        QVERIFY(button != nullptr);
+        for (int round = 0; round < 2; ++round) {
+            const QPointF center = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center.toPoint());
+            QObject* popup = nullptr;
+            QTRY_VERIFY((popup = page->findChild<QObject*>(QStringLiteral("newAlgorithmPopup"))) != nullptr);
+            QTRY_VERIFY(popup->property("opened").toBool());
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!popup->property("visible").toBool());
+        }
+    }
+
     void layoutBrowserPage_tilingAndScrollingModesLoadCleanly()
     {
         ModuleHarness h;

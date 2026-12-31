@@ -733,11 +733,11 @@ Settings.SettingsFlickable {
     }
 
     // Loaded on demand for tiling mode only so snapping and scrolling views
-    // avoid instantiating the tiling wizard until requested.
+    // avoid instantiating the tiling wizard until requested. It has no source
+    // until _openNewAlgorithmDialog() sets one. It stays active, because
+    // setSource() loads nothing in a Loader that is not active.
     Loader {
         id: newAlgorithmDialogLoader
-
-        active: false
     }
 
     // ── Delete confirmation modal ────────────────────────────────────────
