@@ -39,10 +39,10 @@ SettingsFlickable {
     property string dropZoneHoverText: PlacementI18n.i18nc("@info drop-zone hover label", "Release to install shader pack")
     property string emptyCatalogueText: PlacementI18n.i18n("No shader effects installed.")
     property var usageHeaderTextFn: function (count) {
-        return count === 1 ? PlacementI18n.i18nc("@info shader usage section header", "Used in 1 event") : PlacementI18n.i18nc("@info shader usage section header", "Used in %1 events", count);
+        return PlacementI18n.i18ncp("@info shader usage section header", "Used in %n event", "Used in %n events", count);
     }
     property var usageChipTextFn: function (count) {
-        return count === 1 ? PlacementI18n.i18nc("@info shader usage count", "1 use") : PlacementI18n.i18nc("@info shader usage count", "%1 uses", count);
+        return PlacementI18n.i18ncp("@info shader usage count", "%n use", "%n uses", count);
     }
     property var usageCountFn: function (effectId, usages) {
         return usages.length;
@@ -482,6 +482,10 @@ SettingsFlickable {
                 width: parent.width
                 height: Math.max(searchField.implicitHeight, filterButton.implicitHeight)
 
+                FindShortcut {
+                    field: searchField
+                }
+
                 SearchField {
                     id: searchField
 
@@ -870,7 +874,7 @@ SettingsFlickable {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: groupContainer.itemCount === 1 ? PlacementI18n.i18n("1 shader") : PlacementI18n.i18n("%1 shaders", groupContainer.itemCount)
+                            text: PlacementI18n.i18np("%n shader", "%n shaders", groupContainer.itemCount)
                             textFormat: Text.PlainText
                             color: Theme.muted
                             font.family: Metrics.fontUi

@@ -23,7 +23,7 @@ T.AbstractButton {
     required property var bridge
     property int usagesRev: 0
     property var usageChipTextFn: function (count) {
-        return count === 1 ? PlacementI18n.i18nc("@info shader usage count", "1 use") : PlacementI18n.i18nc("@info shader usage count", "%1 uses", count);
+        return PlacementI18n.i18ncp("@info shader usage count", "%n use", "%n uses", count);
     }
     /// Above 0 the chip shows usageChipTextFn(count); at 0 with usages
     /// present it shows the usage rows' own labels.
@@ -188,7 +188,7 @@ T.AbstractButton {
 
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root._paramCount === 1 ? PlacementI18n.i18n("1 parameter") : PlacementI18n.i18n("%1 parameters", root._paramCount)
+                    text: PlacementI18n.i18np("%n parameter", "%n parameters", root._paramCount)
                     textFormat: Text.PlainText
                     color: Theme.muted
                     font.family: Metrics.fontUi

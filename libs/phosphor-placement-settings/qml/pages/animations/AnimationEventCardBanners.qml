@@ -110,7 +110,7 @@ Column {
         width: parent.width
         kind: "warning"
         visible: root._shadowingVisible
-        text: root.shadowingChildrenCount === 1 ? PlacementI18n.i18n("1 descendant event has a shader override that shadows this parent.") : PlacementI18n.i18n("%1 descendant events have shader overrides that shadow this parent.", root.shadowingChildrenCount)
+        text: PlacementI18n.i18np("%n descendant event has a shader override that shadows this parent.", "%n descendant events have shader overrides that shadow this parent.", root.shadowingChildrenCount)
 
         PushButton {
             objectName: "clearShadowingButton"
@@ -144,7 +144,7 @@ Column {
         width: parent.width
         kind: "info"
         visible: root._staleParamsVisible
-        text: root.staleParamChildrenCount === 1 ? PlacementI18n.i18n("1 event below this one kept settings from a different shader pack, so they no longer apply.") : PlacementI18n.i18n("%1 events below this one kept settings from a different shader pack, so they no longer apply.", root.staleParamChildrenCount)
+        text: PlacementI18n.i18np("%n event below this one kept settings from a different shader pack, so they no longer apply.", "%n events below this one kept settings from a different shader pack, so they no longer apply.", root.staleParamChildrenCount)
 
         PushButton {
             objectName: "clearStaleParamsButton"

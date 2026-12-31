@@ -225,7 +225,7 @@ Settings.SettingsFlickable {
         if (groupIdx === filterBar.groupAspectRatio)
             return Logic.groupByAspectRatio(filtered);
         if (groupIdx === filterBar.groupZoneCount)
-            return Logic.groupByZoneCount(filtered, count => count === 1 ? PlacementI18n.i18n("1 zone") : PlacementI18n.i18n("%1 zones", count), PlacementI18n.i18n("Unknown"));
+            return Logic.groupByZoneCount(filtered, count => PlacementI18n.i18np("%n zone", "%n zones", count), PlacementI18n.i18n("Unknown"));
         if (groupIdx === filterBar.groupAutoManual)
             return Core.groupByBoolKey(filtered, item => item.autoAssign === true, "auto", PlacementI18n.i18n("Auto"), "manual", PlacementI18n.i18n("Manual"));
         if (groupIdx === filterBar.groupSource)
@@ -253,10 +253,10 @@ Settings.SettingsFlickable {
 
     function _groupCountLabel(count: int): string {
         if (root.viewMode === 2)
-            return count === 1 ? PlacementI18n.i18n("1 template") : PlacementI18n.i18n("%1 templates", count);
+            return PlacementI18n.i18np("%n template", "%n templates", count);
         if (root.viewMode === 1)
-            return count === 1 ? PlacementI18n.i18n("1 algorithm") : PlacementI18n.i18n("%1 algorithms", count);
-        return count === 1 ? PlacementI18n.i18n("1 layout") : PlacementI18n.i18n("%1 layouts", count);
+            return PlacementI18n.i18np("%n algorithm", "%n algorithms", count);
+        return PlacementI18n.i18np("%n layout", "%n layouts", count);
     }
 
     function _openDeleteConfirm(layout: var): void {
@@ -414,6 +414,10 @@ Settings.SettingsFlickable {
             Item {
                 width: parent.width
                 height: Math.max(searchField.implicitHeight, toolbarActions.implicitHeight)
+
+                FindShortcut {
+                    field: searchField
+                }
 
                 SearchField {
                     id: searchField

@@ -373,6 +373,10 @@ T.Popup {
             text: PlacementI18n.i18n("The window list did not arrive. Make sure the daemon is running, then click Refresh.")
         }
 
+        FindShortcut {
+            field: searchField
+        }
+
         SearchField {
             id: searchField
 

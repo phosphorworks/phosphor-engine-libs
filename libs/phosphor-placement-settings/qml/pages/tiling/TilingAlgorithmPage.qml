@@ -87,7 +87,7 @@ Item {
     }
 
     function _windowCountCaption(count: int): string {
-        return count === 1 ? PlacementI18n.i18n("Max 1 window") : PlacementI18n.i18n("Max %1 windows", count);
+        return PlacementI18n.i18np("Max %n window", "Max %n windows", count);
     }
 
     function _scopedValue(anchor: string, overrideKey: string): var {

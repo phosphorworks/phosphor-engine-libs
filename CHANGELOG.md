@@ -1121,12 +1121,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   - An image parameter shows the name of its file, has a button that clears it, and has a size for a vector image.
   - Reset parameters keeps the locked values when no preset is selected. Randomize parameters keeps the size of a
     vector image.
-  - The slider of a parameter shows its value in full. Before, a value of 0.25 became 0.3.
+  - The slider of a parameter shows up to three decimals of its value. Before, a value of 0.25 became 0.3.
   - Return in a number field of the shader parameters does not close the dialog.
   - Buttons that have only an icon show a tooltip. Two buttons of the shader presets also say what they change.
   - The capture of a trigger shows what to press, and says when it does not support a mouse button.
   - The two font dialogs have a size for the sample text.
   - The list of the screens names the primary monitor.
+  - Ctrl+F goes to the search field of the layouts, the shaders and the window picker.
+  - A text with a count uses the plural forms of the catalog again (`PlacementI18n.i18np()`).
 
 ### Removed
 

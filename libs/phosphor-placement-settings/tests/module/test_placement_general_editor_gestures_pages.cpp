@@ -4,8 +4,8 @@
 // End-to-end verification for the ported General, Editor, Gestures, and
 // Workspaces Quick Shortcuts pages of `placement.so` (Phosphor.Design +
 // Phosphor.Settings + Phosphor.Style, zero Kirigami and zero QtQuick.Controls):
-//   * Zero-Kirigami, zero-QtQuick.Controls, zero-PhosphorMotionAnimation, and
-//     zero-%n source contract across all 4 ported QML files
+//   * Zero-Kirigami, zero-QtQuick.Controls and zero-PhosphorMotionAnimation
+//     source contract across all 4 ported QML files
 //   * GeneralPage load, all 33 search anchors, OSD/Audio/Window-filter controls,
 //     SpinBox Off + non-numeric + focused-reset handling, and Restore Defaults
 //     modal overlay dialog
@@ -333,7 +333,6 @@ private Q_SLOTS:
             QStringLiteral("qml/pages/workspaces/WorkspacesShortcutsPage.qml"),
         };
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
-        const QRegularExpression percentNRe(QStringLiteral(R"(\b(qsTr|i18np|i18ncp)\s*\([^)]*%n)"));
 
         for (const QString& rel : files) {
             const QString src = PlacementTest::readModuleFile(rel);
@@ -342,7 +341,6 @@ private Q_SLOTS:
             QVERIFY2(!src.contains(QLatin1String("Kirigami.")), qPrintable(rel));
             QVERIFY2(!controlsRe.match(src).hasMatch(), qPrintable(rel));
             QVERIFY2(!src.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(rel));
-            QVERIFY2(!percentNRe.match(src).hasMatch(), qPrintable(rel));
         }
     }
 

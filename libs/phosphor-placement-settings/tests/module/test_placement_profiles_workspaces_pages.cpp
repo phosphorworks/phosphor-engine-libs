@@ -4,8 +4,8 @@
 // End-to-end verification for the ported Profiles and Workspaces pages of
 // `placement.so` (Phosphor.Design + Phosphor.Settings + Phosphor.Style, zero
 // Kirigami and zero QtQuick.Controls):
-//   * Zero-Kirigami, zero-QtQuick.Controls, zero-PhosphorMotionAnimation, and
-//     zero-%n source contract across all 4 ported QML files
+//   * Zero-Kirigami, zero-QtQuick.Controls and zero-PhosphorMotionAnimation
+//     source contract across all 4 ported QML files
 //   * WorkspacesBehaviorPage load, search anchors, stage, per-row reset, apply
 //   * NamedWorkspacesPage load, add, duplicate-name refusal, reorder, remove,
 //     ShortcutField guards, SpinBox Automatic validity, focus restoration
@@ -396,7 +396,6 @@ private Q_SLOTS:
             QStringLiteral("qml/pages/workspaces/NamedWorkspacesPage.qml"),
         };
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
-        const QRegularExpression percentNRe(QStringLiteral(R"(\b(qsTr|i18np|i18ncp)\s*\([^)]*%n)"));
 
         for (const QString& rel : files) {
             const QString src = PlacementTest::readModuleFile(rel);
@@ -405,7 +404,6 @@ private Q_SLOTS:
             QVERIFY2(!src.contains(QLatin1String("Kirigami.")), qPrintable(rel));
             QVERIFY2(!controlsRe.match(src).hasMatch(), qPrintable(rel));
             QVERIFY2(!src.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(rel));
-            QVERIFY2(!percentNRe.match(src).hasMatch(), qPrintable(rel));
         }
     }
 

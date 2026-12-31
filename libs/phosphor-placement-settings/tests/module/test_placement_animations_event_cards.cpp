@@ -321,14 +321,12 @@ private Q_SLOTS:
             QStringLiteral("qml/pages/animations/AnimationEventCardList.qml"),
             QStringLiteral("qml/pages/animations/AnimationsWindowsPage.qml"),
         };
-        const QRegularExpression percentNRe(QStringLiteral(R"(\b(qsTr|i18np|i18ncp)\s*\([^)]*%n)"));
         const QRegularExpression unannotatedTypedFnRe(
             QStringLiteral(R"(\bfunction\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*:[^)]*\)\s*\{)"));
         const QRegularExpression rawColorRe(QStringLiteral(R"re("#[0-9A-Fa-f]{6,8}"|"(?:white|black)")re"));
         for (const QString& rel : waveFiles) {
             const QString src = PlacementTest::readModuleFile(rel);
             const QString stripped = PlacementTest::stripComments(src);
-            QVERIFY2(!percentNRe.match(src).hasMatch(), qPrintable(rel));
             const auto fnMatch = unannotatedTypedFnRe.match(stripped);
             QVERIFY2(!fnMatch.hasMatch(), qPrintable(rel + QStringLiteral(": ") + fnMatch.captured(0)));
             const auto colorMatch = rawColorRe.match(stripped);

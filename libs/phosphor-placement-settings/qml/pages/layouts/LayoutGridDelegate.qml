@@ -38,8 +38,8 @@ T.Control {
     readonly property int _zoneCount: Number(root.modelData ? (root.modelData.zoneCount || 0) : 0)
     readonly property string _countText: {
         if (root.isTemplateCard)
-            return root._zoneCount === 1 ? PlacementI18n.i18n("1 width") : PlacementI18n.i18n("%1 widths", root._zoneCount);
-        return root._zoneCount === 1 ? PlacementI18n.i18n("1 zone") : PlacementI18n.i18n("%1 zones", root._zoneCount);
+            return PlacementI18n.i18np("%n width", "%n widths", root._zoneCount);
+        return PlacementI18n.i18np("%n zone", "%n zones", root._zoneCount);
     }
 
     signal selected
@@ -74,7 +74,7 @@ T.Control {
 
     Accessible.name: (root.modelData && root.modelData.displayName) || (root.isTemplateCard ? PlacementI18n.i18n("Unnamed Template") : (root.viewMode === 1 ? PlacementI18n.i18n("Unnamed Algorithm") : PlacementI18n.i18n("Unnamed Layout")))
     Accessible.description: {
-        const shape = root.isTemplateCard ? (root._zoneCount === 1 ? PlacementI18n.i18n("Template with 1 width") : PlacementI18n.i18n("Template with %1 widths", root._zoneCount)) : (root._zoneCount === 1 ? PlacementI18n.i18n("Layout with 1 zone") : PlacementI18n.i18n("Layout with %1 zones", root._zoneCount));
+        const shape = root.isTemplateCard ? PlacementI18n.i18np("Template with %n width", "Template with %n widths", root._zoneCount) : PlacementI18n.i18np("Layout with %n zone", "Layout with %n zones", root._zoneCount);
         return root.isInUse ? PlacementI18n.i18nc("@info:accessible %1 describes the card, %2 is the sentence that names the screens it is in use on", "%1. %2", shape, root.inUseText) : shape;
     }
     Accessible.role: Accessible.ListItem

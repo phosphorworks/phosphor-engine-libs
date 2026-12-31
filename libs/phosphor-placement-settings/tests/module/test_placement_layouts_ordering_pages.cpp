@@ -301,7 +301,6 @@ private Q_SLOTS:
 
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
         const QRegularExpression componentsRe(QStringLiteral(R"(\bimport\s+Phosphor\.Components\b)"));
-        const QRegularExpression percentNRe(QStringLiteral(R"(\b(qsTr|i18np|i18ncp)\s*\([^)]*%n)"));
         const QRegularExpression unannotatedTypedFnRe(
             QStringLiteral(R"(\bfunction\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*:[^)]*\)\s*\{)"));
 
@@ -313,7 +312,6 @@ private Q_SLOTS:
             QVERIFY2(!controlsRe.match(src).hasMatch(), qPrintable(rel));
             QVERIFY2(!componentsRe.match(src).hasMatch(), qPrintable(rel));
             QVERIFY2(!src.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(rel));
-            QVERIFY2(!percentNRe.match(src).hasMatch(), qPrintable(rel));
             const QString stripped = PlacementTest::stripComments(src);
             const auto match = unannotatedTypedFnRe.match(stripped);
             QVERIFY2(!match.hasMatch(), qPrintable(rel + QStringLiteral(": ") + match.captured(0)));
@@ -386,6 +384,29 @@ private Q_SLOTS:
         // Search field filters and clears
         QQuickItem* searchField = nullptr;
         QTRY_VERIFY((searchField = findVisualChild(page, QStringLiteral("layoutBrowserSearchField"))) != nullptr);
+        // Ctrl+F goes to the search field, and the field comes into view from
+        // the end of the page.
+        const auto fieldTop = [&] {
+            return searchField->mapToItem(page, QPointF()).y();
+        };
+        window->contentItem()->forceActiveFocus();
+        // The second time, the field has the focus already.
+        for (int press = 0; press < 2; ++press) {
+            page->setProperty("contentY", page->property("contentHeight").toReal() - page->height());
+            QTest::qWait(100);
+            QVERIFY2(fieldTop() < 0, qPrintable(QString::number(fieldTop())));
+            QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+            QTRY_VERIFY(searchField->hasActiveFocus());
+            QTRY_VERIFY(fieldTop() >= 0 && fieldTop() < page->height());
+        }
+
+        // It selects the text.
+        searchField->setProperty("text", QStringLiteral("zone"));
+        searchField->setFocus(false);
+        QVERIFY(!searchField->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(searchField->hasActiveFocus());
+        QCOMPARE(searchField->property("selectedText").toString(), QStringLiteral("zone"));
         searchField->setProperty("text", QStringLiteral("zzznomatch999"));
         QTRY_COMPARE(filterBar->property("filterText").toString(), QStringLiteral("zzznomatch999"));
         QQuickItem* emptyState = findVisualChild(page, QStringLiteral("layoutBrowserEmptyState"));

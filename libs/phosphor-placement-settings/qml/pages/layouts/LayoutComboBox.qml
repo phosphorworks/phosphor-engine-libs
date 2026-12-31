@@ -438,7 +438,7 @@ Style.ComboBox {
 
             const count = Number((modelData.layout && modelData.layout.zoneCount) || 0);
             const isTemplate = root.getCategory(modelData.layout, modelData.category) === 2;
-            const countText = isTemplate ? (count === 1 ? PlacementI18n.i18n("1 width") : PlacementI18n.i18n("%1 widths", count)) : (count === 1 ? PlacementI18n.i18n("1 zone") : PlacementI18n.i18n("%1 zones", count));
+            const countText = isTemplate ? PlacementI18n.i18np("%n width", "%n widths", count) : PlacementI18n.i18np("%n zone", "%n zones", count);
             if (isDefaultOption) {
                 const layoutName = (modelData.layout && modelData.layout.displayName) || "";
                 return PlacementI18n.i18n("→ %1 (%2)", layoutName, countText);

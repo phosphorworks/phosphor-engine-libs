@@ -82,7 +82,7 @@ Item {
             return "";
         if (root._entries.length >= root.workspaces.entryMaxCount) {
             const cap = root.workspaces.entryMaxCount;
-            return cap === 1 ? PlacementI18n.i18n("You can add at most 1 named workspace.") : PlacementI18n.i18n("You can add at most %1 named workspaces.", cap);
+            return PlacementI18n.i18np("You can add at most %n named workspace.", "You can add at most %n named workspaces.", cap);
         }
         return root._checkName(addNameField.text, -1).refusal;
     }
@@ -252,7 +252,7 @@ Item {
             if (check.verdict === "tooLong") {
                 const limit = root.workspaces.nameMaxLength;
                 return {
-                    "refusal": limit === 1 ? PlacementI18n.i18n("A workspace name can have at most 1 character.") : PlacementI18n.i18n("A workspace name can have at most %1 characters.", limit),
+                    "refusal": PlacementI18n.i18np("A workspace name can have at most %n character.", "A workspace name can have at most %n characters.", limit),
                     "name": ""
                 };
             }
