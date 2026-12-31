@@ -2,202 +2,211 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import "../../js/SearchAnchorHelpers.js" as SearchAnchors
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-/**
- * @brief The framed algorithm preview, its description and the algorithm
- * picker, shared by TilingAlgorithmPage and TilingSimplePage.
- *
- * Both surfaces show the same block: a bordered live preview of the selected
- * algorithm, an optional caption under it, the algorithm's description from
- * its script metadata, and the LayoutComboBox picker. The pages differ only
- * in where the layout inputs come from and what happens on a pick, so those
- * arrive as properties and the pick leaves through the algorithmActivated
- * signal.
- *
- * masterCount is gated on supportsMasterCount here rather than at each call
- * site, so both pages hand the C++ preview generator the same arguments for
- * the same algorithm.
- */
-ColumnLayout {
+// Framed live algorithm preview, optional caption, algorithm description, and
+// algorithm picker shared by TilingAlgorithmPage and TilingSimplePage.
+Column {
     id: card
 
-    /// The `algorithms` part of the host page: the algorithm list and the
-    /// zone previews that AlgorithmPreview draws.
     required property QtObject algorithms
-    /// The `catalog` part of the host page: the layout list of the picker.
     required property QtObject catalog
-    /// Algorithm currently driving the preview.
     required property string algorithmId
-    /// Description from the algorithm's metadata. Empty hides the label.
     property string description: ""
-    /// Algorithm id the picker shows as current. Usually algorithmId, but the
-    /// advanced page resolves it through its per-monitor scope first.
     required property string currentAlgorithmId
-    /// The reserved "explicitly no algorithm" word
-    /// (PhosphorZones::NoTilingAlgorithm), which both tiling pages can seed
-    /// currentAlgorithmId with once the library card clears the default.
     readonly property string noAlgorithmToken: "none"
-    /// Layout inputs fed to the preview generator.
     property int windowCount: 4
     property real splitRatio: 0.6
     property int masterCount: 1
-    /// Whether the selected algorithm has a master area. When false the
-    /// preview is given a master count of 0.
     property bool supportsMasterCount: false
     property var customParams: ({})
     property string zoneNumberDisplay: "all"
-    /// Caption under the preview frame. Empty reserves no extra height.
     property string captionText: ""
-    property int previewWidth: Kirigami.Units.gridUnit * 18
-    property int previewHeight: Kirigami.Units.gridUnit * 10
-    /// Deep-link reveal anchor for the picker. Empty = not addressable.
+    property int previewWidth: 288
+    property int previewHeight: 160
     property string searchAnchor: ""
+    property Item scroller: null
 
-    // What LayoutComboBox reads: the layout list from the catalog part and
-    // the defaults from the settings. The `layouts` binding gives the
-    // layoutsChanged signal that the combo box listens to.
-    readonly property QtObject _layoutBridge: QtObject {
-        readonly property var layouts: card.catalog.layouts
-        readonly property string defaultAutotileAlgorithm: PlacementContext.settings.defaultAutotileAlgorithm
-        readonly property string defaultLayoutId: PlacementContext.settings.defaultLayoutId
-        readonly property string defaultScrollingTemplate: PlacementContext.settings.defaultScrollingTemplate
-        readonly property bool autoAssignAllLayouts: PlacementContext.settings.autoAssignAllLayouts
+    readonly property var _algorithmOptions: {
+        const raw = card.catalog && card.catalog.layouts ? card.catalog.layouts : [];
+        const items = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const layout = raw[i];
+            if (!layout)
+                continue;
+            const cat = card._layoutCategory(layout);
+            if (cat !== 1)
+                continue;
+            const rawId = String(layout.id || "");
+            const bareId = rawId.startsWith("autotile:") ? rawId.substring(9) : rawId;
+            if (bareId === "")
+                continue;
+            items.push({
+                "id": bareId,
+                "text": String(layout.displayName || layout.name || bareId)
+            });
+        }
+        items.sort(function (a, b) {
+            return a.text.localeCompare(b.text, undefined, {
+                "sensitivity": "base"
+            });
+        });
+        return items;
     }
 
-    /// Emitted with the bare algorithm id (no "autotile:" prefix) when the
-    /// user picks one. The hosting page decides what to persist. The id is
-    /// empty when the combo's model rebuilt under the selection, which the
-    /// page resolves against whatever it treats as the current algorithm.
     signal algorithmActivated(string algorithmId)
 
-    spacing: Kirigami.Units.smallSpacing
+    width: parent ? parent.width : 0
+    spacing: Metrics.space10
 
     Component.onCompleted: {
-        if (card.searchAnchor.length > 0)
-            Qt.callLater(card._registerSearchAnchor);
+        if (card.scroller && card.searchAnchor.length > 0)
+            card.scroller.registerSearchAnchor(card.searchAnchor, card);
     }
     Component.onDestruction: {
-        if (card.searchAnchor.length > 0)
-            card._unregisterSearchAnchor();
+        if (card.scroller && card.searchAnchor.length > 0)
+            card.scroller.unregisterSearchAnchor(card.searchAnchor, card);
     }
 
-    // Same deferred walk-up SettingsRow uses: SettingsCard reparents its
-    // contentItem, so the chain to the page is only complete after
-    // construction settles.
-    function _registerSearchAnchor() {
-        var pg = SearchAnchors.pageFor(card);
-        if (pg)
-            pg.registerSearchAnchor(card.searchAnchor, card);
+    function _layoutCategory(layout: var): int {
+        if (!layout)
+            return -1;
+        if (layout.isScrollingTemplate === true)
+            return 2;
+        if (layout.category !== undefined)
+            return Number(layout.category);
+        if (layout.isAutotile === true)
+            return 1;
+        if (layout.isAutotile === false)
+            return 0;
+        const id = String(layout.id || "");
+        return id.startsWith("autotile:") ? 1 : 0;
     }
-    function _unregisterSearchAnchor() {
-        var pg = SearchAnchors.pageFor(card);
-        if (pg)
-            pg.unregisterSearchAnchor(card.searchAnchor, card);
+
+    function _optionIndexForId(algoId: string): int {
+        if (!algoId || algoId === "" || algoId === card.noAlgorithmToken)
+            return -1;
+        const bare = algoId.startsWith("autotile:") ? algoId.substring(9) : algoId;
+        for (let i = 0; i < card._algorithmOptions.length; ++i) {
+            if (card._algorithmOptions[i].id === bare)
+                return i;
+        }
+        return -1;
     }
 
-    // Live preview, centered at top.
-    Item {
-        Layout.fillWidth: true
-        Layout.preferredHeight: card.previewHeight + (card.captionText.length > 0 ? Kirigami.Units.gridUnit * 1.5 : 0)
+    // Framed live preview
+    Rectangle {
+        id: previewWell
 
-        Item {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: parent.top
-            width: card.previewWidth
-            height: card.previewHeight
+        objectName: "algorithmPreviewWell"
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(0, Math.min(parent.width, card.previewWidth))
+        height: card.previewHeight
+        radius: Metrics.radiusInner
+        color: Theme.desktop
+        border.width: Metrics.lineWidth
+        border.color: Theme.line
 
-            Rectangle {
-                anchors.fill: parent
-                color: Kirigami.Theme.backgroundColor
-                border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-                border.width: 1
-                radius: Kirigami.Units.smallSpacing
+        AlgorithmPreview {
+            id: preview
 
-                AlgorithmPreview {
-                    anchors.fill: parent
-                    anchors.margins: Kirigami.Units.smallSpacing
-                    appSettings: card.algorithms
-                    algorithmId: card.algorithmId
-                    windowCount: card.windowCount
-                    splitRatio: card.splitRatio
-                    masterCount: card.supportsMasterCount ? card.masterCount : 0
-                    customParams: card.customParams
-                    zoneNumberDisplay: card.zoneNumberDisplay
-                }
-            }
-
-            Label {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top: parent.bottom
-                anchors.topMargin: Kirigami.Units.smallSpacing
-                text: card.captionText
-                visible: text !== ""
-                font: Kirigami.Theme.fixedWidthFont
-                opacity: 0.7
-            }
+            objectName: "algorithmPreview"
+            anchors.fill: parent
+            anchors.margins: Metrics.space6
+            appSettings: card.algorithms
+            algorithmId: card.algorithmId
+            windowCount: card.windowCount
+            splitRatio: card.splitRatio
+            masterCount: card.supportsMasterCount ? card.masterCount : 0
+            customParams: card.customParams
+            zoneNumberDisplay: card.zoneNumberDisplay
         }
     }
 
-    // Algorithm description, from the script metadata.
-    Label {
-        Layout.fillWidth: true
-        Layout.maximumWidth: card.previewWidth
-        Layout.alignment: Qt.AlignHCenter
-        text: card.description
-        visible: text !== ""
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
-        opacity: 0.7
-        font.pointSize: SmallText.pointSize
+    // Optional caption under the preview frame
+    Text {
+        objectName: "algorithmPreviewCaption"
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: card.captionText !== ""
+        text: card.captionText
+        textFormat: Text.PlainText
+        color: Theme.muted
+        font.family: Metrics.fontMono
+        font.pixelSize: Metrics.textCaption
+        font.weight: Metrics.weightBody
     }
 
-    // Algorithm picker, with preview thumbnails in the popup.
-    ColumnLayout {
-        Layout.alignment: Qt.AlignHCenter
-        spacing: Kirigami.Units.smallSpacing
-        // Constant cap (not bound to parent.width). Binding a layout child's
-        // max width to its enclosing layout's width feeds the child size back
-        // into the same layout pass (recursive rearrange).
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 25
+    // Algorithm description from script metadata
+    Text {
+        objectName: "algorithmDescriptionLabel"
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(0, Math.min(parent.width, Math.max(card.previewWidth, 360)))
+        visible: card.description !== ""
+        text: card.description
+        textFormat: Text.PlainText
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        color: Theme.muted
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textLabel
+        font.weight: Metrics.weightBody
+    }
 
-        LayoutComboBox {
-            id: algorithmCombo
+    // Algorithm picker
+    Style.ComboBox {
+        id: algorithmCombo
 
-            Layout.alignment: Qt.AlignHCenter
-            Layout.fillWidth: true
-            Accessible.name: PlacementI18n.i18n("Tiling algorithm")
-            appSettings: card._layoutBridge
-            showPreview: true
-            layoutFilter: 1 // Autotile algorithms only
-            showNoneOption: false
-            currentLayoutId: "autotile:" + card.currentAlgorithmId
-            // The library card's Clear Default stores the reserved
-            // no-algorithm word, and both tiling pages seed their working
-            // algorithm from that setting. No model row carries the word, so
-            // the combo lands on currentIndex -1 and, with no displayText of
-            // its own, renders EMPTY: a blank picker with an empty preview
-            // beside it and no explanation. Name the state instead. The
-            // preview staying empty is accurate: no algorithm is selected, so
-            // there is nothing to draw.
-            displayText: card.currentAlgorithmId === card.noAlgorithmToken ? PlacementI18n.i18nc("no tiling algorithm is set", "None") : (currentIndex >= 0 ? currentText : "")
-            onActivated: {
-                // Strip the "autotile:" prefix the combo's ids carry. An empty
-                // value passes straight through, so each page applies its own
-                // fallback for a model that rebuilt under the selection.
-                //
-                // currentValue is undefined (not "") while currentIndex is -1,
-                // which a model rebuild under the selection produces, so coerce
-                // before the prefix test rather than letting it throw.
-                let selectedId = String(algorithmCombo.currentValue || "");
-                if (selectedId.startsWith("autotile:"))
-                    selectedId = selectedId.substring(9);
-                card.algorithmActivated(selectedId);
-            }
+        objectName: "algorithmCombo"
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(0, Math.min(parent.width, 280))
+        model: card._algorithmOptions.map(o => o.text)
+        Accessible.name: PlacementI18n.i18n("Tiling algorithm")
+        displayText: card.currentAlgorithmId === card.noAlgorithmToken ? PlacementI18n.i18nc("no tiling algorithm is set", "None") : (currentIndex >= 0 ? currentText : "")
+        onModelChanged: {
+            if (!popup.visible && count > 0)
+                currentIndex = card._optionIndexForId(card.currentAlgorithmId);
+        }
+        onActivated: idx => {
+            const entry = idx >= 0 && idx < card._algorithmOptions.length ? card._algorithmOptions[idx] : null;
+            card.algorithmActivated(entry ? String(entry.id || "") : "");
+        }
+
+        Binding {
+            target: algorithmCombo
+            property: "currentIndex"
+            value: card._optionIndexForId(card.currentAlgorithmId)
+            when: !algorithmCombo.popup.visible
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: algorithmCombo.popup
+            property: "width"
+            value: Math.max(algorithmCombo.width, 300)
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: algorithmCombo.popup
+            property: "x"
+            value: Math.round((algorithmCombo.width - algorithmCombo.popup.width) / 2)
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: algorithmCombo.popup
+            property: "leftMargin"
+            value: Metrics.space8
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: algorithmCombo.popup
+            property: "rightMargin"
+            value: Metrics.space8
+            restoreMode: Binding.RestoreNone
         }
     }
 }

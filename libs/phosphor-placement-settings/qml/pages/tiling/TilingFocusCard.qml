@@ -2,52 +2,137 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
-/**
- * @brief The tiling Focus card, shared between the advanced
- * Tiling → Window page and the simple-mode Tiling page. The hosting page
- * passes its ConfigPage in, and each row binds its setting by anchor.
- */
-SettingsCard {
-    id: root
+// Tiling Focus section shared by Tiling > Window and Tiling > General
+// (SimpleOnly).
+SettingSection {
+    id: card
 
-    /// The ConfigPage of the hosting page.
     required property QtObject controller
+    property Item scroller: null
 
-    headerText: PlacementI18n.i18n("Focus")
-    searchAnchor: "focus"
-    collapsible: true
+    readonly property string searchAnchor: "focus"
+    readonly property QtObject _values: card.controller ? card.controller.values : null
+    property int _rev: 0
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
+    objectName: "sectionFocus"
+    text: PlacementI18n.i18n("Focus")
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Focus new windows")
-            searchAnchor: "focusNewWindows"
-            description: PlacementI18n.i18n("Focus a window when it opens")
+    Component.onCompleted: {
+        if (card.scroller)
+            card.scroller.registerSearchAnchor(card.searchAnchor, card);
+    }
+    Component.onDestruction: {
+        if (card.scroller)
+            card.scroller.unregisterSearchAnchor(card.searchAnchor, card);
+    }
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Focus newly opened windows")
-                controller: root.controller
-                anchor: "focusNewWindows"
+    function _boolValue(anchor: string): bool {
+        void card._rev;
+        return card._values ? Boolean(card._values[anchor]) : false;
+    }
+
+    function _isModified(anchor: string): bool {
+        void card._rev;
+        if (!card.controller || !card._values)
+            return false;
+        const meta = card.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        return Boolean(card._values[anchor]) !== Boolean(meta.defaultValue);
+    }
+
+    function _setValue(anchor: string, value: bool): void {
+        if (card._values)
+            card._values[anchor] = value;
+    }
+
+    function _reset(anchor: string): void {
+        if (card.controller)
+            card.controller.resetAnchors([anchor]);
+    }
+
+    Connections {
+        target: card.controller
+
+        function onChanged() {
+            card._rev = card._rev + 1;
+        }
+    }
+
+    SettingGroup {
+        width: parent.width
+
+        SettingRow {
+            id: focusNewWindowsRow
+
+            readonly property string searchAnchor: "focusNewWindows"
+
+            objectName: "row_focusNewWindows"
+            text: PlacementI18n.i18n("Focus new windows")
+            modified: card._isModified(searchAnchor)
+            onReset: card._reset(searchAnchor)
+
+            Component.onCompleted: {
+                if (card.scroller)
+                    card.scroller.registerSearchAnchor(searchAnchor, focusNewWindowsRow);
+            }
+            Component.onDestruction: {
+                if (card.scroller)
+                    card.scroller.unregisterSearchAnchor(searchAnchor, focusNewWindowsRow);
+            }
+
+            Style.Switch {
+                id: focusNewWindowsSwitch
+
+                objectName: "focusNewWindowsSwitch"
+                Accessible.name: PlacementI18n.i18n("Focus newly opened windows")
+                onToggled: card._setValue("focusNewWindows", checked)
+
+                Binding {
+                    target: focusNewWindowsSwitch
+                    property: "checked"
+                    value: card._boolValue("focusNewWindows")
+                    restoreMode: Binding.RestoreNone
+                }
             }
         }
 
-        SettingsSeparator {}
+        SettingRow {
+            id: focusFollowsMouseRow
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Focus follows mouse")
-            searchAnchor: "focusFollowsMouse"
-            description: PlacementI18n.i18n("Moving the mouse pointer over a window gives it focus")
+            readonly property string searchAnchor: "focusFollowsMouse"
 
-            ConfigSwitch {
-                accessibleName: PlacementI18n.i18n("Focus follows mouse pointer")
-                controller: root.controller
-                anchor: "focusFollowsMouse"
+            objectName: "row_focusFollowsMouse"
+            text: PlacementI18n.i18n("Focus follows mouse")
+            modified: card._isModified(searchAnchor)
+            onReset: card._reset(searchAnchor)
+
+            Component.onCompleted: {
+                if (card.scroller)
+                    card.scroller.registerSearchAnchor(searchAnchor, focusFollowsMouseRow);
+            }
+            Component.onDestruction: {
+                if (card.scroller)
+                    card.scroller.unregisterSearchAnchor(searchAnchor, focusFollowsMouseRow);
+            }
+
+            Style.Switch {
+                id: focusFollowsMouseSwitch
+
+                objectName: "focusFollowsMouseSwitch"
+                Accessible.name: PlacementI18n.i18n("Focus follows mouse pointer")
+                onToggled: card._setValue("focusFollowsMouse", checked)
+
+                Binding {
+                    target: focusFollowsMouseSwitch
+                    property: "checked"
+                    value: card._boolValue("focusFollowsMouse")
+                    restoreMode: Binding.RestoreNone
+                }
             }
         }
     }

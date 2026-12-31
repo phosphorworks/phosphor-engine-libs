@@ -2,61 +2,73 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import Phosphor.Components as Components
+import Phosphor.Design
 import "../../js/AlgorithmCapabilities.js" as AlgoCaps
-import org.phosphor.placementsettings
 
-/**
- * @brief Visual preview of autotiling algorithm layouts
- *
- * Renders a preview of how windows would be arranged with
- * the given algorithm settings. Delegates zone calculation to the
- * real C++ algorithm classes via appSettings.generateAlgorithmPreview(),
- * and renders using the shared ZonePreview component.
- */
+// Visual preview of autotiling algorithm layouts. Calls the C++ algorithm
+// registry via appSettings.generateAlgorithmPreview() and renders the zones
+// using Phosphor.Design.LayoutPreview.
 Item {
     id: root
 
-    // Settings reference for calling generateAlgorithmPreview()
+    // Settings or AlgorithmCatalog reference exposing availableAlgorithms and
+    // generateAlgorithmPreview().
     required property var appSettings
-    // Algorithm configuration
     property string algorithmId: ""
     property int windowCount: 4
     property real splitRatio: 0.6
     property int masterCount: 1
-    // Per-algorithm custom param values (name → value). Just another layout
-    // input, on equal footing with windowCount / splitRatio / masterCount: a
-    // change re-runs the C++ preview through the same recalc path.
     property var customParams: ({})
-    // Computed zones, rendered by ZonePreview. Recomputed by recalcTimer, which
-    // throttles to ~60fps so several input changes in one frame coalesce into a
-    // single C++ call.
     property var zones: []
     property string zoneNumberDisplay: "all"
-    // Read the availableAlgorithms PROPERTY (not a call): it is exposed as both a
-    // Q_PROPERTY and a same-named Q_INVOKABLE, so `availableAlgorithms()` resolves
-    // to the property value and errors with "is not a function". The property has
-    // a NOTIFY, so the Connections below refresh this cache when the list changes.
+
     property var _cachedAlgos: root.appSettings ? (root.appSettings.availableAlgorithms || []) : []
-    // Resolved once at the root level (not per-delegate) so the Repeater's
-    // delegates share one catalog scan instead of repeating it N times.
     readonly property var _currentAlgoCapabilities: AlgoCaps.capabilitiesFor(root._cachedAlgos, root.algorithmId)
     readonly property bool _currentAlgoSupportsMasterCount: AlgoCaps.supportsMasterCount(root._currentAlgoCapabilities)
     readonly property bool _currentAlgoProducesOverlappingZones: AlgoCaps.producesOverlappingZones(root._currentAlgoCapabilities)
-    function recalcZones() {
-        // The host may not have resolved its controller yet, and
-        // Component.onCompleted starts the timer unconditionally.
+
+    readonly property var _previewWindows: {
+        const list = root.zones || [];
+        const out = [];
+        const showMaster = root._currentAlgoSupportsMasterCount && root.algorithmId !== "";
+        for (let i = 0; i < list.length; ++i) {
+            const z = list[i];
+            if (!z)
+                continue;
+            const rel = z.relativeGeometry || z;
+            const x = Number(rel.x ?? 0);
+            const y = Number(rel.y ?? 0);
+            const w = Number(rel.width ?? rel.w ?? 0);
+            const h = Number(rel.height ?? rel.h ?? 0);
+            if (!isFinite(w) || !isFinite(h) || w <= 0 || h <= 0)
+                continue;
+            let label = "";
+            const zoneNum = z.zoneNumber !== undefined ? String(z.zoneNumber) : String(i + 1);
+            if (root.zoneNumberDisplay === "none")
+                label = "";
+            else if (root.zoneNumberDisplay === "firstAndLast")
+                label = (i === 0 || i === list.length - 1) ? zoneNum : "";
+            else
+                label = zoneNum;
+            out.push({
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": h,
+                "label": label,
+                "focused": showMaster && i < root.masterCount
+            });
+        }
+        return out;
+    }
+
+    function recalcZones(): void {
         if (!root.appSettings) {
             root.zones = [];
             return;
         }
         if (root.algorithmId !== "") {
             root.zones = root.appSettings.generateAlgorithmPreview(root.algorithmId, root.windowCount, root.splitRatio, root.masterCount, root.customParams);
-            // Retry once if a stale watchdog interrupt caused empty results.
-            // The first call clears the interrupt flag, so the second succeeds.
             if (root.zones.length === 0 && root.windowCount > 0)
                 root.zones = root.appSettings.generateAlgorithmPreview(root.algorithmId, root.windowCount, root.splitRatio, root.masterCount, root.customParams);
         } else {
@@ -72,45 +84,29 @@ Item {
     Component.onCompleted: recalcTimer.start()
 
     Connections {
+        target: root.appSettings
+
         function onAvailableAlgorithmsChanged() {
-            // _cachedAlgos self-refreshes through its NOTIFY-backed binding, so
-            // there is nothing to reassign here (a bare `_cachedAlgos = …` would
-            // sever that binding). Only the preview needs a nudge: the zones come
-            // from a Q_INVOKABLE with no NOTIFY of its own, so nothing else
-            // re-runs it when a .luau is edited and the registry reloads under an
-            // unchanged algorithmId. Without this the drawn layout stays at the
-            // previous revision.
             recalcTimer.restart();
         }
-
-        target: root.appSettings
     }
 
     Timer {
         id: recalcTimer
 
-        interval: 16 // ~60fps cap
+        interval: 16
         onTriggered: root.recalcZones()
     }
 
-    // Render using shared ZonePreview (same component used in LayoutComboBox dropdowns)
-    Components.ZonePreview {
-        id: zonePreview
+    LayoutPreview {
+        id: layoutPreview
 
+        readonly property bool _sized: width > 0 && height > 0
+
+        objectName: "algorithmLayoutPreview"
         anchors.fill: parent
-        zones: root.zones
-        isHovered: true
-        showZoneNumbers: true
-        zoneNumberDisplay: root.zoneNumberDisplay
-        producesOverlappingZones: root._currentAlgoProducesOverlappingZones
-        // The same zone colors as in the popups of the overlay service.
-        highlightColor: Components.ZoneColorDefaults.previewActiveZoneColor
-        borderColor: Components.ZoneColorDefaults.previewZoneBorderColor
-        zonePadding: 1
-        edgeGap: 0
-        minZoneSize: 4
-        showMasterDot: root._currentAlgoSupportsMasterCount && root.algorithmId !== ""
-        masterCount: root.masterCount
-        animationDuration: 0
+        gap: root._currentAlgoProducesOverlappingZones ? 0 : (width < 60 ? 1 : Metrics.space2)
+        windowColor: Theme.field
+        windows: layoutPreview._sized ? root._previewWindows : []
     }
 }

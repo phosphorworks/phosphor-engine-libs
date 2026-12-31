@@ -3,28 +3,25 @@
 
 import QtQuick
 import QtQuick.Window
-import QtQuick.Controls
-import QtQuick.Layouts
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Style as Style
 import "../../js/WizardUtils.js" as WizardUtils
 import "../../js/AlgorithmCapabilities.js" as AlgoCaps
-import org.kde.kirigami as Kirigami
-import org.phosphor.animation
 import org.phosphor.placementsettings
 
-/**
- * @brief Multi-step wizard for creating a new tiling algorithm.
- *
- * Step 1: Choose a base template (live algorithm previews)
- * Step 2: Configure name, capabilities, and review live preview
- */
-Kirigami.Dialog {
+// Multi-step modal wizard for creating a new Luau tiling algorithm.
+// Step 1: Choose a base template (live algorithm previews).
+// Step 2: Configure name, capabilities, and review live preview.
+Item {
     id: root
 
-    /// The LayoutLibrary part of the page: createAlgorithm, openAlgorithm and
-    /// the failure signal.
     required property QtObject library
-    /// The AlgorithmCatalog part: the algorithm list and the previews.
     required property QtObject algorithms
+
+    readonly property Item _overlay: T.Overlay.overlay
+    readonly property alias opened: popup.opened
+
     property int currentStep: 0
     property string baseTemplate: "blank"
     property bool supportsMasterCount: false
@@ -35,38 +32,13 @@ Kirigami.Dialog {
     property bool supportsSingleWindow: false
     property bool retileOnFocus: false
     property bool openInEditor: true
+    property string errorText: ""
     property string _previousAutoName: ""
-    // Set for the duration of a create, so the button and the Return key
-    // cannot both land a second createNewAlgorithm call.
     property bool _creating: false
-    // Clamped to [1.0, 3.6] to keep the preview usable on extreme aspect ratios (e.g. 32:9).
-    // Read through the content Item rather than this root. `Screen` on a Popup
-    // resolves against no window of its own, so it answers for the primary
-    // monitor: the preview took the primary display's ratio even when the
-    // dialog was open on another one. Through the Item it follows the window,
-    // and as a binding it keeps following it across screens rather than
-    // sampling once on open.
-    readonly property real screenAspectRatio: WizardUtils.clampedScreenAspectRatio(dialogContent.Screen.width, dialogContent.Screen.height)
-    // Which bundled algorithms the wizard offers as a starting point, the
-    // wizard-facing name for each, and a short fallback description. This is a
-    // curated subset: the bundled algorithms are far more than these, and putting
-    // all of them in a three-column grid would run a Luau tile pass per card on
-    // open. The curation and the naming are the wizard's own.
-    //
-    // Each card prefers the algorithm catalog's description so the wizard and
-    // the catalog cannot drift, and falls back to `desc` when the catalog has
-    // no answer, which is the case before availableAlgorithms populates and
-    // whenever the daemon is not up. A label is not a capability flag: showing
-    // the curated prose is better than showing an unlabeled card, and a
-    // description that lags the catalog cannot make anything behave wrongly.
-    // "blank" is the one card with no catalog entry at all, because it is not
-    // an algorithm, it is an empty skeleton the wizard writes itself.
-    //
-    // This array is a stable literal and is the grid's model directly. Deriving
-    // the model from availableAlgorithms instead would hand the Repeater a new
-    // array identity on every catalog reload, rebuilding all nine delegates and
-    // re-running eight Luau tile passes, which is the cost the curation exists
-    // to avoid.
+    property Item _returnFocusTarget: null
+
+    readonly property real screenAspectRatio: WizardUtils.clampedScreenAspectRatio(root.Screen.width, root.Screen.height)
+
     readonly property var _curatedTemplates: [
         {
             "name": PlacementI18n.i18n("Blank"),
@@ -114,446 +86,686 @@ Kirigami.Dialog {
             "desc": PlacementI18n.i18n("Focused window on the left with the rest peeking from the right edge")
         }
     ]
-    // Resolve selected template data for step 2. Only `name` and `id` are read
-    // from this, so it resolves against the curated list rather than any
-    // catalog-merged copy.
+
     readonly property var selectedTemplate: {
-        for (let i = 0; i < root._curatedTemplates.length; i++) {
+        for (let i = 0; i < root._curatedTemplates.length; ++i) {
             if (root._curatedTemplates[i].id === root.baseTemplate)
                 return root._curatedTemplates[i];
         }
         return root._curatedTemplates[0];
     }
 
-    function selectTemplate(templateData) {
+    objectName: "newAlgorithmDialog"
+    width: 0
+    height: 0
+
+    function open(): void {
+        root._returnFocusTarget = Window.activeFocusItem;
+        popup.open();
+    }
+
+    function close(): void {
+        popup.close();
+    }
+
+    function selectTemplate(templateData: var): void {
+        if (!templateData)
+            return;
+        root.errorText = "";
         root.baseTemplate = templateData.id;
         if (nameField.text === "" || nameField.text === root._previousAutoName) {
-            let autoName = PlacementI18n.i18n("My %1", templateData.name);
+            const autoName = PlacementI18n.i18n("My %1", templateData.name);
             nameField.text = autoName;
             root._previousAutoName = autoName;
         }
     }
 
-    title: PlacementI18n.i18nc("@title:window", "New Algorithm")
-    preferredWidth: Math.min(Kirigami.Units.gridUnit * 40, parent ? parent.width * 0.9 : Kirigami.Units.gridUnit * 40)
-    standardButtons: Kirigami.Dialog.NoButton
-    padding: Kirigami.Units.largeSpacing
-    onOpened: {
-        root.currentStep = 0;
-        root.baseTemplate = "blank";
-        nameField.text = "";
-        root._previousAutoName = "";
-        root.supportsMasterCount = false;
-        root.supportsSplitRatio = false;
-        root.producesOverlappingZones = false;
-        root.supportsMemory = false;
-        root.supportsScriptState = false;
-        root.supportsSingleWindow = false;
-        root.retileOnFocus = false;
-        root.openInEditor = true;
-        root._creating = false;
-        wizardFooter.errorText = "";
+    function _submitCreate(): void {
+        if (!popup.opened || root._creating)
+            return;
+        const trimmedName = nameField.text.trim();
+        if (trimmedName.length === 0)
+            return;
+        root._creating = true;
+        root.errorText = "";
+        const result = root.library.createAlgorithm(trimmedName, root.baseTemplate, {
+            "supportsMasterCount": root.supportsMasterCount,
+            "supportsSplitRatio": root.supportsSplitRatio,
+            "producesOverlappingZones": root.producesOverlappingZones,
+            "supportsMemory": root.supportsMemory,
+            "supportsScriptState": root.supportsScriptState,
+            "supportsSingleWindow": root.supportsSingleWindow,
+            "retileOnFocus": root.retileOnFocus
+        });
+        if (result && result.length > 0) {
+            if (root.openInEditor)
+                root.library.openAlgorithm(result);
+            popup.close();
+        } else {
+            root._creating = false;
+        }
     }
 
-    ColumnLayout {
-        id: dialogContent
+    function _focusNameFieldLater(): void {
+        if (!root || !popup.opened || root.currentStep !== 1)
+            return;
+        nameField.forceActiveFocus();
+    }
 
-        spacing: Kirigami.Units.largeSpacing
+    function _focusDialogCardLater(): void {
+        if (!root || !popup.opened || root.currentStep !== 0)
+            return;
+        dialogCard.forceActiveFocus();
+    }
 
-        // ── Step indicator ─────────────────────────────────────────────
-        WizardStepIndicator {
-            stepLabels: [PlacementI18n.i18n("Template"), PlacementI18n.i18n("Configure")]
-            currentStep: root.currentStep
+    onCurrentStepChanged: {
+        stepFlickable.contentY = 0;
+        if (!popup.opened)
+            return;
+        if (root.currentStep === 1)
+            Qt.callLater(root._focusNameFieldLater);
+        else if (root.currentStep === 0)
+            Qt.callLater(root._focusDialogCardLater);
+    }
+
+    Connections {
+        target: root.library
+
+        function onAlgorithmOperationFailed(reason) {
+            if (popup.opened)
+                root.errorText = reason;
+        }
+    }
+
+    T.Popup {
+        id: popup
+
+        objectName: "newAlgorithmPopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: root._overlay ?? root
+        anchors.centerIn: parent
+        width: {
+            const host = root._overlay ?? parent;
+            const preferred = 660;
+            return Math.min(preferred, host && host.width > 0 ? Math.max(360, host.width - 2 * Metrics.pageMargin) : preferred);
+        }
+        height: {
+            const host = root._overlay ?? parent;
+            return Math.min(dialogCard.implicitHeight, host && host.height > 0 ? Math.max(300, host.height - 2 * Metrics.pageMargin) : dialogCard.implicitHeight);
         }
 
-        Kirigami.Separator {
-            Layout.fillWidth: true
+        onVisibleChanged: PlacementWindow.holdHistoryInput(root, popup, visible)
+        Component.onDestruction: PlacementWindow.holdHistoryInput(root, popup, false)
+
+        onOpened: {
+            root.currentStep = 0;
+            root.baseTemplate = "blank";
+            nameField.clear();
+            root._previousAutoName = "";
+            root.supportsMasterCount = false;
+            root.supportsSplitRatio = false;
+            root.producesOverlappingZones = false;
+            root.supportsMemory = false;
+            root.supportsScriptState = false;
+            root.supportsSingleWindow = false;
+            root.retileOnFocus = false;
+            root.openInEditor = true;
+            root._creating = false;
+            root.errorText = "";
+            stepFlickable.contentY = 0;
+            dialogCard.forceActiveFocus();
+        }
+        onClosed: {
+            root._creating = false;
+            root.errorText = "";
+            const restoreTarget = root._returnFocusTarget;
+            root._returnFocusTarget = null;
+            if (restoreTarget && restoreTarget.visible && restoreTarget.enabled)
+                restoreTarget.forceActiveFocus(Qt.OtherFocusReason);
         }
 
-        // ── Page stack ─────────────────────────────────────────────────
-        StackLayout {
-            Layout.fillWidth: true
-            currentIndex: root.currentStep
+        background: Item {}
 
-            // ── Step 1: Template picker ────────────────────────────────
-            ColumnLayout {
-                spacing: Kirigami.Units.largeSpacing
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
 
-                Label {
-                    text: PlacementI18n.i18n("Choose a starting point")
-                    font.weight: Font.DemiBold
-                    Layout.alignment: Qt.AlignHCenter
-                    opacity: 0.7
+        contentItem: DialogCard {
+            id: dialogCard
+
+            readonly property real _maxBodyHeight: {
+                const host = root._overlay ?? popup.parent;
+                const avail = host && host.height > 0 ? Math.max(140, host.height - 2 * Metrics.pageMargin - 176) : 500;
+                return avail;
+            }
+
+            objectName: "newAlgorithmCard"
+            width: popup.width
+            title: PlacementI18n.i18nc("@title:window", "New Algorithm")
+            acceptText: root.currentStep === 0 ? PlacementI18n.i18n("Next") : PlacementI18n.i18n("Create Algorithm")
+            acceptEnabled: root.currentStep === 0 ? true : (nameField.text.trim().length > 0 && !root._creating)
+            rejectText: PlacementI18n.i18n("Cancel")
+            extraText: root.currentStep === 1 ? PlacementI18n.i18n("Back") : ""
+            onExtraClicked: {
+                root.errorText = "";
+                root.currentStep = 0;
+            }
+            onRejected: popup.close()
+            onAccepted: {
+                if (!popup.opened)
+                    return;
+                if (root.currentStep === 0) {
+                    root.currentStep = 1;
+                    return;
                 }
+                root._submitCreate();
+            }
 
-                // 3-column grid: Blank plus a curated subset of the bundled algorithms
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 3
-                    columnSpacing: Kirigami.Units.mediumSpacing
-                    rowSpacing: Kirigami.Units.mediumSpacing
+            Stepper {
+                anchors.horizontalCenter: parent.horizontalCenter
+                steps: [PlacementI18n.i18n("Template"), PlacementI18n.i18n("Configure")]
+                current: root.currentStep
+            }
 
-                    Repeater {
-                        model: root._curatedTemplates
+            Flickable {
+                id: stepFlickable
 
-                        delegate: WizardTemplateCard {
-                            id: templateDelegate
+                width: parent.width
+                height: Math.min(stepContent.implicitHeight, dialogCard._maxBodyHeight)
+                contentWidth: width
+                contentHeight: stepContent.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
-                            required property var modelData
+                T.ScrollIndicator.vertical: Style.ScrollIndicator {}
 
-                            /// The catalog's description for this template, or
-                            /// the curated fallback when the catalog is silent.
-                            /// Resolved per delegate so a catalog reload
-                            /// re-evaluates one binding rather than rebuilding
-                            /// the whole grid.
-                            readonly property string _catalogDesc: AlgoCaps.description(AlgoCaps.capabilitiesFor(root.algorithms ? root.algorithms.availableAlgorithms : [], templateDelegate.modelData.id))
+                Item {
+                    id: stepContent
 
-                            templateName: templateDelegate.modelData.name
-                            templateDesc: templateDelegate._catalogDesc !== "" ? templateDelegate._catalogDesc : templateDelegate.modelData.desc
-                            selected: root.baseTemplate === templateDelegate.modelData.id
-                            onClicked: root.selectTemplate(templateDelegate.modelData)
-                            onDoubleClicked: {
-                                root.selectTemplate(templateDelegate.modelData);
-                                root.currentStep = 1;
-                            }
+                    width: stepFlickable.width
+                    implicitHeight: root.currentStep === 0 ? stepOneColumn.implicitHeight : stepTwoColumn.implicitHeight
 
-                            AlgorithmPreview {
-                                anchors.fill: parent
-                                visible: templateDelegate.modelData.id !== "blank"
-                                // The empty id is AlgorithmPreview's "nothing to
-                                // render" contract: no lookup, no empty-result
-                                // retry. Two things want it here. There is no
-                                // blank.luau to preview. And this dialog is
-                                // built with each library page rather than on
-                                // demand, so without the `opened` gate all eight
-                                // template previews would run their Luau tile
-                                // pass on every page load, for a wizard the user
-                                // may never open.
-                                algorithmId: (root.opened && templateDelegate.modelData.id !== "blank") ? templateDelegate.modelData.id : ""
-                                windowCount: 4
-                                appSettings: root.algorithms
-                            }
+                    // ── Step 1: Template picker ──────────────────────────────────
+                    Column {
+                        id: stepOneColumn
 
-                            Kirigami.Icon {
-                                anchors.centerIn: parent
-                                visible: templateDelegate.modelData.id === "blank"
-                                source: "code-context"
-                                implicitWidth: Kirigami.Units.iconSizes.huge
-                                implicitHeight: Kirigami.Units.iconSizes.huge
-                                color: templateDelegate.selected ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                        width: parent.width
+                        visible: root.currentStep === 0
+                        spacing: Metrics.space12
 
-                                Behavior on color {
-                                    PhosphorMotionAnimation {
-                                        profile: "widget.tint"
-                                        durationOverride: Kirigami.Units.longDuration
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: PlacementI18n.i18n("Choose a starting point")
+                            textFormat: Text.PlainText
+                            color: Theme.muted
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textBody
+                            font.weight: Metrics.weightStrong
+                        }
+
+                        Grid {
+                            id: templateGrid
+
+                            readonly property int cols: 3
+                            readonly property real tileWidth: Math.max(0, Math.floor((width - (cols - 1) * Metrics.space8) / cols))
+
+                            width: parent.width
+                            columns: cols
+                            spacing: Metrics.space8
+
+                            Repeater {
+                                model: root._curatedTemplates
+
+                                Rectangle {
+                                    id: templateTile
+
+                                    required property var modelData
+                                    readonly property bool selected: root.baseTemplate === templateTile.modelData.id
+                                    readonly property string _catalogDesc: AlgoCaps.description(AlgoCaps.capabilitiesFor(root.algorithms ? root.algorithms.availableAlgorithms : [], templateTile.modelData.id))
+                                    readonly property string _desc: templateTile._catalogDesc !== "" ? templateTile._catalogDesc : templateTile.modelData.desc
+
+                                    objectName: "templateCard_" + templateTile.modelData.id
+                                    width: templateGrid.tileWidth
+                                    height: 124
+                                    radius: Metrics.radiusCard
+                                    color: templateTile.selected ? Theme.tint(Theme.accent, 0.14) : (tileHover.hovered ? Theme.hover : Theme.card)
+                                    border.width: templateTile.selected ? Metrics.markEdge : Metrics.lineWidth
+                                    border.color: templateTile.selected ? Theme.accent : Theme.line
+                                    activeFocusOnTab: true
+
+                                    Accessible.role: Accessible.RadioButton
+                                    Accessible.name: templateTile.modelData.name
+                                    Accessible.description: templateTile._desc
+                                    Accessible.checked: templateTile.selected
+
+                                    Behavior on color {
+                                        Tint {}
+                                    }
+
+                                    FocusRing {
+                                        target: templateTile
+                                        around: templateTile.radius
+                                        visible: templateTile.activeFocus
+                                    }
+
+                                    HoverHandler {
+                                        id: tileHover
+                                    }
+
+                                    Keys.onSpacePressed: event => {
+                                        root.selectTemplate(templateTile.modelData);
+                                        event.accepted = true;
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            root.selectTemplate(templateTile.modelData);
+                                            templateTile.forceActiveFocus();
+                                        }
+                                        onDoubleClicked: {
+                                            root.selectTemplate(templateTile.modelData);
+                                            root.currentStep = 1;
+                                        }
+                                    }
+
+                                    Column {
+                                        anchors.fill: parent
+                                        anchors.margins: Metrics.space8
+                                        spacing: Metrics.space6
+
+                                        Rectangle {
+                                            width: parent.width
+                                            height: 62
+                                            radius: Metrics.radiusInner
+                                            color: Theme.desktop
+
+                                            AlgorithmPreview {
+                                                anchors.fill: parent
+                                                anchors.margins: Metrics.space4
+                                                visible: templateTile.modelData.id !== "blank"
+                                                algorithmId: (popup.opened && templateTile.modelData.id !== "blank") ? templateTile.modelData.id : ""
+                                                windowCount: 4
+                                                appSettings: root.algorithms
+                                            }
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                visible: templateTile.modelData.id === "blank"
+                                                name: "code"
+                                                size: 28
+                                                color: templateTile.selected ? Theme.accent : Theme.muted
+                                            }
+                                        }
+
+                                        Text {
+                                            width: parent.width
+                                            text: templateTile.modelData.name
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            color: Theme.text
+                                            font.family: Metrics.fontUi
+                                            font.pixelSize: Metrics.textLabel
+                                            font.weight: templateTile.selected ? Metrics.weightStrong : Metrics.weightBody
+                                        }
+
+                                        Text {
+                                            width: parent.width
+                                            text: templateTile._desc
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            color: Theme.muted
+                                            font.family: Metrics.fontUi
+                                            font.pixelSize: Metrics.textCaption
+                                            font.weight: Metrics.weightBody
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                }
 
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: PlacementI18n.i18n("Double-click a template to skip ahead")
-                    font.pointSize: SmallText.pointSize
-                    opacity: 0.4
-                }
-            }
-
-            // ── Step 2: Configure ──────────────────────────────────────
-            ColumnLayout {
-                spacing: Kirigami.Units.largeSpacing
-
-                // Landscape preview matching monitor aspect ratio
-                WizardPreviewFrame {
-                    aspectRatio: root.screenAspectRatio
-
-                    AlgorithmPreview {
-                        anchors.fill: parent
-                        anchors.margins: Kirigami.Units.largeSpacing
-                        // Space for the bottom name bar (LayoutThumbnail's
-                        // wrapper reserves 3 gridUnits of `_verticalChrome`
-                        // instead; this frame only needs to clear the badge).
-                        anchors.bottomMargin: Kirigami.Units.gridUnit * 1.5 + Kirigami.Units.smallSpacing
-                        visible: root.baseTemplate !== "blank"
-                        // The same `opened` gate as the step-1 previews above:
-                        // without it a closed dialog keeps a live algorithmId
-                        // and re-runs its Luau tile pass on every
-                        // availableAlgorithmsChanged.
-                        algorithmId: (root.opened && root.baseTemplate !== "blank") ? root.baseTemplate : ""
-                        appSettings: root.algorithms
-                        windowCount: 6
-                    }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        // Center within the content region above the name bar,
-                        // not the full frame, so the hint clears the bar even
-                        // at the 3.6 aspect clamp where the frame is shortest.
-                        anchors.verticalCenterOffset: -(Kirigami.Units.gridUnit * 1.5 + Kirigami.Units.smallSpacing) / 2
-                        visible: root.baseTemplate === "blank"
-                        spacing: Kirigami.Units.smallSpacing
-
-                        Kirigami.Icon {
-                            source: "code-context"
-                            Layout.alignment: Qt.AlignHCenter
-                            implicitWidth: Kirigami.Units.iconSizes.huge
-                            implicitHeight: Kirigami.Units.iconSizes.huge
-                            color: Kirigami.Theme.disabledTextColor
-                        }
-
-                        Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: PlacementI18n.i18n("Blank skeleton")
-                            font.pointSize: SmallText.pointSize
-                            opacity: 0.5
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: PlacementI18n.i18n("Double-click a template to skip ahead")
+                            textFormat: Text.PlainText
+                            color: Theme.muted
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textCaption
+                            font.weight: Metrics.weightBody
                         }
                     }
 
-                    WizardPreviewBadge {
-                        text: root.selectedTemplate.name
-                    }
-                }
+                    // ── Step 2: Configure ────────────────────────────────────────
+                    Column {
+                        id: stepTwoColumn
 
-                // Config card
-                WizardConfigCard {
-                    // Name
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
+                        width: parent.width
+                        visible: root.currentStep === 1
+                        spacing: Metrics.space12
 
-                        Label {
-                            text: PlacementI18n.i18n("Algorithm Name")
-                            font.weight: Font.DemiBold
-                            opacity: 0.7
-                        }
+                        // Preview matching monitor aspect ratio
+                        Rectangle {
+                            id: stepTwoPreviewFrame
 
-                        TextField {
-                            id: nameField
+                            readonly property real previewW: Math.min(parent.width, 320)
+                            readonly property real previewH: Math.max(96, Math.min(168, Math.round(previewW / root.screenAspectRatio)))
 
-                            Layout.fillWidth: true
-                            placeholderText: PlacementI18n.i18n("My Algorithm")
-                            Accessible.name: PlacementI18n.i18n("Algorithm name")
-                            // A failed create releases the `_creating` guard so the
-                            // user can retry, which leaves a held Return free to
-                            // re-fire the D-Bus + .luau write on every repeat. Ignore
-                            // auto-repeat so one press is one attempt. Same contract
-                            // as NewLayoutDialog.
-                            Keys.onReturnPressed: event => {
-                                if (!event.isAutoRepeat && wizardFooter.createEnabled)
-                                    wizardFooter.createClicked();
-                            }
-                            Keys.onEnterPressed: event => {
-                                if (!event.isAutoRepeat && wizardFooter.createEnabled)
-                                    wizardFooter.createClicked();
-                            }
-                        }
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: previewW
+                            height: previewH
+                            radius: Metrics.radiusCard
+                            color: Theme.desktop
+                            border.width: Metrics.lineWidth
+                            border.color: Theme.line
 
-                        Connections {
-                            function onCurrentStepChanged() {
-                                if (root.currentStep === 1)
-                                    nameField.forceActiveFocus();
+                            AlgorithmPreview {
+                                anchors.fill: parent
+                                anchors.margins: Metrics.space8
+                                anchors.bottomMargin: 32
+                                visible: root.baseTemplate !== "blank"
+                                algorithmId: (popup.opened && root.baseTemplate !== "blank") ? root.baseTemplate : ""
+                                appSettings: root.algorithms
+                                windowCount: 6
                             }
 
-                            target: root
-                        }
-                    }
+                            Column {
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: -12
+                                visible: root.baseTemplate === "blank"
+                                spacing: Metrics.space4
 
-                    Kirigami.Separator {
-                        Layout.fillWidth: true
-                    }
+                                Icon {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    name: "code"
+                                    size: 28
+                                    color: Theme.muted
+                                }
 
-                    // Capabilities are editable for the blank scaffold only. A
-                    // template's capabilities are part of its metadata and
-                    // travel with the copied script.
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
-
-                        RowLayout {
-                            spacing: Kirigami.Units.mediumSpacing
-
-                            Label {
-                                text: PlacementI18n.i18n("Capabilities")
-                                font.weight: Font.DemiBold
-                                opacity: 0.7
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: PlacementI18n.i18n("Blank skeleton")
+                                    textFormat: Text.PlainText
+                                    color: Theme.muted
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textCaption
+                                    font.weight: Metrics.weightBody
+                                }
                             }
 
-                            Label {
-                                text: PlacementI18n.i18n("(editable later in the .luau file)")
-                                font.pointSize: SmallText.pointSize
-                                opacity: 0.4
+                            Chip {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: Metrics.space6
+                                text: root.selectedTemplate.name
                             }
                         }
 
-                        Label {
-                            visible: root.baseTemplate !== "blank"
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            text: PlacementI18n.i18n("Capabilities are inherited from the template so its layout code keeps working.")
-                            font.pointSize: SmallText.pointSize
-                            opacity: 0.6
-                        }
+                        // Name field
+                        Column {
+                            width: parent.width
+                            spacing: Metrics.space6
 
-                        GridLayout {
-                            visible: root.baseTemplate === "blank"
-                            columns: 2
-                            columnSpacing: Kirigami.Units.largeSpacing * 2
-                            rowSpacing: Kirigami.Units.smallSpacing
-
-                            // Each box drives its flag through `onToggled` and
-                            // reads it back through a plain `checked:` binding,
-                            // so the onOpened resets land on the control. There
-                            // is no write-back loop: a CheckBox flips `checked`
-                            // through toggle(), a C++ setter, which neither
-                            // severs the binding nor re-emits toggled().
-                            //
-                            // A `Binding on checked` would work here too, and
-                            // is what the StayOpenMenuItems in FilterMenuButton
-                            // genuinely need, because those assign `checked`
-                            // from JS and a plain binding does not survive that.
-                            // Nothing assigns `checked` here, so the plain form
-                            // is the one to use, matching the same checkbox in
-                            // NewLayoutDialog.
-                            CheckBox {
-                                text: PlacementI18n.i18n("Master count")
-                                checked: root.supportsMasterCount
-                                onToggled: root.supportsMasterCount = checked
-                                Accessible.description: ToolTip.text
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Configurable master/center windows")
+                            Text {
+                                text: PlacementI18n.i18n("Algorithm Name")
+                                textFormat: Text.PlainText
+                                color: Theme.muted
+                                font.family: Metrics.fontUi
+                                font.pixelSize: Metrics.textLabel
+                                font.weight: Metrics.weightStrong
                             }
 
-                            CheckBox {
-                                text: PlacementI18n.i18n("Split ratio")
-                                checked: root.supportsSplitRatio
-                                onToggled: root.supportsSplitRatio = checked
-                                Accessible.description: ToolTip.text
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Adjustable master/stack ratio")
-                            }
+                            Style.TextField {
+                                id: nameField
 
-                            CheckBox {
-                                text: PlacementI18n.i18n("Overlapping zones")
-                                checked: root.producesOverlappingZones
-                                onToggled: root.producesOverlappingZones = checked
-                                Accessible.description: ToolTip.text
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Zones can overlap each other")
-                            }
-
-                            CheckBox {
-                                text: PlacementI18n.i18n("Persistent memory")
-                                checked: root.supportsMemory
-                                onToggled: root.supportsMemory = checked
-                                Accessible.description: ToolTip.text
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Remembers positions across changes")
-                            }
-
-                            CheckBox {
-                                text: PlacementI18n.i18n("Script state")
-                                checked: root.supportsScriptState
-                                onToggled: root.supportsScriptState = checked
-                                Accessible.description: ToolTip.text
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Keeps a persistent state table across retiles")
-                            }
-
-                            CheckBox {
-                                text: PlacementI18n.i18n("Single window")
-                                checked: root.supportsSingleWindow
-                                onToggled: root.supportsSingleWindow = checked
-                                Accessible.description: ToolTip.text
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Lays out a lone window itself instead of filling the screen")
-                            }
-
-                            CheckBox {
-                                text: PlacementI18n.i18n("Follows focus")
-                                checked: root.retileOnFocus
-                                onToggled: root.retileOnFocus = checked
-                                Accessible.description: ToolTip.text
-                                ToolTip.visible: hovered
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                ToolTip.text: PlacementI18n.i18n("Reflows when focus moves between tiled windows")
+                                objectName: "newAlgorithmNameField"
+                                width: parent.width
+                                placeholderText: PlacementI18n.i18n("My Algorithm")
+                                Accessible.name: PlacementI18n.i18n("Algorithm name")
+                                errorText: root.errorText
+                                onTextEdited: root.errorText = ""
+                                Keys.onReturnPressed: event => {
+                                    if (!event.isAutoRepeat && popup.opened && nameField.text.trim().length > 0 && !root._creating)
+                                        root._submitCreate();
+                                    event.accepted = true;
+                                }
+                                Keys.onEnterPressed: event => {
+                                    if (!event.isAutoRepeat && popup.opened && nameField.text.trim().length > 0 && !root._creating)
+                                        root._submitCreate();
+                                    event.accepted = true;
+                                }
                             }
                         }
-                    }
 
-                    Kirigami.Separator {
-                        Layout.fillWidth: true
-                    }
+                        // Capabilities
+                        Column {
+                            width: parent.width
+                            spacing: Metrics.space8
 
-                    // Options
-                    CheckBox {
-                        // No Accessible.name: CheckBox already exposes `text`.
-                        // No tooltip here either, so there is nothing to add as
-                        // a description.
-                        text: PlacementI18n.i18n("Open in text editor after creation")
-                        checked: root.openInEditor
-                        onToggled: root.openInEditor = checked
+                            Row {
+                                width: parent.width
+                                spacing: Metrics.space8
+
+                                Text {
+                                    id: capabilitiesHeading
+
+                                    text: PlacementI18n.i18n("Capabilities")
+                                    textFormat: Text.PlainText
+                                    color: Theme.muted
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textLabel
+                                    font.weight: Metrics.weightStrong
+                                }
+
+                                Text {
+                                    anchors.baseline: capabilitiesHeading.baseline
+                                    width: Math.max(0, parent.width - capabilitiesHeading.implicitWidth - parent.spacing)
+                                    elide: Text.ElideRight
+                                    text: PlacementI18n.i18n("(editable later in the .luau file)")
+                                    textFormat: Text.PlainText
+                                    color: Theme.muted
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textCaption
+                                    font.weight: Metrics.weightBody
+                                }
+                            }
+
+                            Text {
+                                width: parent.width
+                                visible: root.baseTemplate !== "blank"
+                                wrapMode: Text.WordWrap
+                                text: PlacementI18n.i18n("Capabilities are inherited from the template so its layout code keeps working.")
+                                textFormat: Text.PlainText
+                                color: Theme.muted
+                                font.family: Metrics.fontUi
+                                font.pixelSize: Metrics.textLabel
+                                font.weight: Metrics.weightBody
+                            }
+
+                            Grid {
+                                width: parent.width
+                                visible: root.baseTemplate === "blank"
+                                columns: 2
+                                columnSpacing: Metrics.space16
+                                rowSpacing: Metrics.space6
+
+                                Style.CheckBox {
+                                    id: capMasterCount
+
+                                    objectName: "capMasterCountCheck"
+                                    text: PlacementI18n.i18n("Master count")
+                                    Accessible.description: PlacementI18n.i18n("Configurable master/center windows")
+                                    onToggled: root.supportsMasterCount = checked
+
+                                    Style.ToolTip {
+                                        visible: capMasterCount.hovered
+                                        delay: 500
+                                        text: PlacementI18n.i18n("Configurable master/center windows")
+                                    }
+
+                                    Binding {
+                                        target: capMasterCount
+                                        property: "checked"
+                                        value: root.supportsMasterCount
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                Style.CheckBox {
+                                    id: capSplitRatio
+
+                                    objectName: "capSplitRatioCheck"
+                                    text: PlacementI18n.i18n("Split ratio")
+                                    Accessible.description: PlacementI18n.i18n("Adjustable master/stack ratio")
+                                    onToggled: root.supportsSplitRatio = checked
+
+                                    Style.ToolTip {
+                                        visible: capSplitRatio.hovered
+                                        delay: 500
+                                        text: PlacementI18n.i18n("Adjustable master/stack ratio")
+                                    }
+
+                                    Binding {
+                                        target: capSplitRatio
+                                        property: "checked"
+                                        value: root.supportsSplitRatio
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                Style.CheckBox {
+                                    id: capOverlapping
+
+                                    objectName: "capOverlappingCheck"
+                                    text: PlacementI18n.i18n("Overlapping zones")
+                                    Accessible.description: PlacementI18n.i18n("Zones can overlap each other")
+                                    onToggled: root.producesOverlappingZones = checked
+
+                                    Style.ToolTip {
+                                        visible: capOverlapping.hovered
+                                        delay: 500
+                                        text: PlacementI18n.i18n("Zones can overlap each other")
+                                    }
+
+                                    Binding {
+                                        target: capOverlapping
+                                        property: "checked"
+                                        value: root.producesOverlappingZones
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                Style.CheckBox {
+                                    id: capMemory
+
+                                    objectName: "capMemoryCheck"
+                                    text: PlacementI18n.i18n("Persistent memory")
+                                    Accessible.description: PlacementI18n.i18n("Remembers positions across changes")
+                                    onToggled: root.supportsMemory = checked
+
+                                    Style.ToolTip {
+                                        visible: capMemory.hovered
+                                        delay: 500
+                                        text: PlacementI18n.i18n("Remembers positions across changes")
+                                    }
+
+                                    Binding {
+                                        target: capMemory
+                                        property: "checked"
+                                        value: root.supportsMemory
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                Style.CheckBox {
+                                    id: capScriptState
+
+                                    objectName: "capScriptStateCheck"
+                                    text: PlacementI18n.i18n("Script state")
+                                    Accessible.description: PlacementI18n.i18n("Keeps a persistent state table across retiles")
+                                    onToggled: root.supportsScriptState = checked
+
+                                    Style.ToolTip {
+                                        visible: capScriptState.hovered
+                                        delay: 500
+                                        text: PlacementI18n.i18n("Keeps a persistent state table across retiles")
+                                    }
+
+                                    Binding {
+                                        target: capScriptState
+                                        property: "checked"
+                                        value: root.supportsScriptState
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                Style.CheckBox {
+                                    id: capSingleWindow
+
+                                    objectName: "capSingleWindowCheck"
+                                    text: PlacementI18n.i18n("Single window")
+                                    Accessible.description: PlacementI18n.i18n("Lays out a lone window itself instead of filling the screen")
+                                    onToggled: root.supportsSingleWindow = checked
+
+                                    Style.ToolTip {
+                                        visible: capSingleWindow.hovered
+                                        delay: 500
+                                        text: PlacementI18n.i18n("Lays out a lone window itself instead of filling the screen")
+                                    }
+
+                                    Binding {
+                                        target: capSingleWindow
+                                        property: "checked"
+                                        value: root.supportsSingleWindow
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+
+                                Style.CheckBox {
+                                    id: capRetileOnFocus
+
+                                    objectName: "capRetileOnFocusCheck"
+                                    text: PlacementI18n.i18n("Follows focus")
+                                    Accessible.description: PlacementI18n.i18n("Reflows when focus moves between tiled windows")
+                                    onToggled: root.retileOnFocus = checked
+
+                                    Style.ToolTip {
+                                        visible: capRetileOnFocus.hovered
+                                        delay: 500
+                                        text: PlacementI18n.i18n("Reflows when focus moves between tiled windows")
+                                    }
+
+                                    Binding {
+                                        target: capRetileOnFocus
+                                        property: "checked"
+                                        value: root.retileOnFocus
+                                        restoreMode: Binding.RestoreNone
+                                    }
+                                }
+                            }
+                        }
+
+                        // Open in editor option
+                        Style.CheckBox {
+                            id: openInEditorCheck
+
+                            objectName: "openInEditorCheck"
+                            text: PlacementI18n.i18n("Open in text editor after creation")
+                            onToggled: root.openInEditor = checked
+
+                            Binding {
+                                target: openInEditorCheck
+                                property: "checked"
+                                value: root.openInEditor
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
                 }
             }
         }
-    }
-
-    Connections {
-        function onAlgorithmOperationFailed(reason) {
-            // Only show inline error when the dialog is visible. Otherwise
-            // LayoutBrowserPage's toast handler surfaces the error (avoids double reporting).
-            if (root.opened)
-                wizardFooter.errorText = reason;
-        }
-
-        target: root.library
-    }
-
-    footer: WizardFooter {
-        id: wizardFooter
-
-        currentStep: root.currentStep
-        createText: PlacementI18n.i18n("Create Algorithm")
-        createEnabled: nameField.text.trim().length > 0 && !root._creating
-        onBackClicked: root.currentStep = 0
-        onNextClicked: root.currentStep = 1
-        onCreateClicked: {
-            // close() runs an exit transition during which the footer stays
-            // live, so without this a second click would create a second
-            // algorithm under the rolled-over "<name>-1" filename.
-            if (root._creating)
-                return;
-
-            root._creating = true;
-            wizardFooter.errorText = "";
-            let result = root.library.createAlgorithm(nameField.text.trim(), root.baseTemplate, {
-                "supportsMasterCount": root.supportsMasterCount,
-                "supportsSplitRatio": root.supportsSplitRatio,
-                "producesOverlappingZones": root.producesOverlappingZones,
-                "supportsMemory": root.supportsMemory,
-                "supportsScriptState": root.supportsScriptState,
-                "supportsSingleWindow": root.supportsSingleWindow,
-                "retileOnFocus": root.retileOnFocus
-            });
-            if (result && result.length > 0) {
-                if (root.openInEditor)
-                    root.library.openAlgorithm(result);
-
-                root.close();
-            } else {
-                // Creation failed and the dialog stays open showing why, so
-                // release the guard for the retry.
-                root._creating = false;
-            }
-        }
-        onCancelClicked: root.close()
     }
 }
