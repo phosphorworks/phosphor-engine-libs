@@ -3,7 +3,6 @@
 
 import QtQuick
 import Phosphor.Design
-import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 // Framed live algorithm preview, optional caption, algorithm description, and
@@ -29,31 +28,10 @@ Column {
     property string searchAnchor: ""
     property Item scroller: null
 
-    readonly property var _algorithmOptions: {
-        const raw = card.catalog && card.catalog.layouts ? card.catalog.layouts : [];
-        const items = [];
-        for (let i = 0; i < raw.length; ++i) {
-            const layout = raw[i];
-            if (!layout)
-                continue;
-            const cat = card._layoutCategory(layout);
-            if (cat !== 1)
-                continue;
-            const rawId = String(layout.id || "");
-            const bareId = rawId.startsWith("autotile:") ? rawId.substring(9) : rawId;
-            if (bareId === "")
-                continue;
-            items.push({
-                "id": bareId,
-                "text": String(layout.displayName || layout.name || bareId)
-            });
-        }
-        items.sort(function (a, b) {
-            return a.text.localeCompare(b.text, undefined, {
-                "sensitivity": "base"
-            });
-        });
-        return items;
+    // LayoutComboBox reads its layouts and defaults from this object, and it listens to `layoutsChanged`.
+    readonly property QtObject _pickerSource: QtObject {
+        readonly property var layouts: card.catalog ? card.catalog.layouts : []
+        readonly property bool autoAssignAllLayouts: false
     }
 
     signal algorithmActivated(string algorithmId)
@@ -68,32 +46,6 @@ Column {
     Component.onDestruction: {
         if (card.scroller && card.searchAnchor.length > 0)
             card.scroller.unregisterSearchAnchor(card.searchAnchor, card);
-    }
-
-    function _layoutCategory(layout: var): int {
-        if (!layout)
-            return -1;
-        if (layout.isScrollingTemplate === true)
-            return 2;
-        if (layout.category !== undefined)
-            return Number(layout.category);
-        if (layout.isAutotile === true)
-            return 1;
-        if (layout.isAutotile === false)
-            return 0;
-        const id = String(layout.id || "");
-        return id.startsWith("autotile:") ? 1 : 0;
-    }
-
-    function _optionIndexForId(algoId: string): int {
-        if (!algoId || algoId === "" || algoId === card.noAlgorithmToken)
-            return -1;
-        const bare = algoId.startsWith("autotile:") ? algoId.substring(9) : algoId;
-        for (let i = 0; i < card._algorithmOptions.length; ++i) {
-            if (card._algorithmOptions[i].id === bare)
-                return i;
-        }
-        return -1;
     }
 
     // Framed live preview
@@ -154,59 +106,24 @@ Column {
         font.weight: Metrics.weightBody
     }
 
-    // Algorithm picker
-    Style.ComboBox {
+    // Algorithm picker, with a preview of each algorithm in its list
+    LayoutComboBox {
         id: algorithmCombo
 
         objectName: "algorithmCombo"
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.max(0, Math.min(parent.width, 280))
-        model: card._algorithmOptions.map(o => o.text)
+        appSettings: card._pickerSource
+        showPreview: true
+        layoutFilter: 1
+        showNoneOption: false
+        resolvedDefaultId: ""
+        currentLayoutId: "autotile:" + card.currentAlgorithmId
         Accessible.name: PlacementI18n.i18n("Tiling algorithm")
         displayText: card.currentAlgorithmId === card.noAlgorithmToken ? PlacementI18n.i18nc("no tiling algorithm is set", "None") : (currentIndex >= 0 ? currentText : "")
-        onModelChanged: {
-            if (!popup.visible && count > 0)
-                currentIndex = card._optionIndexForId(card.currentAlgorithmId);
-        }
         onActivated: idx => {
-            const entry = idx >= 0 && idx < card._algorithmOptions.length ? card._algorithmOptions[idx] : null;
-            card.algorithmActivated(entry ? String(entry.id || "") : "");
-        }
-
-        Binding {
-            target: algorithmCombo
-            property: "currentIndex"
-            value: card._optionIndexForId(card.currentAlgorithmId)
-            when: !algorithmCombo.popup.visible
-            restoreMode: Binding.RestoreNone
-        }
-
-        Binding {
-            target: algorithmCombo.popup
-            property: "width"
-            value: Math.max(algorithmCombo.width, 300)
-            restoreMode: Binding.RestoreNone
-        }
-
-        Binding {
-            target: algorithmCombo.popup
-            property: "x"
-            value: Math.round((algorithmCombo.width - algorithmCombo.popup.width) / 2)
-            restoreMode: Binding.RestoreNone
-        }
-
-        Binding {
-            target: algorithmCombo.popup
-            property: "leftMargin"
-            value: Metrics.space8
-            restoreMode: Binding.RestoreNone
-        }
-
-        Binding {
-            target: algorithmCombo.popup
-            property: "rightMargin"
-            value: Metrics.space8
-            restoreMode: Binding.RestoreNone
+            const entry = model[idx];
+            card.algorithmActivated(entry ? String(entry.value || "").replace(/^autotile:/, "") : "");
         }
     }
 }
