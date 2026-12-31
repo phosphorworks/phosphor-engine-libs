@@ -13,7 +13,6 @@
  * the card.
  */
 
-#include <QFileInfo>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -22,7 +21,6 @@
 #include <QRegularExpression>
 #include <QTest>
 
-#include <algorithm>
 #include <memory>
 
 namespace {
@@ -42,7 +40,8 @@ Window {
     function buttonWithIcon(item: Item, iconName: string): Item {
         for (let i = 0; i < item.children.length; ++i) {
             const child = item.children[i];
-            if (child.icon !== undefined && child.icon !== null && child.icon.name === iconName)
+            if (typeof child.clicked === "function"
+                && (child.iconName === iconName || (child.icon !== undefined && child.icon !== null && child.icon.name === iconName)))
                 return child;
             const found = buttonWithIcon(child, iconName);
             if (found)
@@ -89,10 +88,10 @@ Window {
             property bool labelFontStrikeout: false
         }
         library: QtObject {
-            function setHidden(id: string, hidden: bool) {
+            function setHidden(id: string, hidden: bool): void {
                 win.hiddenCalls += 1;
             }
-            function setAutoAssign(id: string, on: bool) {
+            function setAutoAssign(id: string, on: bool): void {
                 win.autoAssignCalls += 1;
             }
         }
@@ -104,14 +103,6 @@ Window {
     }
 }
 )";
-
-bool hasModule(const QQmlEngine& engine, const QString& relativeDir)
-{
-    const QStringList paths = engine.importPathList();
-    return std::any_of(paths.cbegin(), paths.cend(), [&](const QString& path) {
-        return QFileInfo::exists(path + QLatin1Char('/') + relativeDir + QStringLiteral("/qmldir"));
-    });
-}
 
 QQuickItem* buttonWithIcon(QObject* window, QQuickItem* card, const char* iconName)
 {
@@ -130,17 +121,7 @@ class TestLayoutCardFocus : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        // The desktop style when it is installed, as in the settings app. The
-        // focus rule does not depend on the style.
-        QQmlEngine probe;
-        const QStringList paths = probe.importPathList();
-        for (const QString& path : paths) {
-            if (QFileInfo::exists(path + QStringLiteral("/org/kde/desktop/ToolButton.qml"))) {
-                QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
-                return;
-            }
-        }
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     }
 
     void init()
@@ -157,8 +138,8 @@ private Q_SLOTS:
     {
         QTest::addColumn<QByteArray>("icon");
         QTest::addColumn<QByteArray>("calls");
-        QTest::newRow("visibility") << QByteArray("view-visible") << QByteArray("hiddenCalls");
-        QTest::newRow("auto-assign") << QByteArray("window-new") << QByteArray("autoAssignCalls");
+        QTest::newRow("visibility") << QByteArray("eye") << QByteArray("hiddenCalls");
+        QTest::newRow("auto-assign") << QByteArray("windowNew") << QByteArray("autoAssignCalls");
     }
 
     void cornerButtonsNeverHoldTheFocus()
@@ -166,12 +147,6 @@ private Q_SLOTS:
         QFETCH(QByteArray, icon);
         QFETCH(QByteArray, calls);
         QQmlEngine engine;
-        if (!hasModule(engine, QStringLiteral("org/kde/kirigami"))) {
-            if (qEnvironmentVariableIsSet("CI")) {
-                QFAIL("Kirigami is not installed");
-            }
-            QSKIP("Kirigami is not installed");
-        }
         QQmlComponent component(&engine);
         component.setData(kScene, QUrl(QStringLiteral("qrc:/test_layout_card_focus.qml")));
         std::unique_ptr<QObject> root(component.create());
@@ -230,12 +205,6 @@ private Q_SLOTS:
     void inUseSelectionAndFocusAreApart()
     {
         QQmlEngine engine;
-        if (!hasModule(engine, QStringLiteral("org/kde/kirigami"))) {
-            if (qEnvironmentVariableIsSet("CI")) {
-                QFAIL("Kirigami is not installed");
-            }
-            QSKIP("Kirigami is not installed");
-        }
         QQmlComponent component(&engine);
         component.setData(kScene, QUrl(QStringLiteral("qrc:/test_layout_card_focus.qml")));
         std::unique_ptr<QObject> root(component.create());

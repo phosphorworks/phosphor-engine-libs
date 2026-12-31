@@ -101,6 +101,8 @@ function(phosphor_placement_settings_add_test _source)
                 PhosphorControl::PhosphorControlQml
                 PhosphorControlQmlplugin
                 PhosphorAnimationQmlplugin
+                PhosphorDesignQmlplugin
+                PhosphorStyleQmlplugin
                 Qt6::Quick
                 Qt6::QuickControls2
         )
@@ -270,6 +272,17 @@ target_link_libraries(test_placement_scrolling_pages
         Qt6::QuickControls2
 )
 phosphor_append_test_environment(test_placement_scrolling_pages "QSG_RHI_BACKEND=software")
+phosphor_placement_settings_add_test(module/test_placement_layouts_ordering_pages.cpp MODULE)
+target_link_libraries(test_placement_layouts_ordering_pages
+    PRIVATE
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+        PhosphorSettingsQmlplugin
+        PhosphorControlQmlplugin
+        Qt6::Quick
+        Qt6::QuickControls2
+)
+phosphor_append_test_environment(test_placement_layouts_ordering_pages "QSG_RHI_BACKEND=software")
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp MODULE)
 phosphor_placement_settings_add_test(module/test_placement_snapping_module.cpp MODULE)
 add_dependencies(test_placement_snapping_module PhosphorPlacementSnappingModule)
@@ -438,7 +451,7 @@ target_link_libraries(test_placement_qml_pages_load
 # The singleton PlacementContext gives its settings to the zone colors of
 # Phosphor.Components, which a host supplies, and warns without them.
 target_link_libraries(test_placement_context PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
-target_link_libraries(test_placement_qml_module PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
+target_link_libraries(test_placement_qml_module PRIVATE PhosphorComponentsQmlplugin)
 target_link_libraries(test_placement_module PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 # The editor of an animation event shows previews, which use the same plugins as the layout card.
 target_link_libraries(test_revert_link_focus
@@ -447,14 +460,6 @@ target_link_libraries(test_revert_link_focus
         PhosphorZoneRenderingQmlplugin
         PhosphorDesignQmlplugin
         PhosphorStyleQmlplugin
-        PhosphorComponentsQmlplugin
-)
-# The layout card shows a thumbnail, which uses the zone items and Phosphor.Components.
-target_link_libraries(test_layout_card_focus
-    PRIVATE
-        PhosphorSurfaceQuickQmlplugin
-        PhosphorZoneRenderingQmlplugin
-        PhosphorDesignQmlplugin
         PhosphorComponentsQmlplugin
 )
 phosphor_placement_settings_add_test(rules/test_rule_controller.cpp)

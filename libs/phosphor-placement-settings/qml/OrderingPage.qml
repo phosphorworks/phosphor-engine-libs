@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.animation
-import Phosphor.Components as Components
-import org.phosphor.control
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Settings as Settings
+import Phosphor.Style as Style
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
-SettingsFlickable {
+// Shared priority-order page for snapping layouts, tiling algorithms, and
+// scrolling templates. Supports drag-to-reorder, Alt+Up/Down keyboard moves,
+// move up/down buttons, and reset to default order.
+Settings.SettingsFlickable {
     id: root
 
     required property string headerText
@@ -18,156 +20,171 @@ SettingsFlickable {
     required property string emptyText
     required property string emptyExplanation
     required property string resetAccessibleName
-    // PageHost sets both before the page's bindings run, because the
-    // registry entry of each Priority page passes context
-    // (PageRegistry::Entry::passesContext). `controller` is the page's
-    // ConfigPage. It has no settings, only the `order` part of its mode (a
-    // PlacementOrder). settingsApp is declared even though this page does not
-    // read it: PageHost passes it to every such page, and assigning it to a
-    // page that lacks the property logs an error.
     required property QtObject controller
-    required property ApplicationController settingsApp
-    // The order of the mode: items(), move(), reset(), hasCustomOrder(), and
-    // the itemsChanged and orderChanged signals.
+    required property PhosphorControl.ApplicationController settingsApp
     readonly property QtObject order: controller.parts.order
-    // Read again on each change of the items or of the staged order. The
-    // part's hasCustomOrder() is an invokable with no change signal of its own.
-    property bool hasCustomOrder: order.hasCustomOrder()
-    // Zone preview source: "zones" uses model.zones, "previewZones" uses model.previewZones
+    property bool hasCustomOrder: order ? order.hasCustomOrder() : false
     property string previewZonesKey: "zones"
-    // Zone count key: "zoneCount" or "defaultMaxWindows"
     property string zoneCountKey: "zoneCount"
-    // Display label key: snapping layouts stamp "displayName"
-    // (toVariantMap(LayoutPreview)), tiling algorithms stamp "name"
-    // (AlgorithmService::availableAlgorithms)
     property string nameKey: "displayName"
-    // Whether to hide the badge when count is 0
     property bool hideZeroBadge: false
-    // What the badge counts: "zone" (layouts/algorithms) or "width"
-    // (scrolling templates, whose zoneCount is the number of bands the
-    // preview draws: starting columns, or width presets, or the single
-    // fallback band. LayoutComboBox documents why "widths" is the honest
-    // noun for that count.)
     property string countNoun: "zone"
+
     property bool _rebuilding: false
     property bool _movingLocally: false
     property var _zoneCache: ({})
 
-    function rebuildModel() {
-        _rebuilding = true;
-        // A rebuild destroys every delegate, including the MouseArea that
-        // owns the only drag-state reset path. Clear the drag state first,
-        // or a rebuild landing mid-drag (an ungated layoutsChanged from the
-        // daemon) strands isDragging/from/to on orderContainer and every
-        // freshly built row picks up a permanent visualOffset shift.
+    function _previewWindows(zones: var): var {
+        const list = zones || [];
+        const out = [];
+        for (let i = 0; i < list.length; ++i) {
+            const z = list[i];
+            if (!z)
+                continue;
+            const g = z.relativeGeometry || ({});
+            const x = z.x !== undefined ? Number(z.x) : Number(g.x || 0);
+            const y = z.y !== undefined ? Number(z.y) : Number(g.y || 0);
+            const w = z.width !== undefined ? Number(z.width) : Number(g.width || 0);
+            const h = z.height !== undefined ? Number(z.height) : Number(g.height || 0);
+            out.push({
+                "x": x,
+                "y": y,
+                "w": w,
+                "h": h,
+                "selected": true
+            });
+        }
+        return out;
+    }
+
+    function _countBadgeText(count: int): string {
+        if (root.countNoun === "width")
+            return count === 1 ? PlacementI18n.i18n("1 width") : PlacementI18n.i18n("%1 widths", count);
+        return count === 1 ? PlacementI18n.i18n("1 zone") : PlacementI18n.i18n("%1 zones", count);
+    }
+
+    function rebuildModel(): void {
+        root._rebuilding = true;
         orderContainer.resetDragState();
         orderModel.clear();
-        let items = order.items();
-        let cache = {};
-        for (let i = 0; i < items.length; i++) {
+        const items = root.order ? root.order.items() : [];
+        const cache = {};
+        for (let i = 0; i < items.length; ++i) {
             const source = items[i];
             const key = root.previewZonesKey;
-            // Always append a shallow copy instead of the caller's object:
-            // order.items() may return references the controller still owns
-            // (mutating them would strip data from the source), and the
-            // zones payload stays out of the ListModel either way.
-            let copy = {};
-            for (let prop in source) {
+            const copy = {};
+            for (const prop in source) {
                 if (prop !== key)
                     copy[prop] = source[prop];
             }
             if (source[key])
                 cache[source.id] = source[key];
-            // ListModel locks its role set on the first append when
-            // dynamicRoles is off, and the serializer omits `description`
-            // for rows without one. Stamp it so every row carries the same
-            // keys and the description label cannot go blank for rows that
-            // follow a description-less first row.
             if (copy.description === undefined)
                 copy.description = "";
             orderModel.append(copy);
         }
         root._zoneCache = cache;
-        _rebuilding = false;
+        root._rebuilding = false;
     }
 
+    function moveLocal(from: int, to: int): void {
+        if (from < 0 || from >= orderModel.count || to < 0 || to >= orderModel.count || from === to)
+            return;
+        root._movingLocally = true;
+        orderModel.move(from, to, 1);
+        if (root.order)
+            root.order.move(from, to);
+        root._movingLocally = false;
+    }
+
+    objectName: "orderingPage"
+    contentWidth: width
+    naturalContentHeight: mainCol.implicitHeight + 2 * Metrics.pageMargin
+    clip: true
+
+    Component.onCompleted: root.rebuildModel()
+
     Connections {
+        target: root.order
+
         function onItemsChanged() {
             root.rebuildModel();
-            root.hasCustomOrder = root.order.hasCustomOrder();
+            root.hasCustomOrder = root.order ? root.order.hasCustomOrder() : false;
         }
 
-        // Rebuild unless the change originated from this page's own local
-        // move or an in-progress rebuild.
         function onOrderChanged() {
             if (!root._rebuilding && !root._movingLocally)
                 root.rebuildModel();
-            root.hasCustomOrder = root.order.hasCustomOrder();
+            root.hasCustomOrder = root.order ? root.order.hasCustomOrder() : false;
         }
-
-        target: root.order
     }
 
-    // Move locally within the QML model and notify the controller without a full rebuild
-    function moveLocal(from, to) {
-        if (from < 0 || from >= orderModel.count || to < 0 || to >= orderModel.count || from === to)
-            return;
-
-        _movingLocally = true;
-        orderModel.move(from, to, 1);
-        order.move(from, to);
-        _movingLocally = false;
-    }
-
-    contentHeight: mainCol.implicitHeight
-    clip: true
-    Component.onCompleted: rebuildModel()
-
-    ColumnLayout {
+    Column {
         id: mainCol
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+        x: root.centeredContentX
+        y: Metrics.space8
+        width: root.centeredContentWidth
+        spacing: Metrics.gapSection
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
+        InlineMessage {
+            objectName: "orderingInfoMessage"
+            width: parent.width
+            kind: "info"
             text: root.infoText
-            visible: true
         }
 
-        SettingsCard {
-            headerText: root.headerText
-            searchAnchor: "ordering"
+        SettingSection {
+            id: orderingSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+            objectName: "sectionOrdering"
+            width: parent.width
+            text: root.headerText
 
-                // Manual layout with absolute positioning for drag animation
+            Component.onCompleted: root.registerSearchAnchor("ordering", orderingSection)
+            Component.onDestruction: root.unregisterSearchAnchor("ordering", orderingSection)
+
+            trailing: PushButton {
+                objectName: "orderingResetButton"
+                flat: true
+                icon.name: "restart"
+                text: PlacementI18n.i18n("Reset to Default Order")
+                enabled: root.hasCustomOrder
+                Accessible.name: root.resetAccessibleName
+                onClicked: {
+                    if (root.order)
+                        root.order.reset();
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                implicitHeight: orderModel.count > 0 ? orderContainer.height + 2 * Metrics.space8 : emptyState.implicitHeight
+                radius: Metrics.radiusCard
+                color: Theme.card
+                border.width: Metrics.lineWidth
+                border.color: Theme.line
+
                 Item {
                     id: orderContainer
 
-                    readonly property real rowHeight: Kirigami.Units.gridUnit * 4
+                    readonly property real rowHeight: 68
                     property int dragFromIndex: -1
                     property int dropTargetIndex: -1
                     property bool isDragging: false
 
-                    // Shared teardown for every way a drag can end without a
-                    // release: cancellation (grab steal, window deactivation)
-                    // and a model rebuild that destroys the delegates.
-                    function resetDragState() {
+                    function resetDragState(): void {
                         isDragging = false;
                         dragFromIndex = -1;
                         dropTargetIndex = -1;
                     }
 
-                    Layout.fillWidth: true
-                    // No horizontal Layout margin here: each drag row already
-                    // insets its content by largeSpacing (the inner RowLayout's
-                    // anchors), so adding it here too double-inset the rows
-                    // relative to the reset row below. Row cards stay full-width;
-                    // their content lines up with the reset row at largeSpacing.
-                    Layout.preferredHeight: Math.max(orderModel.count * rowHeight, Kirigami.Units.gridUnit * 10)
+                    objectName: "orderContainer"
+                    x: Metrics.space8
+                    y: Metrics.space8
+                    width: Math.max(0, parent.width - 2 * Metrics.space8)
+                    height: orderModel.count * rowHeight
+                    visible: orderModel.count > 0
                     clip: true
 
                     ListModel {
@@ -179,93 +196,113 @@ SettingsFlickable {
 
                         model: orderModel
 
-                        delegate: Item {
+                        delegate: T.Control {
                             id: delegateRoot
 
                             required property int index
                             required property var model
-                            // Base position from index
                             readonly property real baseY: index * orderContainer.rowHeight
-                            // Visual offset: shift other items to make room during drag
                             readonly property real visualOffset: {
                                 if (!orderContainer.isDragging || index === orderContainer.dragFromIndex)
                                     return 0;
-
-                                let from = orderContainer.dragFromIndex;
-                                let to = orderContainer.dropTargetIndex;
+                                const from = orderContainer.dragFromIndex;
+                                const to = orderContainer.dropTargetIndex;
                                 if (from < 0 || to < 0)
                                     return 0;
-
-                                // Items between from and to need to shift by one row
                                 if (from < to) {
-                                    // Dragging down: items between (from, to] shift up
                                     if (index > from && index <= to)
                                         return -orderContainer.rowHeight;
                                 } else {
-                                    // Dragging up: items between [to, from) shift down
                                     if (index >= to && index < from)
                                         return orderContainer.rowHeight;
                                 }
                                 return 0;
                             }
+                            readonly property string itemName: String(delegateRoot.model[root.nameKey] || "")
+                            readonly property string itemDesc: String(delegateRoot.model.description || "")
+                            readonly property int itemCount: Number(delegateRoot.model[root.zoneCountKey] || 0)
+                            readonly property bool isDraggingRow: dragArea.drag.active
 
+                            objectName: "orderingRow_" + delegateRoot.index
                             width: orderContainer.width
                             height: orderContainer.rowHeight
                             y: baseY + visualOffset
-                            z: dragArea.drag.active ? 100 : 0
+                            z: isDraggingRow ? 100 : 0
+                            padding: 0
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: PlacementI18n.i18nc("@info:accessibility reorderable priority row: name, position, total", "%1, position %2 of %3", delegateRoot.itemName, delegateRoot.index + 1, orderModel.count)
 
-                            Rectangle {
-                                id: delegateContent
+                            Keys.onPressed: event => {
+                                if (!(event.modifiers & Qt.AltModifier) || (event.key !== Qt.Key_Up && event.key !== Qt.Key_Down))
+                                    return;
+                                const targetIdx = delegateRoot.index + (event.key === Qt.Key_Up ? -1 : 1);
+                                if (targetIdx < 0 || targetIdx >= orderModel.count)
+                                    return;
+                                event.accepted = true;
+                                root.moveLocal(delegateRoot.index, targetIdx);
+                                Qt.callLater(function () {
+                                    if (typeof repeater === "undefined" || !repeater || targetIdx < 0 || targetIdx >= repeater.count)
+                                        return;
+                                    const movedRow = repeater.itemAt(targetIdx);
+                                    if (movedRow)
+                                        movedRow.forceActiveFocus(Qt.TabFocusReason);
+                                });
+                            }
 
-                                property bool isDragging: dragArea.drag.active
+                            Behavior on y {
+                                enabled: !dragArea.drag.active
 
-                                Accessible.role: Accessible.ListItem
-                                Accessible.name: PlacementI18n.i18nc("@info:accessibility reorderable priority row: name, position, total", "%1, position %2 of %3", delegateRoot.model[root.nameKey] || "", delegateRoot.index + 1, orderModel.count)
+                                FlowSpring {}
+                            }
 
-                                width: parent.width
-                                height: orderContainer.rowHeight
-                                radius: Kirigami.Units.smallSpacing
-                                border.width: isDragging ? 2 : 0
-                                border.color: Kirigami.Theme.highlightColor
-                                color: {
-                                    if (isDragging)
-                                        return Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.15);
+                            background: Rectangle {
+                                radius: Metrics.radiusControl
+                                color: delegateRoot.isDraggingRow ? Theme.selected : (delegateRoot.hovered ? Theme.hover : "transparent")
+                                border.width: delegateRoot.isDraggingRow ? Metrics.focusWidth : 0
+                                border.color: Theme.accent
 
-                                    if (delegateHover.hovered)
-                                        return Qt.alpha(Kirigami.Theme.hoverColor, 0.1);
-
-                                    return "transparent";
+                                Behavior on color {
+                                    Tint {}
                                 }
-                                // Scale up slightly when dragging
-                                scale: isDragging ? 1.02 : 1
 
-                                HoverHandler {
-                                    id: delegateHover
+                                FocusRing {
+                                    target: delegateRoot
+                                    around: parent.radius
                                 }
+
+                                // Hairline divider between rows (hidden while dragging).
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: Metrics.space12
+                                    anchors.rightMargin: Metrics.space12
+                                    height: Metrics.lineWidth
+                                    color: Theme.line
+                                    visible: delegateRoot.index < orderModel.count - 1 && !delegateRoot.isDraggingRow
+                                }
+                            }
+
+                            contentItem: Item {
+                                anchors.fill: parent
 
                                 MouseArea {
                                     id: dragArea
 
-                                    // Restore the container's drag state and this row's
-                                    // severed y binding. Shared by onReleased and
-                                    // onCanceled so the two teardown paths cannot drift.
-                                    function endDrag() {
+                                    function endDrag(): void {
                                         orderContainer.resetDragState();
-                                        delegateRoot.y = Qt.binding(function () {
-                                            return delegateRoot.baseY + delegateRoot.visualOffset;
-                                        });
+                                        delegateRoot.y = Qt.binding(() => delegateRoot.baseY + delegateRoot.visualOffset);
                                     }
 
                                     anchors.fill: parent
                                     drag.target: delegateRoot
                                     drag.axis: Drag.YAxis
                                     drag.minimumY: 0
-                                    drag.maximumY: (orderModel.count - 1) * orderContainer.rowHeight
+                                    drag.maximumY: Math.max(0, (orderModel.count - 1) * orderContainer.rowHeight)
                                     cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                    // The page scrolls on the same axis the rows drag on.
-                                    // Without this the enclosing SettingsFlickable can
-                                    // steal the grab mid-drag (every other drag surface
-                                    // in a scroller here sets it, as EasingPreview does).
                                     preventStealing: true
                                     onPressed: {
                                         orderContainer.dragFromIndex = delegateRoot.index;
@@ -273,280 +310,196 @@ SettingsFlickable {
                                         orderContainer.isDragging = true;
                                     }
                                     onReleased: {
-                                        let from = orderContainer.dragFromIndex;
-                                        let to = orderContainer.dropTargetIndex;
+                                        const from = orderContainer.dragFromIndex;
+                                        const to = orderContainer.dropTargetIndex;
                                         endDrag();
                                         if (from >= 0 && to >= 0 && from !== to && from < orderModel.count && to < orderModel.count)
                                             root.moveLocal(from, to);
                                     }
-                                    // Grab loss (window deactivation, another handler
-                                    // taking the grab) fires canceled, not released.
-                                    // Without teardown here the stranded drag state
-                                    // keeps every row between from and to shifted a
-                                    // full rowHeight for the lifetime of the page.
                                     onCanceled: endDrag()
                                     onPositionChanged: {
                                         if (drag.active) {
-                                            // Calculate target index from dragged item center
-                                            let centerY = delegateRoot.y + orderContainer.rowHeight / 2;
-                                            let targetIndex = Math.max(0, Math.min(orderModel.count - 1, Math.floor(centerY / orderContainer.rowHeight)));
+                                            const centerY = delegateRoot.y + orderContainer.rowHeight / 2;
+                                            const targetIndex = Math.max(0, Math.min(orderModel.count - 1, Math.floor(centerY / orderContainer.rowHeight)));
                                             if (targetIndex !== orderContainer.dropTargetIndex)
                                                 orderContainer.dropTargetIndex = targetIndex;
                                         }
                                     }
                                 }
 
-                                RowLayout {
-                                    spacing: Kirigami.Units.largeSpacing
+                                // Leading cluster: grip handle, position number, mini preview.
+                                Row {
+                                    id: leadingCluster
 
-                                    anchors {
-                                        fill: parent
-                                        margins: Kirigami.Units.smallSpacing
-                                        leftMargin: Kirigami.Units.largeSpacing
-                                        rightMargin: Kirigami.Units.largeSpacing
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Metrics.space10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: Metrics.space10
+
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "grip"
+                                        size: Metrics.iconSmall
+                                        color: (delegateRoot.hovered || delegateRoot.isDraggingRow) ? Theme.text : Theme.muted
                                     }
 
-                                    // Drag handle
-                                    Kirigami.Icon {
-                                        source: "handle-sort"
-                                        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
-                                        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
-                                        opacity: delegateHover.hovered ? 0.7 : 0.3
-
-                                        Behavior on opacity {
-                                            PhosphorMotionAnimation {
-                                                profile: "widget.reorder"
-                                                durationOverride: Kirigami.Units.shortDuration
-                                            }
-                                        }
-                                    }
-
-                                    // Position number
-                                    Label {
-                                        text: (delegateRoot.index + 1) + "."
-                                        font.weight: Font.DemiBold
-                                        color: Kirigami.Theme.disabledTextColor
-                                        Layout.preferredWidth: Kirigami.Units.gridUnit * 1.5
-                                        // Deliberately NOT a LayoutMirroring ternary: Qt
-                                        // mirrors an explicitly-set horizontalAlignment on
-                                        // its own (see ThemeFallbackColorControl, which has
-                                        // to DISABLE mirroring to defeat exactly that), so
-                                        // a ternary here would double-flip under RTL.
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 24
                                         horizontalAlignment: Text.AlignRight
+                                        text: (delegateRoot.index + 1) + "."
+                                        textFormat: Text.PlainText
+                                        color: Theme.muted
+                                        font.family: Metrics.fontMono
+                                        font.pixelSize: Metrics.textLabel
+                                        font.weight: Metrics.weightStrongMono
                                     }
 
-                                    // Preview thumbnail
                                     Rectangle {
-                                        Layout.preferredWidth: Kirigami.Units.gridUnit * 6
-                                        Layout.preferredHeight: Kirigami.Units.gridUnit * 3
-                                        radius: Kirigami.Units.smallSpacing / 2
-                                        color: Kirigami.Theme.alternateBackgroundColor
-                                        border.color: delegateHover.hovered ? Kirigami.Theme.hoverColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-                                        border.width: delegateHover.hovered ? 2 : 1
-
-                                        Components.ZonePreview {
-                                            anchors.fill: parent
-                                            anchors.margins: Math.round(Kirigami.Units.smallSpacing * 0.75)
-                                            zones: root._zoneCache[delegateRoot.model.id] || []
-                                            // Always render zones highlighted. The inactive fill
-                                            // is near-invisible on the alternate-background
-                                            // thumbnail, so hover-gating it hid what each row is.
-                                            // Same convention as the other static settings
-                                            // previews (AlgorithmPreview, NewLayoutDialog).
-                                            isHovered: true
-                                            showZoneNumbers: false
-                                            minZoneSize: 2
-                                        }
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 84
+                                        height: 46
+                                        radius: Metrics.radiusInner
+                                        color: Theme.desktop
+                                        border.color: (delegateRoot.hovered || delegateRoot.isDraggingRow) ? Theme.accent : Theme.line
+                                        border.width: (delegateRoot.hovered || delegateRoot.isDraggingRow) ? Metrics.focusWidth : Metrics.lineWidth
 
                                         Behavior on border.color {
-                                            PhosphorMotionAnimation {
-                                                profile: "widget.reorder"
-                                                durationOverride: Kirigami.Units.shortDuration
+                                            Tint {}
+                                        }
+
+                                        Loader {
+                                            anchors.fill: parent
+                                            anchors.margins: Metrics.space2
+                                            active: width >= 24 && height >= 24
+
+                                            sourceComponent: LayoutPreview {
+                                                anchors.fill: parent
+                                                windows: root._previewWindows(root._zoneCache[delegateRoot.model.id])
+                                                gap: 1
+                                                windowColor: Theme.field
                                             }
                                         }
+                                    }
+                                }
 
-                                        Behavior on border.width {
-                                            PhosphorMotionAnimation {
-                                                profile: "widget.reorder"
-                                                durationOverride: Kirigami.Units.shortDuration
-                                            }
-                                        }
+                                // Center text cluster: name + optional description with explicit width.
+                                Column {
+                                    anchors.left: leadingCluster.right
+                                    anchors.leftMargin: Metrics.space12
+                                    anchors.right: trailingCluster.left
+                                    anchors.rightMargin: Metrics.space12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: Metrics.space2
+
+                                    Text {
+                                        width: parent.width
+                                        text: delegateRoot.itemName
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        color: Theme.text
+                                        font.family: Metrics.fontUi
+                                        font.pixelSize: Metrics.textBody
+                                        font.weight: Metrics.weightStrong
                                     }
 
-                                    // Name + description
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: Kirigami.Units.smallSpacing / 2
+                                    Text {
+                                        width: parent.width
+                                        visible: delegateRoot.itemDesc.length > 0
+                                        text: delegateRoot.itemDesc
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        color: Theme.muted
+                                        font.family: Metrics.fontUi
+                                        font.pixelSize: Metrics.textCaption
+                                        font.weight: Metrics.weightBody
+                                    }
+                                }
 
-                                        Label {
-                                            // Guard against a transient undefined role while the
-                                            // ordering model is (re)populated. Assigning undefined
-                                            // to the QString `text` warns otherwise.
-                                            text: delegateRoot.model[root.nameKey] || ""
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                        }
+                                // Trailing cluster: count badge + Move Up / Move Down buttons.
+                                Row {
+                                    id: trailingCluster
 
-                                        Label {
-                                            text: delegateRoot.model.description || ""
-                                            elide: Text.ElideRight
-                                            font.pointSize: SmallText.pointSize
-                                            color: Kirigami.Theme.disabledTextColor
-                                            visible: text.length > 0
-                                            Layout.fillWidth: true
-                                        }
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Metrics.space10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: Metrics.space6
+
+                                    Chip {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: !root.hideZeroBadge || delegateRoot.itemCount > 0
+                                        text: root._countBadgeText(delegateRoot.itemCount)
+                                        tone: "accent"
                                     }
 
-                                    // Zone count badge
-                                    Rectangle {
-                                        readonly property int count: delegateRoot.model[root.zoneCountKey] || 0
-
-                                        Layout.preferredWidth: badgeLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
-                                        Layout.preferredHeight: badgeLabel.implicitHeight + Kirigami.Units.smallSpacing
-                                        radius: height / 2
-                                        color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.15)
-                                        visible: !root.hideZeroBadge || count > 0
-
-                                        Label {
-                                            id: badgeLabel
-
-                                            anchors.centerIn: parent
-                                            text: root.countNoun === "width" ? PlacementI18n.i18np("%n width", "%n widths", parent.count) : PlacementI18n.i18np("%n zone", "%n zones", parent.count)
-                                            font.pointSize: SmallText.pointSize
-                                            color: Kirigami.Theme.highlightColor
-                                        }
-                                    }
-
-                                    // Move up
-                                    ToolButton {
+                                    IconButton {
                                         id: moveUpButton
 
-                                        icon.name: "arrow-up"
-                                        icon.width: Kirigami.Units.iconSizes.smallMedium
-                                        icon.height: Kirigami.Units.iconSizes.smallMedium
+                                        objectName: "moveUpButton_" + delegateRoot.index
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        iconName: "arrowUp"
                                         enabled: delegateRoot.index > 0
-                                        opacity: enabled ? 1 : 0.3
+                                        text: PlacementI18n.i18n("Move %1 up", delegateRoot.itemName)
                                         onClicked: {
-                                            // Reaching the top disables this button, and Qt
-                                            // drops active focus from a disabled item. Hand
-                                            // focus to the sibling so a keyboard-driven
-                                            // reorder is not stranded on the last press.
                                             const handOff = activeFocus && delegateRoot.index - 1 === 0;
                                             root.moveLocal(delegateRoot.index, delegateRoot.index - 1);
                                             if (handOff)
                                                 moveDownButton.forceActiveFocus(Qt.OtherFocusReason);
                                         }
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: PlacementI18n.i18n("Move up")
-                                        Accessible.name: PlacementI18n.i18n("Move %1 up", delegateRoot.model[root.nameKey] || "")
 
-                                        Behavior on opacity {
-                                            PhosphorMotionAnimation {
-                                                profile: "widget.reorder"
-                                                durationOverride: Kirigami.Units.shortDuration
-                                            }
+                                        Style.ToolTip {
+                                            delay: 500
+                                            visible: moveUpButton.hovered
+                                            text: PlacementI18n.i18n("Move up")
                                         }
                                     }
 
-                                    // Move down
-                                    ToolButton {
+                                    IconButton {
                                         id: moveDownButton
 
-                                        icon.name: "arrow-down"
-                                        icon.width: Kirigami.Units.iconSizes.smallMedium
-                                        icon.height: Kirigami.Units.iconSizes.smallMedium
+                                        objectName: "moveDownButton_" + delegateRoot.index
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        iconName: "arrowDown"
                                         enabled: delegateRoot.index < orderModel.count - 1
-                                        opacity: enabled ? 1 : 0.3
+                                        text: PlacementI18n.i18n("Move %1 down", delegateRoot.itemName)
                                         onClicked: {
-                                            // Same focus hand-off as the up button, for the
-                                            // bottom boundary.
                                             const handOff = activeFocus && delegateRoot.index + 1 === orderModel.count - 1;
                                             root.moveLocal(delegateRoot.index, delegateRoot.index + 1);
                                             if (handOff)
                                                 moveUpButton.forceActiveFocus(Qt.OtherFocusReason);
                                         }
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: PlacementI18n.i18n("Move down")
-                                        Accessible.name: PlacementI18n.i18n("Move %1 down", delegateRoot.model[root.nameKey] || "")
 
-                                        Behavior on opacity {
-                                            PhosphorMotionAnimation {
-                                                profile: "widget.reorder"
-                                                durationOverride: Kirigami.Units.shortDuration
-                                            }
+                                        Style.ToolTip {
+                                            delay: 500
+                                            visible: moveDownButton.hovered
+                                            text: PlacementI18n.i18n("Move down")
                                         }
                                     }
-                                }
-
-                                Behavior on color {
-                                    PhosphorMotionAnimation {
-                                        profile: "widget.reorder"
-                                        durationOverride: Kirigami.Units.shortDuration
-                                    }
-                                }
-
-                                Behavior on border.width {
-                                    PhosphorMotionAnimation {
-                                        profile: "widget.reorder"
-                                        durationOverride: Kirigami.Units.shortDuration
-                                    }
-                                }
-
-                                // Subtle lift on hover
-                                transform: Translate {
-                                    y: delegateHover.hovered && !delegateContent.isDragging ? -1 : 0
-
-                                    Behavior on y {
-                                        PhosphorMotionAnimation {
-                                            profile: "widget.reorder"
-                                            durationOverride: Kirigami.Units.shortDuration
-                                        }
-                                    }
-                                }
-
-                                Behavior on scale {
-                                    PhosphorMotionAnimation {
-                                        profile: "widget.reorder"
-                                        durationOverride: Kirigami.Units.shortDuration
-                                    }
-                                }
-                            }
-
-                            Behavior on y {
-                                enabled: !dragArea.drag.active
-
-                                PhosphorMotionAnimation {
-                                    profile: "widget.reorder"
-                                    durationOverride: Kirigami.Units.longDuration
                                 }
                             }
                         }
                     }
-
-                    Kirigami.PlaceholderMessage {
-                        anchors.centerIn: parent
-                        visible: orderModel.count === 0
-                        text: root.emptyText
-                        explanation: root.emptyExplanation
-                    }
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    spacing: Kirigami.Units.smallSpacing
+                EmptyState {
+                    id: emptyState
 
-                    Item {
-                        Layout.fillWidth: true
-                    }
+                    objectName: "orderingEmptyState"
+                    width: parent.width
+                    visible: orderModel.count === 0
+                    iconName: "grid"
+                    text: root.emptyText
 
-                    Button {
-                        text: PlacementI18n.i18n("Reset to Default Order")
-                        icon.name: "edit-reset"
-                        enabled: root.hasCustomOrder
-                        onClicked: root.order.reset()
-                        Accessible.name: root.resetAccessibleName
+                    Text {
+                        width: Math.min(implicitWidth, Math.max(200, mainCol.width - 2 * Metrics.pageMargin))
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        color: Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textLabel
+                        font.weight: Metrics.weightBody
+                        text: root.emptyExplanation
                     }
                 }
             }
