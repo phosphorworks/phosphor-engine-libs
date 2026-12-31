@@ -211,7 +211,10 @@ RowLayout {
 
     function refresh() {
         root._rows = (root.presetBridge && root.packId.length > 0) ? root.presetBridge.presetsFor(root.packId) : [];
-        root._presetParams = (root.presetBridge && root._hasPreset) ? root.presetBridge.presetParams(root.packId, root.presetId) : ({});
+        // Reads presetId and not _hasPreset. This runs in onPresetIdChanged, where the binding of _hasPreset can
+        // still have its old value. After None, the row then had no values of the preset, and Update preset
+        // removed each value that the user did not change.
+        root._presetParams = (root.presetBridge && root.presetId.length > 0) ? root.presetBridge.presetParams(root.packId, root.presetId) : ({});
     }
 
     onPackIdChanged: root.refresh()
@@ -380,6 +383,7 @@ RowLayout {
     }
 
     QQC2.ToolButton {
+        objectName: "updatePresetButton"
         // Only for a preset the user owns: a pack-declared one belongs to its
         // pack, and the next pack update would overwrite the edit anyway.
         visible: root._modified && !root._currentIsReadOnly && !root._presetMissing
