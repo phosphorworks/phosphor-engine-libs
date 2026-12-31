@@ -450,6 +450,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: a row that you drag in a priority list hides the rows below it. Before, their text showed
+  through it. The page scrolls when you hold the row at the edge of the view. The keyboard does not move a row during
+  the drag. Before, the release could then move the wrong row.
+  ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
+- `phosphor-placement-settings`: a decoration that inherits shows the visible name of its parent, for example "All
+  Windows". Before, it showed the internal name.
+  ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
 - `phosphor-placement-settings`: a shortcut field records Shift with a letter. Before, Meta+Shift+T became Meta+T. A
   shortcut of the settings window, such as Ctrl+PgDown, does not run while the field records.
   ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))

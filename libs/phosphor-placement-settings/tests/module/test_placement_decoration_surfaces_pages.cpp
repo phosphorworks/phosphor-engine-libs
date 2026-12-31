@@ -707,11 +707,16 @@ private Q_SLOTS:
         {
             const char* pageId;
             const char* expectedCard;
+            // A card that inherits, and the visible name of its parent. Empty for a page without one.
+            const char* child = "";
+            const char* parentName = "";
         };
         const PageCheck pages[] = {
-            {"decorations-windows", "decorationSurfaceCard_window"},
+            {"decorations-windows", "decorationSurfaceCard_window", "decorationSurfaceCard_window.tiled",
+             "All Windows"},
             {"decorations-osds", "decorationSurfaceCard_osd"},
-            {"decorations-popups", "decorationSurfaceCard_popup"},
+            {"decorations-popups", "decorationSurfaceCard_popup", "decorationSurfaceCard_popup.snapAssist",
+             "All Popups"},
             {"decorations-shell", "decorationSurfaceCard_shell"},
             {"decorations-pointer", "decorationSurfaceCard_pointer"},
         };
@@ -728,6 +733,14 @@ private Q_SLOTS:
             QQuickItem* page = nullptr;
             QVERIFY2(waitReady(winObj.get(), window, page), entry.pageId);
             QTRY_VERIFY2(findVisualChild(page, QString::fromLatin1(entry.expectedCard)) != nullptr, entry.expectedCard);
+            if (*entry.child != '\0') {
+                QQuickItem* child = nullptr;
+                QTRY_VERIFY2((child = findVisualChild(page, QString::fromLatin1(entry.child))) != nullptr, entry.child);
+                QQuickItem* banner = findVisualChild(child, QStringLiteral("inheritanceBanner"));
+                QVERIFY2(banner != nullptr, entry.child);
+                QCOMPARE(banner->property("text").toString(),
+                         QStringLiteral("Inheriting from: ") + QString::fromLatin1(entry.parentName));
+            }
             if (QTest::currentTestFailed()) {
                 return;
             }

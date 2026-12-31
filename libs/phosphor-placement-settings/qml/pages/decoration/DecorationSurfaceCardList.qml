@@ -20,6 +20,11 @@ SettingsFlickable {
     /// Optional orientation banner rendered above the cards. Empty = none.
     property string headerText: ""
 
+    // The visible name of each surface, for the cards that inherit from it.
+    readonly property var _labels: surfaceModel.reduce((labels, entry) => {
+        labels[entry.surfacePath] = entry.cardLabel;
+        return labels;
+    }, {})
     readonly property real buildBuffer: Metrics.lineBody * 20
     readonly property real placeholderHeight: Metrics.lineBody * 7
 
@@ -86,6 +91,7 @@ SettingsFlickable {
                     width: cardLoader.width
                     surfacePath: cardLoader.modelData.surfacePath
                     cardLabel: cardLoader.modelData.cardLabel
+                    surfaceLabels: page._labels
                     alwaysEnabled: cardLoader.modelData.alwaysEnabled === true
                     isParentNode: cardLoader.modelData.isParentNode === true
                     bridge: page.controller.parts.shaders
