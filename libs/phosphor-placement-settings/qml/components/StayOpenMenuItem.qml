@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 /**
@@ -17,10 +17,13 @@ import org.phosphor.placementsettings
  * stock `onToggled` contract; the menu only closes on Escape, click-outside,
  * or an explicit close.
  */
-MenuItem {
+Style.MenuItem {
     id: root
 
     checkable: true
+    // The keys of the base type press the item for Return, and that closes the
+    // menu. The handlers below take all activation keys.
+    Keys.forwardTo: []
 
     function _isActivationKey(key) {
         // Space is AbstractButton's press key; Return/Enter activate menu

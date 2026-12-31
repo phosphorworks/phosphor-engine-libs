@@ -165,12 +165,11 @@ void TestRuleControllerVocabulary::templateCatalogueCarriesUiFields()
 {
     RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
-    // The catalog surfaced to the AddRuleSheet. Every template entry
-    // must carry the four UI fields the QML grid binds against. A missing
-    // field would render a tile with a blank label or no icon.
+    // The catalog surfaced to the AddRuleWizard. Every template entry
+    // must carry the three UI fields the QML grid binds against. A missing
+    // field would render a tile with a blank label.
     const QVariantList templates = controller.ruleTemplates();
     QVERIFY(!templates.isEmpty());
-    QSet<QString> seenIcons;
     for (const QVariant& v : templates) {
         const QVariantMap t = v.toMap();
         // QVERIFY2 with the id so a failing entry names ITSELF. A bare
@@ -180,13 +179,6 @@ void TestRuleControllerVocabulary::templateCatalogueCarriesUiFields()
         QVERIFY2(!t.value(QStringLiteral("id")).toString().isEmpty(), "template with empty id");
         QVERIFY2(!t.value(QStringLiteral("label")).toString().isEmpty(), id.constData());
         QVERIFY2(!t.value(QStringLiteral("description")).toString().isEmpty(), id.constData());
-        const QString icon = t.value(QStringLiteral("icon")).toString();
-        QVERIFY2(!icon.isEmpty(), id.constData());
-        // No two tiles may share an icon. Three of them once shared the
-        // generic edit-delete-remove red X, which made that whole block of the
-        // grid read as one card repeated. That is the reason the catalog was culled.
-        QVERIFY2(!seenIcons.contains(icon), qPrintable(QString::fromUtf8(id) + QLatin1String(" reuses icon ") + icon));
-        seenIcons.insert(icon);
         // Every cataloged id must actually materialize. `newRuleFromTemplate`
         // returns an empty map for an unknown id, so a tile added to the
         // catalog without its matching branch below would render, be
@@ -329,7 +321,7 @@ void TestRuleControllerVocabulary::templatesProduceSeededRules_placement()
     QCOMPARE(routeActions.size(), 1);
     QCOMPARE(routeActions.at(0).toMap().value(QStringLiteral("type")).toString(), QStringLiteral("routeToScreen"));
 
-    // An unknown id must return an empty map. The AddRuleSheet would
+    // An unknown id must return an empty map. The AddRuleWizard would
     // otherwise commit a UUID-less rule on a typo in the template id.
     const QVariantMap bogus = controller.newRuleFromTemplate(QStringLiteral("nonexistentTemplate"));
     QVERIFY(bogus.isEmpty());

@@ -2,28 +2,23 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
  * @brief Reusable rule-authoring form: name / enabled / priority / WHEN
  *        match tree / THEN action list.
  *
  * Lives inside both the edit dialog (`RuleEditorSheet`) and the create wizard
- * (`AddRuleWizard`), both `Kirigami.Dialog`, so the actual editing UI is
- * defined exactly once. Owns the working-rule mutation: callers seed
- * `workingRule`, the body mutates it in place via `_patch`, and consumers read
- * back through the `workingRule` property or attach the `canSave` /
- * `validationIssues` derivations onto their own footer / save button.
+ * (`AddRuleWizard`), so the actual editing UI is defined exactly once. The
+ * hosts scroll it.
  *
- * This is a plain ColumnLayout, NOT a ScrollView: Kirigami.Dialog already wraps
- * its content in its own ScrollView, so a tall rule scrolls inside the host;
- * nesting another scroller here would just double up.
+ * Owns the working-rule mutation: callers seed `workingRule`, the body emits
+ * each edit, and consumers attach the `canSave` / `validationIssues`
+ * derivations onto their own save button.
  */
-ColumnLayout {
+Column {
     id: root
 
     /// The RuleController, threaded into the recursive editors.
@@ -88,14 +83,14 @@ ColumnLayout {
         root._widestOperatorTextWidth = maxW;
     }
 
-    // Non-visual measurer for _recalcOperatorWidth(). The operator dropdown is
-    // a plain QQC2 control, so it renders in the application font. That is
-    // what Kirigami's platform theme publishes as defaultFont. Re-measures if
-    // that font changes (a theme or scale switch).
+    // Non-visual measurer for _recalcOperatorWidth(), with the font of the
+    // operator dropdown.
     TextMetrics {
         id: opMetrics
 
-        font: Kirigami.Theme.defaultFont
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textBody
+        font.weight: Metrics.weightStrong
         onFontChanged: root._recalcOperatorWidth()
     }
 
@@ -236,99 +231,123 @@ ColumnLayout {
         return true;
     }
 
-    spacing: Kirigami.Units.largeSpacing
-    // 36gu preferred width gives the editor a comfortable form width. Both
-    // hosts (the edit RuleEditorSheet and the create AddRuleWizard, both
-    // Kirigami.Dialog) read this to size themselves and each wraps its content
-    // in its own scroller, so this body is a plain ColumnLayout (not a
-    // ScrollView): a nested scroller would just double up. Hosts that place the
-    // body inside a layout add Layout.fillWidth to stretch it to their width.
-    Layout.preferredWidth: Kirigami.Units.gridUnit * 36
+    spacing: Metrics.space20
 
-    // ── Identity ──
-    Kirigami.FormLayout {
-        Layout.fillWidth: true
+    SettingGroup {
+        width: parent.width
 
-        TextField {
-            Kirigami.FormData.label: PlacementI18n.i18n("Name:")
-            text: root.workingRule.name || ""
-            placeholderText: PlacementI18n.i18n("Optional rule name")
-            Accessible.name: PlacementI18n.i18n("Rule name")
-            onEditingFinished: root._patch("name", text)
-        }
+        SettingRow {
+            text: PlacementI18n.i18n("Name")
 
-        SettingsSwitch {
-            Kirigami.FormData.label: PlacementI18n.i18n("Enabled:")
-            checked: root.workingRule.enabled !== false
-            accessibleName: PlacementI18n.i18n("Rule enabled")
-            onToggled: function (newValue) {
-                root._patch("enabled", newValue);
+            Row {
+                spacing: Metrics.space12
+
+                Style.TextField {
+                    objectName: "ruleNameField"
+                    width: 220
+                    height: Metrics.controlHeight
+                    text: root.workingRule.name || ""
+                    placeholderText: PlacementI18n.i18n("Optional rule name")
+                    Accessible.name: PlacementI18n.i18n("Rule name")
+                    onEditingFinished: root._patch("name", text)
+                }
+
+                Style.Switch {
+                    id: enabledSwitch
+
+                    objectName: "ruleEnabledSwitch"
+                    anchors.verticalCenter: parent.verticalCenter
+                    Accessible.name: PlacementI18n.i18n("Rule enabled")
+                    onToggled: root._patch("enabled", checked)
+
+                    Binding {
+                        target: enabledSwitch
+                        property: "checked"
+                        value: root.workingRule.enabled !== false
+                        restoreMode: Binding.RestoreNone
+                    }
+                }
             }
         }
 
-        // Priority. The value is a position in one flat, global precedence list
-        // (higher wins). Reordering rules on the Rules page renumbers them by list
-        // order, so an explicit value set here holds only until the next reorder.
-        RowLayout {
-            id: priorityRow
+        // The value is a position in one global list, and the higher value wins.
+        // Reordering rules on the Rules page renumbers them by list order, so a
+        // value set here holds only until the next reorder.
+        SettingRow {
+            text: PlacementI18n.i18n("Priority")
 
-            readonly property int _priority: root.workingRule.priority || 0
+            Style.SpinBox {
+                id: prioritySpin
 
-            Kirigami.FormData.label: PlacementI18n.i18n("Priority:")
-            spacing: Kirigami.Units.largeSpacing
-
-            SpinBox {
+                objectName: "rulePrioritySpin"
                 Accessible.name: PlacementI18n.i18n("Rule priority. Higher rules are evaluated first.")
-                ToolTip.delay: Kirigami.Units.toolTipDelay
-                ToolTip.text: PlacementI18n.i18n("Higher priority is evaluated first. Reordering rules on the Rules page renumbers them by list order.")
-                ToolTip.visible: hovered
                 from: 0
                 to: 100000
-                value: priorityRow._priority
                 onValueModified: root._patch("priority", value)
+
+                Binding {
+                    target: prioritySpin
+                    property: "value"
+                    value: root.workingRule.priority || 0
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Style.ToolTip {
+                    delay: 500
+                    text: PlacementI18n.i18n("Higher priority is evaluated first. Reordering rules on the Rules page renumbers them by list order.")
+                    visible: prioritySpin.hovered
+                }
             }
         }
     }
 
-    Kirigami.Separator {
-        Layout.fillWidth: true
-    }
+    SettingSection {
+        text: PlacementI18n.i18n("When")
 
-    // ── WHEN: the match-expression tree ──
-    Label {
-        text: PlacementI18n.i18n("WHEN")
-        font.weight: Font.DemiBold
-        opacity: 0.7
-        font.capitalization: Font.AllUppercase
-    }
-
-    MatchExpressionEditor {
-        Layout.fillWidth: true
-        node: root.workingRule.match || root._emptyMatch
-        controller: root.controller
-        appSettings: root.appSettings
-        matchFieldOptions: root._matchFieldOptions
-        widestOperatorTextWidth: root._widestOperatorTextWidth
-        removable: false
-        onNodeEdited: function (updated) {
-            root._patch("match", updated);
+        EditorCard {
+            MatchExpressionEditor {
+                width: parent.width
+                node: root.workingRule.match || root._emptyMatch
+                controller: root.controller
+                appSettings: root.appSettings
+                matchFieldOptions: root._matchFieldOptions
+                widestOperatorTextWidth: root._widestOperatorTextWidth
+                removable: false
+                onNodeEdited: updated => root._patch("match", updated)
+            }
         }
     }
 
-    Kirigami.Separator {
-        Layout.fillWidth: true
+    SettingSection {
+        text: PlacementI18n.i18n("Then")
+
+        EditorCard {
+            ActionListEditor {
+                width: parent.width
+                actions: root.workingRule.actions || []
+                controller: root.controller
+                actionTypeOptions: root._actionTypeOptions
+                appSettings: root.appSettings
+                matchIsContextOnly: root.controller.matchIsContextOnly(root.workingRule.match || root._emptyMatch)
+                onActionsEdited: updated => root._patch("actions", updated)
+            }
+        }
     }
 
-    // ── THEN: the action list ──
-    ActionListEditor {
-        Layout.fillWidth: true
-        actions: root.workingRule.actions || []
-        controller: root.controller
-        actionTypeOptions: root._actionTypeOptions
-        appSettings: root.appSettings
-        matchIsContextOnly: root.controller.matchIsContextOnly(root.workingRule.match || root._emptyMatch)
-        onActionsEdited: function (updated) {
-            root._patch("actions", updated);
+    component EditorCard: Rectangle {
+        default property alias content: inner.data
+
+        width: parent.width
+        height: inner.implicitHeight + 2 * Metrics.space12
+        radius: Metrics.radiusCard
+        color: Theme.card
+
+        Column {
+            id: inner
+
+            x: Metrics.padCard
+            y: Metrics.space12
+            width: parent.width - 2 * Metrics.padCard
         }
     }
 }

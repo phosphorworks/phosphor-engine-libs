@@ -95,12 +95,11 @@ QVariantMap newEmptyRule(const QString& subject)
 
 QVariantList ruleTemplates()
 {
-    auto entry = [](QLatin1StringView id, const QString& label, const QString& description, QLatin1StringView icon) {
+    auto entry = [](QLatin1StringView id, const QString& label, const QString& description) {
         QVariantMap m;
         m[QStringLiteral("id")] = QString::fromLatin1(id);
         m[QStringLiteral("label")] = label;
         m[QStringLiteral("description")] = description;
-        m[QStringLiteral("icon")] = QString::fromLatin1(icon);
         return m;
     };
 
@@ -134,37 +133,23 @@ QVariantList ruleTemplates()
     // TiledWindowCount works for algorithm-switch rules but not gap rules.
     QVariantList out;
     out.append(entry(QLatin1String("layoutOnMonitor"), PlacementI18n::tr("Set a layout on a monitor"),
-                     PlacementI18n::tr("Pick a snapping layout to use on one monitor."), QLatin1String("view-grid")));
+                     PlacementI18n::tr("Pick a snapping layout to use on one monitor.")));
     out.append(entry(QLatin1String("algorithmOnMonitor"), PlacementI18n::tr("Set a tiling algorithm on a monitor"),
-                     PlacementI18n::tr("Pick a tiling algorithm to use on one monitor."),
-                     QLatin1String("view-list-tree")));
+                     PlacementI18n::tr("Pick a tiling algorithm to use on one monitor.")));
     out.append(entry(QLatin1String("scrollingOnMonitor"), PlacementI18n::tr("Use scrolling mode on a monitor"),
-                     PlacementI18n::tr("Switch one monitor to the scrolling placement mode."),
-                     QLatin1String("view-list-details")));
+                     PlacementI18n::tr("Switch one monitor to the scrolling placement mode.")));
     out.append(entry(QLatin1String("layoutOnDesktop"), PlacementI18n::tr("Set a layout on a virtual desktop"),
-                     PlacementI18n::tr("Pick a snapping layout to use on one virtual desktop."),
-                     QLatin1String("virtual-desktops")));
+                     PlacementI18n::tr("Pick a snapping layout to use on one virtual desktop.")));
     out.append(entry(QLatin1String("snapAppToZone"), PlacementI18n::tr("Open an app in a zone"),
-                     PlacementI18n::tr("Snap one application's windows into a chosen zone when they open."),
-                     QLatin1String("window-pin")));
+                     PlacementI18n::tr("Snap one application's windows into a chosen zone when they open.")));
     out.append(entry(QLatin1String("routeAppToScreen"), PlacementI18n::tr("Open an app on a monitor"),
-                     PlacementI18n::tr("Send one application's windows to a chosen monitor when they open."),
-                     QLatin1String("monitor")));
+                     PlacementI18n::tr("Send one application's windows to a chosen monitor when they open.")));
     out.append(entry(QLatin1String("floatApp"), PlacementI18n::tr("Float an app"),
                      PlacementI18n::tr("Keep one application's windows floating instead of tiled. The windows stay "
-                                       "managed, so they can still be dragged into a zone."),
-                     QLatin1String("window-restore")));
+                                       "managed, so they can still be dragged into a zone.")));
     out.append(entry(QLatin1String("excludeApp"), PlacementI18n::tr("Exclude an app from placement"),
                      PlacementI18n::tr("Keep one application's windows out of tiling, snapping, and scrolling. "
-                                       "Borders, decoration packs, and animations still apply."),
-                     // Not edit-delete-remove: a generic red X said "delete"
-                     // for a rule that deletes nothing, and it was the shared
-                     // icon of three adjacent tiles, which made that block of
-                     // the grid read as one card repeated. Unpinning says "this
-                     // window is not held by the layout", and it reads against
-                     // snapAppToZone's window-pin a row above as the deliberate
-                     // opposite it is.
-                     QLatin1String("window-unpin")));
+                                       "Borders, decoration packs, and animations still apply.")));
     return out;
 }
 

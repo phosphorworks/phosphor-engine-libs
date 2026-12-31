@@ -38,7 +38,7 @@ constexpr int kAdvancedBandBase = 500;
 QVariantMap newEmptyRule(const QString& subject);
 
 /// Catalog of pre-fab rule templates surfaced as quick-starts in the
-/// AddRuleSheet. Each entry: `{ id, label, description, icon }`. Use
+/// AddRuleWizard. Each entry is `{ id, label, description }`. Use
 /// `newRuleFromTemplate(id)` to materialize the rule.
 QVariantList ruleTemplates();
 
