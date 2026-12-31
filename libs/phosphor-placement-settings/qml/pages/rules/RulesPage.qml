@@ -467,6 +467,7 @@ SettingsFlickable {
     CurveEditorDialog {
         id: curveParamDialog
 
+        overlayParent: page.Overlay.overlay ?? page
         animations: page.controller.parts.animations
 
         function openFor(cfg) {
