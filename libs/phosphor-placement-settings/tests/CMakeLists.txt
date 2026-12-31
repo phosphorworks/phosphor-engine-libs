@@ -141,8 +141,6 @@ endfunction()
 
 phosphor_placement_settings_add_test(appstate/test_app_state.cpp)
 phosphor_placement_settings_add_test(appstate/test_settings_transfer.cpp)
-phosphor_placement_settings_add_test(components/test_combo_popup_delegates.cpp QML)
-phosphor_placement_settings_add_test(components/test_font_picker_dialog.cpp QML)
 phosphor_placement_settings_add_test(components/test_layout_card_focus.cpp QML)
 phosphor_placement_settings_add_test(components/test_menu_order.cpp QML)
 phosphor_placement_settings_add_test(components/test_preset_percent.cpp QML)
@@ -188,7 +186,6 @@ target_link_libraries(test_placement_profiles_workspaces_pages
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         Qt6::Quick
         Qt6::QuickControls2
 )
@@ -200,7 +197,6 @@ target_link_libraries(test_placement_general_editor_gestures_pages
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         Qt6::Quick
         Qt6::QuickControls2
 )
@@ -212,7 +208,6 @@ target_link_libraries(test_placement_screens_pages
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         Qt6::Quick
         Qt6::QuickControls2
 )
@@ -224,7 +219,6 @@ target_link_libraries(test_placement_appearance_overlays_pages
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         Qt6::Quick
         Qt6::QuickControls2
 )
@@ -248,7 +242,6 @@ target_link_libraries(test_placement_snapping_pages
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         Qt6::Quick
         Qt6::QuickControls2
 )
@@ -371,7 +364,6 @@ target_link_libraries(test_placement_snapping_module
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         Qt6::Quick
         Qt6::QuickControls2
 )
@@ -401,7 +393,6 @@ target_link_libraries(test_placement_tiling_module
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         PhosphorPlacementControlCore::PhosphorPlacementControlCore
         PhosphorScreens::PhosphorScreens
         Qt6::GuiPrivate
@@ -436,7 +427,6 @@ target_link_libraries(test_placement_scrolling_module
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
         PhosphorControlQmlplugin
-        PhosphorComponentsQmlplugin
         PhosphorIpc::PhosphorIpcCore
         PhosphorPlacementControlCore::PhosphorPlacementControlCore
         PhosphorPlacementIpc::PhosphorPlacementIpc
@@ -514,10 +504,10 @@ phosphor_placement_settings_add_test(qml/test_placement_context.cpp QML)
 phosphor_placement_settings_add_test(qml/test_placement_qml_i18n.cpp)
 phosphor_placement_settings_add_test(qml/test_placement_qml_module.cpp QML)
 phosphor_placement_settings_add_test(qml/test_placement_qml_pages_load.cpp QML)
-# The pages also import the shader items, the zone items, Phosphor.Design, and
-# Phosphor.Components, which a host supplies. The top-level CMakeLists adds the
-# pinned phosphor-components modules as EXCLUDE_FROM_ALL static plugins so that
-# every page compiles.
+# The pages also import the shader items, the zone items, Phosphor.Design,
+# Phosphor.Style, and Phosphor.Settings, which a host supplies. The top-level
+# CMakeLists adds the pinned phosphor-components modules as EXCLUDE_FROM_ALL
+# static plugins so that every page compiles.
 target_link_libraries(test_placement_qml_pages_load
     PRIVATE
         PhosphorSurfaceQuickQmlplugin
@@ -525,13 +515,10 @@ target_link_libraries(test_placement_qml_pages_load
         PhosphorDesignQmlplugin
         PhosphorStyleQmlplugin
         PhosphorSettingsQmlplugin
-        PhosphorComponentsQmlplugin
 )
-# The singleton PlacementContext gives its settings to the zone colors of
-# Phosphor.Components, which a host supplies, and warns without them.
+# test_placement_context verifies PlacementContext::bindZoneColors() against
+# ZoneColorDefaults in Phosphor.Components when the host supplies that module.
 target_link_libraries(test_placement_context PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
-target_link_libraries(test_placement_qml_module PRIVATE PhosphorComponentsQmlplugin)
-target_link_libraries(test_placement_module PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 # The editor of an animation event shows previews, which use the same plugins as the layout card.
 target_link_libraries(test_revert_link_focus
     PRIVATE
@@ -539,7 +526,6 @@ target_link_libraries(test_revert_link_focus
         PhosphorZoneRenderingQmlplugin
         PhosphorDesignQmlplugin
         PhosphorStyleQmlplugin
-        PhosphorComponentsQmlplugin
 )
 phosphor_placement_settings_add_test(rules/test_rule_controller.cpp)
 phosphor_placement_settings_add_test(rules/test_rule_controller_overview.cpp)
@@ -578,7 +564,6 @@ phosphor_placement_settings_add_test(pages/test_workspaces_config_pages.cpp
     NAME test_workspaces_config_pages_no_workspaces NO_WORKSPACES)
 phosphor_placement_settings_add_test(module/test_placement_module.cpp NAME test_placement_module_no_workspaces
     NO_WORKSPACES MODULE)
-target_link_libraries(test_placement_module_no_workspaces PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp
     NAME test_placement_module_testhost_no_workspaces NO_WORKSPACES MODULE)
 

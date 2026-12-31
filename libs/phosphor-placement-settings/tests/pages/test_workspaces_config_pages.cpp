@@ -313,7 +313,6 @@ private Q_SLOTS:
         QTest::newRow("behavior") << QStringLiteral("WorkspacesBehaviorPage.qml");
         QTest::newRow("named") << QStringLiteral("NamedWorkspacesPage.qml");
         QTest::newRow("shortcuts") << QStringLiteral("WorkspacesShortcutsPage.qml");
-        QTest::newRow("named row") << QStringLiteral("NamedWorkspaceRow.qml");
     }
     void pages_readTheirParts()
     {

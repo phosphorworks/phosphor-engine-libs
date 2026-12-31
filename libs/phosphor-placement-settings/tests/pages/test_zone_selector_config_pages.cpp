@@ -294,16 +294,8 @@ private Q_SLOTS:
     {
         QTest::addColumn<bool>("snapping");
         QTest::addColumn<QStringList>("files");
-        const QStringList cards{QStringLiteral("screens/ZoneSelectorPositionCard.qml"),
-                                QStringLiteral("screens/ZoneSelectorPreviewSizeCard.qml")};
-        QTest::newRow("snapping") << true
-                                  << (QStringList{QStringLiteral("snapping/SnappingZoneSelectorPage.qml"),
-                                                  QStringLiteral("screens/ZoneSelectorSection.qml")}
-                                      + cards);
-        QTest::newRow("scrolling") << false
-                                   << (QStringList{QStringLiteral("scrolling/ScrollingZoneSelectorPage.qml"),
-                                                   QStringLiteral("screens/ScrollingZoneSelectorSection.qml")}
-                                       + cards);
+        QTest::newRow("snapping") << true << QStringList{QStringLiteral("snapping/SnappingZoneSelectorPage.qml")};
+        QTest::newRow("scrolling") << false << QStringList{QStringLiteral("scrolling/ScrollingZoneSelectorPage.qml")};
     }
 };
 

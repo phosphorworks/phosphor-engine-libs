@@ -347,39 +347,15 @@ set(phosphorplacementsettings_QML
     qml/GeneralPage.qml
     qml/OrderingPage.qml
     qml/PlacementWindow.qml
-    qml/components/ConfigComboBox.qml
-    qml/components/ConfigIntPercentSlider.qml
-    qml/components/ConfigModifierComboBox.qml
-    qml/components/ConfigPercentSlider.qml
-    qml/components/ConfigShortcutField.qml
-    qml/components/ConfigSpinBox.qml
-    qml/components/ConfigSwitch.qml
-    qml/components/ConfigTriggerGraceRow.qml
-    qml/components/ExpandableRowDelegate.qml
-    qml/components/FileDropZone.qml
     qml/components/FilterMenuButton.qml
-    qml/components/GlobalTimingDefaultsCard.qml
-    qml/components/GroupSortBar.qml
     qml/components/FindShortcut.qml
     qml/components/FontPreviewSizeRow.qml
+    qml/components/GlobalTimingDefaultsCard.qml
     qml/components/HoverTip.qml
-    qml/components/InputCapture.qml
     qml/components/MatchValueCombo.qml
-    qml/components/MetadataChip.qml
-    qml/components/ModifierAndMouseCheckBoxes.qml
-    qml/components/ModifierComboBox.qml
-    qml/components/SectionHeaderPill.qml
-    qml/components/SmallText.qml
     qml/components/StayOpenMenuItem.qml
-    qml/components/ThemeFallbackColorControl.qml
-    qml/components/ThemeFallbackColorRow.qml
     qml/components/TipIconButton.qml
     qml/components/TriggerCaptureHints.qml
-    qml/components/TriggerGraceRow.qml
-    qml/components/TriggerLabels.qml
-    qml/components/WindowFilterCard.qml
-    qml/dialogs/FontPickerDialog.qml
-    qml/dialogs/PositionPicker.qml
     qml/dialogs/QuestionDialog.qml
     qml/dialogs/WindowPickerDialog.qml
     qml/js/AlgorithmCapabilities.js
@@ -390,7 +366,6 @@ set(phosphorplacementsettings_QML
     qml/js/MatchWireValue.js
     qml/js/MenuInsert.js
     qml/js/PresetList.js
-    qml/js/ProfileDiffTree.js
     qml/js/ScreenItems.js
     qml/js/SearchAnchorHelpers.js
     qml/js/SpringPhysics.js
@@ -436,7 +411,6 @@ set(phosphorplacementsettings_QML
     qml/pages/decoration/DecorationSurfaceCard.qml
     qml/pages/decoration/DecorationSurfaceCardList.qml
     qml/pages/decoration/DecorationWindowsPage.qml
-    qml/pages/decoration/OsdCard.qml
     qml/pages/decoration/WindowAppearancePage.qml
     qml/pages/gestures/GesturesPage.qml
     qml/pages/layouts/AspectRatioLabels.qml
@@ -456,11 +430,6 @@ set(phosphorplacementsettings_QML
     qml/pages/overlays/OverlaysAppearancePage.qml
     qml/pages/overlays/OverlaysAssignmentsPage.qml
     qml/pages/overlays/OverlaysLibraryPage.qml
-    qml/pages/profiles/NewProfileDialog.qml
-    qml/pages/profiles/ProfileComboBox.qml
-    qml/pages/profiles/ProfileDiffView.qml
-    qml/pages/profiles/ProfileRow.qml
-    qml/pages/profiles/ProfileSignature.qml
     qml/pages/profiles/ProfileSwitcherHeader.qml
     qml/pages/profiles/ProfilesPage.qml
     qml/pages/rules/ActionListEditor.qml
@@ -487,16 +456,10 @@ set(phosphorplacementsettings_QML
     qml/pages/screens/MonitorModePreviews.qml
     qml/pages/screens/MonitorOverview.qml
     qml/pages/screens/MonitorOverviewTile.qml
-    qml/pages/screens/MonitorScopeChip.qml
     qml/pages/screens/MonitorStatePage.qml
     qml/pages/screens/PerScreenOverrideHelper.qml
-    qml/pages/screens/ScopedSettingsCard.qml
-    qml/pages/screens/ScrollingZoneSelectorSection.qml
     qml/pages/screens/VirtualScreenPreview.qml
     qml/pages/screens/VirtualScreensPage.qml
-    qml/pages/screens/ZoneSelectorPositionCard.qml
-    qml/pages/screens/ZoneSelectorPreviewSizeCard.qml
-    qml/pages/screens/ZoneSelectorSection.qml
     qml/pages/scrolling/PresetListEditor.qml
     qml/pages/scrolling/ScrollingColumnsPage.qml
     qml/pages/scrolling/ScrollingDragInsertCard.qml
@@ -554,7 +517,6 @@ set(phosphorplacementsettings_QML
     qml/pages/tiling/TilingQuickShortcutsPage.qml
     qml/pages/tiling/TilingSimplePage.qml
     qml/pages/tiling/TilingWindowHandlingCard.qml
-    qml/pages/workspaces/NamedWorkspaceRow.qml
     qml/pages/workspaces/NamedWorkspacesPage.qml
     qml/pages/workspaces/WorkspacesBehaviorPage.qml
     qml/pages/workspaces/WorkspacesShortcutsPage.qml
@@ -565,8 +527,6 @@ set(phosphorplacementsettings_QML
 # before the call.
 set_source_files_properties(
     qml/PlacementWindow.qml
-    qml/components/SmallText.qml
-    qml/components/TriggerLabels.qml
     qml/pages/animations/CurvePresets.qml
     qml/pages/layouts/AspectRatioLabels.qml
     qml/pages/layouts/LayoutMenus.qml

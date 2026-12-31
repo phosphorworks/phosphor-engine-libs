@@ -162,7 +162,7 @@ private Q_SLOTS:
         QString text;
         for (const char* file :
              {"pages/animations/AnimationsGeneralPage.qml", "components/GlobalTimingDefaultsCard.qml",
-              "pages/animations/AnimationWindowFilterCard.qml", "components/WindowFilterCard.qml"}) {
+              "pages/animations/AnimationWindowFilterCard.qml"}) {
             const QString source = readSource(QLatin1String(file));
             QVERIFY2(!source.isEmpty(), file);
             text += source;

@@ -4,9 +4,8 @@
 // The QML module org.phosphor.placementsettings: what its pages ask of the
 // window (PlacementWindow), the shared layout menu of each window
 // (LayoutMenus), the aspect-ratio labels, the translations from QML, the
-// scoped settings card, the layout thumbnail and the shader preview items.
+// layout thumbnail and the shader preview items.
 
-#include "helpers/KirigamiGuard.h"
 #include "qmlsource.h"
 
 #include <QCoreApplication>
@@ -286,7 +285,6 @@ private Q_SLOTS:
     void manageCard_importMenuKeepsTheSourcesInOrder()
     {
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         const std::unique_ptr<QObject> root = create(
             engine,
             QByteArrayLiteral("import QtQuick\n"
@@ -327,14 +325,11 @@ private Q_SLOTS:
         }
     }
 
-    /// A layout page reaches LayoutCard of Phosphor.Components through
-    /// LayoutThumbnail, which declares the strip properties itself and hands
-    /// them on. Tested at the card only, it would pass with the thumbnail
-    /// unwired.
+    /// LayoutThumbnail renders its strip empty caption and axis hint inside
+    /// its preview well.
     void layoutThumbnail_forwardsTheStripPropertiesToItsCard()
     {
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         const std::unique_ptr<QObject> root =
             create(engine,
                    QByteArrayLiteral("import QtQuick\n"
@@ -355,56 +350,6 @@ private Q_SLOTS:
             }
         }
         QVERIFY(sawCaption);
-    }
-
-    /// A scoped card shows the monitor scope chip only when it has both the
-    /// scope and the overrides.
-    void scopedCard_showsTheChipWithScopeAndOverrides()
-    {
-        QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
-        const std::unique_ptr<QObject> root =
-            create(engine,
-                   QByteArrayLiteral("import QtQuick\n"
-                                     "import org.phosphor.placementsettings\n"
-                                     "Item {\n"
-                                     "    width: 400; height: 300\n"
-                                     "    property QtObject scopePart: QtObject {\n"
-                                     "        signal changed()\n"
-                                     "        property string scopeScreenName: \"\"\n"
-                                     "        property var screens: []\n"
-                                     "        function physicalScreenId(name) { return name; }\n"
-                                     "    }\n"
-                                     "    property QtObject overridesPart: QtObject {\n"
-                                     "        signal changed()\n"
-                                     "        function hasOverrides(screen, section) { return false; }\n"
-                                     "        function clearOverrides(screen, section) {}\n"
-                                     "    }\n"
-                                     "    property alias card: card\n"
-                                     "    ScopedSettingsCard {\n"
-                                     "        id: card\n"
-                                     "        width: 400\n"
-                                     "        headerText: \"Card\"\n"
-                                     "        scopeSection: \"gap\"\n"
-                                     "        contentItem: Item { implicitHeight: 10 }\n"
-                                     "    }\n"
-                                     "}\n"));
-        QVERIFY(root);
-        auto* const card = root->property("card").value<QQuickItem*>();
-        QVERIFY(card);
-        auto* const loader = card->findChild<QObject*>(QStringLiteral("headerAccessoryLoader"));
-        QVERIFY(loader);
-        QCOMPARE(loader->property("active").toBool(), false);
-
-        card->setProperty("scope", root->property("scopePart"));
-        QCOMPARE(loader->property("active").toBool(), false);
-        card->setProperty("scopeOverrides", root->property("overridesPart"));
-        QCOMPARE(loader->property("active").toBool(), true);
-        QTRY_VERIFY(loader->property("item").value<QObject*>());
-        QCOMPARE(loader->property("item").value<QObject*>()->property("section").toString(), QStringLiteral("gap"));
-
-        card->setProperty("scope", QVariant::fromValue<QObject*>(nullptr));
-        QCOMPARE(loader->property("active").toBool(), false);
     }
 
     /// The sidebar draws the symbols of Phosphor.Design only. A name that it

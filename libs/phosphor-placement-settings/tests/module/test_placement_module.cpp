@@ -9,6 +9,7 @@
 
 #include "helpers/ModuleHarness.h"
 #include "helpers/TestHost.h"
+#include "qmlsource.h"
 
 #include <PhosphorControl/ModuleMetadata.h>
 #include <PhosphorControl/PageController.h>
@@ -17,6 +18,8 @@
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorSurface/SurfacePackLocation.h>
 
+#include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -378,6 +381,46 @@ private Q_SLOTS:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("set no data subdirectory")));
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
+    }
+
+    /// Every QML and JS file under qml/ uses Phosphor.Design, Phosphor.Settings,
+    /// and Phosphor.Style only, with zero legacy Kirigami, QtQuick.Controls,
+    /// Phosphor.Components, PhosphorMotionAnimation, or legacy org.phosphor.control
+    /// QML widget references.
+    void qmlSources_haveZeroLegacyImportsAcrossEntireTree()
+    {
+        const QString root = QStringLiteral(P_MODULE_QML_DIR);
+        const QDir rootDir(root);
+        static const QRegularExpression forbidden(QStringLiteral(
+            R"(org\.kde\.kirigami|\bKirigami\.|QtQuick\.Controls|Phosphor\.Components|PhosphorMotionAnimation|\b(?:SettingsCard|SettingsRow|SettingsSwitch|SettingsSpinBox|SettingsSlider|SettingsTextField|SettingsPathField|SettingsTimeField|SettingsCheckList|SettingsListEditor|SettingsReorderList|SettingsShortcutField|SettingsButtonGroup|SettingsSeparator|WideComboBox|ExpandChevron|ExtensionFrame|ModulePage|TabExtensionSlot)\b)"));
+        static const QRegularExpression qualifiedControl(QStringLiteral(R"(\bPhosphorControl\.(\w+))"));
+
+        QStringList violations;
+        int filesChecked = 0;
+        QDirIterator it(root, {QStringLiteral("*.qml"), QStringLiteral("*.js")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            const QString raw = PlacementTest::readFile(path);
+            QVERIFY2(!raw.isEmpty(), qPrintable(path));
+            ++filesChecked;
+
+            const QString code = PlacementTest::stripComments(raw);
+            const QRegularExpressionMatch match = forbidden.match(code);
+            if (match.hasMatch()) {
+                violations.append(rootDir.relativeFilePath(path) + QStringLiteral(": ") + match.captured(0));
+            }
+            auto qit = qualifiedControl.globalMatch(code);
+            while (qit.hasNext()) {
+                const QRegularExpressionMatch qm = qit.next();
+                if (qm.captured(1) != QLatin1String("ApplicationController")) {
+                    violations.append(rootDir.relativeFilePath(path) + QStringLiteral(": ") + qm.captured(0));
+                }
+            }
+        }
+        QVERIFY2(filesChecked > 160,
+                 qPrintable(QStringLiteral("expected > 160 QML/JS files, checked %1").arg(filesChecked)));
+        QVERIFY2(violations.isEmpty(), qPrintable(violations.join(QLatin1Char('\n'))));
     }
 };
 

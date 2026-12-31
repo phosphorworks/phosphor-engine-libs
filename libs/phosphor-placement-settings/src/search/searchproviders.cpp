@@ -141,7 +141,7 @@ QVector<SearchEntry> ProfilesSearchProvider::searchEntries() const
         SearchEntry e;
         e.kind = SearchEntry::Kind::Entity;
         e.pageId = scopedPageId(QStringLiteral("profiles"));
-        // Per-profile reveal anchor; ProfileRow registers "profile:<id>" with
+        // Per-profile reveal anchor; ProfilesPage registers "profile:<id>" with
         // the page (id is the braced QUuid availableProfiles() reports), so a
         // result scrolls to and pulses that exact row.
         const QString id = m.value(QStringLiteral("id")).toString();

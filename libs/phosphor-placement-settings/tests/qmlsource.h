@@ -28,14 +28,63 @@ inline QString readModuleFile(const QString& relativePath)
 }
 
 /// @p text without its block and line comments, so that a name that is only
-/// in prose does not count as a use. A "//" after a colon or a quote is part
-/// of a URL or a string and stays.
-inline QString stripComments(QString text)
+/// in prose does not count as a use. String literals ("...", '...', `...`) are
+/// preserved intact so "//" or "/*" inside strings never truncate or drop code.
+inline QString stripComments(const QString& text)
 {
-    static const QRegularExpression block(QStringLiteral("/\\*.*?\\*/"),
-                                          QRegularExpression::DotMatchesEverythingOption);
-    static const QRegularExpression line(QStringLiteral("(?<![:\"'])//[^\\n]*"));
-    return text.remove(block).remove(line);
+    QString out;
+    out.reserve(text.size());
+    const qsizetype n = text.size();
+    qsizetype i = 0;
+    while (i < n) {
+        const QChar c = text.at(i);
+        // Preserve quoted string and template literals with backslash escapes.
+        if (c == QLatin1Char('"') || c == QLatin1Char('\'') || c == QLatin1Char('`')) {
+            const QChar quote = c;
+            out.append(c);
+            ++i;
+            while (i < n) {
+                const QChar sc = text.at(i);
+                out.append(sc);
+                ++i;
+                if (sc == QLatin1Char('\\') && i < n) {
+                    out.append(text.at(i));
+                    ++i;
+                } else if (sc == quote || (quote != QLatin1Char('`') && sc == QLatin1Char('\n'))) {
+                    break;
+                }
+            }
+            continue;
+        }
+        // Line comment: replace up to (not including) newline with a space.
+        if (c == QLatin1Char('/') && i + 1 < n && text.at(i + 1) == QLatin1Char('/')) {
+            out.append(QLatin1Char(' '));
+            i += 2;
+            while (i < n && text.at(i) != QLatin1Char('\n')) {
+                ++i;
+            }
+            continue;
+        }
+        // Block comment: replace with space/newlines so line structure holds.
+        if (c == QLatin1Char('/') && i + 1 < n && text.at(i + 1) == QLatin1Char('*')) {
+            out.append(QLatin1Char(' '));
+            i += 2;
+            while (i < n) {
+                if (text.at(i) == QLatin1Char('*') && i + 1 < n && text.at(i + 1) == QLatin1Char('/')) {
+                    i += 2;
+                    break;
+                }
+                if (text.at(i) == QLatin1Char('\n')) {
+                    out.append(QLatin1Char('\n'));
+                }
+                ++i;
+            }
+            continue;
+        }
+        out.append(c);
+        ++i;
+    }
+    return out;
 }
 
 /// Whether the code of @p text reads `values.<anchor>`. A longer name that

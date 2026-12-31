@@ -123,8 +123,7 @@ private Q_SLOTS:
             const QString text = PlacementTest::readFile(path);
             QVERIFY2(!text.isEmpty(), qPrintable(path));
             ++files;
-            if (PlacementTest::stripComments(text).contains(smallFont)
-                && it.fileName() != QLatin1String("SmallText.qml"))
+            if (PlacementTest::stripComments(text).contains(smallFont))
                 failures.append(path);
         }
         QVERIFY(files > 0);

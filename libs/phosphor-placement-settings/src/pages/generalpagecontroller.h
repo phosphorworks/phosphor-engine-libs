@@ -18,7 +18,7 @@ namespace PhosphorPlacementSettings {
 ///
 /// Owns the CONSTANT bounds of the Shader Effects and Audio Spectrum
 /// sliders, plus the snap-side
-/// window-filtering bounds that the shared WindowFilterCard reads. The
+/// window-filtering bounds that GeneralPage reads. The
 /// decoration-side and animation-side filtering bounds come from the page
 /// data of the pages that host them (windowAppearancePageEntries,
 /// animationsGeneralPageEntries), and the stagger and minimum-distance bounds

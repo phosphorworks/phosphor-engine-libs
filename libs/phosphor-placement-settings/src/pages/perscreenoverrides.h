@@ -21,7 +21,8 @@ namespace PhosphorPlacementSettings {
 /// (MonitorScope).
 ///
 /// PerScreenOverrideHelper reads and writes the overrides of the screen in
-/// scope, and MonitorScopeChip shows and clears the overrides of one section.
+/// scope, and each page's monitor scope header shows and clears the overrides
+/// of one section.
 /// A section is the set of overrides that one card shows, for example
 /// "position". Each section maps to one has and clear pair of Settings.
 ///

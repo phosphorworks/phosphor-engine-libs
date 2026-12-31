@@ -10,8 +10,6 @@
  * link, because the row would move.
  */
 
-#include "helpers/KirigamiGuard.h"
-
 #include <QFont>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -26,10 +24,10 @@ namespace {
 
 const QByteArray kScene = R"(
 import QtQuick
-import QtQuick.Controls
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-ApplicationWindow {
+Style.ApplicationWindow {
     property alias editor: editor
     property alias elsewhere: elsewhere
 
@@ -90,7 +88,7 @@ class TestRevertLinkFocus : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     }
 
     void theLinkShowsTheFocus_data()
@@ -111,7 +109,6 @@ private Q_SLOTS:
         QFETCH(QString, effect);
 
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         QQmlComponent component(&engine);
         component.setData(kScene, QUrl(QStringLiteral("qrc:/test_revert_link_focus.qml")));
         std::unique_ptr<QObject> root(component.create());

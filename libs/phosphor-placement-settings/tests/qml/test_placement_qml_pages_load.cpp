@@ -4,29 +4,15 @@
 // Every QML file of org.phosphor.placementsettings compiles from the module:
 // each import resolves, each type exists and each property that a file sets
 // exists on its type. The files are compiled, not created, so they need no
-// context. Phosphor.Components, which a host supplies, comes from the pinned
-// phosphor-components archive, built into the test as a static module.
+// context. Phosphor.Design, Phosphor.Style, and Phosphor.Settings, which a
+// host supplies, come from the pinned phosphor-components archive, built into
+// the test as static modules.
 
 #include <QDir>
 #include <QDirIterator>
-#include <QFileInfo>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QTest>
-
-#include <algorithm>
-
-namespace {
-
-bool hasModule(const QQmlEngine& engine, const QString& relativeDir)
-{
-    const QStringList paths = engine.importPathList();
-    return std::any_of(paths.cbegin(), paths.cend(), [&](const QString& path) {
-        return QFileInfo::exists(path + QLatin1Char('/') + relativeDir + QStringLiteral("/qmldir"));
-    });
-}
-
-} // namespace
 
 class TestPlacementQmlPagesLoad : public QObject
 {
@@ -43,9 +29,9 @@ private Q_SLOTS:
             files << QDir(root).relativeFilePath(it.next());
         }
         files.sort();
-        // The module has more than 180 files. A wrong directory must not
+        // The module has more than 150 files. A wrong directory must not
         // pass with no rows.
-        QVERIFY(files.size() > 180);
+        QVERIFY(files.size() > 150);
         for (const QString& file : std::as_const(files)) {
             QTest::newRow(qPrintable(file)) << file;
         }
@@ -55,12 +41,6 @@ private Q_SLOTS:
     {
         QFETCH(QString, file);
         QQmlEngine engine;
-        if (!hasModule(engine, QStringLiteral("org/kde/kirigami"))) {
-            if (qEnvironmentVariableIsSet("CI")) {
-                QFAIL("Kirigami is not installed");
-            }
-            QSKIP("Kirigami is not installed");
-        }
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/placementsettings/qml/") + file),
                                 QQmlComponent::PreferSynchronous);
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
