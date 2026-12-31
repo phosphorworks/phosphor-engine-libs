@@ -108,6 +108,7 @@ private Q_SLOTS:
         const auto entries = provider.searchEntries();
         QCOMPARE(entries.size(), 1);
         QCOMPARE(entries.at(0).pageId, QStringLiteral("placement:rules"));
+        QCOMPARE(entries.at(0).icon, QStringLiteral("filter"));
         QCOMPARE(entries.at(0).anchor, QStringLiteral("rule:") + id);
     }
 
@@ -128,6 +129,7 @@ private Q_SLOTS:
         bool found = false;
         for (const auto& entry : entries) {
             QCOMPARE(entry.pageId, QStringLiteral("placement:profiles"));
+            QCOMPARE(entry.icon, QStringLiteral("user"));
             found = found || entry.anchor == QStringLiteral("profile:") + id;
         }
         QVERIFY(found);
@@ -158,6 +160,7 @@ private Q_SLOTS:
             QVERIFY2(entry.pageId.startsWith(QStringLiteral("placement:")), qPrintable(entry.pageId));
             if (entry.anchor == QStringLiteral("layout:") + id) {
                 QCOMPARE(entry.pageId, QStringLiteral("placement:snapping-layouts"));
+                QCOMPARE(entry.icon, QStringLiteral("zones"));
                 found = true;
             }
         }
