@@ -229,7 +229,7 @@ Column {
                     }
                 }
 
-                IconButton {
+                TipIconButton {
                     objectName: "removePackButton_" + packDelegate.packId
                     anchors.verticalCenter: parent.verticalCenter
                     iconName: "trash"

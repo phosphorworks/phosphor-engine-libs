@@ -638,7 +638,6 @@ Column {
             from: root._numberOr(paramData ? paramData.min : 0, 0)
             to: root._numberOr(paramData ? paramData.max : 1, 1)
             stepSize: root._numberOr(paramData ? paramData.step : 0.01, 0.01)
-            decimals: root._sliderDecimals(stepSize, value)
             Accessible.name: paramName
             onMoved: root.valueChanged(root.effectId, paramId, value)
 
@@ -649,6 +648,15 @@ Column {
                     const fb = root._numberOr(paramFloatSlider.paramData ? paramFloatSlider.paramData.default : 0.5, 0.5);
                     return root._numberOr(root._paramValue(paramFloatSlider.paramData), fb);
                 }
+                when: !paramFloatSlider.pressed
+                restoreMode: Binding.RestoreNone
+            }
+
+            // A drag keeps the number of decimals, because the width of the track depends on it.
+            Binding {
+                target: paramFloatSlider
+                property: "decimals"
+                value: root._sliderDecimals(paramFloatSlider.stepSize, paramFloatSlider.value)
                 when: !paramFloatSlider.pressed
                 restoreMode: Binding.RestoreNone
             }

@@ -495,7 +495,7 @@ Item {
                                 font.weight: Metrics.weightBody
                             }
 
-                            IconButton {
+                            TipIconButton {
                                 anchors.verticalCenter: parent.verticalCenter
                                 iconName: "undo"
                                 text: PlacementI18n.i18n("Revert change")
@@ -527,7 +527,7 @@ Item {
                                 tone: diffPanel._ruleChangeTone(String(ruleRow.modelData.change || ""))
                             }
 
-                            IconButton {
+                            TipIconButton {
                                 anchors.verticalCenter: parent.verticalCenter
                                 iconName: "undo"
                                 text: PlacementI18n.i18n("Revert rule change")
@@ -551,7 +551,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Metrics.space4
 
-                IconButton {
+                TipIconButton {
                     objectName: "profileUpdateButton"
                     iconName: "sync"
                     text: PlacementI18n.i18n("Update from current settings")
@@ -559,7 +559,7 @@ Item {
                     onClicked: root._update(diffPanel.profile)
                 }
 
-                IconButton {
+                TipIconButton {
                     objectName: "profileRenameButton"
                     iconName: "edit"
                     text: PlacementI18n.i18n("Rename")
@@ -567,7 +567,7 @@ Item {
                     onClicked: root._openRename(diffPanel.profile)
                 }
 
-                IconButton {
+                TipIconButton {
                     objectName: "profileDuplicateButton"
                     iconName: "copy"
                     text: PlacementI18n.i18n("Duplicate")
@@ -575,7 +575,7 @@ Item {
                     onClicked: root._duplicate(diffPanel.profile)
                 }
 
-                IconButton {
+                TipIconButton {
                     objectName: "profileParentButton"
                     iconName: "layers"
                     text: PlacementI18n.i18n("Change parent")
@@ -583,7 +583,7 @@ Item {
                     onClicked: root._openSetParent(diffPanel.profile)
                 }
 
-                IconButton {
+                TipIconButton {
                     objectName: "profileExportButton"
                     iconName: "send"
                     text: PlacementI18n.i18n("Export")
@@ -591,7 +591,7 @@ Item {
                     onClicked: root._openExport(diffPanel.profile)
                 }
 
-                IconButton {
+                TipIconButton {
                     objectName: "profileDeleteButton"
                     iconName: "trash"
                     text: PlacementI18n.i18n("Delete")
@@ -748,7 +748,7 @@ Item {
                             Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, importProfileButton)
                         }
 
-                        IconButton {
+                        TipIconButton {
                             objectName: "openProfilesFolderButton"
                             anchors.verticalCenter: parent.verticalCenter
                             iconName: "folder"

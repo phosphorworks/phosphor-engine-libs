@@ -548,7 +548,7 @@ Item {
                                     tone: root._outputResolved(workspaceRow.headerOutput) ? "neutral" : "warning"
                                 }
 
-                                IconButton {
+                                TipIconButton {
                                     objectName: "removeWorkspaceButton_" + workspaceRow.index
                                     anchors.verticalCenter: parent.verticalCenter
                                     iconName: "close"
