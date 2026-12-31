@@ -7,6 +7,7 @@ import Phosphor.Settings
 import Phosphor.Style as Style
 import "../../js/PresetList.js" as PresetList
 import org.phosphor.placementsettings
+import "../../js/ScreenItems.js" as ScreenItems
 
 // Scrolling > Columns: default column width/display, default window height
 // (per-monitor overridable via the sizing section), and global width/height
@@ -41,29 +42,7 @@ Item {
     readonly property string _scopeScreenName: root._scope ? String(root._scope.scopeScreenName || "") : ""
     readonly property bool _isPerScreen: root._scopeScreenName !== ""
 
-    readonly property var _screenBarItems: {
-        if (!root._scope || !root._scope.screens)
-            return [];
-        const raw = root._scope.screens;
-        const seen = {};
-        const out = [];
-        for (let i = 0; i < raw.length; ++i) {
-            const entry = raw[i];
-            if (!entry)
-                continue;
-            const nm = String(entry.name || "");
-            const phys = root._scope.physicalScreenId ? String(root._scope.physicalScreenId(nm) || nm) : nm;
-            if (phys === "" || seen[phys])
-                continue;
-            seen[phys] = true;
-            const label = String(entry.connectorName || phys || nm);
-            out.push({
-                "id": phys,
-                "label": label
-            });
-        }
-        return out;
-    }
+    readonly property var _screenBarItems: ScreenItems.fromScope(root._scope, PlacementI18n)
 
     readonly property string _presetColumnWidths: root._stringValue("presetColumnWidths")
     readonly property string _presetWindowHeights: root._stringValue("presetWindowHeights")

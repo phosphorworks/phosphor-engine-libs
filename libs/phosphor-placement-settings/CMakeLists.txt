@@ -361,7 +361,7 @@ set(phosphorplacementsettings_QML
     qml/components/GlobalTimingDefaultsCard.qml
     qml/components/GroupSortBar.qml
     qml/components/FontPreviewSizeRow.qml
-        qml/components/HoverTip.qml
+    qml/components/HoverTip.qml
     qml/components/InputCapture.qml
     qml/components/MatchValueCombo.qml
     qml/components/MetadataChip.qml
@@ -389,6 +389,7 @@ set(phosphorplacementsettings_QML
     qml/js/MenuInsert.js
     qml/js/PresetList.js
     qml/js/ProfileDiffTree.js
+    qml/js/ScreenItems.js
     qml/js/SearchAnchorHelpers.js
     qml/js/SpringPhysics.js
     qml/js/WizardUtils.js

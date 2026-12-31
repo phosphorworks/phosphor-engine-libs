@@ -5,6 +5,7 @@ import QtQuick
 import Phosphor.Design
 import Phosphor.Style as Style
 import org.phosphor.placementsettings
+import "../../js/ScreenItems.js" as ScreenItems
 
 // Strip direction section hosting the per-monitor overridable axis sub-domain
 // of scrolling settings. Shared by Scrolling > Window and the simple Scrolling
@@ -28,29 +29,7 @@ SettingSection {
     readonly property string _scopeScreenName: stripDirectionCard._scope ? String(stripDirectionCard._scope.scopeScreenName || "") : ""
     readonly property bool _isPerScreen: stripDirectionCard._scopeScreenName !== ""
 
-    readonly property var _screenBarItems: {
-        if (!stripDirectionCard._scope || !stripDirectionCard._scope.screens)
-            return [];
-        const raw = stripDirectionCard._scope.screens;
-        const seen = {};
-        const out = [];
-        for (let i = 0; i < raw.length; ++i) {
-            const entry = raw[i];
-            if (!entry)
-                continue;
-            const nm = String(entry.name || "");
-            const phys = stripDirectionCard._scope.physicalScreenId ? String(stripDirectionCard._scope.physicalScreenId(nm) || nm) : nm;
-            if (phys === "" || seen[phys])
-                continue;
-            seen[phys] = true;
-            const label = String(entry.connectorName || phys || nm);
-            out.push({
-                "id": phys,
-                "label": label
-            });
-        }
-        return out;
-    }
+    readonly property var _screenBarItems: ScreenItems.fromScope(stripDirectionCard._scope, PlacementI18n)
 
     readonly property int _effectiveStripAxis: {
         void stripDirectionCard._rev;
