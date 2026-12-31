@@ -8,6 +8,7 @@
 //   * the text during the capture of a trigger, and the refusal of a mouse
 //     button that a trigger cannot have
 //   * the size of the sample text in the two font dialogs
+//   * the mark of the primary monitor in the list of the screens
 
 #include "helpers/ModuleHarness.h"
 
@@ -311,6 +312,15 @@ private Q_SLOTS:
         QCOMPARE(tip->property("text").toString(),
                  QStringLiteral("Press modifier(s) or a mouse button. Escape to cancel."));
 
+        // Escape ends the capture while the instruction shows.
+        QTest::qWait(50);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(list->property("capturing").toInt(), -1);
+        QTRY_VERIFY(!tip->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(list, "addRequested"));
+        QTRY_VERIFY(list->property("capturing").toInt() >= 0);
+        QTRY_VERIFY(tip->property("visible").toBool());
+
         // ExtraButton6 is the first button that a trigger cannot have.
         const QPoint at(window->width() / 2, window->height() / 2);
         QTest::qWait(50);
@@ -384,6 +394,50 @@ private Q_SLOTS:
                                         .arg(card->implicitHeight())
                                         .arg(popup->property("height").toReal())));
         }
+    }
+
+    /// The list of the screens names the primary monitor. The virtual screens
+    /// of one monitor share an entry, and any of them can be the primary one.
+    void theScreensNameThePrimaryMonitor()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QQmlEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(R"(
+            import QtQuick
+            import Phosphor.Design
+            import org.phosphor.placementsettings
+            import "qrc:/qt/qml/org/phosphor/placementsettings/qml/js/ScreenItems.js" as ScreenItems
+            Item {
+                id: root
+                property QtObject scope: QtObject {
+                    property var screens: [
+                        { "name": "DP-1/left", "connectorName": "DP-1", "displayLabel": "Dell", "isPrimary": false },
+                        { "name": "DP-1/right", "connectorName": "DP-1", "displayLabel": "Dell", "isPrimary": true },
+                        { "name": "HDMI-1", "connectorName": "HDMI-1", "displayLabel": "LG", "isPrimary": false }
+                    ]
+                    function physicalScreenId(name) { return name.split("/")[0]; }
+                }
+                readonly property string connectors: ScreenItems.fromScope(scope, PlacementI18n).map(s => s.id + "=" + s.label).join(", ")
+                readonly property string names: ScreenItems.fromScope(scope, PlacementI18n, true).map(s => s.id + "=" + s.label).join(", ")
+                readonly property int none: ScreenItems.fromScope(null, PlacementI18n).length
+                property alias barText: bar._displayText
+                ScreenBar {
+                    id: bar
+                    screens: ScreenItems.fromScope(root.scope, PlacementI18n)
+                    currentScreen: "DP-1"
+                }
+            }
+        )"),
+                     QUrl(QStringLiteral("qrc:/test/ScreenItems.qml")));
+        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
+        std::unique_ptr<QObject> root(comp.create());
+        QVERIFY(root != nullptr);
+        QCOMPARE(root->property("connectors").toString(), QStringLiteral("DP-1=DP-1 · Primary, HDMI-1=HDMI-1"));
+        QCOMPARE(root->property("names").toString(), QStringLiteral("DP-1=Dell · Primary, HDMI-1=LG"));
+        QCOMPARE(root->property("none").toInt(), 0);
+        QCOMPARE(root->property("barText").toString(), QStringLiteral("DP-1 · Primary"));
     }
 };
 

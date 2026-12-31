@@ -9,6 +9,7 @@ import Phosphor.Settings
 import Phosphor.Style as Style
 import "../../js/AlgorithmCapabilities.js" as AlgoCaps
 import org.phosphor.placementsettings
+import "../../js/ScreenItems.js" as ScreenItems
 
 // Tiling > Algorithm: per-monitor algorithm selector, live preview, built-in
 // tuning (max windows, single window shape, master ratio, ratio step size,
@@ -39,29 +40,7 @@ Item {
     readonly property string _scopeScreenName: root.scope ? String(root.scope.scopeScreenName || "") : ""
     readonly property bool _isPerScreen: root._scopeScreenName !== ""
 
-    readonly property var _screenBarItems: {
-        if (!root.scope || !root.scope.screens)
-            return [];
-        const raw = root.scope.screens;
-        const seen = {};
-        const out = [];
-        for (let i = 0; i < raw.length; ++i) {
-            const entry = raw[i];
-            if (!entry)
-                continue;
-            const nm = String(entry.name || "");
-            const phys = root.scope.physicalScreenId ? String(root.scope.physicalScreenId(nm) || nm) : nm;
-            if (phys === "" || seen[phys])
-                continue;
-            seen[phys] = true;
-            const label = String(entry.connectorName || phys || nm);
-            out.push({
-                "id": phys,
-                "label": label
-            });
-        }
-        return out;
-    }
+    readonly property var _screenBarItems: ScreenItems.fromScope(root.scope, PlacementI18n)
 
     property var _cachedAlgos: root.tuning ? (root.tuning.algorithms || []) : []
     readonly property var _singleWindowShapeOptions: root.controller ? root.controller.options("singleWindowShape") : []

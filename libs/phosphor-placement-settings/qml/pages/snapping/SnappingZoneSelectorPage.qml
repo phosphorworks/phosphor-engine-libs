@@ -9,6 +9,7 @@ import Phosphor.Design
 import Phosphor.Settings
 import Phosphor.Style as Style
 import org.phosphor.placementsettings
+import "../../js/ScreenItems.js" as ScreenItems
 
 // Snapping > Zone Selector: edge-triggered layout-picker popup settings with
 // per-monitor overrides (Position & Trigger, Layout Arrangement, Preview Size).
@@ -51,29 +52,7 @@ Item {
     readonly property string _scopeScreenName: root.scope ? String(root.scope.scopeScreenName || "") : ""
     readonly property bool _isPerScreen: root._scopeScreenName !== ""
 
-    readonly property var _screenBarItems: {
-        if (!root.scope || !root.scope.screens)
-            return [];
-        const raw = root.scope.screens;
-        const seen = {};
-        const out = [];
-        for (let i = 0; i < raw.length; ++i) {
-            const entry = raw[i];
-            if (!entry)
-                continue;
-            const nm = String(entry.name || "");
-            const phys = root.scope.physicalScreenId ? String(root.scope.physicalScreenId(nm) || nm) : nm;
-            if (phys === "" || seen[phys])
-                continue;
-            seen[phys] = true;
-            const label = String(entry.connectorName || phys || nm);
-            out.push({
-                "id": phys,
-                "label": label
-            });
-        }
-        return out;
-    }
+    readonly property var _screenBarItems: ScreenItems.fromScope(root.scope, PlacementI18n)
 
     readonly property var _positionLabels: [PlacementI18n.i18n("Top-Left"), PlacementI18n.i18n("Top"), PlacementI18n.i18n("Top-Right"), PlacementI18n.i18n("Left"), PlacementI18n.i18n("Center"), PlacementI18n.i18n("Right"), PlacementI18n.i18n("Bottom-Left"), PlacementI18n.i18n("Bottom"), PlacementI18n.i18n("Bottom-Right")]
 

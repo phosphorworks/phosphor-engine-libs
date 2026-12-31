@@ -6,6 +6,7 @@ import Phosphor.Design
 import Phosphor.Settings
 import Phosphor.Style as Style
 import org.phosphor.placementsettings
+import "../../js/ScreenItems.js" as ScreenItems
 
 // Appearance → Decorations → General: window borders, opacity and tint,
 // title bars, focus fade, window filtering, blur quality, per-monitor gaps,
@@ -51,29 +52,7 @@ Item {
         }
     ]
 
-    readonly property var _screenBarItems: {
-        if (!root.scope || !root.scope.screens)
-            return [];
-        const raw = root.scope.screens;
-        const seen = {};
-        const out = [];
-        for (let i = 0; i < raw.length; ++i) {
-            const entry = raw[i];
-            if (!entry)
-                continue;
-            const nm = String(entry.name || "");
-            const phys = root.scope.physicalScreenId ? String(root.scope.physicalScreenId(nm) || nm) : nm;
-            if (phys === "" || seen[phys])
-                continue;
-            seen[phys] = true;
-            const label = String(entry.connectorName || phys || nm);
-            out.push({
-                "id": phys,
-                "label": label
-            });
-        }
-        return out;
-    }
+    readonly property var _screenBarItems: ScreenItems.fromScope(root.scope, PlacementI18n)
 
     readonly property bool _bordersOn: root._boolValue("borders")
     readonly property bool _opacityTintOn: root._boolValue("opacityTint")

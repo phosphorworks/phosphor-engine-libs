@@ -6,6 +6,7 @@ import Phosphor.Design
 import Phosphor.Style as Style
 import "../../js/SearchAnchorHelpers.js" as SearchAnchors
 import org.phosphor.placementsettings
+import "../../js/ScreenItems.js" as ScreenItems
 
 // Shared Gaps section: inner gap, outer gap, and per-side outer gaps.
 // Reads and writes through `scopeHelper` (PerScreenOverrideHelper) and
@@ -34,27 +35,7 @@ SettingSection {
         return Boolean(root.scopeHelper ? root.scopeHelper.value("perSideOuterGaps", "UsePerSideOuterGap") : false);
     }
     readonly property string _scopeScreenName: root.scope ? String(root.scope.scopeScreenName || "") : ""
-    readonly property var _screenBarItems: {
-        const screens = (root.scope && root.scope.screens) ? root.scope.screens : [];
-        const seen = {};
-        const out = [];
-        for (let i = 0; i < screens.length; ++i) {
-            const s = screens[i];
-            if (!s)
-                continue;
-            const rawName = String(s.name || "");
-            const physId = (root.scope && typeof root.scope.physicalScreenId === "function") ? String(root.scope.physicalScreenId(rawName) || rawName) : rawName;
-            if (physId === "" || seen[physId])
-                continue;
-            seen[physId] = true;
-            out.push({
-                "id": physId,
-                "label": String(s.displayLabel || s.connectorName || physId || rawName),
-                "primary": Boolean(s.isPrimary)
-            });
-        }
-        return out;
-    }
+    readonly property var _screenBarItems: ScreenItems.fromScope(root.scope, PlacementI18n, true)
     readonly property bool _hasScopeOverrides: {
         void root._rev;
         return Boolean(root._scopeScreenName !== "" && root.scopeOverrides && root.scopeOverrides.hasOverrides(root._scopeScreenName, root.scopeSection));
