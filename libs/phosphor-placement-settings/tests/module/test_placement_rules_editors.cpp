@@ -49,6 +49,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <algorithm>
 #include <memory>
 
 using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
@@ -142,6 +143,127 @@ std::unique_ptr<QObject> createQmlObject(QQmlEngine& engine, const QByteArray& q
     return obj;
 }
 
+/// The Rules page in a window, with the editor dialogs that the page owns. The
+/// page goes away before its window.
+struct RulesPageHost
+{
+    std::unique_ptr<QObject> window;
+    std::unique_ptr<QObject> page;
+
+    QQuickWindow* quickWindow() const
+    {
+        return qobject_cast<QQuickWindow*>(window.get());
+    }
+    QQuickItem* overlay() const
+    {
+        return window->property("overlayItem").value<QQuickItem*>();
+    }
+    /// An item below @p root, or below the overlay, that the user can see.
+    QQuickItem* shown(const QString& objectName) const
+    {
+        const auto items = findAllVisualChildren(overlay(), objectName);
+        for (QQuickItem* item : items) {
+            if (item->isVisible()) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+    void click(const QQuickItem* item) const
+    {
+        const QPointF center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QTest::mouseClick(quickWindow(), Qt::LeftButton, Qt::NoModifier, center.toPoint());
+    }
+};
+
+RulesPageHost createRulesPageHost(ModuleHarness& h, QQmlEngine& engine)
+{
+    RulesPageHost host;
+    host.window = createQmlObject(engine, QByteArrayLiteral(R"(
+        import QtQuick
+        import QtQuick.Templates as T
+        import Phosphor.Design
+        import Phosphor.Style as Style
+        Style.ApplicationWindow {
+            readonly property Item overlayItem: T.Overlay.overlay
+            width: 1000
+            height: 900
+            visible: true
+            Component.onCompleted: Motion.reduced = true
+        }
+    )"),
+                                  QStringLiteral("qrc:/test/RulesPageHost.qml"));
+    QQmlComponent comp(&engine, h.qmlSource(QStringLiteral("rules")));
+    host.page.reset(comp.createWithInitialProperties({
+        {QStringLiteral("controller"), QVariant::fromValue(h.controller(QStringLiteral("rules")))},
+        {QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&h.app)},
+    }));
+    auto* page = qobject_cast<QQuickItem*>(host.page.get());
+    if (page == nullptr || host.window == nullptr) {
+        qWarning().noquote() << comp.errorString();
+        return host;
+    }
+    page->setParentItem(host.quickWindow()->contentItem());
+    page->setSize(QSizeF(1000, 900));
+    return host;
+}
+
+QVariantMap ruleWithNestedConditionAndCurve()
+{
+    const QVariantMap leaf{{QStringLiteral("field"), QStringLiteral("appId")},
+                           {QStringLiteral("op"), QStringLiteral("equals")},
+                           {QStringLiteral("value"), QStringLiteral("firefox")}};
+    const QVariantMap nested{{QStringLiteral("any"), QVariantList{leaf}}};
+    const QVariantMap curveAction{{QStringLiteral("type"), QStringLiteral("overrideAnimationCurve")},
+                                  {QStringLiteral("event"), QStringLiteral("window.appearance.open")},
+                                  {QStringLiteral("curve"), QStringLiteral("0.33,1.00,0.68,1.00")}};
+    return QVariantMap{{QStringLiteral("id"), QStringLiteral("{11111111-1111-1111-1111-111111111111}")},
+                       {QStringLiteral("name"), QStringLiteral("Test")},
+                       {QStringLiteral("enabled"), true},
+                       {QStringLiteral("priority"), 1},
+                       {QStringLiteral("match"), QVariantMap{{QStringLiteral("all"), QVariantList{nested}}}},
+                       {QStringLiteral("actions"), QVariantList{curveAction}}};
+}
+
+/// Whether @p popup is above @p dialog.
+bool isPopupAbove(const RulesPageHost& host, QObject* popup, QObject* dialog)
+{
+    const auto popupItem = [](QObject* object) {
+        auto* content = object->property("contentItem").value<QQuickItem*>();
+        return content != nullptr ? content->parentItem() : nullptr;
+    };
+    const QQuickItem* above = popupItem(popup);
+    const QQuickItem* below = popupItem(dialog);
+    const auto items = host.overlay()->childItems();
+    const auto indexOf = [&items](const QQuickItem* item) {
+        return std::ranges::find(items, item) - items.begin();
+    };
+    if (above == nullptr || below == nullptr || indexOf(above) == items.size() || indexOf(below) == items.size()) {
+        return false;
+    }
+    return above->z() > below->z()
+        || (qFuzzyCompare(above->z() + 1.0, below->z() + 1.0) && indexOf(above) > indexOf(below));
+}
+
+/// Opens the popup of the combo box @p combo and clicks its row @p row. The
+/// click has to reach the popup, so a dialog above it fails the test.
+void pickComboRowByClick(const RulesPageHost& host, QQuickItem* combo, int row)
+{
+    QObject* popup = combo->property("popup").value<QObject*>();
+    QVERIFY(popup != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    auto* list = popup->property("contentItem").value<QQuickItem*>();
+    QVERIFY(list != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 0)));
+    QQuickItem* delegate = nullptr;
+    QTRY_VERIFY(QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, delegate), Q_ARG(int, row))
+                && delegate != nullptr && delegate->height() > 0);
+    host.click(delegate);
+    QTRY_VERIFY2(!popup->property("visible").toBool(), "The click did not reach the popup of the combo box");
+    QCOMPARE(combo->property("currentIndex").toInt(), row);
+}
+
 } // namespace
 
 class TestPlacementRulesEditors : public QObject
@@ -216,6 +338,117 @@ private Q_SLOTS:
         QCOMPARE(picker->property("x").toReal(), (overlay->width() - 480.0) / 2);
         QVERIFY(QMetaObject::invokeMethod(picker, "close"));
         QTRY_VERIFY(!picker->property("visible").toBool());
+    }
+
+    /// A popup that opens from the editor of a rule is above the dialog of the
+    /// editor, and a click in it reaches it.
+    void ruleEditorSheet_popupsOpenAboveTheDialog()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QQmlEngine engine;
+        const RulesPageHost host = createRulesPageHost(h, engine);
+        QVERIFY(host.page != nullptr && host.window != nullptr);
+        QVERIFY(QTest::qWaitForWindowExposed(host.quickWindow()));
+
+        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
+        QVERIFY(sheet != nullptr);
+        QVERIFY(
+            QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
+        QTRY_VERIFY(sheet->property("opened").toBool());
+
+        // The window picker, which belongs to the page and not to the dialog.
+        QTRY_VERIFY(host.shown(QStringLiteral("pickWindowButton")) != nullptr);
+        QObject* picker = host.page->findChild<QObject*>(QStringLiteral("windowPickerDialog"));
+        QVERIFY(picker != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(host.shown(QStringLiteral("pickWindowButton")), "clicked"));
+        QTRY_VERIFY(picker->property("opened").toBool());
+        picker->setProperty("windowList",
+                            QVariantList{QVariantMap{{QStringLiteral("appName"), QStringLiteral("kitty")},
+                                                     {QStringLiteral("windowClass"), QStringLiteral("kitty")},
+                                                     {QStringLiteral("caption"), QStringLiteral("Terminal")}}});
+        QTRY_VERIFY(host.shown(QStringLiteral("windowPickerRow_0")) != nullptr);
+        host.click(host.shown(QStringLiteral("windowPickerRow_0")));
+        QTRY_VERIFY2(!picker->property("visible").toBool(), "The click did not reach the window picker");
+        QTRY_VERIFY(host.shown(QStringLiteral("matchStringValueField")) != nullptr);
+        QTRY_COMPARE(host.shown(QStringLiteral("matchStringValueField"))->property("text").toString(),
+                     QStringLiteral("kitty"));
+
+        // A dropdown of a condition in a nested group.
+        QTRY_VERIFY(host.shown(QStringLiteral("matchOperatorCombo")) != nullptr);
+        pickComboRowByClick(host, host.shown(QStringLiteral("matchOperatorCombo")), 1);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // The curve editor, which also belongs to the page.
+        QTRY_VERIFY(host.shown(QStringLiteral("actionCurvePickerButton")) != nullptr);
+        QObject* curveEditor = host.page->findChild<QObject*>(QStringLiteral("curveEditorDialog"));
+        QVERIFY(curveEditor != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(host.shown(QStringLiteral("actionCurvePickerButton")), "clicked"));
+        QTRY_VERIFY(curveEditor->property("opened").toBool());
+        QCOMPARE(curveEditor->property("parent").value<QQuickItem*>(), host.overlay());
+        QQuickItem* savePreset = host.shown(QStringLiteral("saveAsPresetButton"));
+        QVERIFY(savePreset != nullptr);
+        host.click(savePreset);
+        QTRY_VERIFY2(curveEditor->property("_savingPreset").toBool(), "The click did not reach the curve editor");
+        QVERIFY(QMetaObject::invokeMethod(curveEditor, "close"));
+        QTRY_VERIFY(!curveEditor->property("visible").toBool());
+
+        // A tooltip of an action row.
+        QTRY_VERIFY(host.shown(QStringLiteral("removeActionButton")) != nullptr);
+        QQuickItem* remove = host.shown(QStringLiteral("removeActionButton"));
+        remove->forceActiveFocus(Qt::TabFocusReason);
+        QObject* tip = nullptr;
+        for (QObject* child : remove->findChildren<QObject*>()) {
+            if (child->inherits("QQuickToolTip")) {
+                tip = child;
+            }
+        }
+        QVERIFY(tip != nullptr);
+        QTRY_VERIFY(tip->property("visible").toBool());
+        QVERIFY(isPopupAbove(host, tip, sheet));
+
+        // The dropdown of an action row.
+        QTRY_VERIFY(host.shown(QStringLiteral("actionTypeCombo")) != nullptr);
+        pickComboRowByClick(host, host.shown(QStringLiteral("actionTypeCombo")), 1);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // The question before the dialog drops the edits.
+        QVERIFY(QMetaObject::invokeMethod(sheet, "_requestClose"));
+        QObject* question = nullptr;
+        for (QObject* child : sheet->findChildren<QObject*>()) {
+            if (child->property("subtitle").isValid() && child->property("visible").toBool()) {
+                question = child;
+            }
+        }
+        QVERIFY(question != nullptr);
+        QTRY_VERIFY(question->property("opened").toBool());
+        QVERIFY(sheet->property("visible").toBool());
+        QVERIFY(isPopupAbove(host, question, sheet));
+    }
+
+    /// The wizard for a new rule shows the same editor in its second step.
+    void addRuleWizard_popupsOpenAboveTheDialog()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QQmlEngine engine;
+        const RulesPageHost host = createRulesPageHost(h, engine);
+        QVERIFY(host.page != nullptr && host.window != nullptr);
+        QVERIFY(QTest::qWaitForWindowExposed(host.quickWindow()));
+
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen", Q_ARG(QVariant, QVariant(QStringLiteral("template"))),
+                                          Q_ARG(QVariant, QVariant(QStringLiteral("test"))),
+                                          Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
+        QTRY_VERIFY(host.shown(QStringLiteral("actionTypeCombo")) != nullptr);
+        pickComboRowByClick(host, host.shown(QStringLiteral("actionTypeCombo")), 1);
     }
 
     void qmlSources_allTwelveFilesArePure()

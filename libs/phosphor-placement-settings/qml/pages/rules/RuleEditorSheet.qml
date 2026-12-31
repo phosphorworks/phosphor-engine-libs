@@ -38,6 +38,13 @@ import org.phosphor.placementsettings
 Kirigami.Dialog {
     id: sheet
 
+    objectName: "ruleEditorSheet"
+
+    // Kirigami puts its dialogs at z 300. The popups of the editor and of the
+    // page open at z 0, so they would open behind this dialog. At the same z,
+    // the popup that opens last is on top.
+    z: 0
+
     /// The RuleController, passed through to the body.
     required property var controller
     /// The page controller, passed through to the body.
