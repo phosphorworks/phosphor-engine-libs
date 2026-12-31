@@ -1114,6 +1114,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   restart kept the column of one desktop only. A save in another mode, or before the user went to the other desktop
   again, lost the other columns too. A screen where all windows are on all desktops no longer keeps the strip of one
   desktop when the strip of another one waits.
+- `phosphor-placement-settings`: functions that the pages lost with their move to Phosphor.Design are back:
+  - The quick shortcuts and the algorithm picker show a picture of each layout.
+  - A shader parameter shows the description of its pack in a tooltip. The parameters of an overlay shader are in the
+    groups of the pack.
+  - An image parameter shows the name of its file, has a button that clears it, and has a size for a vector image.
+  - Reset parameters keeps the locked values. Randomize parameters keeps the size of a vector image.
+  - The slider of a parameter shows its value in full. Before, a value of 0.25 became 0.3.
+  - Return in a number field of the shader parameters does not close the dialog.
+  - Buttons that have only an icon show a tooltip. Two buttons of the shader presets also say what they change.
+  - The capture of a trigger shows what to press, and says when it does not support a mouse button.
+  - The two font dialogs have a size for the sample text.
 
 ### Removed
 
