@@ -2,115 +2,101 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import "../../js/AlgorithmCapabilities.js" as AlgoCaps
 import org.phosphor.placementsettings
 
-/**
- * @brief The simple-mode tiling surface (SimpleOnly counterpart of the
- * Algorithm page).
- *
- * Leads with the everyday tiling decisions in one card: WHICH algorithm
- * tiles your windows (picker + live preview + description), how wide the
- * master area is, and how many windows tile. The shared
- * TilingWindowHandlingCard and TilingFocusCard follow, so placement,
- * drag/overflow behavior, smart gaps and focus policy are all here too.
- * They are the same components the advanced Window page hosts. Left to advanced
- * mode: ratio step size, master count, custom script parameters and the
- * per-monitor overrides.
- *
- * Global scope only: unlike TilingAlgorithmPage there is no per-monitor
- * scope chip here, so every write goes to the global setting (or the
- * selected algorithm's global per-algorithm slot, matching the advanced
- * page's global path, never the flat global SplitRatio, which would
- * clobber sibling algorithms' slots).
- *
- * A per-monitor override authored in advanced mode WINS over anything edited
- * here, by design: an override is meant to take precedence over the global
- * slot this page writes. Simple mode is deliberately global-scope only (no
- * scope chip), so per-control feedback is not expressible; instead the card
- * leads with an inline message whenever any monitor carries an
- * Algorithm-subdomain override, pointing the user at advanced mode to inspect
- * or drop it. That card-level notice is the right granularity for a page that
- * has no per-monitor concept to annotate.
- */
-SettingsFlickable {
+// Tiling > General (SimpleOnly): everyday tiling decisions (algorithm picker
+// with live preview, master ratio, max windows), followed by the shared Window
+// Handling and Focus sections. Global scope only.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context (PageRegistry::Entry::passesContext).
-    // `controller` is this page's ConfigPage, with the data
-    // tilingSimplePageEntries() in pagedata.cpp: the rows of the algorithm,
-    // with the anchors of Tiling > Algorithm, and the two shared cards. Its
-    // parts `scope` and `overrides` (the autotile overrides) give the
-    // override notice, and `tuning` gives the algorithm catalog and the
-    // per-algorithm tuning, which the sliders write. settingsApp is declared
-    // even though this page does not read it: PageHost passes it to every
-    // such page, and assigning it to a page that lacks the property logs an
-    // error.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    property QtObject settingsApp: null
 
-    readonly property QtObject tuning: root.controller.parts.tuning
-    readonly property int algorithmPreviewWidth: Kirigami.Units.gridUnit * 18
-    readonly property int algorithmPreviewHeight: Kirigami.Units.gridUnit * 10
-    // The algorithm catalog. Its NOTIFY-backed binding self-refreshes when
-    // the list changes, so no imperative refresh is needed.
-    property var _cachedAlgos: root.tuning.algorithms || []
-    // The persisted default algorithm.
-    readonly property string savedAlgorithm: root.controller.values.defaultAlgorithm
-    // Working algorithm for preview/capability lookups. Imperative for the
-    // same reason as on TilingAlgorithmPage: the combo's currentValue
-    // transiently resets while its model rebuilds after a Save.
-    property string selectedAlgorithm: root.savedAlgorithm
-    // The reserved "explicitly no algorithm" word
-    // (PhosphorZones::NoTilingAlgorithm). See the twin on TilingAlgorithmPage.
+    readonly property QtObject _values: root.controller ? root.controller.values : null
+    readonly property QtObject scope: root.controller && root.controller.parts ? root.controller.parts.scope : null
+    readonly property QtObject overrides: root.controller && root.controller.parts ? root.controller.parts.overrides : null
+    readonly property QtObject tuning: root.controller && root.controller.parts ? root.controller.parts.tuning : null
+    readonly property QtObject catalog: root.controller && root.controller.parts ? root.controller.parts.catalog : null
+    readonly property QtObject algorithms: root.controller && root.controller.parts ? root.controller.parts.algorithms : null
+
+    readonly property int algorithmPreviewWidth: 288
+    readonly property int algorithmPreviewHeight: 160
     readonly property string _noAlgorithmToken: "none"
 
+    property int _rev: 0
+    property int _perScreenRevision: 0
+    property bool _syncingSpinBoxes: false
+    property bool _committingSlot: false
+
+    property var _cachedAlgos: root.tuning ? (root.tuning.algorithms || []) : []
+    readonly property var _masterRatioMeta: root._meta("masterRatio")
+    readonly property var _maxWindowsMeta: root._meta("maxWindows")
+
+    readonly property string savedAlgorithm: {
+        void root._rev;
+        return root._values ? String(root._values["defaultAlgorithm"] ?? "") : "";
+    }
+    property string selectedAlgorithm: root.savedAlgorithm
+
     readonly property var algoCapabilities: AlgoCaps.capabilitiesFor(root._cachedAlgos, root.selectedAlgorithm)
-    readonly property bool algoSupportsSplitRatio: AlgoCaps.supportsSplitRatio(algoCapabilities)
-    readonly property bool algoCenterLayout: AlgoCaps.centerLayout(algoCapabilities)
-    // Saved per-algorithm tuning (split ratio, master count, max windows) for
-    // the selected algorithm. It feeds the preview and re-seeds the ratio
-    // slider on algorithm change. Custom params are read once per algorithm
-    // for the preview; the simple page never edits them.
+    readonly property bool algoSupportsSplitRatio: AlgoCaps.supportsSplitRatio(root.algoCapabilities)
+    readonly property bool algoCenterLayout: AlgoCaps.centerLayout(root.algoCapabilities)
+
     property var algoSettings: ({})
     property var previewCustomParams: ({})
-    // Bumped whenever the per-screen store changes, so the override probe
-    // below re-runs. hasOverrides() is a Q_INVOKABLE with no NOTIFY of its
-    // own, and the screen list alone does not change when an override is
-    // added or cleared.
-    property int _perScreenRevision: 0
-    // True when ANY connected monitor carries an Algorithm-subdomain override.
-    // Those shadow every write this page makes, and simple mode shows no scope
-    // chip, so the card says so instead of moving a slider that changes
-    // nothing for that monitor.
+
     readonly property bool hasPerMonitorAlgorithmOverride: {
-        // Named so the binding registers a dependency on it.
         const revision = root._perScreenRevision;
-        const list = revision >= 0 ? (root.controller.parts.scope.screens || []) : [];
+        const list = revision >= 0 && root.scope && root.scope.screens ? root.scope.screens : [];
+        if (!root.overrides)
+            return false;
         for (let i = 0; i < list.length; ++i) {
-            if (root.controller.parts.overrides.hasOverrides(list[i].name, "algorithm") === true)
+            if (root.overrides.hasOverrides(list[i].name, "algorithm") === true)
                 return true;
         }
         return false;
     }
 
-    Connections {
-        function onChanged() {
-            root._perScreenRevision++;
-        }
-
-        target: root.controller.parts.overrides
+    readonly property int _effectiveMasterRatioPercent: {
+        void root._rev;
+        const raw = root.algoSettings && root.algoSettings.splitRatio !== undefined ? root.algoSettings.splitRatio : (root._values ? root._values.masterRatio : root._masterRatioMeta.defaultValue);
+        return Math.round(Number(raw ?? 0.5) * 100);
     }
 
-    function _seedFromAlgorithm() {
-        root.algoSettings = root.tuning.algorithmSettingsFor(root.selectedAlgorithm);
+    readonly property int _effectiveMaxWindows: {
+        void root._rev;
+        const raw = root.algoSettings && root.algoSettings.maxWindows !== undefined ? root.algoSettings.maxWindows : (root._values ? root._values.maxWindows : root._maxWindowsMeta.defaultValue);
+        return Math.round(Number(raw ?? 5));
+    }
+
+    readonly property int _effectiveMasterCount: {
+        void root._rev;
+        const raw = root.algoSettings && root.algoSettings.masterCount !== undefined ? root.algoSettings.masterCount : (root._values ? root._values["masterCount"] : 1);
+        return Math.round(Number(raw ?? 1));
+    }
+
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
+
+    function _meta(anchor: string): var {
+        return root.controller ? root.controller.meta(anchor) : ({});
+    }
+
+    function _seedFromAlgorithm(): void {
+        if (!root.tuning) {
+            root.algoSettings = ({});
+            root.previewCustomParams = ({});
+            return;
+        }
+        root.algoSettings = root.tuning.algorithmSettingsFor(root.selectedAlgorithm) || ({});
         const defs = root.tuning.customParamsForAlgorithm(root.selectedAlgorithm) || [];
-        let m = {};
+        const m = {};
         for (let i = 0; i < defs.length; ++i) {
             const d = defs[i];
             m[d.name] = (d.value !== undefined ? d.value : d.defaultValue);
@@ -118,229 +104,303 @@ SettingsFlickable {
         root.previewCustomParams = m;
     }
 
-    // Set while this page's own sliders write a per-algorithm slot, so the
-    // resulting store NOTIFY does not re-seed mid-drag and fight the live
-    // handle (same pattern as the animation defaults editor's committing
-    // guard).
-    //
-    // Raised and lowered around the setter call in ONE statement block, which
-    // is only correct because the signal it guards against,
-    // autotilePerAlgorithmSettingsChanged (which the tuning part forwards
-    // directly as perAlgorithmSettingsChanged), is emitted SYNCHRONOUSLY by
-    // Settings::setAutotilePerAlgorithmSettings (the Q_EMIT sits
-    // directly after the store write, same thread, direct connection). If that
-    // setter ever grows a save timer or a queued emit, the flag would already
-    // be down when the signal lands and _seedFromAlgorithm would fight the
-    // drag. Lower it from Qt.callLater at that point, not before.
-    property bool _committingSlot: false
+    function _writeSplitRatio(ratio: real): void {
+        const m = Object.assign({}, root.algoSettings);
+        m.splitRatio = ratio;
+        root.algoSettings = m;
+        if (!root.tuning)
+            return;
+        root._committingSlot = true;
+        try {
+            root.tuning.setAlgorithmSplitRatio(root.selectedAlgorithm, ratio);
+        } finally {
+            root._committingSlot = false;
+        }
+    }
 
-    onSelectedAlgorithmChanged: _seedFromAlgorithm()
-    // A Luau hot-reload re-reads the catalog, and can change the script's
-    // parameter declarations and its own defaults, both of which the seed
-    // reads. Nothing else re-runs it for the algorithm already selected.
-    on_CachedAlgosChanged: _seedFromAlgorithm()
-    Component.onCompleted: _seedFromAlgorithm()
+    function _writeMaxWindows(count: int): void {
+        const m = Object.assign({}, root.algoSettings);
+        m.maxWindows = count;
+        root.algoSettings = m;
+        if (!root.tuning)
+            return;
+        root._committingSlot = true;
+        try {
+            root.tuning.setAlgorithmMaxWindows(root.selectedAlgorithm, count);
+        } finally {
+            root._committingSlot = false;
+        }
+    }
 
-    // External per-algorithm slot changes (a Discard, a profile switch, an
-    // edit on the advanced Algorithm page in the same session) move the
-    // saved tuning under us. Follow them.
+    function _defaultAlgoSplitRatio(): real {
+        const minVal = Number(root._masterRatioMeta.minimum ?? 0.1);
+        const maxVal = Number(root._masterRatioMeta.maximum ?? 0.9);
+        const capVal = AlgoCaps.defaultSplitRatio(root.algoCapabilities);
+        const raw = (capVal !== undefined && isFinite(Number(capVal))) ? Number(capVal) : Number(root._masterRatioMeta.defaultValue ?? 0.5);
+        return Math.max(minVal, Math.min(maxVal, raw));
+    }
+
+    function _defaultAlgoMaxWindows(): int {
+        const minVal = Math.round(Number(root._maxWindowsMeta.minimum ?? 1));
+        const maxVal = Math.round(Number(root._maxWindowsMeta.maximum ?? 12));
+        const capVal = root.algoCapabilities && root.algoCapabilities.defaultMaxWindows !== undefined ? Number(root.algoCapabilities.defaultMaxWindows) : undefined;
+        const raw = (capVal !== undefined && isFinite(capVal)) ? Math.round(capVal) : Math.round(Number(root._maxWindowsMeta.defaultValue ?? 5));
+        return Math.max(minVal, Math.min(maxVal, raw));
+    }
+
+    function _parsePlainIntSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        try {
+            const parsed = Number.fromLocaleString(locale, trimmed);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
+
+    function _syncSpinEditor(spin: var, targetValue: int): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.focus = false;
+            spin.value = targetValue;
+            if (spin.contentItem && spin.contentItem.text !== undefined) {
+                spin.contentItem.text = spin.textFromValue(targetValue, spin.locale);
+                spin.contentItem.text = Qt.binding(() => spin.displayText);
+            }
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
+
+    function _clearSpinFocus(spin: var): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.focus = false;
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
+
+    onSavedAlgorithmChanged: root.selectedAlgorithm = root.savedAlgorithm
+    onSelectedAlgorithmChanged: root._seedFromAlgorithm()
+    on_CachedAlgosChanged: root._seedFromAlgorithm()
+    Component.onCompleted: root._seedFromAlgorithm()
+
     Connections {
+        target: root.controller
+
+        function onChanged() {
+            root._rev = root._rev + 1;
+        }
+    }
+
+    Connections {
+        target: root.overrides
+
+        function onChanged() {
+            root._perScreenRevision = root._perScreenRevision + 1;
+        }
+    }
+
+    Connections {
+        target: root.tuning
+
         function onPerAlgorithmSettingsChanged() {
             if (!root._committingSlot)
                 root._seedFromAlgorithm();
         }
-
-        target: root.tuning
     }
 
-    // External edits (a Discard, a profile switch, a rule apply) move the
-    // persisted default under us. Follow it.
-    onSavedAlgorithmChanged: root.selectedAlgorithm = root.savedAlgorithm
+    SettingsFlickable {
+        id: scroller
 
-    contentHeight: content.implicitHeight
-    clip: true
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
 
-    ColumnLayout {
-        id: content
+        Column {
+            id: pageColumn
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
 
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Tiling")
-            searchAnchor: "tilingSimple"
-            // Matches every shared card below it, and the advanced
-            // counterpart's lead card. A non-collapsible card at the top of a
-            // page of collapsible ones reads as a broken affordance.
-            collapsible: true
+            // ── Tiling (Simple) ──────────────────────────────────────────
+            SettingSection {
+                id: tilingSimpleSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                readonly property string searchAnchor: "tilingSimple"
 
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    type: Kirigami.MessageType.Information
+                objectName: "sectionTilingSimple"
+                text: PlacementI18n.i18n("Tiling")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, tilingSimpleSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, tilingSimpleSection)
+
+                InlineMessage {
+                    objectName: "perMonitorOverrideNotice"
+                    width: parent.width
+                    kind: "info"
                     visible: root.hasPerMonitorAlgorithmOverride
                     text: PlacementI18n.i18n("At least one monitor has its own tiling settings, which take priority over the values below. Switch to advanced mode to see or remove them.")
                 }
 
-                // Preview, description and picker: the shared block, also
-                // hosted by TilingAlgorithmPage. Fed from the saved tuning
-                // instead of live slider handles, and with no window-count
-                // caption, since this page leads with the picker itself.
-                //
-                AlgorithmPreviewCard {
-                    Layout.fillWidth: true
-                    algorithms: root.controller.parts.algorithms
-                    catalog: root.controller.parts.catalog
-                    previewWidth: root.algorithmPreviewWidth
-                    previewHeight: root.algorithmPreviewHeight
-                    searchAnchor: "simpleAlgorithm"
-                    algorithmId: root.selectedAlgorithm
-                    description: AlgoCaps.description(root.algoCapabilities)
-                    currentAlgorithmId: root.savedAlgorithm
-                    windowCount: maxWindowsSlider.slider.value
-                    // An algorithm with no ratio control of its own draws at the
-                    // ratio the catalog declares for it. An algorithm the
-                    // catalog does not describe at all yields undefined there,
-                    // which must not reach this `real` property, so fall back to
-                    // the user's configured global ratio rather than a literal.
-                    splitRatio: {
-                        // The slider works in percent; the preview takes the
-                        // fraction.
-                        if (root.algoSupportsSplitRatio)
-                            return masterRatioSlider.slider.value / 100;
+                Rectangle {
+                    id: previewCard
 
-                        const catalogRatio = AlgoCaps.defaultSplitRatio(root.algoCapabilities);
-                        return catalogRatio !== undefined ? catalogRatio : root.controller.values.masterRatio;
-                    }
-                    supportsMasterCount: AlgoCaps.supportsMasterCount(root.algoCapabilities)
-                    masterCount: root.algoSettings.masterCount !== undefined ? root.algoSettings.masterCount : root.controller.values.masterCount
-                    customParams: root.previewCustomParams
-                    zoneNumberDisplay: AlgoCaps.zoneNumberDisplay(root.algoCapabilities)
-                    onAlgorithmActivated: selectedId => {
-                        // An empty id means the combo's model rebuilt under the
-                        // selection. Fall back to the persisted default.
-                        const algoId = selectedId === "" ? root.savedAlgorithm : selectedId;
-                        // The persisted default can be the reserved opt-out
-                        // word (the library card's Clear Default), which is
-                        // not a pickable algorithm on this page. A rebuild
-                        // under a cleared default just keeps state.
-                        if (algoId === root._noAlgorithmToken)
-                            return;
-                        root.selectedAlgorithm = algoId;
-                        root.controller.values.defaultAlgorithm = algoId;
-                    }
-                }
+                    objectName: "simpleAlgorithmPreviewCardFrame"
+                    width: parent.width
+                    height: previewCardBody.implicitHeight + 2 * Metrics.space16
+                    radius: Metrics.radiusCard
+                    color: Theme.card
+                    border.width: Metrics.lineWidth
+                    border.color: Theme.line
 
-                SettingsSeparator {
-                    enabled: root.algoSupportsSplitRatio
-                }
+                    AlgorithmPreviewCard {
+                        id: previewCardBody
 
-                SettingsRow {
-                    enabled: root.algoSupportsSplitRatio
-                    title: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
-                    searchAnchor: "simpleMasterRatio"
-                    description: root.algoCenterLayout ? PlacementI18n.i18n("Width proportion allocated to the center column") : PlacementI18n.i18n("Width proportion allocated to the master area")
-
-                    SettingsSlider {
-                        id: masterRatioSlider
-
-                        accessibleName: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
-                        // Percent units, as on TilingAlgorithmPage: a step of
-                        // 0.05 lands on values like 0.30000000000000004, which
-                        // were written as-is and never compare equal to a
-                        // saved 0.3. Whole percent steps, divided on write.
-                        from: Math.round(root.controller.meta("masterRatio").minimum * 100)
-                        to: Math.round(root.controller.meta("masterRatio").maximum * 100)
-                        stepSize: 5
-                        value: Math.round((root.algoSettings.splitRatio !== undefined ? root.algoSettings.splitRatio : root.controller.values.masterRatio) * 100)
-                        formatValue: function (v) {
-                            return PlacementI18n.i18nc("a whole-number percentage", "%1%", Math.round(v));
+                        x: Metrics.padCard
+                        y: Metrics.space16
+                        width: Math.max(0, parent.width - 2 * Metrics.padCard)
+                        scroller: scroller
+                        searchAnchor: "simpleAlgorithm"
+                        algorithms: root.algorithms
+                        catalog: root.catalog
+                        previewWidth: root.algorithmPreviewWidth
+                        previewHeight: root.algorithmPreviewHeight
+                        algorithmId: root.selectedAlgorithm
+                        description: AlgoCaps.description(root.algoCapabilities)
+                        currentAlgorithmId: root.savedAlgorithm
+                        windowCount: maxWindowsSpin.value
+                        splitRatio: {
+                            if (root.algoSupportsSplitRatio)
+                                return masterRatioSlider.value / 100;
+                            const catalogRatio = AlgoCaps.defaultSplitRatio(root.algoCapabilities);
+                            return catalogRatio !== undefined ? catalogRatio : Number(root._values ? root._values.masterRatio : 0.5);
                         }
-                        onMoved: value => {
-                            const ratio = Math.round(value) / 100;
-                            // Per-algorithm slot for the selected algorithm.
-                            // It is the same global path the Algorithm page uses.
-                            let m = Object.assign({}, root.algoSettings);
-                            m.splitRatio = ratio;
-                            root.algoSettings = m;
-                            // try/finally: QML has no RAII, and a throw here
-                            // would latch the flag permanently, after which
-                            // this page silently stops following a Discard,
-                            // a profile switch or an advanced-page edit.
-                            root._committingSlot = true;
-                            try {
-                                root.tuning.setAlgorithmSplitRatio(root.selectedAlgorithm, ratio);
-                            } finally {
-                                root._committingSlot = false;
+                        supportsMasterCount: AlgoCaps.supportsMasterCount(root.algoCapabilities)
+                        masterCount: root._effectiveMasterCount
+                        customParams: root.previewCustomParams
+                        zoneNumberDisplay: AlgoCaps.zoneNumberDisplay(root.algoCapabilities)
+                        onAlgorithmActivated: selectedId => {
+                            const algoId = selectedId === "" ? root.savedAlgorithm : selectedId;
+                            if (algoId === root._noAlgorithmToken || algoId === "")
+                                return;
+                            root.selectedAlgorithm = algoId;
+                            if (root._values)
+                                root._values["defaultAlgorithm"] = algoId;
+                        }
+                    }
+                }
+
+                SettingGroup {
+                    width: parent.width
+                    visible: root.selectedAlgorithm !== root._noAlgorithmToken
+
+                    SettingRow {
+                        id: simpleMaxWindowsRow
+
+                        readonly property string searchAnchor: "simpleMaxWindows"
+                        readonly property int minVal: Math.round(Number(root._maxWindowsMeta.minimum ?? 1))
+                        readonly property int maxVal: Math.round(Number(root._maxWindowsMeta.maximum ?? 12))
+
+                        objectName: "row_simpleMaxWindows"
+                        enabled: root.selectedAlgorithm !== root._noAlgorithmToken
+                        text: PlacementI18n.i18n("Max windows")
+                        modified: root._effectiveMaxWindows !== root._defaultAlgoMaxWindows()
+                        onReset: {
+                            root._clearSpinFocus(maxWindowsSpin);
+                            root._writeMaxWindows(root._defaultAlgoMaxWindows());
+                            root._syncSpinEditor(maxWindowsSpin, root._effectiveMaxWindows);
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, simpleMaxWindowsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, simpleMaxWindowsRow)
+
+                        Style.SpinBox {
+                            id: maxWindowsSpin
+
+                            objectName: "simpleMaxWindowsSpinBox"
+                            from: simpleMaxWindowsRow.minVal
+                            to: simpleMaxWindowsRow.maxVal
+                            editable: true
+                            validator: null
+                            valueFromText: (text, locale) => root._parsePlainIntSpin(text, locale, maxWindowsSpin.value, simpleMaxWindowsRow.minVal, simpleMaxWindowsRow.maxVal)
+                            Accessible.name: PlacementI18n.i18n("Maximum windows")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._writeMaxWindows(value);
+                            }
+
+                            Binding {
+                                target: maxWindowsSpin
+                                property: "value"
+                                value: root._effectiveMaxWindows
+                                when: !maxWindowsSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
                             }
                         }
                     }
-                }
 
-                // Gated with the row it adjoins, so the pair collapses
-                // together and leaves no dangling rule line.
-                SettingsSeparator {
-                    enabled: root.selectedAlgorithm !== root._noAlgorithmToken
-                }
+                    SettingRow {
+                        id: simpleMasterRatioRow
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Max windows")
-                    searchAnchor: "simpleMaxWindows"
-                    description: PlacementI18n.i18n("Maximum number of windows to tile")
-                    // See the twin on TilingAlgorithmPage: with the default
-                    // cleared there is no algorithm to tune, the controller
-                    // refuses the write, and a live slider would silently
-                    // discard the drag on reload. SettingsRow is
-                    // `visible: enabled && …`, so this collapses the row.
-                    enabled: root.selectedAlgorithm !== root._noAlgorithmToken
+                        readonly property string searchAnchor: "simpleMasterRatio"
 
-                    SettingsSlider {
-                        id: maxWindowsSlider
+                        objectName: "row_simpleMasterRatio"
+                        enabled: root.algoSupportsSplitRatio
+                        visible: enabled
+                        text: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
+                        modified: Math.abs(root._effectiveMasterRatioPercent - Math.round(root._defaultAlgoSplitRatio() * 100)) > 0
+                        onReset: root._writeSplitRatio(root._defaultAlgoSplitRatio())
 
-                        accessibleName: PlacementI18n.i18n("Maximum windows")
-                        from: root.controller.meta("maxWindows").minimum
-                        to: root.controller.meta("maxWindows").maximum
-                        stepSize: 1
-                        value: root.algoSettings.maxWindows !== undefined ? root.algoSettings.maxWindows : root.controller.values.maxWindows
-                        formatValue: function (v) {
-                            return Math.round(v).toString();
-                        }
-                        onMoved: value => {
-                            let m = Object.assign({}, root.algoSettings);
-                            m.maxWindows = Math.round(value);
-                            root.algoSettings = m;
-                            // try/finally: QML has no RAII, and a throw here
-                            // would latch the flag permanently, after which
-                            // this page silently stops following a Discard,
-                            // a profile switch or an advanced-page edit.
-                            root._committingSlot = true;
-                            try {
-                                root.tuning.setAlgorithmMaxWindows(root.selectedAlgorithm, Math.round(value));
-                            } finally {
-                                root._committingSlot = false;
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, simpleMasterRatioRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, simpleMasterRatioRow)
+
+                        Style.Slider {
+                            id: masterRatioSlider
+
+                            objectName: "simpleMasterRatioSlider"
+                            from: Math.round(Number(root._masterRatioMeta.minimum ?? 0.1) * 100)
+                            to: Math.round(Number(root._masterRatioMeta.maximum ?? 0.9) * 100)
+                            stepSize: 5
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("percent sign suffix", "%")
+                            Accessible.name: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
+                            onMoved: root._writeSplitRatio(Math.round(value) / 100)
+
+                            Binding {
+                                target: masterRatioSlider
+                                property: "value"
+                                value: root._effectiveMasterRatioPercent
+                                when: !masterRatioSlider.pressed
+                                restoreMode: Binding.RestoreNone
                             }
                         }
                     }
                 }
             }
-        }
 
-        // The shared cards below are the same components the advanced
-        // Tiling → Window page hosts, with full parity (Smart gaps included),
-        // no forked rows.
-        TilingWindowHandlingCard {
-            Layout.fillWidth: true
-            controller: root.controller
-        }
+            // ── Shared Window Handling and Focus sections ────────────────
+            TilingWindowHandlingCard {
+                width: parent.width
+                controller: root.controller
+                scroller: scroller
+            }
 
-        TilingFocusCard {
-            Layout.fillWidth: true
-            controller: root.controller
+            TilingFocusCard {
+                width: parent.width
+                controller: root.controller
+                scroller: scroller
+            }
         }
     }
 }

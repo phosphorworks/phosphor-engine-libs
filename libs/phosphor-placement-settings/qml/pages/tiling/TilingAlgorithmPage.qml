@@ -1,160 +1,197 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import "../../js/AlgorithmCapabilities.js" as AlgoCaps
 import org.phosphor.placementsettings
 
-SettingsFlickable {
+// Tiling > Algorithm: per-monitor algorithm selector, live preview, built-in
+// tuning (max windows, single window shape, master ratio, ratio step size,
+// master count), and dynamic per-algorithm custom script parameters.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context (PageRegistry::Entry::passesContext).
-    // `controller` is this page's ConfigPage, with the data
-    // tilingAlgorithmPageEntries() in pagedata.cpp, and the parts `scope`,
-    // `overrides` (the autotile overrides) and `tuning` (the algorithm catalog
-    // and the tuning of each algorithm). settingsApp is declared even though
-    // this page does not read it: PageHost passes it to every such page, and
-    // assigning it to a page that lacks the property logs an error.
     required property QtObject controller
-    required property ApplicationController settingsApp
-    readonly property QtObject tuning: root.controller.parts.tuning
+    property QtObject settingsApp: null
 
-    readonly property int algorithmPreviewWidth: Kirigami.Units.gridUnit * 18
-    readonly property int algorithmPreviewHeight: Kirigami.Units.gridUnit * 10
-    // The algorithm catalog. Its NOTIFY-backed binding self-refreshes when
-    // the list changes (e.g. a .luau reload), so no imperative refresh is
-    // needed.
-    property var _cachedAlgos: root.tuning.algorithms || []
-    // The algorithm of the screen in scope, else the global default.
-    readonly property string effectiveAlgorithm: psHelper.value("defaultAlgorithm", "Algorithm")
-    // Working algorithm for the whole page (preview, custom-param controls,
-    // capability lookups). Driven imperatively rather than bound to
-    // algorithmCombo.currentValue: that value transiently resets to the first
-    // list entry (BSP) whenever the combo rebuilds its model (e.g. the layout
-    // reload that follows a Save), which used to drag the entire page onto BSP.
-    // It is set the instant the user picks an algorithm (the combo's
-    // onActivated, below) so switching is immediate, and re-synced to the
-    // persisted setting on load / external edits / per-screen scope changes via
-    // onEffectiveAlgorithmChanged.
-    property string selectedAlgorithm: root.effectiveAlgorithm
-    // The reserved "explicitly no algorithm" word
-    // (PhosphorZones::NoTilingAlgorithm), which the library card's Clear
-    // Default stores in defaultAutotileAlgorithm. Named rather than spelled
-    // inline, matching MonitorStatePage's tokens; the constant's own doc block
-    // lists every QML site that hardcodes the literal.
+    readonly property QtObject _values: root.controller ? root.controller.values : null
+    readonly property QtObject scope: root.controller && root.controller.parts ? root.controller.parts.scope : null
+    readonly property QtObject overrides: root.controller && root.controller.parts ? root.controller.parts.overrides : null
+    readonly property QtObject tuning: root.controller && root.controller.parts ? root.controller.parts.tuning : null
+    readonly property QtObject catalog: root.controller && root.controller.parts ? root.controller.parts.catalog : null
+    readonly property QtObject algorithms: root.controller && root.controller.parts ? root.controller.parts.algorithms : null
+
+    readonly property int algorithmPreviewWidth: 288
+    readonly property int algorithmPreviewHeight: 160
     readonly property string _noAlgorithmToken: "none"
 
-    onEffectiveAlgorithmChanged: root.selectedAlgorithm = root.effectiveAlgorithm
-    // Data-driven algorithm capabilities (lookup from cached availableAlgorithms by ID)
-    readonly property var algoCapabilities: AlgoCaps.capabilitiesFor(root._cachedAlgos, root.selectedAlgorithm)
-    readonly property bool algoSupportsSplitRatio: AlgoCaps.supportsSplitRatio(algoCapabilities)
-    readonly property bool algoSupportsMasterCount: AlgoCaps.supportsMasterCount(algoCapabilities)
-    readonly property bool algoSupportsCustomParams: AlgoCaps.supportsCustomParams(algoCapabilities)
-    readonly property bool algoSupportsSingleWindow: AlgoCaps.supportsSingleWindow(algoCapabilities)
-    // Custom param definitions for the selected algorithm. The binding
-    // depends on selectedAlgorithm and on _cachedAlgos, which is a fresh list
-    // every time availableAlgorithms re-reads, so a Luau hot-reload that
-    // changes the script's parameter declarations rebuilds the controls. It
-    // reads those two directly rather than through algoCapabilities and
-    // algoSupportsCustomParams: both of those also depend on
-    // selectedAlgorithm, and whether this binding saw them before or after
-    // their own update on a switch depended on notification order, so a
-    // switch that flipped the capability flag could evaluate it (and rebuild
-    // the Repeater and re-seed liveCustomParams) twice. Because
-    // customParamsForAlgorithm() is a Q_INVOKABLE (not a Q_PROPERTY with
-    // NOTIFY), QML's binding engine will NOT re-call it when saved values
-    // change, so the Repeater model stays stable during slider drags.
-    readonly property var customParamDefs: {
-        if (!AlgoCaps.supportsCustomParams(AlgoCaps.capabilitiesFor(root._cachedAlgos, root.selectedAlgorithm)))
+    property int _rev: 0
+    property bool _syncingSpinBoxes: false
+    property bool _committingSlot: false
+    property var _perScreenOverrides: ({})
+    property bool _hasAlgorithmOverrides: false
+
+    readonly property string _scopeScreenName: root.scope ? String(root.scope.scopeScreenName || "") : ""
+    readonly property bool _isPerScreen: root._scopeScreenName !== ""
+
+    readonly property var _screenBarItems: {
+        if (!root.scope || !root.scope.screens)
             return [];
-
-        return root.tuning.customParamsForAlgorithm(root.selectedAlgorithm);
+        const raw = root.scope.screens;
+        const seen = {};
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const entry = raw[i];
+            if (!entry)
+                continue;
+            const nm = String(entry.name || "");
+            const phys = root.scope.physicalScreenId ? String(root.scope.physicalScreenId(nm) || nm) : nm;
+            if (phys === "" || seen[phys])
+                continue;
+            seen[phys] = true;
+            const label = String(entry.connectorName || phys || nm);
+            out.push({
+                "id": phys,
+                "label": label
+            });
+        }
+        return out;
     }
-    // Live custom-param values (name → value) for the selected algorithm. This
-    // is the single source of truth the param controls read and write, and the
-    // value the live preview consumes. That is exactly the role liveAlgoSettings holds for
-    // split ratio / master count. customParamDefs (the Repeater model) is
-    // intentionally not refreshed on edit, so the current values live here
-    // instead. Re-seeded from the saved/default values whenever
-    // customParamDefs re-evaluates (an algorithm switch or a catalog reload),
-    // and from a fresh read when the per-algorithm settings move under the
-    // page (see _committingSlot).
-    property var liveCustomParams: ({})
 
-    function _seedLiveCustomParams(defs) {
-        let m = {};
-        for (let i = 0; i < defs.length; ++i) {
-            const d = defs[i];
+    property var _cachedAlgos: root.tuning ? (root.tuning.algorithms || []) : []
+    readonly property var _singleWindowShapeOptions: root.controller ? root.controller.options("singleWindowShape") : []
+    readonly property var _maxWindowsMeta: root._meta("maxWindows")
+    readonly property var _masterRatioMeta: root._meta("masterRatio")
+    readonly property var _ratioStepMeta: root._meta("ratioStepSize")
+    readonly property var _masterCountMeta: root._meta("masterCount")
+
+    readonly property string effectiveAlgorithm: {
+        const raw = root._scopedValue("defaultAlgorithm", "Algorithm");
+        return String(raw ?? "");
+    }
+
+    property string selectedAlgorithm: root.effectiveAlgorithm
+
+    readonly property var algoCapabilities: AlgoCaps.capabilitiesFor(root._cachedAlgos, root.selectedAlgorithm)
+    readonly property bool algoSupportsSplitRatio: AlgoCaps.supportsSplitRatio(root.algoCapabilities)
+    readonly property bool algoSupportsMasterCount: AlgoCaps.supportsMasterCount(root.algoCapabilities)
+    readonly property bool algoSupportsCustomParams: AlgoCaps.supportsCustomParams(root.algoCapabilities)
+    readonly property bool algoSupportsSingleWindow: AlgoCaps.supportsSingleWindow(root.algoCapabilities)
+    readonly property bool algoCenterLayout: AlgoCaps.centerLayout(root.algoCapabilities)
+
+    readonly property var customParamDefs: {
+        if (!root.tuning || !AlgoCaps.supportsCustomParams(AlgoCaps.capabilitiesFor(root._cachedAlgos, root.selectedAlgorithm)))
+            return [];
+        return root.tuning.customParamsForAlgorithm(root.selectedAlgorithm) || [];
+    }
+
+    property var liveCustomParams: ({})
+    property var liveAlgoSettings: ({})
+
+    readonly property int _effectiveMaxWindows: Math.round(Number(root.tuningValue("maxWindows", "MaxWindows", "maxWindows") ?? root._maxWindowsMeta.defaultValue ?? 5))
+    readonly property int _effectiveSingleWindowShape: Math.round(Number(root._scopedValue("singleWindowShape", "SingleWindowAspect") ?? 0))
+    readonly property int _effectiveMasterRatioPercent: Math.round(Number(root.tuningValue("masterRatio", "SplitRatio", "splitRatio") ?? root._masterRatioMeta.defaultValue ?? 0.5) * 100)
+    readonly property int _effectiveRatioStepPercent: Math.round(Number(root._scopedValue("ratioStepSize", "SplitRatioStep") ?? root._ratioStepMeta.defaultValue ?? 0.05) * 100)
+    readonly property int _effectiveMasterCount: Math.round(Number(root.tuningValue("masterCount", "MasterCount", "masterCount") ?? root._masterCountMeta.defaultValue ?? 1))
+
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
+
+    function _meta(anchor: string): var {
+        return root.controller ? root.controller.meta(anchor) : ({});
+    }
+
+    function _windowCountCaption(count: int): string {
+        return count === 1 ? PlacementI18n.i18n("Max 1 window") : PlacementI18n.i18n("Max %1 windows", count);
+    }
+
+    function _scopedValue(anchor: string, overrideKey: string): var {
+        void root._rev;
+        if (root._scopeScreenName !== "" && root._perScreenOverrides && root._perScreenOverrides.hasOwnProperty(overrideKey))
+            return root._perScreenOverrides[overrideKey];
+        return root._values ? root._values[anchor] : undefined;
+    }
+
+    function _writeScoped(anchor: string, overrideKey: string, value: var): void {
+        if (root._scopeScreenName !== "" && root.overrides)
+            root.overrides.setOverride(root._scopeScreenName, overrideKey, value);
+        else if (root._values)
+            root._values[anchor] = value;
+    }
+
+    function tuningValue(anchor: string, overrideKey: string, tuningKey: string): var {
+        void root._rev;
+        if (root._scopeScreenName !== "" && root._perScreenOverrides && root._perScreenOverrides.hasOwnProperty(overrideKey))
+            return root._perScreenOverrides[overrideKey];
+        const live = root.liveAlgoSettings ? root.liveAlgoSettings[tuningKey] : undefined;
+        if (live !== undefined)
+            return live;
+        return root._values ? root._values[anchor] : undefined;
+    }
+
+    function writeTuning(anchor: string, overrideKey: string, tuningKey: string, value: var, setter: var): void {
+        root.setLiveAlgoSetting(tuningKey, value);
+        root._commitSlot(function () {
+            if (root._scopeScreenName !== "" && root.overrides)
+                root.overrides.setOverride(root._scopeScreenName, overrideKey, value);
+            else if (setter)
+                setter(root.selectedAlgorithm, value);
+            else if (root._values)
+                root._values[anchor] = value;
+        });
+    }
+
+    function _seedLiveCustomParams(defs: var): void {
+        const m = {};
+        const list = defs || [];
+        for (let i = 0; i < list.length; ++i) {
+            const d = list[i];
             m[d.name] = (d.value !== undefined ? d.value : d.defaultValue);
         }
         root.liveCustomParams = m;
     }
 
-    function setLiveCustomParam(name, value) {
-        // Reassign a fresh object so the `var` property emits changed.
-        // Mutating in place would not re-trigger the preview binding or the
-        // delegates' paramValue.
-        let m = Object.assign({}, root.liveCustomParams);
+    function setLiveCustomParam(name: string, value: var): void {
+        const m = Object.assign({}, root.liveCustomParams);
         m[name] = value;
         root.liveCustomParams = m;
     }
 
-    onCustomParamDefsChanged: _seedLiveCustomParams(root.customParamDefs)
-
-    // Live per-algorithm built-in tuning (split ratio, master count, max
-    // windows) for the selected algorithm. Like liveCustomParams, this is the
-    // reactive source the sliders read in global scope so they don't snap back
-    // to the non-reactive algorithmSettingsFor() value, and it re-seeds on
-    // algorithm change so each algorithm shows its own saved tuning. Per-screen
-    // overrides bypass this (they flow through the per-screen path of
-    // psHelper, which is reactive on its own).
-    property var liveAlgoSettings: ({})
-
-    function _seedLiveAlgoSettings() {
-        root.liveAlgoSettings = root.tuning.algorithmSettingsFor(root.selectedAlgorithm);
+    function _customParamValue(paramName: string): var {
+        const v = root.liveCustomParams[paramName];
+        if (v !== undefined)
+            return v;
+        for (let i = 0; i < root.customParamDefs.length; ++i) {
+            const d = root.customParamDefs[i];
+            if (d && d.name === paramName)
+                return d.value !== undefined ? d.value : d.defaultValue;
+        }
+        return undefined;
     }
 
-    function setLiveAlgoSetting(key, value) {
-        if (psHelper.isPerScreen)
+    function _seedLiveAlgoSettings(): void {
+        if (!root.tuning) {
+            root.liveAlgoSettings = ({});
             return;
-        let m = Object.assign({}, root.liveAlgoSettings);
+        }
+        root.liveAlgoSettings = root.tuning.algorithmSettingsFor(root.selectedAlgorithm) || ({});
+    }
+
+    function setLiveAlgoSetting(key: string, value: var): void {
+        if (root._isPerScreen)
+            return;
+        const m = Object.assign({}, root.liveAlgoSettings);
         m[key] = value;
         root.liveAlgoSettings = m;
     }
 
-    onSelectedAlgorithmChanged: _seedLiveAlgoSettings()
-    // A Luau hot-reload can change the algorithm's own defaults, which
-    // algorithmSettingsFor() falls back to for an unsaved field. Keyed on the
-    // catalog list rather than algoCapabilities, which also changes on every
-    // algorithm switch and so re-seeded a second time on top of the handler
-    // above. TilingSimplePage re-seeds on the same signal.
-    on_CachedAlgosChanged: _seedLiveAlgoSettings()
-
-    Component.onCompleted: {
-        _seedLiveCustomParams(root.customParamDefs);
-        _seedLiveAlgoSettings();
-    }
-
-    // Set while this page's own controls write the selected algorithm's
-    // per-algorithm slot, so the store NOTIFY that write raises does not
-    // re-seed mid-drag and fight the live handle. TilingSimplePage carries the
-    // same guard, and the same caveat: it is raised and lowered around the
-    // write in one statement block, which is only correct because
-    // Settings::setAutotilePerAlgorithmSettings emits
-    // autotilePerAlgorithmSettingsChanged synchronously, from inside the
-    // write, and the tuning part forwards it directly.
-    property bool _committingSlot: false
-
-    /// Run @p write (one of this page's own per-algorithm writes) with the
-    /// re-seed guard up. try/finally because QML has no RAII: a throw would
-    /// otherwise latch the flag, and the page would silently stop following a
-    /// Discard, a profile switch or an edit on the simple page.
-    function _commitSlot(write) {
+    function _commitSlot(write: var): void {
         root._committingSlot = true;
         try {
             write();
@@ -163,391 +200,671 @@ SettingsFlickable {
         }
     }
 
-    // External per-algorithm slot changes (a Discard, a profile switch, a
-    // page reset, an edit on the simple Tiling page) move the saved tuning and
-    // custom parameters under the page, and both live maps only re-seed on an
-    // algorithm switch otherwise. Reseeded from fresh controller reads:
-    // customParamDefs is deliberately non-reactive, so it still holds the
-    // values from before the change.
+    function _reloadPerScreenOverrides(): void {
+        if (root._scopeScreenName === "" || !root.overrides) {
+            root._perScreenOverrides = ({});
+            root._hasAlgorithmOverrides = false;
+        } else {
+            root._perScreenOverrides = root.overrides.overrides(root._scopeScreenName) || ({});
+            root._hasAlgorithmOverrides = root.overrides.hasOverrides(root._scopeScreenName, "algorithm") === true;
+        }
+    }
+
+    function _parsePlainIntSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        try {
+            const parsed = Number.fromLocaleString(locale, trimmed);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
+
+    function _syncSpinEditor(spin: var, targetValue: int): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.focus = false;
+            spin.value = targetValue;
+            if (spin.contentItem && spin.contentItem.text !== undefined) {
+                spin.contentItem.text = spin.textFromValue(targetValue, spin.locale);
+                spin.contentItem.text = Qt.binding(() => spin.displayText);
+            }
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
+
+    function _clearSpinFocus(spin: var): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.focus = false;
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
+
+    function _syncAllSpinEditors(): void {
+        root._syncSpinEditor(maxWindowsSpin, root._effectiveMaxWindows);
+        root._syncSpinEditor(masterCountSpin, root._effectiveMasterCount);
+    }
+
+    function _optionIndex(options: var, value: var): int {
+        if (!options || options.length === 0)
+            return 0;
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].value === value)
+                return i;
+        }
+        return 0;
+    }
+
+    function _isModified(anchor: string): bool {
+        void root._rev;
+        if (!root.controller || !root._values)
+            return false;
+        const meta = root.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        const current = root._values[anchor];
+        const def = meta.defaultValue;
+        if (typeof def === "boolean")
+            return Boolean(current) !== def;
+        if (typeof def === "number")
+            return Math.abs(Number(current) - def) > 0.0001;
+        return String(current ?? "") !== String(def ?? "");
+    }
+
+    function _defaultAlgoMaxWindows(): int {
+        const minVal = Math.round(Number(root._maxWindowsMeta.minimum ?? 1));
+        const maxVal = Math.round(Number(root._maxWindowsMeta.maximum ?? 12));
+        const capVal = root.algoCapabilities && root.algoCapabilities.defaultMaxWindows !== undefined ? Number(root.algoCapabilities.defaultMaxWindows) : undefined;
+        const raw = (capVal !== undefined && isFinite(capVal)) ? Math.round(capVal) : Math.round(Number(root._maxWindowsMeta.defaultValue ?? 5));
+        return Math.max(minVal, Math.min(maxVal, raw));
+    }
+
+    function _defaultAlgoSplitRatio(): real {
+        const minVal = Number(root._masterRatioMeta.minimum ?? 0.1);
+        const maxVal = Number(root._masterRatioMeta.maximum ?? 0.9);
+        const capVal = AlgoCaps.defaultSplitRatio(root.algoCapabilities);
+        const raw = (capVal !== undefined && isFinite(Number(capVal))) ? Number(capVal) : Number(root._masterRatioMeta.defaultValue ?? 0.5);
+        return Math.max(minVal, Math.min(maxVal, raw));
+    }
+
+    function _defaultAlgoMasterCount(): int {
+        return Math.round(Number(root._masterCountMeta.defaultValue ?? 1));
+    }
+
+    function _reset(anchor: string): void {
+        if (root.controller)
+            root.controller.resetAnchors([anchor]);
+    }
+
+    onEffectiveAlgorithmChanged: root.selectedAlgorithm = root.effectiveAlgorithm
+    onCustomParamDefsChanged: root._seedLiveCustomParams(root.customParamDefs)
+    onSelectedAlgorithmChanged: root._seedLiveAlgoSettings()
+    on_CachedAlgosChanged: root._seedLiveAlgoSettings()
+    on_ScopeScreenNameChanged: {
+        root._reloadPerScreenOverrides();
+        root._syncAllSpinEditors();
+    }
+
+    Component.onCompleted: {
+        root._reloadPerScreenOverrides();
+        root._seedLiveCustomParams(root.customParamDefs);
+        root._seedLiveAlgoSettings();
+    }
+
     Connections {
+        target: root.controller
+
+        function onChanged() {
+            root._rev = root._rev + 1;
+        }
+    }
+
+    Connections {
+        target: root.overrides
+
+        function onChanged() {
+            root._reloadPerScreenOverrides();
+        }
+    }
+
+    Connections {
+        target: root.tuning
+
         function onPerAlgorithmSettingsChanged() {
             if (root._committingSlot)
                 return;
             root._seedLiveAlgoSettings();
-            root._seedLiveCustomParams(root.algoSupportsCustomParams ? root.tuning.customParamsForAlgorithm(root.selectedAlgorithm) : []);
+            root._seedLiveCustomParams(root.algoSupportsCustomParams && root.tuning ? root.tuning.customParamsForAlgorithm(root.selectedAlgorithm) : []);
         }
-
-        target: root.tuning
     }
 
-    // Whether the algorithm uses a center layout (ratio/count labels say
-    // "Center" instead of "Master"). Read straight from the catalog. The
-    // hardcoded "three-column || centered-master" fallback this used to carry
-    // was both duplicated on the simple page and unreachable, since
-    // algorithmservice.cpp sets centerLayout unconditionally.
-    readonly property bool algoCenterLayout: AlgoCaps.centerLayout(algoCapabilities)
+    SettingsFlickable {
+        id: scroller
 
-    // The value of a tuning row: the override of the screen in scope, else
-    // the tuning of the selected algorithm, else the global key at `anchor`.
-    function tuningValue(anchor, overrideKey, tuningKey) {
-        const live = root.liveAlgoSettings[tuningKey];
-        return psHelper.settingValue(overrideKey, live !== undefined ? live : root.controller.values[anchor]);
-    }
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
 
-    // Writes a tuning row: the override of the screen in scope, else the slot
-    // of the selected algorithm through `setter` of the tuning part. The
-    // setter clamps and writes the whole slot, so the global key does not
-    // move.
-    function writeTuning(anchor, overrideKey, tuningKey, value, setter) {
-        root.setLiveAlgoSetting(tuningKey, value);
-        root._commitSlot(() => psHelper.write(anchor, overrideKey, value, function (v) {
-                setter(root.selectedAlgorithm, v);
-            }));
-    }
+        Column {
+            id: pageColumn
 
-    contentHeight: content.implicitHeight
-    clip: true
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
 
-    PerScreenOverrideHelper {
-        id: psHelper
+            // ── Algorithm section (per-monitor) ──────────────────────────
+            SettingSection {
+                id: algorithmSection
 
-        controller: root.controller
-        // Shared app-wide scope. A monitor picked on any per-monitor page
-        // stays picked here.
-        scope: root.controller.parts.scope
-        overrides: root.controller.parts.overrides
-    }
+                readonly property string searchAnchor: "algorithm"
 
-    ColumnLayout {
-        id: content
+                objectName: "sectionAlgorithm"
+                text: PlacementI18n.i18n("Algorithm")
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+                trailing: ScreenBar {
+                    id: algorithmScreenBar
 
-        // =================================================================
-        // Algorithm Card (per-monitor). It opts into the header scope chip.
-        // =================================================================
-        ScopedSettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Algorithm")
-            searchAnchor: "algorithm"
-            collapsible: true
-            scope: root.controller.parts.scope
-            scopeOverrides: root.controller.parts.overrides
-            // Algorithm sub-domain only. It must not report/reset the Gaps card's
-            // per-monitor overrides (shared autotile map, disjoint key subsets).
-            scopeSection: "algorithm"
-
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
-
-                // Preview, description and picker: the shared block, also
-                // hosted by TilingSimplePage. Every layout input the user can
-                // edit feeds the preview from the live slider handle, so the
-                // diagram updates as the user drags any of them (master ratio
-                // and master count included, not just max windows). The
-                // "Max N windows" caption also tracks the windows slider.
-                AlgorithmPreviewCard {
-                    Layout.fillWidth: true
-                    algorithms: root.controller.parts.algorithms
-                    catalog: root.controller.parts.catalog
-                    previewWidth: root.algorithmPreviewWidth
-                    previewHeight: root.algorithmPreviewHeight
-                    algorithmId: root.selectedAlgorithm
-                    description: AlgoCaps.description(root.algoCapabilities)
-                    currentAlgorithmId: root.effectiveAlgorithm
-                    captionText: PlacementI18n.i18np("Max %n window", "Max %n windows", previewWindowSlider.slider.value)
-                    windowCount: previewWindowSlider.slider.value
-                    // An algorithm with no ratio control of its own draws at the
-                    // ratio the catalog declares for it. An algorithm the
-                    // catalog does not describe at all yields undefined there,
-                    // which must not reach this `real` property, so fall back to
-                    // the user's configured global ratio rather than a literal.
-                    splitRatio: {
-                        // The slider works in percent; the preview takes the
-                        // fraction.
-                        if (root.algoSupportsSplitRatio)
-                            return masterRatioSlider.slider.value / 100;
-
-                        const catalogRatio = AlgoCaps.defaultSplitRatio(root.algoCapabilities);
-                        return catalogRatio !== undefined ? catalogRatio : root.controller.values.masterRatio;
+                    objectName: "algorithmScreenBar"
+                    visible: root.scope !== null
+                    screens: root._screenBarItems
+                    currentScreen: root._scopeScreenName
+                    currentScreenModified: root._hasAlgorithmOverrides
+                    label: PlacementI18n.i18n("Monitor scope")
+                    onScreenPicked: screenId => {
+                        if (root.scope)
+                            root.scope.scopeScreenName = screenId;
                     }
-                    supportsMasterCount: root.algoSupportsMasterCount
-                    masterCount: masterCountSlider.slider.value
-                    customParams: root.liveCustomParams
-                    zoneNumberDisplay: AlgoCaps.zoneNumberDisplay(root.algoCapabilities)
-                    onAlgorithmActivated: selectedId => {
-                        // An empty id means the combo's model rebuilt under the
-                        // selection. Fall back to the persisted global default.
-                        const algoId = selectedId === "" ? root.controller.values.defaultAlgorithm : selectedId;
-                        // The persisted default can be the reserved opt-out
-                        // word (the library card's Clear Default). It is not
-                        // a pickable algorithm here, and writing it through
-                        // psHelper in per-screen scope would plant the
-                        // word in a per-screen Algorithm override, a slot
-                        // whose engine-side resolver has no sentinel arm.
-                        // A rebuild under a cleared default just keeps state.
-                        if (algoId === root._noAlgorithmToken)
-                            return;
-                        // Drive the page off the user's pick immediately, then
-                        // persist. Only the Algorithm key is written; resetting
-                        // global max-windows / split-ratio / master-count here
-                        // would clobber a sibling algorithm's per-algorithm slot.
-                        root.selectedAlgorithm = algoId;
-                        psHelper.write("defaultAlgorithm", "Algorithm", algoId);
-                    }
-                }
-
-                // Gated with the row it adjoins, per SettingsSeparator's own
-                // contract. Otherwise the collapsed row leaves a dangling
-                // rule line behind it.
-                SettingsSeparator {
-                    enabled: root.selectedAlgorithm !== root._noAlgorithmToken
-                }
-
-                // Max windows
-                SettingsRow {
-                    title: PlacementI18n.i18n("Max windows")
-                    searchAnchor: "maxWindows"
-                    description: PlacementI18n.i18n("Maximum number of windows to tile on this screen")
-                    // Hidden while the default is cleared: with no algorithm
-                    // selected there is no per-algorithm slot to tune, and the
-                    // controller refuses the write. Left in place, the slider
-                    // would hold the dragged value for the session and snap
-                    // back on reload, which is a silent discard. SettingsRow is
-                    // `visible: enabled && …`, so this collapses the row
-                    // exactly as the ratio and master rows collapse through
-                    // their capability flags, which answer false for the
-                    // reserved word. Those two are self-gating; this row is
-                    // otherwise unconditional, so it needs the test spelled out.
-                    enabled: root.selectedAlgorithm !== root._noAlgorithmToken
-
-                    SettingsSlider {
-                        id: previewWindowSlider
-
-                        accessibleName: PlacementI18n.i18n("Maximum windows")
-                        from: root.controller.meta("maxWindows").minimum
-                        to: root.controller.meta("maxWindows").maximum
-                        stepSize: 1
-                        value: root.tuningValue("maxWindows", "MaxWindows", "maxWindows")
-                        formatValue: function (v) {
-                            return Math.round(v).toString();
+                    onResetScreenRequested: screenId => {
+                        if (root.overrides) {
+                            root.overrides.clearOverrides(screenId, "algorithm");
+                            root._reloadPerScreenOverrides();
+                            root._syncAllSpinEditors();
                         }
-                        onMoved: value => root.writeTuning("maxWindows", "MaxWindows", "maxWindows", Math.round(value), root.tuning.setAlgorithmMaxWindows)
                     }
                 }
 
-                // The shape of a lone window. Per monitor through the scope
-                // helper like the rows around it, and collapsed for an
-                // algorithm that lays out its own lone window, which ignores it.
-                SettingsSeparator {
-                    enabled: root.selectedAlgorithm !== root._noAlgorithmToken && !root.algoSupportsSingleWindow
-                }
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, algorithmSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, algorithmSection)
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Single window shape")
-                    searchAnchor: "singleWindowShape"
-                    description: PlacementI18n.i18n("The widest shape a window takes when it is the only one tiled. On a screen wider than the shape, the window keeps the full height and is centered.")
-                    enabled: root.selectedAlgorithm !== root._noAlgorithmToken && !root.algoSupportsSingleWindow
+                // Framed preview + picker card
+                Rectangle {
+                    id: previewCard
 
-                    ConfigComboBox {
-                        Accessible.name: PlacementI18n.i18n("Single window shape")
-                        controller: root.controller
-                        anchor: "singleWindowShape"
-                        scopeHelper: psHelper
-                        overrideKey: "SingleWindowAspect"
-                    }
-                }
+                    objectName: "algorithmPreviewCardFrame"
+                    width: parent.width
+                    height: previewCardBody.implicitHeight + 2 * Metrics.space16
+                    radius: Metrics.radiusCard
+                    color: Theme.card
+                    border.width: Metrics.lineWidth
+                    border.color: Theme.line
 
-                // Ratio and count rows, shown only when the catalog says the
-                // algorithm exposes them. Each separator follows the rows it
-                // leads, so an algorithm with a master count and no ratio gets
-                // one rule line above the count rather than two stacked ones.
-                SettingsSeparator {
-                    visible: root.algoSupportsSplitRatio
-                }
+                    AlgorithmPreviewCard {
+                        id: previewCardBody
 
-                SettingsRow {
-                    visible: root.algoSupportsSplitRatio
-                    title: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
-                    searchAnchor: "masterRatio"
-                    description: root.algoCenterLayout ? PlacementI18n.i18n("Width proportion allocated to the center column") : PlacementI18n.i18n("Width proportion allocated to the master area")
-
-                    SettingsSlider {
-                        id: masterRatioSlider
-
-                        accessibleName: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
-                        // Percent units, not the stored fraction: a step of
-                        // 0.05 lands on values like 0.30000000000000004, which
-                        // were written as-is and never compare equal to a
-                        // saved 0.3. Whole percent steps, divided on write.
-                        from: Math.round(root.controller.meta("masterRatio").minimum * 100)
-                        to: Math.round(root.controller.meta("masterRatio").maximum * 100)
-                        stepSize: 5
-                        value: Math.round(root.tuningValue("masterRatio", "SplitRatio", "splitRatio") * 100)
-                        formatValue: function (v) {
-                            return PlacementI18n.i18nc("a whole-number percentage", "%1%", Math.round(v));
+                        x: Metrics.padCard
+                        y: Metrics.space16
+                        width: Math.max(0, parent.width - 2 * Metrics.padCard)
+                        algorithms: root.algorithms
+                        catalog: root.catalog
+                        previewWidth: root.algorithmPreviewWidth
+                        previewHeight: root.algorithmPreviewHeight
+                        algorithmId: root.selectedAlgorithm
+                        description: AlgoCaps.description(root.algoCapabilities)
+                        currentAlgorithmId: root.effectiveAlgorithm
+                        captionText: root._windowCountCaption(maxWindowsSpin.value)
+                        windowCount: maxWindowsSpin.value
+                        splitRatio: {
+                            if (root.algoSupportsSplitRatio)
+                                return masterRatioSlider.value / 100;
+                            const catalogRatio = AlgoCaps.defaultSplitRatio(root.algoCapabilities);
+                            return catalogRatio !== undefined ? catalogRatio : Number(root._values ? root._values.masterRatio : 0.5);
                         }
-                        onMoved: value => root.writeTuning("masterRatio", "SplitRatio", "splitRatio", Math.round(value) / 100, root.tuning.setAlgorithmSplitRatio)
+                        supportsMasterCount: root.algoSupportsMasterCount
+                        masterCount: masterCountSpin.value
+                        customParams: root.liveCustomParams
+                        zoneNumberDisplay: AlgoCaps.zoneNumberDisplay(root.algoCapabilities)
+                        onAlgorithmActivated: selectedId => {
+                            const algoId = selectedId === "" ? String(root._values ? root._values.defaultAlgorithm : "") : selectedId;
+                            if (algoId === root._noAlgorithmToken || algoId === "")
+                                return;
+                            root.selectedAlgorithm = algoId;
+                            root._writeScoped("defaultAlgorithm", "Algorithm", algoId);
+                        }
                     }
                 }
 
-                SettingsRow {
-                    visible: root.algoSupportsSplitRatio
-                    title: PlacementI18n.i18n("Ratio step size")
-                    searchAnchor: "ratioStepSize"
-                    description: PlacementI18n.i18n("Amount the ratio changes per keyboard shortcut press")
+                SettingGroup {
+                    width: parent.width
+                    visible: root.selectedAlgorithm !== root._noAlgorithmToken
 
-                    ConfigPercentSlider {
-                        accessibleName: PlacementI18n.i18n("Ratio step size")
-                        controller: root.controller
-                        anchor: "ratioStepSize"
-                        scopeHelper: psHelper
-                        overrideKey: "SplitRatioStep"
-                        tickMarkStepSize: 0
+                    SettingRow {
+                        id: maxWindowsRow
+
+                        readonly property string searchAnchor: "maxWindows"
+                        readonly property int minVal: Math.round(Number(root._maxWindowsMeta.minimum ?? 1))
+                        readonly property int maxVal: Math.round(Number(root._maxWindowsMeta.maximum ?? 12))
+
+                        objectName: "row_maxWindows"
+                        enabled: root.selectedAlgorithm !== root._noAlgorithmToken
+                        text: PlacementI18n.i18n("Max windows")
+                        modified: !root._isPerScreen && root._effectiveMaxWindows !== root._defaultAlgoMaxWindows()
+                        onReset: {
+                            root._clearSpinFocus(maxWindowsSpin);
+                            const defVal = root._defaultAlgoMaxWindows();
+                            root.writeTuning("maxWindows", "MaxWindows", "maxWindows", defVal, root.tuning ? root.tuning.setAlgorithmMaxWindows : null);
+                            root._syncSpinEditor(maxWindowsSpin, root._effectiveMaxWindows);
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, maxWindowsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, maxWindowsRow)
+
+                        Style.SpinBox {
+                            id: maxWindowsSpin
+
+                            objectName: "maxWindowsSpinBox"
+                            from: maxWindowsRow.minVal
+                            to: maxWindowsRow.maxVal
+                            editable: true
+                            validator: null
+                            valueFromText: (text, locale) => root._parsePlainIntSpin(text, locale, maxWindowsSpin.value, maxWindowsRow.minVal, maxWindowsRow.maxVal)
+                            Accessible.name: PlacementI18n.i18n("Maximum windows")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root.writeTuning("maxWindows", "MaxWindows", "maxWindows", value, root.tuning ? root.tuning.setAlgorithmMaxWindows : null);
+                            }
+
+                            Binding {
+                                target: maxWindowsSpin
+                                property: "value"
+                                value: root._effectiveMaxWindows
+                                when: !maxWindowsSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: singleWindowShapeRow
+
+                        readonly property string searchAnchor: "singleWindowShape"
+
+                        objectName: "row_singleWindowShape"
+                        enabled: root.selectedAlgorithm !== root._noAlgorithmToken && !root.algoSupportsSingleWindow
+                        visible: enabled
+                        text: PlacementI18n.i18n("Single window shape")
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, singleWindowShapeRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, singleWindowShapeRow)
+
+                        Style.ComboBox {
+                            id: singleWindowShapeCombo
+
+                            objectName: "singleWindowShapeCombo"
+                            width: 220
+                            model: root._singleWindowShapeOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Single window shape")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = root._optionIndex(root._singleWindowShapeOptions, root._effectiveSingleWindowShape);
+                            }
+                            onActivated: idx => {
+                                if (idx >= 0 && idx < root._singleWindowShapeOptions.length)
+                                    root._writeScoped("singleWindowShape", "SingleWindowAspect", root._singleWindowShapeOptions[idx].value);
+                            }
+
+                            Binding {
+                                target: singleWindowShapeCombo
+                                property: "currentIndex"
+                                value: root._optionIndex(root._singleWindowShapeOptions, root._effectiveSingleWindowShape)
+                                when: !singleWindowShapeCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: singleWindowShapeCombo.popup
+                                property: "width"
+                                value: Math.max(singleWindowShapeCombo.width, 260)
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: singleWindowShapeCombo.popup
+                                property: "x"
+                                value: singleWindowShapeCombo.width - singleWindowShapeCombo.popup.width
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: singleWindowShapeCombo.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: singleWindowShapeCombo.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: masterRatioRow
+
+                        readonly property string searchAnchor: "masterRatio"
+
+                        objectName: "row_masterRatio"
+                        visible: root.algoSupportsSplitRatio
+                        text: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
+                        modified: !root._isPerScreen && Math.abs(root._effectiveMasterRatioPercent - Math.round(root._defaultAlgoSplitRatio() * 100)) > 0
+                        onReset: root.writeTuning("masterRatio", "SplitRatio", "splitRatio", root._defaultAlgoSplitRatio(), root.tuning ? root.tuning.setAlgorithmSplitRatio : null)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, masterRatioRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, masterRatioRow)
+
+                        Style.Slider {
+                            id: masterRatioSlider
+
+                            objectName: "masterRatioSlider"
+                            from: Math.round(Number(root._masterRatioMeta.minimum ?? 0.1) * 100)
+                            to: Math.round(Number(root._masterRatioMeta.maximum ?? 0.9) * 100)
+                            stepSize: 5
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("percent sign suffix", "%")
+                            Accessible.name: root.algoCenterLayout ? PlacementI18n.i18n("Center ratio") : PlacementI18n.i18n("Master ratio")
+                            onMoved: root.writeTuning("masterRatio", "SplitRatio", "splitRatio", Math.round(value) / 100, root.tuning ? root.tuning.setAlgorithmSplitRatio : null)
+
+                            Binding {
+                                target: masterRatioSlider
+                                property: "value"
+                                value: root._effectiveMasterRatioPercent
+                                when: !masterRatioSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: ratioStepSizeRow
+
+                        readonly property string searchAnchor: "ratioStepSize"
+
+                        objectName: "row_ratioStepSize"
+                        visible: root.algoSupportsSplitRatio
+                        text: PlacementI18n.i18n("Ratio step size")
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, ratioStepSizeRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, ratioStepSizeRow)
+
+                        Style.Slider {
+                            id: ratioStepSizeSlider
+
+                            objectName: "ratioStepSizeSlider"
+                            from: Math.round(Number(root._ratioStepMeta.minimum ?? 0.01) * 100)
+                            to: Math.round(Number(root._ratioStepMeta.maximum ?? 0.25) * 100)
+                            stepSize: 1
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("percent sign suffix", "%")
+                            Accessible.name: PlacementI18n.i18n("Ratio step size")
+                            onMoved: root._writeScoped("ratioStepSize", "SplitRatioStep", Math.round(value) / 100)
+
+                            Binding {
+                                target: ratioStepSizeSlider
+                                property: "value"
+                                value: root._effectiveRatioStepPercent
+                                when: !ratioStepSizeSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: masterCountRow
+
+                        readonly property string searchAnchor: "masterCount"
+                        readonly property int minVal: Math.round(Number(root._masterCountMeta.minimum ?? 1))
+                        readonly property int maxVal: Math.round(Number(root._masterCountMeta.maximum ?? 5))
+
+                        objectName: "row_masterCount"
+                        visible: root.algoSupportsMasterCount
+                        text: root.algoCenterLayout ? PlacementI18n.i18n("Center count") : PlacementI18n.i18n("Master count")
+                        modified: !root._isPerScreen && root._effectiveMasterCount !== root._defaultAlgoMasterCount()
+                        onReset: {
+                            root._clearSpinFocus(masterCountSpin);
+                            const defVal = root._defaultAlgoMasterCount();
+                            root.writeTuning("masterCount", "MasterCount", "masterCount", defVal, root.tuning ? root.tuning.setAlgorithmMasterCount : null);
+                            root._syncSpinEditor(masterCountSpin, root._effectiveMasterCount);
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, masterCountRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, masterCountRow)
+
+                        Style.SpinBox {
+                            id: masterCountSpin
+
+                            objectName: "masterCountSpinBox"
+                            from: masterCountRow.minVal
+                            to: masterCountRow.maxVal
+                            editable: true
+                            validator: null
+                            valueFromText: (text, locale) => root._parsePlainIntSpin(text, locale, masterCountSpin.value, masterCountRow.minVal, masterCountRow.maxVal)
+                            Accessible.name: root.algoCenterLayout ? PlacementI18n.i18n("Center count") : PlacementI18n.i18n("Master count")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root.writeTuning("masterCount", "MasterCount", "masterCount", value, root.tuning ? root.tuning.setAlgorithmMasterCount : null);
+                            }
+
+                            Binding {
+                                target: masterCountSpin
+                                property: "value"
+                                value: root._effectiveMasterCount
+                                when: !masterCountSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
                 }
+            }
 
-                SettingsSeparator {
-                    visible: root.algoSupportsMasterCount
-                }
+            // ── Custom algorithm parameters ──────────────────────────────
+            SettingSection {
+                id: customParamsSection
 
-                SettingsRow {
-                    visible: root.algoSupportsMasterCount
-                    title: root.algoCenterLayout ? PlacementI18n.i18n("Center count") : PlacementI18n.i18n("Master count")
-                    searchAnchor: "masterCount"
-                    description: root.algoCenterLayout ? PlacementI18n.i18n("Number of windows in the center column") : PlacementI18n.i18n("Number of windows in the master area")
+                objectName: "sectionCustomParams"
+                visible: root.customParamDefs.length > 0
+                text: PlacementI18n.i18n("Algorithm parameters")
 
-                    SettingsSlider {
-                        id: masterCountSlider
+                SettingGroup {
+                    width: parent.width
 
-                        accessibleName: root.algoCenterLayout ? PlacementI18n.i18n("Center count") : PlacementI18n.i18n("Master count")
-                        from: root.controller.meta("masterCount").minimum
-                        to: root.controller.meta("masterCount").maximum
-                        stepSize: 1
-                        value: root.tuningValue("masterCount", "MasterCount", "masterCount")
-                        formatValue: function (v) {
-                            return Math.round(v).toString();
-                        }
-                        onMoved: value => root.writeTuning("masterCount", "MasterCount", "masterCount", Math.round(value), root.tuning.setAlgorithmMasterCount)
-                    }
-                }
+                    Repeater {
+                        model: root.customParamDefs
 
-                // =============================================================
-                // Custom Algorithm Parameters
-                // =============================================================
-                // Unlike the built-in sliders above, custom params are stored
-                // per-algorithm only. There is no per-screen override for them,
-                // so the controls write the global per-algorithm value via
-                // setCustomParam() regardless of the active monitor scope.
-                Repeater {
-                    model: root.customParamDefs
+                        SettingRow {
+                            id: paramRow
 
-                    delegate: ColumnLayout {
-                        required property var modelData
-                        readonly property string paramLabel: modelData.description || modelData.name
-                        // Show the raw param name as subtitle when description was used as title
-                        readonly property string paramDescription: modelData.description ? modelData.name : ""
-                        // Current value, read from the page's live map (the single
-                        // source of truth). Falls back to the model's saved/default
-                        // value before the map is seeded. Because this tracks
-                        // liveCustomParams, the slider's on-release re-sync
-                        // (Binding when: !pressed) and the switch / combo all settle
-                        // on the value the user just set instead of snapping back to
-                        // the never-refreshed model value.
-                        readonly property var paramValue: {
-                            const v = root.liveCustomParams[modelData.name];
-                            if (v !== undefined)
-                                return v;
-                            return modelData.value !== undefined ? modelData.value : modelData.defaultValue;
-                        }
-                        readonly property real paramMin: modelData.minValue !== undefined ? modelData.minValue : 0
-                        readonly property real paramMax: {
-                            let mx = modelData.maxValue !== undefined ? modelData.maxValue : 1;
-                            // Guard against degenerate range from malformed script metadata
-                            return mx > paramMin ? mx : paramMin + 1;
-                        }
-                        readonly property real paramRange: paramMax - paramMin
-                        // The number slider works in whole units of its step
-                        // (hundredths up to a range of 1, tenths up to 10)
-                        // and divides on write. A fractional step lands on
-                        // values like 0.35000000000000003, which were stored
-                        // as-is and never compare equal to a saved 0.35.
-                        readonly property int paramScale: paramRange <= 1 ? 100 : (paramRange <= 10 ? 10 : 1)
+                            required property var modelData
+                            readonly property string paramName: String(modelData.name || "")
+                            readonly property string paramType: String(modelData.type || "")
+                            readonly property string paramLabel: String(modelData.description || paramName)
+                            readonly property var enumOptions: modelData.enumOptions || []
+                            readonly property var paramValue: root._customParamValue(paramName)
+                            readonly property real paramMin: modelData.minValue !== undefined ? Number(modelData.minValue) : 0
+                            readonly property real paramMax: {
+                                const mx = modelData.maxValue !== undefined ? Number(modelData.maxValue) : 1;
+                                return mx > paramMin ? mx : paramMin + 1;
+                            }
+                            readonly property real paramRange: paramMax - paramMin
+                            readonly property int paramScale: paramRange <= 1 ? 100 : (paramRange <= 10 ? 10 : 1)
+                            readonly property bool paramModified: {
+                                if (modelData.defaultValue === undefined)
+                                    return false;
+                                const cur = paramRow.paramValue;
+                                const def = modelData.defaultValue;
+                                if (typeof def === "boolean")
+                                    return Boolean(cur) !== def;
+                                if (typeof def === "number")
+                                    return Math.abs(Number(cur) - def) > 0.0001;
+                                return String(cur ?? "") !== String(def ?? "");
+                            }
 
-                        Layout.fillWidth: true
-                        spacing: 0
+                            objectName: "rowCustomParam_" + paramRow.paramName
+                            text: paramRow.paramLabel
+                            modified: paramRow.paramModified
+                            onReset: {
+                                const defVal = paramRow.modelData.defaultValue;
+                                if (defVal === undefined)
+                                    return;
+                                root.setLiveCustomParam(paramRow.paramName, defVal);
+                                if (root.tuning)
+                                    root._commitSlot(() => root.tuning.setCustomParam(root.selectedAlgorithm, paramRow.paramName, defVal));
+                            }
 
-                        SettingsSeparator {}
+                            Loader {
+                                id: paramLoader
 
-                        SettingsRow {
-                            title: paramLabel
-                            description: paramDescription
-
-                            // Number parameter: rendered as a SettingsSlider
-                            SettingsSlider {
-                                visible: modelData.type === "number"
-                                accessibleName: paramLabel
-                                from: paramMin * paramScale
-                                to: paramMax * paramScale
-                                stepSize: 1
-                                // Hidden for a bool or enum param, where
-                                // paramValue is not a number.
-                                value: typeof paramValue === "number" ? paramValue * paramScale : from
-                                formatValue: function (v) {
-                                    if (paramScale === 100)
-                                        return PlacementI18n.i18nc("a whole-number percentage", "%1%", Math.round(v));
-
-                                    if (paramScale === 10)
-                                        return (Math.round(v) / 10).toFixed(1);
-
-                                    return Math.round(v).toString();
-                                }
-                                onMoved: value => {
-                                    // Rounded to the step, then held inside
-                                    // the declared range: bounds that are not
-                                    // whole units can round past them, and the
-                                    // controller would store the clamped value
-                                    // while the live map kept the raw one.
-                                    const v = Math.min(paramMax, Math.max(paramMin, Math.round(value) / paramScale));
-                                    root.setLiveCustomParam(modelData.name, v);
-                                    root._commitSlot(() => root.tuning.setCustomParam(root.selectedAlgorithm, modelData.name, v));
+                                sourceComponent: {
+                                    if (paramRow.paramType === "number")
+                                        return numberParamComponent;
+                                    if (paramRow.paramType === "bool")
+                                        return boolParamComponent;
+                                    if (paramRow.paramType === "enum")
+                                        return enumParamComponent;
+                                    return null;
                                 }
                             }
 
-                            // Bool parameter: rendered as a Switch
-                            Switch {
-                                visible: modelData.type === "bool"
-                                Accessible.name: paramLabel
-                                checked: paramValue === true
-                                onToggled: {
-                                    root.setLiveCustomParam(modelData.name, checked);
-                                    root._commitSlot(() => root.tuning.setCustomParam(root.selectedAlgorithm, modelData.name, checked));
+                            Component {
+                                id: numberParamComponent
+
+                                Style.Slider {
+                                    id: paramSlider
+
+                                    objectName: "customParamSlider_" + paramRow.paramName
+                                    from: paramRow.paramMin * paramRow.paramScale
+                                    to: paramRow.paramMax * paramRow.paramScale
+                                    stepSize: 1
+                                    decimals: paramRow.paramScale === 10 ? 1 : 0
+                                    suffix: paramRow.paramScale === 100 ? PlacementI18n.i18nc("percent sign suffix", "%") : ""
+                                    format: paramRow.paramScale === 10 ? (v => (Math.round(v) / 10).toFixed(1)) : null
+                                    Accessible.name: paramRow.paramLabel
+                                    onMoved: {
+                                        const v = Math.min(paramRow.paramMax, Math.max(paramRow.paramMin, Math.round(value) / paramRow.paramScale));
+                                        root.setLiveCustomParam(paramRow.paramName, v);
+                                        if (root.tuning)
+                                            root._commitSlot(() => root.tuning.setCustomParam(root.selectedAlgorithm, paramRow.paramName, v));
+                                    }
+
+                                    Binding {
+                                        target: paramSlider
+                                        property: "value"
+                                        value: typeof paramRow.paramValue === "number" ? paramRow.paramValue * paramRow.paramScale : paramSlider.from
+                                        when: !paramSlider.pressed
+                                        restoreMode: Binding.RestoreNone
+                                    }
                                 }
                             }
 
-                            // Enum parameter: rendered as a ComboBox
-                            ComboBox {
-                                visible: modelData.type === "enum"
-                                Accessible.name: paramLabel
-                                model: modelData.enumOptions || []
-                                currentIndex: {
-                                    let opts = modelData.enumOptions || [];
-                                    // -1, never 0, for a value the script's
-                                    // current options no longer offer. Falling
-                                    // back to the FIRST option displayed a
-                                    // value the algorithm will not actually
-                                    // run with. A stale or hand-edited enum
-                                    // silently misreported itself as the
-                                    // default. The repo convention for an
-                                    // unmatched selection is -1 plus a
-                                    // verbatim displayText.
-                                    return opts.indexOf(paramValue);
+                            Component {
+                                id: boolParamComponent
+
+                                Style.Switch {
+                                    id: paramSwitch
+
+                                    objectName: "customParamSwitch_" + paramRow.paramName
+                                    Accessible.name: paramRow.paramLabel
+                                    onToggled: {
+                                        root.setLiveCustomParam(paramRow.paramName, checked);
+                                        if (root.tuning)
+                                            root._commitSlot(() => root.tuning.setCustomParam(root.selectedAlgorithm, paramRow.paramName, checked));
+                                    }
+
+                                    Binding {
+                                        target: paramSwitch
+                                        property: "checked"
+                                        value: paramRow.paramValue === true
+                                        restoreMode: Binding.RestoreNone
+                                    }
                                 }
-                                displayText: currentIndex >= 0 ? currentText : (paramValue || "")
-                                onActivated: {
-                                    root.setLiveCustomParam(modelData.name, currentText);
-                                    root._commitSlot(() => root.tuning.setCustomParam(root.selectedAlgorithm, modelData.name, currentText));
+                            }
+
+                            Component {
+                                id: enumParamComponent
+
+                                Style.ComboBox {
+                                    id: paramCombo
+
+                                    objectName: "customParamCombo_" + paramRow.paramName
+                                    width: 200
+                                    model: paramRow.enumOptions
+                                    Accessible.name: paramRow.paramLabel
+                                    displayText: currentIndex >= 0 ? currentText : String(paramRow.paramValue ?? "")
+                                    onModelChanged: {
+                                        if (!popup.visible && count > 0)
+                                            currentIndex = paramRow.enumOptions.indexOf(paramRow.paramValue);
+                                    }
+                                    onActivated: idx => {
+                                        if (idx >= 0 && idx < paramRow.enumOptions.length) {
+                                            const chosen = String(paramRow.enumOptions[idx]);
+                                            root.setLiveCustomParam(paramRow.paramName, chosen);
+                                            if (root.tuning)
+                                                root._commitSlot(() => root.tuning.setCustomParam(root.selectedAlgorithm, paramRow.paramName, chosen));
+                                        }
+                                    }
+
+                                    Binding {
+                                        target: paramCombo
+                                        property: "currentIndex"
+                                        value: paramRow.enumOptions.indexOf(paramRow.paramValue)
+                                        when: !paramCombo.popup.visible
+                                        restoreMode: Binding.RestoreNone
+                                    }
+
+                                    Binding {
+                                        target: paramCombo.popup
+                                        property: "width"
+                                        value: Math.max(paramCombo.width, 240)
+                                        restoreMode: Binding.RestoreNone
+                                    }
+
+                                    Binding {
+                                        target: paramCombo.popup
+                                        property: "x"
+                                        value: paramCombo.width - paramCombo.popup.width
+                                        restoreMode: Binding.RestoreNone
+                                    }
+
+                                    Binding {
+                                        target: paramCombo.popup
+                                        property: "leftMargin"
+                                        value: Metrics.space8
+                                        restoreMode: Binding.RestoreNone
+                                    }
+
+                                    Binding {
+                                        target: paramCombo.popup
+                                        property: "rightMargin"
+                                        value: Metrics.space8
+                                        restoreMode: Binding.RestoreNone
+                                    }
                                 }
                             }
                         }
