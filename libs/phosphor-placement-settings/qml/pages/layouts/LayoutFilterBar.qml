@@ -3,34 +3,33 @@
 
 import QtCore
 import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-/**
- * @brief Filter bar for layout/algorithm grid: group by, sort by, filters, and text search.
- *
- * Options are selected by viewMode (0 = Snapping, 1 = Tiling, 2 = Scrolling
- * Templates), fixed per LayoutBrowserPage instance. All three modes persist
- * through the one shared Settings category below, each under its own key
- * prefix.
- */
-RowLayout {
+// Group, sort, and filter controls for LayoutBrowserPage.
+// Options are selected by viewMode (0 = Snapping, 1 = Tiling, 2 = Scrolling
+// Templates), fixed for the instance's lifetime.
+Item {
     id: root
 
+    readonly property Item _overlay: T.Overlay.overlay
+
     required property int viewMode
-    /// The PlacementOrder of this mode: whether a custom order is staged,
-    /// and its orderChanged signal.
     required property QtObject order
+    // Optional button in the host toolbar to anchor the filter popover to.
+    property Item filterAnchor: null
+
     // ── Exposed state: group / sort ─────────────────────────────────────────
     property int groupByIndex: 0
     property int sortByIndex: 0
     property bool sortAscending: true
     property string filterText: ""
+
     // ── Exposed state: shared filters ───────────────────────────────────────
-    // Default ON: the layouts page shows hidden (curated-out) items by default
-    // so users can see and re-enable them; unchecking hides them.
     property bool showHidden: true
+
     // ── Exposed state: snapping filters (all ON = show everything) ──────────
     property bool showAspectAny: true
     property bool showAspectStandard: true
@@ -41,9 +40,11 @@ RowLayout {
     property bool showManualLayouts: true
     property bool showBuiltInLayouts: true
     property bool showUserLayouts: true
+
     // ── Exposed state: template filters ─────────────────────────────────────
     property bool showBuiltInTemplates: true
     property bool showUserTemplates: true
+
     // ── Exposed state: tiling filters ───────────────────────────────────────
     property bool showBuiltInAlgorithms: true
     property bool showUserAlgorithms: true
@@ -56,153 +57,225 @@ RowLayout {
     property bool showScriptState: true
     property bool showSingleWindow: true
     property bool showReflowsOnFocus: true
-    // Whether any non-default filter is active (drives badge visibility).
-    // Derived from the active mode's filter button rather than a hand-written
-    // list: its `excluded` already tracks every bool filter that is off, via
-    // _excludedKeys over the button's own group entries.
-    readonly property bool hasActiveFilters: filterText.length > 0 || (viewMode === 2 ? templateFilterButton : (viewMode === 0 ? snappingFilterButton : tilingFilterButton)).excluded.length > 0
-    // ── Group-by index constants (must match model order below) ───────────
-    // Snapping
+
+    // ── Group-by index constants (must match model order below) ─────────────
     readonly property int groupAspectRatio: 0
     readonly property int groupZoneCount: 1
     readonly property int groupAutoManual: 2
     readonly property int groupSource: 3
     readonly property int groupVisibility: 4
     readonly property int groupSnappingNone: 5
-    // Tiling. "Persistent" was dropped. It was a degenerate yes/no split already
-    // covered by the Capability grouping's "Persistent (Memory)" bucket.
-    // Scrolling templates
+
     readonly property int groupTemplateSource: 0
     readonly property int groupTemplateNone: 1
-    // Tiling capability grouping
+
     readonly property int groupCapability: 0
     readonly property int groupTilingSource: 1
     readonly property int groupTilingVisibility: 2
     readonly property int groupTilingNone: 3
-    // Static ComboBox models (avoids inline array recreation that resets currentIndex)
+
     readonly property var snappingGroupModel: [PlacementI18n.i18n("Aspect Ratio"), PlacementI18n.i18n("Zone Count"), PlacementI18n.i18n("Auto / Manual"), PlacementI18n.i18n("Source"), PlacementI18n.i18n("Visibility"), PlacementI18n.i18nc("@item:inlistbox group-by option, do not group at all", "None")]
     readonly property var tilingGroupModel: [PlacementI18n.i18n("Capability"), PlacementI18n.i18n("Source"), PlacementI18n.i18n("Visibility"), PlacementI18n.i18nc("@item:inlistbox group-by option, do not group at all", "None")]
     readonly property var templateGroupModel: [PlacementI18n.i18n("Source"), PlacementI18n.i18nc("@item:inlistbox group-by option, do not group at all", "None")]
-    // "Priority" sorts by the order set on the Configuration → Priority page
-    // (snappingLayoutOrder / tilingAlgorithmOrder). Falls back to Name order when
-    // no priority has been set yet.
+
     readonly property var snappingSortModel: [PlacementI18n.i18n("Name"), PlacementI18n.i18n("Zone Count"), PlacementI18n.i18n("Priority")]
     readonly property var tilingSortModel: [PlacementI18n.i18n("Name"), PlacementI18n.i18n("Zone Count"), PlacementI18n.i18n("Priority")]
-    // Width Count deliberately shares sort index 1 with Zone Count: the
-    // shared sort logic reads the same zoneCount field (a template's
-    // width count) so no template-specific comparator is needed.
     readonly property var templateSortModel: [PlacementI18n.i18n("Name"), PlacementI18n.i18n("Width Count"), PlacementI18n.i18n("Priority")]
-    // Guard to suppress redundant filterSettingsChanged during batch resets
+
+    readonly property var _activeGroupModel: root.viewMode === 2 ? root.templateGroupModel : (root.viewMode === 0 ? root.snappingGroupModel : root.tilingGroupModel)
+    readonly property var _activeSortModel: root.viewMode === 2 ? root.templateSortModel : (root.viewMode === 0 ? root.snappingSortModel : root.tilingSortModel)
+
+    readonly property var _snappingFilterGroups: [[
+            {
+                "key": "showBuiltInLayouts",
+                "label": PlacementI18n.i18n("Built-in")
+            },
+            {
+                "key": "showUserLayouts",
+                "label": PlacementI18n.i18n("User Layouts")
+            }
+        ], [
+            {
+                "key": "showAspectAny",
+                "label": PlacementI18n.i18n("All Monitors")
+            },
+            {
+                "key": "showAspectStandard",
+                "label": PlacementI18n.i18n("Standard (16:9)")
+            },
+            {
+                "key": "showAspectUltrawide",
+                "label": PlacementI18n.i18n("Ultrawide (21:9)")
+            },
+            {
+                "key": "showAspectSuperUltrawide",
+                "label": PlacementI18n.i18n("Super-Ultrawide (32:9)")
+            },
+            {
+                "key": "showAspectPortrait",
+                "label": PlacementI18n.i18n("Portrait (9:16)")
+            }
+        ], [
+            {
+                "key": "showAutoLayouts",
+                "label": PlacementI18n.i18n("Auto")
+            },
+            {
+                "key": "showManualLayouts",
+                "label": PlacementI18n.i18n("Manual")
+            }
+        ], [
+            {
+                "key": "showHidden",
+                "label": PlacementI18n.i18n("Show Hidden Layouts")
+            }
+        ]]
+
+    readonly property var _templateFilterGroups: [[
+            {
+                "key": "showBuiltInTemplates",
+                "label": PlacementI18n.i18n("Built-in")
+            },
+            {
+                "key": "showUserTemplates",
+                "label": PlacementI18n.i18n("Your Templates")
+            }
+        ]]
+
+    readonly property var _tilingFilterGroups: [[
+            {
+                "key": "showBuiltInAlgorithms",
+                "label": PlacementI18n.i18n("Built-in")
+            },
+            {
+                "key": "showUserAlgorithms",
+                "label": PlacementI18n.i18n("User Scripts")
+            }
+        ], [
+            {
+                "key": "showMasterCount",
+                "label": PlacementI18n.i18n("Master Count")
+            },
+            {
+                "key": "showSplitRatio",
+                "label": PlacementI18n.i18n("Split Ratio")
+            },
+            {
+                "key": "showOverlapping",
+                "label": PlacementI18n.i18n("Overlapping Zones")
+            },
+            {
+                "key": "showPersistent",
+                "label": PlacementI18n.i18n("Persistent (Memory)")
+            },
+            {
+                "key": "showCustomParams",
+                "label": PlacementI18n.i18n("Custom Parameters")
+            },
+            {
+                "key": "showReflowsOnResize",
+                "label": PlacementI18n.i18n("Reflows")
+            },
+            {
+                "key": "showScriptState",
+                "label": PlacementI18n.i18n("Script State")
+            },
+            {
+                "key": "showSingleWindow",
+                "label": PlacementI18n.i18n("Single Window")
+            },
+            {
+                "key": "showReflowsOnFocus",
+                "label": PlacementI18n.i18n("Follows Focus")
+            }
+        ], [
+            {
+                "key": "showHidden",
+                "label": PlacementI18n.i18n("Show Hidden Algorithms")
+            }
+        ]]
+
+    readonly property var _activeFilterGroups: root.viewMode === 2 ? root._templateFilterGroups : (root.viewMode === 0 ? root._snappingFilterGroups : root._tilingFilterGroups)
+    readonly property string _filterMenuTitle: root.viewMode === 2 ? PlacementI18n.i18n("Filter Templates") : (root.viewMode === 0 ? PlacementI18n.i18n("Filter Layouts") : PlacementI18n.i18n("Filter Algorithms"))
+
+    property int _filterRev: 0
+    readonly property int activeFilterCount: {
+        void root._filterRev;
+        return root._excludedKeys(root._activeFilterGroups).length;
+    }
+    readonly property bool hasActiveFilters: root.filterText.length > 0 || root.activeFilterCount > 0
+
     property bool _resetting: false
-    // Cached "a priority order exists for the current mode". hasCustom*Order()
-    // is a non-reactive Q_INVOKABLE, so refresh it on completion and on the
-    // staged-order signals. Drives the Priority sort option's availability
-    // in the GroupSortBar (its last sort entry).
     property bool _hasPriorityOrder: false
+    property Item _returnFocusTarget: null
 
-    function _refreshHasPriorityOrder() {
-        _hasPriorityOrder = root.order.hasCustomOrder();
-        // Graying the Priority entry only blocks NEW picks (GroupSortBar makes
-        // selecting an unavailable entry a no-op). A selection already on
-        // Priority survives the order's reset, leaving the closed combo
-        // reading "Priority" while the sort silently falls back to name.
-        // Coerce back to Name so the displayed sort matches the applied one.
-        // Persist directly: the Component.onCompleted caller runs AFTER
-        // loadState's own emit, and syncFromState assigns combo indices
-        // without emitting changed, so nothing downstream would re-save.
-        if (!_hasPriorityOrder && sortByIndex === 2) {
-            sortByIndex = 0;
-            groupSort.sortByIndex = 0;
-            groupSort.syncFromState();
-            saveState();
-        }
-    }
-
-    // The state map for this instance's fixed view mode. It is the one authority
-    // every save/load/reset walk uses, so a third view mode cannot be missed
-    // by one of them. Parameterless since the per-mode page split: viewMode is
-    // a required property fixed for the instance's lifetime.
-    function _stateMap() {
-        if (viewMode === 2)
-            return _templateStateMap;
-        return viewMode === 0 ? _snappingStateMap : _tilingStateMap;
-    }
-    // Property-name maps for data-driven save/load.
-    // Each entry: [rootPropertyName, persistedStatePropertyName].
-    // NOTE: adding a filter requires updating ALL of: property declaration,
-    // _defaultValues, the relevant _snapping/_tilingStateMap, persistedState,
-    // the filter button's group entry, and the JS filter logic (see the same
-    // note above _defaultValues below, and keep both lists in sync).
-    // hasActiveFilters needs no update: it derives from the button's excluded.
     readonly property var _snappingStateMap: [["groupByIndex", "snappingGroupByIndex"], ["sortByIndex", "snappingSortByIndex"], ["sortAscending", "snappingSortAscending"], ["showHidden", "snappingShowHidden"], ["showAspectAny", "snappingShowAspectAny"], ["showAspectStandard", "snappingShowAspectStandard"], ["showAspectUltrawide", "snappingShowAspectUltrawide"], ["showAspectSuperUltrawide", "snappingShowAspectSuperUltrawide"], ["showAspectPortrait", "snappingShowAspectPortrait"], ["showAutoLayouts", "snappingShowAutoLayouts"], ["showManualLayouts", "snappingShowManualLayouts"], ["showBuiltInLayouts", "snappingShowBuiltInLayouts"], ["showUserLayouts", "snappingShowUserLayouts"]]
     readonly property var _templateStateMap: [["groupByIndex", "templateGroupByIndex"], ["sortByIndex", "templateSortByIndex"], ["sortAscending", "templateSortAscending"], ["showBuiltInTemplates", "templateShowBuiltIn"], ["showUserTemplates", "templateShowUser"]]
     readonly property var _tilingStateMap: [["groupByIndex", "tilingGroupByIndex"], ["sortByIndex", "tilingSortByIndex"], ["sortAscending", "tilingSortAscending"], ["showHidden", "tilingShowHidden"], ["showBuiltInAlgorithms", "tilingShowBuiltInAlgorithms"], ["showUserAlgorithms", "tilingShowUserAlgorithms"], ["showMasterCount", "tilingShowMasterCount"], ["showSplitRatio", "tilingShowSplitRatio"], ["showOverlapping", "tilingShowOverlapping"], ["showPersistent", "tilingShowPersistent"], ["showCustomParams", "tilingShowCustomParams"], ["showReflowsOnResize", "tilingShowReflowsOnResize"], ["showScriptState", "tilingShowScriptState"], ["showSingleWindow", "tilingShowSingleWindow"], ["showReflowsOnFocus", "tilingShowReflowsOnFocus"]]
-    // Default values for all resettable filter properties (not group/sort).
-    // Adding a filter requires updating: property declaration, _defaultValues,
-    // the relevant state map, persistedState, the filter button's group entry,
-    // and the JS logic.
-    readonly property var _defaultValues: {
-        "showHidden": true,
-        "showAspectAny": true,
-        "showAspectStandard": true,
-        "showAspectUltrawide": true,
-        "showAspectSuperUltrawide": true,
-        "showAspectPortrait": true,
-        "showAutoLayouts": true,
-        "showManualLayouts": true,
-        "showBuiltInLayouts": true,
-        "showUserLayouts": true,
-        "showBuiltInTemplates": true,
-        "showUserTemplates": true,
-        "showBuiltInAlgorithms": true,
-        "showUserAlgorithms": true,
-        "showMasterCount": true,
-        "showSplitRatio": true,
-        "showOverlapping": true,
-        "showPersistent": true,
-        "showCustomParams": true,
-        "showReflowsOnResize": true,
-        "showScriptState": true,
-        "showSingleWindow": true,
-        "showReflowsOnFocus": true
-    }
+    readonly property var _defaultValues: ({
+            "showHidden": true,
+            "showAspectAny": true,
+            "showAspectStandard": true,
+            "showAspectUltrawide": true,
+            "showAspectSuperUltrawide": true,
+            "showAspectPortrait": true,
+            "showAutoLayouts": true,
+            "showManualLayouts": true,
+            "showBuiltInLayouts": true,
+            "showUserLayouts": true,
+            "showBuiltInTemplates": true,
+            "showUserTemplates": true,
+            "showBuiltInAlgorithms": true,
+            "showUserAlgorithms": true,
+            "showMasterCount": true,
+            "showSplitRatio": true,
+            "showOverlapping": true,
+            "showPersistent": true,
+            "showCustomParams": true,
+            "showReflowsOnResize": true,
+            "showScriptState": true,
+            "showSingleWindow": true,
+            "showReflowsOnFocus": true
+        })
 
     signal filterSettingsChanged
-    // Emitted when search text is programmatically cleared (reset / view
-    // switch) so the page's search field (which now lives outside this
-    // component) can clear itself.
     signal searchCleared
 
-    // Apply the page's search field text through the debounce. Called from the
-    // hosting page's SearchField since the field moved out to the search row.
-    function setSearchText(text) {
-        if (_resetting)
+    function _refreshHasPriorityOrder(): void {
+        root._hasPriorityOrder = root.order ? root.order.hasCustomOrder() : false;
+        if (!root._hasPriorityOrder && root.sortByIndex === 2) {
+            root.sortByIndex = 0;
+            root.saveState();
+        }
+    }
+
+    function _stateMap(): var {
+        if (root.viewMode === 2)
+            return root._templateStateMap;
+        return root.viewMode === 0 ? root._snappingStateMap : root._tilingStateMap;
+    }
+
+    function setSearchText(text: string): void {
+        if (root._resetting)
             return;
         searchDebounce.pendingText = text;
         searchDebounce.restart();
     }
 
-    // Open the filter checkbox menu for the current view mode. Invoked by the
-    // page's filter button (the button moved to the search row).
-    function popupFilterMenu() {
-        if (viewMode === 2)
-            templateFilterButton.popup();
-        else if (viewMode === 0)
-            snappingFilterButton.popup();
-        else
-            tilingFilterButton.popup();
+    function popupFilterMenu(): void {
+        if (filterPopup.opened) {
+            filterPopup.close();
+            return;
+        }
+        root._returnFocusTarget = root.Window.activeFocusItem ?? root.filterAnchor ?? null;
+        filterPopup.open();
     }
 
-    // Keys the given filter button should show as unchecked: every bool
-    // filter property (the group entries' keys ARE the property names) that
-    // is currently false. Evaluated as a `Binding on excluded` value, so the
-    // per-property reads make it re-evaluate whenever any filter bool
-    // changes (reset, loadState, or a toggle echoing back).
-    function _excludedKeys(groups) {
-        var ex = [];
-        for (var g = 0; g < groups.length; ++g) {
-            for (var i = 0; i < groups[g].length; ++i) {
-                var key = groups[g][i].key;
+    function _excludedKeys(groups: var): var {
+        const ex = [];
+        for (let g = 0; g < groups.length; ++g) {
+            for (let i = 0; i < groups[g].length; ++i) {
+                const key = groups[g][i].key;
                 if (!root[key])
                     ex.push(key);
             }
@@ -210,54 +283,46 @@ RowLayout {
         return ex;
     }
 
-    // A checkbox in one of the filter menus was toggled: write it onto the
-    // named bool property (which flows to persistedState via
-    // filterSettingsChanged → saveState, exactly as before).
-    function _applyFilterToggle(key, included) {
-        if (_resetting)
+    function _applyFilterToggle(key: string, included: bool): void {
+        if (root._resetting)
             return;
-
         root[key] = included;
-        filterSettingsChanged();
+        root._filterRev = root._filterRev + 1;
+        root.filterSettingsChanged();
     }
 
-    // Resets filter and search state to defaults.
-    // Group-by and sort-by are intentionally preserved. They are visible in
-    // the toolbar and easy to change directly; "Reset Filters" targets the
-    // hidden dropdown state only.
-    function resetFilters() {
-        _resetting = true;
+    function resetFilters(): void {
+        root._resetting = true;
         searchDebounce.stop();
-        searchCleared();
-        filterText = "";
-        // Only reset properties relevant to this instance's view mode
-        let map = _stateMap();
-        for (let i = 0; i < map.length; i++) {
-            let prop = map[i][0];
-            if (prop in _defaultValues)
-                root[prop] = _defaultValues[prop];
+        root.searchCleared();
+        root.filterText = "";
+        const map = root._stateMap();
+        for (let i = 0; i < map.length; ++i) {
+            const prop = map[i][0];
+            if (prop in root._defaultValues)
+                root[prop] = root._defaultValues[prop];
         }
-        _resetting = false;
-        filterSettingsChanged();
+        root._filterRev = root._filterRev + 1;
+        root._resetting = false;
+        root.filterSettingsChanged();
     }
 
-    function saveState() {
-        let map = _stateMap();
-        for (let i = 0; i < map.length; i++)
+    function saveState(): void {
+        const map = root._stateMap();
+        for (let i = 0; i < map.length; ++i)
             persistedState[map[i][1]] = root[map[i][0]];
     }
 
-    function loadState() {
-        _resetting = true;
-        // filterText is intentionally not persisted. Always start with empty search
+    function loadState(): void {
+        root._resetting = true;
         searchDebounce.stop();
-        searchCleared();
-        filterText = "";
-        let map = _stateMap();
-        let maxGroup = (viewMode === 2 ? templateGroupModel : (viewMode === 0 ? snappingGroupModel : tilingGroupModel)).length - 1;
-        let maxSort = (viewMode === 2 ? templateSortModel : (viewMode === 0 ? snappingSortModel : tilingSortModel)).length - 1;
-        for (let i = 0; i < map.length; i++) {
-            let prop = map[i][0];
+        root.searchCleared();
+        root.filterText = "";
+        const map = root._stateMap();
+        const maxGroup = root._activeGroupModel.length - 1;
+        const maxSort = root._activeSortModel.length - 1;
+        for (let i = 0; i < map.length; ++i) {
+            const prop = map[i][0];
             let val = persistedState[map[i][1]];
             if (prop === "groupByIndex")
                 val = Math.max(0, Math.min(val, maxGroup));
@@ -265,62 +330,29 @@ RowLayout {
                 val = Math.max(0, Math.min(val, maxSort));
             root[prop] = val;
         }
-        groupSort.groupByIndex = groupByIndex;
-        groupSort.sortByIndex = sortByIndex;
-        groupSort.sortAscending = sortAscending;
-        groupSort.syncFromState();
-        _resetting = false;
-        filterSettingsChanged();
+        root._filterRev = root._filterRev + 1;
+        root._resetting = false;
+        root.filterSettingsChanged();
     }
+
+    implicitWidth: controlsFlow.implicitWidth
+    implicitHeight: controlsFlow.implicitHeight
 
     onFilterSettingsChanged: {
-        if (!_resetting)
-            saveState();
-    }
-    spacing: Kirigami.Units.smallSpacing
-    Component.onCompleted: {
-        loadState();
-        _refreshHasPriorityOrder();
+        if (!root._resetting)
+            root.saveState();
     }
 
-    // Priority order can be staged on the Configuration → Priority page while
-    // this bar is alive. Refresh the cached availability so the Priority sort
-    // option ungreys without a mode switch. The order itself is read
-    // imperatively by the host's rebuildModel (order.effectiveOrder()),
-    // which only reruns on filterSettingsChanged, so
-    // emit that too or a staged reorder leaves the cards in the stale order
-    // while Priority sort is active. Not folded into _refreshHasPriorityOrder:
-    // its other caller (Component.onCompleted) already sits next to a
-    // loadState() that emits, and would rebuild twice.
-    //
-    // The order is the part of this instance's mode, so the signal is for
-    // the order that this instance's cards can sort by.
+    Component.onCompleted: {
+        root.loadState();
+        root._refreshHasPriorityOrder();
+    }
+
     Connections {
+        target: root.order
+
         function onOrderChanged() {
             root._refreshHasPriorityOrder();
-            root.filterSettingsChanged();
-        }
-
-        target: root.order
-    }
-
-    // ── Group / Sort / direction ─────────────────────────────────────────────
-    // The shared GroupSortBar owns the combos + direction toggle; this bar keeps
-    // ownership of the persisted state (per view mode) and pushes it in via
-    // syncFromState() on load / mode switch, pulling user edits back out in
-    // onChanged. "Priority" (the last sort option) is unavailable until an order
-    // is set on the Configuration → Priority page; _hasPriorityOrder tracks that.
-    GroupSortBar {
-        id: groupSort
-
-        groupModel: root.viewMode === 2 ? root.templateGroupModel : (root.viewMode === 0 ? root.snappingGroupModel : root.tilingGroupModel)
-        sortModel: root.viewMode === 2 ? root.templateSortModel : (root.viewMode === 0 ? root.snappingSortModel : root.tilingSortModel)
-        sortItemAvailable: [true, true, root._hasPriorityOrder]
-        disabledSortTooltip: PlacementI18n.i18n("Set a priority order on the Priority page first")
-        onChanged: {
-            root.groupByIndex = groupByIndex;
-            root.sortByIndex = sortByIndex;
-            root.sortAscending = sortAscending;
             root.filterSettingsChanged();
         }
     }
@@ -337,175 +369,295 @@ RowLayout {
         }
     }
 
-    // ── Filter menus ────────────────────────────────────────────────────────
-    // Both checkbox filter menus are FilterMenuButton instances hosted
-    // invisibly: this bar keeps ownership of the bool filter properties and
-    // their QtCore.Settings persistence, and the page's own toolbar button
-    // opens the menu via popupFilterMenu(), so the ToolButton chrome is
-    // unused. Group entries use the bool property names as keys; `excluded`
-    // is derived from those properties through a `Binding on` value source
-    // (the button reassigns `excluded` internally on toggle, a JS write that
-    // would sever a plain binding), and user edits come back via
-    // filterToggled / resetTriggered.
-    FilterMenuButton {
-        id: snappingFilterButton
+    Flow {
+        id: controlsFlow
 
-        visible: false
-        menuTitle: PlacementI18n.i18n("Filter Layouts")
-        externalFilterActive: root.filterText.length > 0
-        groups: [[
-                {
-                    "key": "showBuiltInLayouts",
-                    "label": PlacementI18n.i18n("Built-in")
-                },
-                {
-                    "key": "showUserLayouts",
-                    "label": PlacementI18n.i18n("User Layouts")
-                }
-            ], [
-                {
-                    "key": "showAspectAny",
-                    "label": PlacementI18n.i18n("All Monitors")
-                },
-                {
-                    "key": "showAspectStandard",
-                    "label": PlacementI18n.i18n("Standard (16:9)")
-                },
-                {
-                    "key": "showAspectUltrawide",
-                    "label": PlacementI18n.i18n("Ultrawide (21:9)")
-                },
-                {
-                    "key": "showAspectSuperUltrawide",
-                    "label": PlacementI18n.i18n("Super-Ultrawide (32:9)")
-                },
-                {
-                    "key": "showAspectPortrait",
-                    "label": PlacementI18n.i18n("Portrait (9:16)")
-                }
-            ], [
-                {
-                    "key": "showAutoLayouts",
-                    "label": PlacementI18n.i18n("Auto")
-                },
-                {
-                    "key": "showManualLayouts",
-                    "label": PlacementI18n.i18n("Manual")
-                }
-            ], [
-                {
-                    "key": "showHidden",
-                    "label": PlacementI18n.i18n("Show Hidden Layouts")
-                }
-            ]]
-        onFilterToggled: (key, included) => root._applyFilterToggle(key, included)
-        onResetTriggered: root.resetFilters()
+        width: root.width
+        spacing: Metrics.space8
 
-        Binding on excluded {
-            value: root._excludedKeys(snappingFilterButton.groups)
-            restoreMode: Binding.RestoreNone
+        Row {
+            spacing: Metrics.space6
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: PlacementI18n.i18n("Group:")
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
+            }
+
+            Style.ComboBox {
+                id: groupCombo
+
+                objectName: "layoutFilterGroupCombo"
+                width: 156
+                model: root._activeGroupModel
+                Accessible.name: PlacementI18n.i18n("Group by")
+                onModelChanged: {
+                    if (!popup.visible && count > 0)
+                        currentIndex = Math.max(0, Math.min(root.groupByIndex, count - 1));
+                }
+                onActivated: index => {
+                    if (index < 0 || index >= root._activeGroupModel.length)
+                        return;
+                    root.groupByIndex = index;
+                    root.filterSettingsChanged();
+                }
+
+                Binding {
+                    target: groupCombo
+                    property: "currentIndex"
+                    value: root.groupByIndex
+                    when: !groupCombo.popup.visible
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Binding {
+                    target: groupCombo.popup
+                    property: "leftMargin"
+                    value: Metrics.space8
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Binding {
+                    target: groupCombo.popup
+                    property: "rightMargin"
+                    value: Metrics.space8
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+        }
+
+        Row {
+            spacing: Metrics.space6
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: PlacementI18n.i18n("Sort:")
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
+            }
+
+            Style.ComboBox {
+                id: sortCombo
+
+                objectName: "layoutFilterSortCombo"
+                width: 148
+                model: root._activeSortModel
+                Accessible.name: PlacementI18n.i18n("Sort by")
+                delegate: Style.ItemDelegate {
+                    id: sortDelegate
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool available: index !== 2 || root._hasPriorityOrder
+
+                    width: sortCombo.popup.availableWidth
+                    text: String(modelData || "")
+                    enabled: available
+                    highlighted: sortCombo.highlightedIndex === index
+
+                    HoverHandler {
+                        id: sortDelegateHover
+                    }
+
+                    Style.ToolTip {
+                        visible: !sortDelegate.available && sortDelegateHover.hovered
+                        text: PlacementI18n.i18n("Set a priority order on the Priority page first")
+                        delay: 400
+                    }
+                }
+                onModelChanged: {
+                    if (!popup.visible && count > 0)
+                        currentIndex = Math.max(0, Math.min(root.sortByIndex, count - 1));
+                }
+                onActivated: index => {
+                    if (index < 0 || index >= root._activeSortModel.length)
+                        return;
+                    if (index === 2 && !root._hasPriorityOrder) {
+                        sortCombo.currentIndex = root.sortByIndex;
+                        return;
+                    }
+                    root.sortByIndex = index;
+                    root.filterSettingsChanged();
+                }
+
+                Binding {
+                    target: sortCombo
+                    property: "currentIndex"
+                    value: root.sortByIndex
+                    when: !sortCombo.popup.visible
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Binding {
+                    target: sortCombo.popup
+                    property: "leftMargin"
+                    value: Metrics.space8
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Binding {
+                    target: sortCombo.popup
+                    property: "rightMargin"
+                    value: Metrics.space8
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+
+            IconButton {
+                id: sortDirButton
+
+                objectName: "layoutFilterSortDirButton"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: root.sortAscending ? "arrowUp" : "arrowDown"
+                text: root.sortAscending ? PlacementI18n.i18n("Sort ascending") : PlacementI18n.i18n("Sort descending")
+                onClicked: {
+                    root.sortAscending = !root.sortAscending;
+                    root.filterSettingsChanged();
+                }
+
+                Style.ToolTip {
+                    visible: sortDirButton.hovered
+                    text: root.sortAscending ? PlacementI18n.i18n("Ascending") : PlacementI18n.i18n("Descending")
+                    delay: 500
+                }
+            }
         }
     }
 
-    // ── Template Filter Menu ────────────────────────────────────────────────
-    FilterMenuButton {
-        id: templateFilterButton
+    // Filter popover anchored to the host toolbar's filter button when supplied.
+    T.Popup {
+        id: filterPopup
 
-        visible: false
-        menuTitle: PlacementI18n.i18n("Filter Templates")
-        externalFilterActive: root.filterText.length > 0
-        groups: [[
-                {
-                    "key": "showBuiltInTemplates",
-                    "label": PlacementI18n.i18n("Built-in")
-                },
-                {
-                    "key": "showUserTemplates",
-                    "label": PlacementI18n.i18n("Your Templates")
+        objectName: "layoutFilterPopup"
+        parent: root.filterAnchor ?? root._overlay ?? root
+        x: root.filterAnchor ? root.filterAnchor.width - width : Metrics.space8
+        y: root.filterAnchor ? root.filterAnchor.height + Metrics.space4 : Metrics.space8
+        width: root.Window.window ? Math.max(0, Math.min(260, root.Window.window.width - 2 * Metrics.space8)) : 260
+        height: {
+            const desired = Math.min(filterMenuColumn.implicitHeight + 2 * Metrics.space12, 420);
+            return root.Window.window ? Math.max(0, Math.min(desired, root.Window.window.height - 2 * Metrics.space8)) : desired;
+        }
+        padding: Metrics.space12
+        margins: Metrics.space8
+        modal: false
+        focus: true
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
+        onVisibleChanged: PlacementWindow.holdHistoryInput(root, filterPopup, visible)
+        onClosed: {
+            const restoreTarget = root._returnFocusTarget;
+            root._returnFocusTarget = null;
+            if (restoreTarget && restoreTarget.parent && restoreTarget.visible && restoreTarget.enabled)
+                restoreTarget.forceActiveFocus();
+        }
+        Component.onDestruction: PlacementWindow.holdHistoryInput(root, filterPopup, false)
+
+        background: Rectangle {
+            radius: Metrics.radiusCard
+            color: Theme.surface
+            border.width: Metrics.lineWidth
+            border.color: Theme.line
+        }
+
+        contentItem: Style.ScrollView {
+            id: filterScroll
+
+            contentWidth: availableWidth
+            clip: true
+
+            Column {
+                id: filterMenuColumn
+
+                width: filterScroll.availableWidth
+                spacing: Metrics.space6
+
+                Text {
+                    width: parent.width
+                    text: root._filterMenuTitle
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textCaption
+                    font.weight: Metrics.weightStrong
                 }
-            ]]
-        onFilterToggled: (key, included) => root._applyFilterToggle(key, included)
-        onResetTriggered: root.resetFilters()
 
-        Binding on excluded {
-            value: root._excludedKeys(templateFilterButton.groups)
-            restoreMode: Binding.RestoreNone
+                Repeater {
+                    model: root._activeFilterGroups
+
+                    Column {
+                        id: groupBlock
+
+                        required property int index
+                        required property var modelData
+
+                        width: filterMenuColumn.width
+                        spacing: Metrics.space4
+
+                        Rectangle {
+                            width: parent.width
+                            height: Metrics.lineWidth
+                            color: Theme.line
+                            visible: groupBlock.index > 0
+                        }
+
+                        Repeater {
+                            model: groupBlock.modelData
+
+                            Style.CheckBox {
+                                id: filterOptionCheck
+
+                                required property var modelData
+
+                                objectName: "layoutFilterOption_" + modelData.key
+                                width: parent.width
+                                text: modelData.label
+                                onToggled: root._applyFilterToggle(modelData.key, checked)
+
+                                Binding {
+                                    target: filterOptionCheck
+                                    property: "checked"
+                                    value: {
+                                        void root._filterRev;
+                                        return Boolean(root[filterOptionCheck.modelData.key]);
+                                    }
+                                    restoreMode: Binding.RestoreNone
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: Metrics.lineWidth
+                    color: Theme.line
+                }
+
+                PushButton {
+                    objectName: "resetLayoutFiltersButton"
+                    width: parent.width
+                    flat: true
+                    icon.name: "restart"
+                    text: PlacementI18n.i18n("Reset Filters")
+                    enabled: root.hasActiveFilters
+                    onClicked: {
+                        root.resetFilters();
+                        filterPopup.close();
+                    }
+                }
+            }
         }
     }
 
-    // ── Tiling Filter Menu ──────────────────────────────────────────────────
-    FilterMenuButton {
-        id: tilingFilterButton
-
-        visible: false
-        menuTitle: PlacementI18n.i18n("Filter Algorithms")
-        externalFilterActive: root.filterText.length > 0
-        groups: [[
-                {
-                    "key": "showBuiltInAlgorithms",
-                    "label": PlacementI18n.i18n("Built-in")
-                },
-                {
-                    "key": "showUserAlgorithms",
-                    "label": PlacementI18n.i18n("User Scripts")
-                }
-            ], [
-                {
-                    "key": "showMasterCount",
-                    "label": PlacementI18n.i18n("Master Count")
-                },
-                {
-                    "key": "showSplitRatio",
-                    "label": PlacementI18n.i18n("Split Ratio")
-                },
-                {
-                    "key": "showOverlapping",
-                    "label": PlacementI18n.i18n("Overlapping Zones")
-                },
-                {
-                    "key": "showPersistent",
-                    "label": PlacementI18n.i18n("Persistent (Memory)")
-                },
-                {
-                    "key": "showCustomParams",
-                    "label": PlacementI18n.i18n("Custom Parameters")
-                },
-                {
-                    "key": "showReflowsOnResize",
-                    "label": PlacementI18n.i18n("Reflows")
-                },
-                {
-                    "key": "showScriptState",
-                    "label": PlacementI18n.i18n("Script State")
-                },
-                {
-                    "key": "showSingleWindow",
-                    "label": PlacementI18n.i18n("Single Window")
-                },
-                {
-                    "key": "showReflowsOnFocus",
-                    "label": PlacementI18n.i18n("Follows Focus")
-                }
-            ], [
-                {
-                    "key": "showHidden",
-                    "label": PlacementI18n.i18n("Show Hidden Algorithms")
-                }
-            ]]
-        onFilterToggled: (key, included) => root._applyFilterToggle(key, included)
-        onResetTriggered: root.resetFilters()
-
-        Binding on excluded {
-            value: root._excludedKeys(tilingFilterButton.groups)
-            restoreMode: Binding.RestoreNone
-        }
-    }
-
-    // ── Persisted UI state (per view mode) ───────────────────────────────
     Settings {
         id: persistedState
 
-        // Snapping mode
         property int snappingGroupByIndex: 0
         property int snappingSortByIndex: 0
         property bool snappingSortAscending: true
@@ -519,13 +671,13 @@ RowLayout {
         property bool snappingShowManualLayouts: true
         property bool snappingShowBuiltInLayouts: true
         property bool snappingShowUserLayouts: true
-        // Scrolling-template mode
+
         property int templateGroupByIndex: 0
         property int templateSortByIndex: 0
         property bool templateSortAscending: true
         property bool templateShowBuiltIn: true
         property bool templateShowUser: true
-        // Tiling mode
+
         property int tilingGroupByIndex: 0
         property int tilingSortByIndex: 0
         property bool tilingSortAscending: true

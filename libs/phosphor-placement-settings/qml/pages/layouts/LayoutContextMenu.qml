@@ -2,93 +2,33 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
+import Phosphor.Design
+import Phosphor.Style as Style
 import "../../js/MenuInsert.js" as MenuInsert
 import org.phosphor.placementsettings
 
-/**
- * @brief Context menu for a layout / autotile-algorithm card.
- *
- * LayoutMenus makes one for each window, outside any Loader, because Qt 6
- * can crash when a Loader destroys a Menu with its popup chain. The layout
- * pages call `showForLayout(layout)` and connect to the delete and export
- * signals.
- *
- * The aspect-ratio submenu is declared as a property value (not a child)
- * so QtQuick.Controls doesn't auto-append it as a static submenu item;
- * showForLayout() inserts / removes it imperatively per layout kind.
- */
-Menu {
+// Context menu for a layout, autotile-algorithm, or scrolling-template card.
+// LayoutMenus creates one per window outside any Loader so Qt 6 never tears
+// down an active menu chain inside a Loader.
+Style.Menu {
     id: layoutContextMenu
 
-    // ── Wiring from LayoutMenus ─────────────────────────────────────
-    /// The LayoutLibrary: the layout / algorithm / template actions
-    /// (edit, duplicate, aspect ratio…).
     required property QtObject library
-    /// The per-monitor scope: its `screens` fill the "Edit on screen" items.
     required property QtObject scope
-    /// The EditActions slice: an external edit of a page's settings (the
-    /// layout and algorithm defaults) is attributed to that page.
     required property QtObject edits
-    /// The settings of the session. The default layout and algorithm and the
-    /// auto-assign flags are there.
     property var appSettings: PlacementContext.settings
-    /// The localized label of each aspect-ratio key. A binding, so a change
-    /// of the language reaches the menu.
     property var aspectRatioLabels: AspectRatioLabels.labels
-
     property var layout: null
-
-    // While the menu is open, the window does not step to another page
-    // under it.
-    onVisibleChanged: PlacementWindow.holdHistoryInput(layoutContextMenu.parent, layoutContextMenu, visible)
-    Component.onDestruction: PlacementWindow.holdHistoryInput(layoutContextMenu.parent, layoutContextMenu, false)
-    /// Tracks the kind (`"snap"` / `"autotile"` / `"none"`) the
-    /// aspect-ratio submenu was last reconciled to. Scrolling templates
-    /// map onto `"autotile"` here: neither carries zones, so both want
-    /// the submenu taken away, and no third state buys anything.
-    /// showForLayout
-    /// only mutates the menu when the current layout's kind
-    /// differs from this state. Qt 6's removeMenu() DESTROYS the
-    /// Menu itself (docs: "Removes and destroys the specified
-    /// menu"), not just its auto-generated MenuItem placeholder,
-    /// which is why the autotile branch uses takeMenu() (transfers
-    /// ownership to the caller, keeping aspectRatioSubMenu alive
-    /// for the next snap-layout show). Doing the dance on every
-    /// show would also churn the popup chain needlessly.
+    property Item _returnFocusTarget: null
     property string _aspectRatioMenuKind: "none"
-    // Boolean-coerced: `layout` is untyped `var` and defaults to null, and the
-    // `&&` chain yields the first falsy operand rather than `false`. Wrapped
-    // rather than leaning on QML's null-to-false coercion, because the same
-    // shape is documented elsewhere in this tree as a "Cannot assign
-    // [undefined] to bool" hazard.
+
     readonly property bool isAutotile: Boolean(layout && layout.isAutotile === true)
     readonly property bool isTemplate: Boolean(layout && layout.isScrollingTemplate === true)
-    readonly property string layoutId: layout ? (layout.id || "") : ""
-    // The reserved no-layout / no-algorithm word (PhosphorZones::NoSnappingLayout
-    // and NoTilingAlgorithm, which share one spelling). Named here because the
-    // Clear Default handler below WRITES it. Of the QML sites that hardcode the
-    // literal, the write sites are the ones a respelling would corrupt rather
-    // than merely mis-render, so they should be the easiest to find. The
-    // constants' own doc block carries the full list of QML sites.
+    readonly property string layoutId: layout ? String(layout.id || "") : ""
     readonly property string noLayoutToken: "none"
-    // Cache the aspect-ratio options + screen list rather than
-    // re-deriving them on every binding read. The Instantiator
-    // delegate models below depend on these. Re-evaluation on
-    // each popup() round was tearing down and rebuilding every
-    // delegate, which is precisely the Qt6 SIGSEGV class the
-    // header comment warns about. The bindings still react to
-    // `scope.screensChanged` so multi-monitor
-    // hotplug is handled.
-    // Named-key object form so the Instantiator delegate below can refer
-    // to `modelData.key` / `modelData.label` / `modelData.index`
-    // instead of positional `modelData[0]` / `[1]` / `[2]`. A future
-    // edit that adds a field to one entry won't silently shift index
-    // meanings on the others.
-    // The `aspectRatioLabels` read is guarded, so the model stays sane if the
-    // map is not there yet.
+
     readonly property var _aspectRatioOptions: {
-        const labels = layoutContextMenu.aspectRatioLabels || {};
+        const labels = layoutContextMenu.aspectRatioLabels || ({});
         return [
             {
                 "key": "any",
@@ -117,93 +57,69 @@ Menu {
             }
         ];
     }
-    // Memoized screens snapshot, held only when there is more than one screen
-    // (the multi-screen menu items appear in that case alone). The binding
-    // tracks scope.screens directly, so a screensChanged emit
-    // (daemon-driven hot-plug, a late-arriving D-Bus reply) refreshes it with
-    // no Connections + imperative seed, and it does not re-run on each popup()
-    // or on every `.length` read.
-    // The `scope` deref is guarded, so the binding is safe before the
-    // property is set.
+
     readonly property var _cachedScreens: {
         const s = layoutContextMenu.scope ? (layoutContextMenu.scope.screens || []) : [];
         return s.length > 1 ? s : [];
     }
 
-    // Aspect-ratio submenu (added/removed imperatively by showForLayout).
-    // Declared as a property VALUE rather than a child object, because a Menu
-    // declared as a direct child of a Menu is auto-appended as a static
-    // submenu item, which would defeat the imperative reconciliation.
-    // Referenced by id below; the holder property only anchors ownership.
-    // Empty `enter` / `exit` transitions are the `finalizeExitTransition`
-    // hardening pattern (mirrors the editor's metadata-preset menu):
-    // synchronous close avoids the QQmlData::destroyed race Qt 6's
-    // animated Menu teardown can otherwise hit.
-    readonly property Menu _aspectRatioSubMenuHolder: Menu {
+    // Aspect-ratio submenu added/taken imperatively by showForLayout().
+    readonly property Style.Menu _aspectRatioSubMenuHolder: Style.Menu {
         id: aspectRatioSubMenu
 
         title: PlacementI18n.i18n("Aspect Ratio")
-        icon.name: "view-fullscreen"
+        icon.name: "fullscreen"
+        margins: Metrics.space8
+        enter: Transition {}
+        exit: Transition {}
 
         Instantiator {
             id: aspectRatioItemInstantiator
 
             model: layoutContextMenu._aspectRatioOptions
-            // Items can finish out of order when the menu is built
-            // asynchronously (see MenuInsert.js).
-            onObjectAdded: function (index, object) {
+            onObjectAdded: function (index: int, object: var): void {
                 MenuInsert.insertInOrder(aspectRatioSubMenu, aspectRatioItemInstantiator, index, object, null);
             }
-            onObjectRemoved: function (index, object) {
+            onObjectRemoved: function (index: int, object: var): void {
                 MenuInsert.remove(aspectRatioSubMenu, object);
             }
 
-            delegate: ItemDelegate {
+            delegate: Style.MenuItem {
                 required property var modelData
-                readonly property string _arKey: (modelData && modelData.key) ? modelData.key : ""
-                readonly property int _arIndex: (modelData && modelData.index !== undefined) ? modelData.index : 0
+                readonly property string _arKey: (modelData && modelData.key) ? String(modelData.key) : ""
+                readonly property int _arIndex: (modelData && modelData.index !== undefined) ? Number(modelData.index) : 0
                 readonly property bool isSelected: {
-                    var current = (layoutContextMenu.layout && layoutContextMenu.layout.aspectRatioClass) || "any";
+                    const current = (layoutContextMenu.layout && layoutContextMenu.layout.aspectRatioClass) || "any";
                     return _arKey === current;
                 }
 
-                text: (modelData && modelData.label) ? modelData.label : ""
-                icon.name: isSelected ? "checkmark" : ""
-                onClicked: {
-                    // SIGSEGV-avoidance. See the matching pattern in
-                    // the per-screen edit MenuItem above. The submenu's
-                    // visible-toggle + the layoutContextMenu close +
-                    // the controller call all need to run AFTER the
-                    // click event unwinds, otherwise the submenu
-                    // dismissal can deref the click target's parent
-                    // chain mid-event.
-                    var layoutId = layoutContextMenu.layoutId;
-                    var idx = _arIndex;
+                text: (modelData && modelData.label) ? String(modelData.label) : ""
+                iconName: isSelected ? "check" : ""
+                iconSpace: true
+                onTriggered: {
+                    const targetId = layoutContextMenu.layoutId;
+                    const idx = _arIndex;
                     Qt.callLater(function () {
+                        if (typeof layoutContextMenu === "undefined" || !layoutContextMenu)
+                            return;
                         aspectRatioSubMenu.visible = false;
                         layoutContextMenu.visible = false;
-                        layoutContextMenu.library.setAspectRatio(layoutId, idx);
+                        if (layoutContextMenu.library)
+                            layoutContextMenu.library.setAspectRatio(targetId, idx);
                     });
                 }
             }
         }
-
-        enter: Transition {}
-
-        exit: Transition {}
     }
 
     signal deleteRequested(var layout)
-    /// Carries the card kind so the page routes to the template export
-    /// dialog without having to infer it from its own view mode.
     signal exportRequested(string layoutId, bool isTemplateExport)
 
-    function showForLayout(nextLayout) {
+    function showForLayout(nextLayout: var): void {
+        layoutContextMenu._returnFocusTarget = layoutContextMenu.parent && layoutContextMenu.parent.Window.activeFocusItem ? layoutContextMenu.parent.Window.activeFocusItem : null;
         layoutContextMenu.layout = nextLayout;
-        var wantKind = (layoutContextMenu.isAutotile || layoutContextMenu.isTemplate) ? "autotile" : "snap";
+        const wantKind = (layoutContextMenu.isAutotile || layoutContextMenu.isTemplate) ? "autotile" : "snap";
         if (wantKind !== layoutContextMenu._aspectRatioMenuKind) {
-            // The menu can still be visible here, closing, when a second card
-            // is right-clicked, so the change keeps its current item.
             MenuInsert.keepCurrent(layoutContextMenu, function () {
                 layoutContextMenu._reconcileAspectRatioMenu(wantKind);
             });
@@ -212,21 +128,16 @@ Menu {
         layoutContextMenu.popup();
     }
 
-    // Inserts or takes the aspect-ratio submenu for the kind of layout.
-    function _reconcileAspectRatioMenu(wantKind) {
+    function _reconcileAspectRatioMenu(wantKind: string): void {
         if (wantKind === "snap") {
-            var markerIdx = MenuInsert.indexIn(layoutContextMenu, aspectRatioMarker);
+            const markerIdx = MenuInsert.indexIn(layoutContextMenu, aspectRatioMarker);
             if (markerIdx >= 0)
                 layoutContextMenu.insertMenu(markerIdx + 1, aspectRatioSubMenu);
             else
                 layoutContextMenu.addMenu(aspectRatioSubMenu);
             return;
         }
-        // takeMenu(), NOT removeMenu(): removeMenu destroys the
-        // Menu, so the next snap-layout show would insert null and
-        // the submenu would be gone for good. takeMenu transfers
-        // ownership back to us and keeps aspectRatioSubMenu alive.
-        for (var m = 0; m < layoutContextMenu.count; m++) {
+        for (let m = 0; m < layoutContextMenu.count; ++m) {
             if (layoutContextMenu.menuAt(m) === aspectRatioSubMenu) {
                 layoutContextMenu.takeMenu(m);
                 break;
@@ -234,14 +145,25 @@ Menu {
         }
     }
 
-    MenuItem {
+    margins: Metrics.space8
+    enter: Transition {}
+    exit: Transition {}
+
+    onVisibleChanged: PlacementWindow.holdHistoryInput(layoutContextMenu.parent, layoutContextMenu, visible)
+    onClosed: {
+        const restoreTarget = layoutContextMenu._returnFocusTarget;
+        layoutContextMenu._returnFocusTarget = null;
+        if (restoreTarget && restoreTarget.parent && restoreTarget.visible && restoreTarget.enabled)
+            restoreTarget.forceActiveFocus();
+    }
+    Component.onDestruction: PlacementWindow.holdHistoryInput(layoutContextMenu.parent, layoutContextMenu, false)
+
+    Style.MenuItem {
         id: editMenuItem
 
+        objectName: "contextMenuEditItem"
         text: PlacementI18n.i18n("Edit")
-        icon.name: "document-edit"
-        // Both arms route straight to the controller: a template card's Edit
-        // launches the editor process in template mode, so the page-owned
-        // signal hop the old in-process dialog needed is gone.
+        iconName: "edit"
         onTriggered: {
             if (layoutContextMenu.isTemplate)
                 layoutContextMenu.library.editTemplate(layoutContextMenu.layoutId);
@@ -253,68 +175,45 @@ Menu {
     Instantiator {
         id: screenItemInstantiator
 
-        // The model stays the STABLE cached screen list: folding isTemplate
-        // into it would destroy and recreate every delegate (via
-        // removeItem, which also destroys) on each template-to-layout kind
-        // switch (the churn class the header comment warns about). Template
-        // cards hide the entries declaratively instead (with an explicit
-        // height collapse, belt and braces against the Menu keeping a slot
-        // for an invisible item).
         model: layoutContextMenu._cachedScreens
-        // The per-screen items go after Edit, in the order of the screens,
-        // also when the menu is built asynchronously (see MenuInsert.js).
-        onObjectAdded: function (index, object) {
+        onObjectAdded: function (index: int, object: var): void {
             MenuInsert.insertInOrder(layoutContextMenu, screenItemInstantiator, index, object, editMenuItem);
         }
-        onObjectRemoved: function (index, object) {
+        onObjectRemoved: function (index: int, object: var): void {
             MenuInsert.remove(layoutContextMenu, object);
         }
 
-        delegate: ItemDelegate {
+        delegate: Style.MenuItem {
             required property var modelData
-            readonly property string _screenName: (modelData && modelData.name) ? modelData.name : ""
+            readonly property string _screenName: (modelData && modelData.name) ? String(modelData.name) : ""
 
-            // Per-screen entries make no sense for a template: the editor's
-            // template mode is screen-agnostic (openEditorForScrollingTemplate
-            // takes no screen argument; the strip opens under the cursor).
             visible: !layoutContextMenu.isTemplate
-            // Not `visible ? implicitHeight : 0`: removeItem() takes the item
-            // out of the menu, which makes it invisible, and a height that
-            // reads `visible` then loops while the menu lays out.
             height: layoutContextMenu.isTemplate ? 0 : implicitHeight
             text: PlacementI18n.i18n("Edit on %1", (modelData && modelData.displayLabel) || (modelData && modelData.name) || "")
-            icon.name: (modelData && modelData.isPrimary) ? "starred-symbolic" : "monitor"
-            onClicked: {
-                // Capture by value because Qt.callLater fires after
-                // the menu's onClicked stack unwinds. The model
-                // delegate's row data is no longer guaranteed valid
-                // (the Instantiator may rebuild on the same tick).
-                var screenName = _screenName;
-                var layoutId = layoutContextMenu.layoutId;
-                // SIGSEGV-avoidance: setting `visible = false` on a
-                // QtQuick.Controls Menu and then synchronously
-                // invoking an action that tears down the parent
-                // popup chain can deref the in-flight click target.
-                // Defer the close + the controller call until after
-                // the click event fully propagates.
+            iconName: (modelData && modelData.isPrimary) ? "star" : "screen"
+            onTriggered: {
+                const screenName = _screenName;
+                const targetId = layoutContextMenu.layoutId;
                 Qt.callLater(function () {
+                    if (typeof layoutContextMenu === "undefined" || !layoutContextMenu)
+                        return;
                     layoutContextMenu.visible = false;
-                    if (screenName.length > 0)
-                        layoutContextMenu.library.editLayoutOnScreen(layoutId, screenName);
+                    if (screenName.length > 0 && layoutContextMenu.library)
+                        layoutContextMenu.library.editLayoutOnScreen(targetId, screenName);
                 });
             }
         }
     }
 
-    MenuSeparator {
-        // The per-screen block above is emptied for templates, so the
-        // separator would otherwise sit against nothing.
+    Style.MenuSeparator {
         visible: layoutContextMenu._cachedScreens.length > 0 && !layoutContextMenu.isTemplate
+        height: (layoutContextMenu._cachedScreens.length > 0 && !layoutContextMenu.isTemplate) ? implicitHeight : 0
     }
 
-    MenuItem {
+    Style.MenuItem {
+        objectName: "contextMenuOpenTextItem"
         text: PlacementI18n.i18n("Open in Text Editor")
-        icon.name: "document-open"
+        iconName: "file"
         onTriggered: {
             if (layoutContextMenu.isTemplate)
                 layoutContextMenu.library.openTemplateFile(layoutContextMenu.layoutId);
@@ -325,47 +224,26 @@ Menu {
         }
     }
 
-    MenuSeparator {}
+    Style.MenuSeparator {}
 
-    MenuItem {
+    Style.MenuItem {
         id: defaultItem
 
-        // Whether THIS entry is already its family's default. It selects the
-        // item's CLEARING form, for every family alike (see the block below);
-        // it no longer gates the item's enabled state, which now depends only
-        // on there being a layout to act on.
         readonly property bool isFamilyDefault: {
-            if (!layoutContextMenu.layout)
+            if (!layoutContextMenu.layout || !layoutContextMenu.appSettings)
                 return false;
-
             if (layoutContextMenu.isTemplate)
                 return layoutContextMenu.layoutId === layoutContextMenu.appSettings.defaultScrollingTemplate;
-
             if (layoutContextMenu.isAutotile)
                 return layoutContextMenu.layoutId === ("autotile:" + layoutContextMenu.appSettings.defaultAutotileAlgorithm);
-
             return layoutContextMenu.layoutId === layoutContextMenu.appSettings.defaultLayoutId;
         }
 
-        // All three families can CLEAR their default. Templates clear to an
-        // empty slot (the engine falls back to its built-in width and height
-        // steps); snapping and tiling clear to the reserved no-layout word,
-        // because for them an empty slot means "inherit the bundled pick".
-        // The sentinel is what makes an unassigned screen genuinely get no
-        // zones / no tiling, the explicit no-layout state the assignments
-        // already carry per context.
+        objectName: "contextMenuDefaultItem"
         text: defaultItem.isFamilyDefault ? PlacementI18n.i18n("Clear Default") : PlacementI18n.i18n("Set as Default")
-        icon.name: defaultItem.isFamilyDefault ? "edit-clear" : "favorite"
+        iconName: defaultItem.isFamilyDefault ? "clear" : "star"
         enabled: Boolean(layoutContextMenu.layout)
         onTriggered: {
-            // The active page here is a library page, which is never dirty
-            // (its store writes immediately). Each family's default key is a
-            // staged config key owned by a settings page, so wrap the write in
-            // an external-edit envelope naming the owner: value-based
-            // dirtiness, the badge, and per-page Discard all land on the page
-            // that can actually revert it. The guard runs BEFORE the envelope
-            // opens: QML has no RAII, so a throw between begin and end would
-            // strand the external-edit stack for the rest of the session.
             if (!layoutContextMenu.appSettings)
                 return;
             if (layoutContextMenu.isTemplate) {
@@ -373,19 +251,10 @@ Menu {
                 layoutContextMenu.appSettings.defaultScrollingTemplate = defaultItem.isFamilyDefault ? "" : layoutContextMenu.layoutId;
                 layoutContextMenu.edits.endExternal();
             } else if (layoutContextMenu.isAutotile) {
-                // Clearing writes the reserved word (PhosphorZones::
-                // NoTilingAlgorithm), not an empty string: the setting
-                // defaults to a concrete algorithm, so only the sentinel
-                // expresses "no default algorithm" (unassigned screens stay
-                // in tiling mode but nothing tiles).
                 layoutContextMenu.edits.beginExternal("tiling-algorithm");
                 layoutContextMenu.appSettings.defaultAutotileAlgorithm = defaultItem.isFamilyDefault ? layoutContextMenu.noLayoutToken : layoutContextMenu.layoutId.replace("autotile:", "");
                 layoutContextMenu.edits.endExternal();
             } else {
-                // Same shape for snapping (PhosphorZones::NoSnappingLayout):
-                // an EMPTY defaultLayoutId falls back to the first registered
-                // layout, so only the sentinel gives unassigned screens no
-                // zones at all.
                 layoutContextMenu.edits.beginExternal("snapping-window-behavior");
                 layoutContextMenu.appSettings.defaultLayoutId = defaultItem.isFamilyDefault ? layoutContextMenu.noLayoutToken : layoutContextMenu.layoutId;
                 layoutContextMenu.edits.endExternal();
@@ -393,48 +262,46 @@ Menu {
         }
     }
 
-    MenuItem {
+    Style.MenuItem {
+        objectName: "contextMenuVisibilityItem"
         text: layoutContextMenu.layout && layoutContextMenu.layout.hiddenFromSelector ? PlacementI18n.i18n("Show in Zone Selector") : PlacementI18n.i18n("Hide from Zone Selector")
-        icon.name: layoutContextMenu.layout && layoutContextMenu.layout.hiddenFromSelector ? "view-visible" : "view-hidden"
+        iconName: layoutContextMenu.layout && layoutContextMenu.layout.hiddenFromSelector ? "eye" : "eyeOff"
         visible: !layoutContextMenu.isTemplate
+        height: !layoutContextMenu.isTemplate ? implicitHeight : 0
         onTriggered: layoutContextMenu.library.setHidden(layoutContextMenu.layoutId, !(layoutContextMenu.layout && layoutContextMenu.layout.hiddenFromSelector))
     }
 
-    MenuItem {
+    Style.MenuItem {
         readonly property bool perLayoutAuto: Boolean(layoutContextMenu.layout && layoutContextMenu.layout.autoAssign === true)
         readonly property bool globalAuto: Boolean(layoutContextMenu.appSettings && layoutContextMenu.appSettings.autoAssignAllLayouts === true)
 
+        objectName: "contextMenuAutoAssignItem"
         text: globalAuto ? PlacementI18n.i18n("Auto-assign forced on (global setting)") : (perLayoutAuto ? PlacementI18n.i18n("Disable Auto-assign") : PlacementI18n.i18n("Enable Auto-assign"))
-        icon.name: (perLayoutAuto || globalAuto) ? "window-duplicate" : "window-new"
+        iconName: (perLayoutAuto || globalAuto) ? "window" : "windowNew"
         visible: !layoutContextMenu.isAutotile && !layoutContextMenu.isTemplate
+        height: (!layoutContextMenu.isAutotile && !layoutContextMenu.isTemplate) ? implicitHeight : 0
         enabled: !globalAuto
         onTriggered: layoutContextMenu.library.setAutoAssign(layoutContextMenu.layoutId, !perLayoutAuto)
     }
 
-    // Sentinel separators that flank the aspect-ratio submenu's
-    // insert position. showForLayout() inserts the submenu between
-    // them (after `aspectRatioMarker`) in snap mode and removes it
-    // in autotile mode. Gate visibility on both `!isAutotile` AND
-    // the actual reconciled menu kind tracked in
-    // `_aspectRatioMenuKind`. Relying solely on `!isAutotile`
-    // would show two empty separators during the brief window
-    // between layout assignment and showForLayout()'s
-    // insertMenu/takeMenu reconciliation when the menu rebuilds
-    // (e.g. a layout swap in-place).
-    MenuSeparator {
+    Style.MenuSeparator {
         id: aspectRatioMarker
 
         visible: !layoutContextMenu.isAutotile && layoutContextMenu._aspectRatioMenuKind === "snap"
+        height: (!layoutContextMenu.isAutotile && layoutContextMenu._aspectRatioMenuKind === "snap") ? implicitHeight : 0
     }
 
-    MenuSeparator {
+    Style.MenuSeparator {
         visible: !layoutContextMenu.isAutotile && layoutContextMenu._aspectRatioMenuKind === "snap"
+        height: (!layoutContextMenu.isAutotile && layoutContextMenu._aspectRatioMenuKind === "snap") ? implicitHeight : 0
     }
 
-    MenuItem {
+    Style.MenuItem {
+        objectName: "contextMenuDuplicateItem"
         text: PlacementI18n.i18n("Duplicate")
-        icon.name: "edit-copy"
+        iconName: "copy"
         visible: !layoutContextMenu.isAutotile
+        height: !layoutContextMenu.isAutotile ? implicitHeight : 0
         onTriggered: {
             if (layoutContextMenu.isTemplate)
                 layoutContextMenu.library.duplicateTemplate(layoutContextMenu.layoutId);
@@ -443,50 +310,91 @@ Menu {
         }
     }
 
-    MenuItem {
+    Style.MenuItem {
+        objectName: "contextMenuExportItem"
         text: PlacementI18n.i18n("Export")
-        icon.name: "document-export"
+        iconName: "upload"
         visible: !layoutContextMenu.isAutotile
-        onTriggered: layoutContextMenu.exportRequested(layoutContextMenu.layoutId, layoutContextMenu.isTemplate)
+        height: !layoutContextMenu.isAutotile ? implicitHeight : 0
+        onTriggered: {
+            const targetId = layoutContextMenu.layoutId;
+            const isTmpl = layoutContextMenu.isTemplate;
+            Qt.callLater(function () {
+                if (typeof layoutContextMenu === "undefined" || !layoutContextMenu)
+                    return;
+                layoutContextMenu.exportRequested(targetId, isTmpl);
+            });
+        }
     }
 
-    MenuSeparator {
+    Style.MenuSeparator {
         visible: Boolean(layoutContextMenu.layout && !layoutContextMenu.layout.isSystem && !layoutContextMenu.isAutotile)
+        height: Boolean(layoutContextMenu.layout && !layoutContextMenu.layout.isSystem && !layoutContextMenu.isAutotile) ? implicitHeight : 0
     }
 
-    MenuItem {
+    Style.MenuItem {
+        objectName: "contextMenuDeleteItem"
         text: PlacementI18n.i18n("Delete")
-        icon.name: "edit-delete"
+        iconName: "trash"
+        danger: true
         visible: Boolean(layoutContextMenu.layout && !layoutContextMenu.layout.isSystem && !layoutContextMenu.isAutotile)
-        onTriggered: layoutContextMenu.deleteRequested(layoutContextMenu.layout)
+        height: Boolean(layoutContextMenu.layout && !layoutContextMenu.layout.isSystem && !layoutContextMenu.isAutotile) ? implicitHeight : 0
+        onTriggered: {
+            const targetLayout = layoutContextMenu.layout;
+            Qt.callLater(function () {
+                if (typeof layoutContextMenu === "undefined" || !layoutContextMenu)
+                    return;
+                layoutContextMenu.deleteRequested(targetLayout);
+            });
+        }
     }
 
-    MenuSeparator {
+    Style.MenuSeparator {
         visible: layoutContextMenu.isAutotile
+        height: layoutContextMenu.isAutotile ? implicitHeight : 0
     }
 
-    MenuItem {
+    Style.MenuItem {
         text: PlacementI18n.i18n("Duplicate")
-        icon.name: "edit-copy"
+        iconName: "copy"
         visible: layoutContextMenu.isAutotile
+        height: layoutContextMenu.isAutotile ? implicitHeight : 0
         onTriggered: layoutContextMenu.library.duplicateAlgorithm(layoutContextMenu.library.algorithmIdFromLayoutId(layoutContextMenu.layoutId))
     }
 
-    MenuItem {
+    Style.MenuItem {
         text: PlacementI18n.i18n("Export")
-        icon.name: "document-export"
+        iconName: "upload"
         visible: layoutContextMenu.isAutotile
-        onTriggered: layoutContextMenu.exportRequested(layoutContextMenu.layoutId, false)
+        height: layoutContextMenu.isAutotile ? implicitHeight : 0
+        onTriggered: {
+            const targetId = layoutContextMenu.layoutId;
+            Qt.callLater(function () {
+                if (typeof layoutContextMenu === "undefined" || !layoutContextMenu)
+                    return;
+                layoutContextMenu.exportRequested(targetId, false);
+            });
+        }
     }
 
-    MenuSeparator {
+    Style.MenuSeparator {
         visible: Boolean(layoutContextMenu.isAutotile && layoutContextMenu.layout && !layoutContextMenu.layout.isSystem)
+        height: Boolean(layoutContextMenu.isAutotile && layoutContextMenu.layout && !layoutContextMenu.layout.isSystem) ? implicitHeight : 0
     }
 
-    MenuItem {
+    Style.MenuItem {
         text: PlacementI18n.i18n("Delete")
-        icon.name: "edit-delete"
+        iconName: "trash"
+        danger: true
         visible: Boolean(layoutContextMenu.isAutotile && layoutContextMenu.layout && !layoutContextMenu.layout.isSystem)
-        onTriggered: layoutContextMenu.deleteRequested(layoutContextMenu.layout)
+        height: Boolean(layoutContextMenu.isAutotile && layoutContextMenu.layout && !layoutContextMenu.layout.isSystem) ? implicitHeight : 0
+        onTriggered: {
+            const targetLayout = layoutContextMenu.layout;
+            Qt.callLater(function () {
+                if (typeof layoutContextMenu === "undefined" || !layoutContextMenu)
+                    return;
+                layoutContextMenu.deleteRequested(targetLayout);
+            });
+        }
     }
 }
