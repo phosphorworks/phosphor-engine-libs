@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.animation
+import QtQuick.Templates as T
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
@@ -13,21 +11,15 @@ import org.phosphor.placementsettings
  *
  * Draws the connected outputs as proportional rectangles in their real
  * screen-space arrangement (using each screen's x/y/width/height), plus an
- * "All Monitors" chip. Clicking a monitor scopes the surrounding per-monitor
- * settings to it by writing the shared `appSettings.scopeScreenName`; the
- * "All" chip clears it back to the global default.
+ * optional "All Monitors" chip. Clicking a monitor emits screenPicked(name);
+ * the "All Monitors" chip emits screenPicked("").
  *
- * The selected output glows in the accent color; any output carrying
- * overrides shows a corner dot (polled via `overrides`). Labels lead
- * with the connector name (DP-2) the way Hyprland/niri configs reference
- * outputs. The full display label (vendor + model, or resolution as a
- * fallback) lives in the tooltip when one is known. A connector-only output
- * with no richer label suppresses the tooltip, since the face already shows it.
- *
- * Pure QML drawing, with no SVG asset. Reuses the proportional-geometry idiom
- * from ZonePreview/VirtualScreenPreview.
+ * The selected output highlights in the accent color; any output carrying
+ * overrides shows a corner dot (polled via `overrides`). Labels lead with the
+ * connector name (DP-2), with the full display label (vendor + model, or
+ * resolution) in a tooltip when known.
  */
-ColumnLayout {
+Item {
     id: root
 
     // Backing object. It must expose: `scopeScreenName` (string), `screens`
@@ -60,62 +52,42 @@ ColumnLayout {
     readonly property bool isPerScreen: selectedScreenName !== ""
 
     // ── Screen list (physical-collapsed copy of the raw screens payload) ──
-    // Imperative JS because declarative bindings can't express the
-    // set-deduplication of virtual children onto their physical parent.
     readonly property var _filteredScreens: {
-        var all = appSettings.screens || [];
+        const all = appSettings.screens || [];
         if (!physicalOnly)
             return all;
-        var seen = {};
-        var result = [];
-        for (var i = 0; i < all.length; i++) {
-            var name = all[i].name || "";
-            var physId = appSettings.physicalScreenId(name);
-            // Skip unnamed outputs: an empty physId would bucket every
-            // nameless screen onto one "" tile, lossily collapsing distinct
-            // outputs into a single (un-pickable) entry.
+        const seen = {};
+        const result = [];
+        for (let i = 0; i < all.length; i++) {
+            const name = all[i].name || "";
+            const physId = appSettings.physicalScreenId(name);
             if (!physId || seen[physId])
                 continue;
             seen[physId] = true;
-            var entry = {};
-            for (var key in all[i])
+            const entry = {};
+            for (const key in all[i])
                 entry[key] = all[i][key];
             entry["name"] = physId;
             if (all[i].isVirtualScreen) {
                 delete entry["isVirtualScreen"];
                 delete entry["virtualIndex"];
                 delete entry["virtualDisplayName"];
-                // The serializer precomputed displayLabel/resolution from the
-                // VIRTUAL child (e.g. "VS1 — …" with half-width geometry). Drop
-                // them and rebuild for the demoted PHYSICAL entry below, so the
-                // tooltip/label never surfaces a virtual-screen label.
                 delete entry["displayLabel"];
                 delete entry["resolution"];
-                var physRes = appSettings.physicalScreenResolution(physId);
+                const physRes = appSettings.physicalScreenResolution(physId);
                 if (physRes.width > 0 && physRes.height > 0) {
                     entry["width"] = physRes.width;
                     entry["height"] = physRes.height;
-                    entry["resolution"] = physRes.width + "×" + physRes.height;
+                    entry["resolution"] = physRes.width + "\u00d7" + physRes.height;
                 } else {
                     delete entry["width"];
                     delete entry["height"];
                 }
-                // Rebuild a physical displayLabel from the surviving
-                // manufacturer/model (they identify the physical monitor, shared
-                // by every virtual child) + the physical resolution, so the
-                // demoted tile's tooltip reads like a real physical screen
-                // ("LG UltraFine (3840×2160)") instead of bare resolution. With
-                // no vendor/model the tooltip falls back to resolution and the
-                // tile leads with connectorName.
-                var vendorModel = [entry["manufacturer"], entry["model"]].filter(Boolean).join(" ");
+                const vendorModel = [entry["manufacturer"], entry["model"]].filter(Boolean).join(" ");
                 if (vendorModel) {
-                    var rebuilt = vendorModel + (entry["resolution"] ? " (" + entry["resolution"] + ")" : "");
-                    // Mirror the C++ builder's ` · <connector>` disambiguation
-                    // suffix (appended whenever the label carries a make/model)
-                    // so two identical make/model/resolution panels stay
-                    // distinguishable in the tooltip.
+                    let rebuilt = vendorModel + (entry["resolution"] ? " (" + entry["resolution"] + ")" : "");
                     if (entry["connectorName"])
-                        rebuilt += " · " + entry["connectorName"];
+                        rebuilt += " \u00b7 " + entry["connectorName"];
                     entry["displayLabel"] = rebuilt;
                 }
             }
@@ -125,22 +97,16 @@ ColumnLayout {
     }
 
     // ── Proportional layout maths ──
-    readonly property real _mapHeight: Kirigami.Units.gridUnit * 4
-    readonly property real _maxMapWidth: Kirigami.Units.gridUnit * 26
-    // Per-tile pixel rects, scaled from real geometry into the map band. When
-    // every screen reports geometry we honor the true arrangement; if even one
-    // screen lacks geometry (e.g. a virtual screen whose physical parent can't
-    // be resolved while the daemon is offline) the whole map falls back to an
-    // equal-size 16:9 row so the picker still works. Proportional and equal
-    // tiles are never mixed in one map.
+    readonly property real _mapHeight: 76
+    readonly property real _maxMapWidth: 468
     readonly property var _tileRects: {
-        var s = _filteredScreens;
-        var n = s.length;
+        const s = _filteredScreens;
+        const n = s.length;
         if (n === 0)
             return [];
 
-        var haveGeo = true;
-        for (var i = 0; i < n; i++) {
+        let haveGeo = true;
+        for (let i = 0; i < n; i++) {
             if (!(s[i].width > 0 && s[i].height > 0)) {
                 haveGeo = false;
                 break;
@@ -148,20 +114,24 @@ ColumnLayout {
         }
 
         if (haveGeo) {
-            var minX = s[0].x, minY = s[0].y, maxX = s[0].x + s[0].width, maxY = s[0].y + s[0].height;
-            for (var j = 1; j < n; j++) {
+            let minX = s[0].x;
+            let minY = s[0].y;
+            let maxX = s[0].x + s[0].width;
+            let maxY = s[0].y + s[0].height;
+            for (let j = 1; j < n; j++) {
                 minX = Math.min(minX, s[j].x);
                 minY = Math.min(minY, s[j].y);
                 maxX = Math.max(maxX, s[j].x + s[j].width);
                 maxY = Math.max(maxY, s[j].y + s[j].height);
             }
-            var bw = maxX - minX, bh = maxY - minY;
+            const bw = maxX - minX;
+            const bh = maxY - minY;
             if (bw > 0 && bh > 0) {
-                var scale = _mapHeight / bh;
+                let scale = _mapHeight / bh;
                 if (bw * scale > _maxMapWidth)
                     scale = _maxMapWidth / bw;
-                var rects = [];
-                for (var k = 0; k < n; k++)
+                const rects = [];
+                for (let k = 0; k < n; k++)
                     rects.push({
                         "x": (s[k].x - minX) * scale,
                         "y": (s[k].y - minY) * scale,
@@ -173,11 +143,11 @@ ColumnLayout {
         }
 
         // Fallback: equal 16:9 tiles in a row.
-        var tileH = _mapHeight;
-        var tileW = Math.round(tileH * 16 / 9);
-        var gap = Kirigami.Units.smallSpacing;
-        var fb = [];
-        for (var m = 0; m < n; m++)
+        const tileH = _mapHeight;
+        const tileW = Math.round(tileH * 16 / 9);
+        const gap = Metrics.space4;
+        const fb = [];
+        for (let m = 0; m < n; m++)
             fb.push({
                 "x": m * (tileW + gap),
                 "y": 0,
@@ -187,40 +157,47 @@ ColumnLayout {
         return fb;
     }
     readonly property real _contentW: {
-        var r = _tileRects, w = 0;
-        for (var i = 0; i < r.length; i++)
+        const r = _tileRects;
+        let w = 0;
+        for (let i = 0; i < r.length; i++)
             w = Math.max(w, r[i].x + r[i].w);
         return w;
     }
     readonly property real _contentH: {
-        var r = _tileRects, h = 0;
-        for (var i = 0; i < r.length; i++)
+        const r = _tileRects;
+        let h = 0;
+        for (let i = 0; i < r.length; i++)
             h = Math.max(h, r[i].y + r[i].h);
         return h;
     }
 
     // ── Override presence per screen (name -> bool) ──
     property var _overrides: ({})
+    property bool _settled: false
     function _refreshOverrides() {
-        // Dots key by the physical-collapsed `name`, so they only make sense
-        // when physicalOnly is true (per-monitor settings groups always scope
-        // by physical output). Disable them otherwise rather than mis-keying a
-        // raw virtual id against a physical-scoped override lookup.
         if (overrides === null || !physicalOnly) {
             _overrides = {};
             return;
         }
-        var s = _filteredScreens, map = {};
-        for (var i = 0; i < s.length; i++)
+        const s = _filteredScreens;
+        const map = {};
+        for (let i = 0; i < s.length; i++)
             map[s[i].name] = overrides.hasOverrides(s[i].name, overridesSection) === true;
         _overrides = map;
     }
-    Component.onCompleted: _refreshOverrides()
+    Component.onCompleted: {
+        _refreshOverrides();
+        Qt.callLater(() => {
+            if (root)
+                root._settled = true;
+        });
+    }
     onOverridesChanged: _refreshOverrides()
     onOverridesSectionChanged: _refreshOverrides()
-    // physicalOnly gates the whole dot computation above, so a mode flip must
-    // re-poll (or clear) the map rather than leaving the previous mode's dots.
     onPhysicalOnlyChanged: _refreshOverrides()
+
+    implicitWidth: scopeRow.implicitWidth
+    implicitHeight: scopeRow.implicitHeight
 
     Connections {
         target: root.overrides
@@ -231,167 +208,182 @@ ColumnLayout {
 
     Connections {
         target: root.appSettings
-        // Screen list changed (hot-plug, virtual-screen reshape) → re-poll the
-        // per-output override dots. Driven off the real screensChanged signal
-        // rather than a _filteredScreens property change-handler, whose handler
-        // name is easy to mis-case and then silently never fire.
         function onScreensChanged() {
             root._refreshOverrides();
         }
     }
 
-    spacing: Kirigami.Units.smallSpacing
+    Row {
+        id: scopeRow
 
-    Item {
-        Layout.fillWidth: true
-        // Definite implicit width so the ColumnLayout reports a real size when
-        // hosted in a content-sized container (e.g. the scope-chip popover).
-        implicitWidth: scopeRow.implicitWidth
-        implicitHeight: scopeRow.implicitHeight
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: Metrics.space12
 
-        RowLayout {
-            id: scopeRow
+        // "All Monitors" chip, the resting default when showAll is true.
+        T.AbstractButton {
+            id: allButton
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Kirigami.Units.largeSpacing
+            objectName: "displayMapAllMonitors"
+            visible: root.showAll
+            width: visible ? allContent.implicitWidth + 2 * Metrics.space16 : 0
+            height: Math.max(root._contentH, root._mapHeight)
+            anchors.verticalCenter: parent.verticalCenter
+            hoverEnabled: true
+            checked: !root.isPerScreen
+            Accessible.role: Accessible.RadioButton
+            Accessible.name: PlacementI18n.i18n("All Monitors")
+            Accessible.checked: !root.isPerScreen
+            Keys.onReturnPressed: root.screenPicked("")
+            Keys.onEnterPressed: root.screenPicked("")
+            onClicked: root.screenPicked("")
 
-            // "All Monitors" chip, the resting default.
-            Rectangle {
-                visible: root.showAll
-                Layout.preferredWidth: allContent.implicitWidth + Kirigami.Units.largeSpacing * 2
-                Layout.fillHeight: true
-                Layout.preferredHeight: root._mapHeight + Kirigami.Units.largeSpacing
-                radius: Kirigami.Units.smallSpacing
-                Kirigami.Theme.colorSet: Kirigami.Theme.View
-                Kirigami.Theme.inherit: false
-                color: !root.isPerScreen ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.1) : allMouse.containsMouse ? Kirigami.Theme.alternateBackgroundColor : "transparent"
-                border.width: allMouse.activeFocus ? 2 : 1
-                border.color: allMouse.activeFocus ? Kirigami.Theme.focusColor : !root.isPerScreen ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.5) : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-                ColumnLayout {
-                    id: allContent
-
-                    anchors.centerIn: parent
-                    spacing: Kirigami.Units.smallSpacing / 2
-
-                    Kirigami.Icon {
-                        source: "computer"
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
-                        Layout.alignment: Qt.AlignHCenter
-                        opacity: !root.isPerScreen ? 1 : 0.5
-                    }
-
-                    Label {
-                        text: PlacementI18n.i18n("All Monitors")
-                        font.pointSize: SmallText.pointSize
-                        Layout.alignment: Qt.AlignHCenter
-                        opacity: !root.isPerScreen ? 1 : 0.5
-                    }
-                }
-
-                MouseArea {
-                    id: allMouse
-
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    hoverEnabled: true
-                    activeFocusOnTab: true
-                    // a11y role lives on the focusable item (this MouseArea), so
-                    // assistive tech sees the radio role and the focus together.
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.name: PlacementI18n.i18n("All Monitors")
-                    Accessible.checked: !root.isPerScreen
-                    Accessible.focusable: true
-                    Keys.onSpacePressed: root.screenPicked("")
-                    Keys.onReturnPressed: root.screenPicked("")
-                    // Numpad Enter alias, matching the sibling card components.
-                    Keys.onEnterPressed: root.screenPicked("")
-                    onClicked: root.screenPicked("")
-                }
+            background: Rectangle {
+                radius: Metrics.radiusControl
+                color: !root.isPerScreen ? Theme.tint(Theme.accent, 0.16) : allButton.hovered ? Theme.track : Theme.field
+                border.width: !root.isPerScreen ? Metrics.focusWidth : Metrics.lineWidth
+                border.color: !root.isPerScreen ? Theme.accent : Theme.line
 
                 Behavior on color {
-                    PhosphorMotionAnimation {
-                        profile: "widget.hover"
-                        durationOverride: Kirigami.Units.shortDuration
-                    }
+                    enabled: root._settled
+                    Tint {}
                 }
                 Behavior on border.color {
-                    PhosphorMotionAnimation {
-                        profile: "widget.hover"
-                        durationOverride: Kirigami.Units.shortDuration
-                    }
+                    enabled: root._settled
+                    Tint {}
+                }
+
+                FocusRing {
+                    target: allButton
+                    around: parent.radius
                 }
             }
 
-            // Proportional monitor map.
-            Item {
-                Layout.alignment: Qt.AlignVCenter
-                implicitWidth: root._contentW
-                implicitHeight: root._contentH
+            contentItem: Item {
+                Column {
+                    id: allContent
 
-                Repeater {
-                    model: root._filteredScreens
+                    anchors.centerIn: parent
+                    spacing: Metrics.space4
 
-                    delegate: Rectangle {
-                        id: tile
+                    Icon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        name: "screen"
+                        size: Metrics.iconSize
+                        color: !root.isPerScreen ? Theme.text : Theme.muted
+                    }
 
-                        required property var modelData
-                        required property int index
-                        readonly property string screenName: modelData.name || ""
-                        readonly property bool isSelected: root.selectedScreenName === screenName
-                        readonly property bool hasOverride: root._overrides[screenName] === true
-                        readonly property var rect: root._tileRects[index] || {
-                            "x": 0,
-                            "y": 0,
-                            "w": 0,
-                            "h": 0
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: PlacementI18n.i18n("All Monitors")
+                        textFormat: Text.PlainText
+                        color: !root.isPerScreen ? Theme.text : Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textLabel
+                        font.weight: Metrics.weightStrong
+                    }
+                }
+            }
+        }
+
+        // Proportional monitor map.
+        Item {
+            id: mapCanvas
+
+            objectName: "displayMapCanvas"
+            anchors.verticalCenter: parent.verticalCenter
+            width: root._contentW
+            height: root._contentH
+            implicitWidth: root._contentW
+            implicitHeight: root._contentH
+
+            Repeater {
+                id: tileRepeater
+
+                model: root._filteredScreens
+
+                delegate: T.AbstractButton {
+                    id: tile
+
+                    required property var modelData
+                    required property int index
+                    readonly property string screenName: modelData.name || ""
+                    readonly property bool isSelected: root.selectedScreenName === screenName
+                    readonly property bool hasOverride: root._overrides[screenName] === true
+                    readonly property var rect: root._tileRects[index] || {
+                        "x": 0,
+                        "y": 0,
+                        "w": 0,
+                        "h": 0
+                    }
+                    readonly property string tipText: {
+                        const parts = [];
+                        if (tile.modelData.displayLabel)
+                            parts.push(tile.modelData.displayLabel);
+                        else if (tile.modelData.resolution)
+                            parts.push(tile.modelData.resolution);
+                        return parts.join("\n");
+                    }
+
+                    objectName: "displayMapTile_" + index
+                    x: Math.round(rect.x) + Metrics.space2
+                    y: Math.round(rect.y) + Metrics.space2
+                    width: Math.max(24, Math.round(rect.w) - 2 * Metrics.space2)
+                    height: Math.max(24, Math.round(rect.h) - 2 * Metrics.space2)
+                    hoverEnabled: true
+                    checked: isSelected
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: connectorLabel.text || PlacementI18n.i18n("Unknown monitor")
+                    Accessible.checked: tile.isSelected
+                    Keys.onReturnPressed: root.screenPicked(tile.screenName)
+                    Keys.onEnterPressed: root.screenPicked(tile.screenName)
+                    onClicked: root.screenPicked(tile.screenName)
+
+                    background: Rectangle {
+                        radius: Metrics.radiusControl
+                        color: tile.isSelected ? Theme.tint(Theme.accent, 0.16) : tile.hovered ? Theme.track : Theme.field
+                        border.width: tile.isSelected ? Metrics.focusWidth : Metrics.lineWidth
+                        border.color: tile.isSelected ? Theme.accent : Theme.line
+
+                        Behavior on color {
+                            enabled: root._settled
+                            Tint {}
+                        }
+                        Behavior on border.color {
+                            enabled: root._settled
+                            Tint {}
                         }
 
-                        x: rect.x
-                        y: rect.y
-                        width: rect.w
-                        height: rect.h
-                        radius: Kirigami.Units.smallSpacing
-                        Kirigami.Theme.colorSet: Kirigami.Theme.View
-                        Kirigami.Theme.inherit: false
-                        color: isSelected ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.18) : tileMouse.containsMouse ? Kirigami.Theme.alternateBackgroundColor : Kirigami.Theme.backgroundColor
-                        border.width: (isSelected || tileMouse.activeFocus) ? 2 : 1
-                        border.color: tileMouse.activeFocus ? Kirigami.Theme.focusColor : isSelected ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-
-                        // Connector-first label (DP-2); vendor + resolution in tooltip.
-                        Label {
-                            id: connectorLabel
-
-                            anchors.centerIn: parent
-                            width: parent.width - Kirigami.Units.smallSpacing * 2
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            // Connector first; fall back to the friendly display
-                            // label (vendor + model) before the raw screen id so
-                            // an output with no connector name still reads sanely.
-                            text: tile.modelData.connectorName || tile.modelData.displayLabel || tile.modelData.name || ""
-                            font.pointSize: SmallText.pointSize
-                            opacity: tile.isSelected ? 1 : 0.7
+                        FocusRing {
+                            target: tile
+                            around: parent.radius
                         }
+                    }
 
+                    contentItem: Item {
                         // Primary badge.
                         Rectangle {
-                            visible: tile.modelData.isPrimary || false
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.margins: Kirigami.Units.smallSpacing / 2
-                            width: primaryLabel.implicitWidth + Kirigami.Units.smallSpacing
-                            height: primaryLabel.implicitHeight + Kirigami.Units.smallSpacing / 2
-                            radius: height / 2
-                            color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
+                            id: primaryBadge
 
-                            Label {
+                            visible: Boolean(tile.modelData.isPrimary) && tile.width >= implicitWidth + Metrics.space8
+                            x: Metrics.space4
+                            y: Metrics.space4
+                            implicitWidth: primaryLabel.implicitWidth + Metrics.space8
+                            implicitHeight: primaryLabel.implicitHeight + Metrics.space2
+                            width: implicitWidth
+                            height: implicitHeight
+                            radius: height / 2
+                            color: Theme.tint(Theme.accent, 0.22)
+
+                            Text {
                                 id: primaryLabel
 
                                 anchors.centerIn: parent
                                 text: PlacementI18n.i18nc("@label primary monitor badge", "Primary")
-                                font.pointSize: SmallText.pointSize
-                                color: Kirigami.Theme.textColor
+                                textFormat: Text.PlainText
+                                color: Theme.text
+                                font.family: Metrics.fontUi
+                                font.pixelSize: Metrics.textCaption
+                                font.weight: Metrics.weightStrong
                             }
                         }
 
@@ -400,58 +392,62 @@ ColumnLayout {
                             visible: tile.hasOverride
                             anchors.top: parent.top
                             anchors.right: parent.right
-                            anchors.margins: Kirigami.Units.smallSpacing / 2
-                            width: Kirigami.Units.smallSpacing * 1.5
-                            height: width
+                            anchors.margins: Metrics.space4
+                            width: Metrics.space8
+                            height: Metrics.space8
                             radius: width / 2
-                            color: Kirigami.Theme.highlightColor
-                            border.width: 1
-                            border.color: Kirigami.Theme.backgroundColor
+                            color: Theme.accent
+                            border.width: Metrics.lineWidth
+                            border.color: Theme.card
                         }
 
-                        MouseArea {
-                            id: tileMouse
+                        // Connector-first label (DP-2); vendor + resolution in tooltip.
+                        Text {
+                            id: connectorLabel
 
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            hoverEnabled: true
-                            activeFocusOnTab: true
-                            // a11y role on the focusable item, not the visual tile.
-                            Accessible.role: Accessible.RadioButton
-                            // Fall back so a screen reader never announces an empty
-                            // name for an output with no connector/label/name.
-                            Accessible.name: connectorLabel.text || PlacementI18n.i18n("Unknown monitor")
-                            Accessible.checked: tile.isSelected
-                            Accessible.focusable: true
-                            Keys.onSpacePressed: root.screenPicked(tile.screenName)
-                            Keys.onReturnPressed: root.screenPicked(tile.screenName)
-                            // Numpad Enter alias, matching the sibling card components.
-                            Keys.onEnterPressed: root.screenPicked(tile.screenName)
-                            onClicked: root.screenPicked(tile.screenName)
+                            x: Metrics.space4
+                            y: primaryBadge.visible ? Math.max((parent.height - height) / 2, primaryBadge.y + primaryBadge.height + Metrics.space2) : (parent.height - height) / 2
+                            width: Math.max(0, parent.width - 2 * Metrics.space4)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            text: tile.modelData.connectorName || tile.modelData.displayLabel || tile.modelData.name || ""
+                            textFormat: Text.PlainText
+                            color: tile.isSelected ? Theme.text : Theme.muted
+                            font.family: Metrics.fontMono
+                            font.pixelSize: Metrics.textLabel
+                            font.weight: tile.isSelected ? Metrics.weightStrongMono : Metrics.weightBody
+                        }
+                    }
+
+                    T.ToolTip {
+                        objectName: "displayMapTileToolTip_" + tile.index
+                        visible: tile.hovered && tile.tipText !== ""
+                        delay: 500
+                        text: tile.tipText
+                        implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding)
+                        implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding)
+                        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent | T.Popup.CloseOnReleaseOutsideParent
+                        x: (tile.width - implicitWidth) / 2
+                        y: -implicitHeight - Metrics.space6
+                        margins: Metrics.space6
+                        padding: Metrics.space6
+                        horizontalPadding: Metrics.space10
+
+                        contentItem: Text {
+                            text: tile.tipText
+                            textFormat: Text.PlainText
+                            color: Theme.text
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textLabel
+                            font.weight: Metrics.weightBody
+                            wrapMode: Text.Wrap
                         }
 
-                        ToolTip.visible: tileMouse.containsMouse && ToolTip.text !== ""
-                        ToolTip.delay: Kirigami.Units.toolTipDelay
-                        ToolTip.text: {
-                            var parts = [];
-                            if (tile.modelData.displayLabel)
-                                parts.push(tile.modelData.displayLabel);
-                            else if (tile.modelData.resolution)
-                                parts.push(tile.modelData.resolution);
-                            return parts.join("\n");
-                        }
-
-                        Behavior on color {
-                            PhosphorMotionAnimation {
-                                profile: "widget.hover"
-                                durationOverride: Kirigami.Units.shortDuration
-                            }
-                        }
-                        Behavior on border.color {
-                            PhosphorMotionAnimation {
-                                profile: "widget.hover"
-                                durationOverride: Kirigami.Units.shortDuration
-                            }
+                        background: Rectangle {
+                            radius: Metrics.radiusControl - 2
+                            color: Theme.track
+                            border.width: Metrics.lineWidth
+                            border.color: Theme.line
                         }
                     }
                 }

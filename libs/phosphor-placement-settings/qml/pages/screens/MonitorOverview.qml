@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
@@ -11,7 +10,7 @@ import org.phosphor.placementsettings
  *
  * Iterates the screen list of the host page so the visual treatment (icon +
  * displayLabel + Primary badge) matches the canonical `DisplayMap`
- * used elsewhere in the app. Per-monitor rule data comes from
+ * used elsewhere in the module. Per-monitor rule data comes from
  * `RuleController.monitorOverview(screens)`, whose tiles are keyed by each
  * screen's `name`, with a `screenId` fallback for a nameless output (a
  * screen with neither is omitted).
@@ -19,7 +18,7 @@ import org.phosphor.placementsettings
  * Clicking a tile sets the page's monitor filter; clicking the active tile
  * again clears it.
  */
-ColumnLayout {
+Item {
     id: overview
 
     /// The full screen list of the host page (the daemon's screens): drives the
@@ -35,15 +34,12 @@ ColumnLayout {
     /// the screen's `name`, or `screenId` when the name is empty) for O(1)
     /// lookup by `screen.name` during rendering.
     readonly property var _tilesByScreenId: {
-        var map = {};
-        // Guard `tiles` itself, because the binding can transiently produce
-        // `undefined` if a callsite passes an unevaluated expression while
-        // the controller is still warming up.
+        const map = {};
         if (!overview.tiles)
             return map;
 
-        for (var i = 0; i < overview.tiles.length; ++i) {
-            var t = overview.tiles[i];
+        for (let i = 0; i < overview.tiles.length; ++i) {
+            const t = overview.tiles[i];
             if (t && t.screenId)
                 map[t.screenId] = t;
         }
@@ -54,46 +50,38 @@ ColumnLayout {
 
     /// Resolve the tile entry for a given screen. Tiles are keyed by the
     /// screen's `name`, with a `screenId` fallback for a nameless output.
-    /// Mirror that here so the lookup matches the controller's keying.
     function _tileForScreen(screen) {
         return screen ? (overview._tilesByScreenId[screen.name] || overview._tilesByScreenId[screen.screenId]) : undefined;
     }
 
-    spacing: Kirigami.Units.smallSpacing
+    implicitWidth: tileRow.implicitWidth
+    implicitHeight: tileRow.implicitHeight
 
-    // Centered tile row. It mirrors DisplayMap's wrapper-Item +
-    // anchors.horizontalCenter convention so the strip never visually leans
-    // to the left edge when there are only one or two monitors. No section
-    // header or hint label, which matches the bare placement of DisplayMap
-    // on the other pages.
-    Item {
-        Layout.fillWidth: true
-        implicitHeight: tileRow.implicitHeight
+    Row {
+        id: tileRow
 
-        RowLayout {
-            id: tileRow
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: Metrics.space12
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Kirigami.Units.largeSpacing
+        Repeater {
+            model: overview.screens
 
-            Repeater {
-                model: overview.screens
+            MonitorOverviewTile {
+                required property var modelData
+                required property int index
 
-                MonitorOverviewTile {
-                    required property var modelData
+                // Key by name with a screenId fallback (matching the
+                // controller's tile keying and `_tileForScreen`), so a
+                // nameless output can still be selected/filtered.
+                readonly property string _key: modelData.name || modelData.screenId || ""
 
-                    // Key by name with a screenId fallback (matching the
-                    // controller's tile keying and `_tileForScreen`), so a
-                    // nameless output can still be selected/filtered.
-                    readonly property string _key: modelData.name || modelData.screenId || ""
-
-                    screenData: modelData
-                    tileData: overview._tileForScreen(modelData)
-                    selected: overview.selectedScreenId === _key
-                    onClicked: {
-                        // Click the active tile to clear the filter.
-                        overview.monitorSelected(overview.selectedScreenId === _key ? "" : _key);
-                    }
+                objectName: "monitorOverviewTile_" + index
+                screenData: modelData
+                tileData: overview._tileForScreen(modelData)
+                selected: _key !== "" && overview.selectedScreenId === _key
+                onClicked: {
+                    // Click the active tile to clear the filter.
+                    overview.monitorSelected(overview.selectedScreenId === _key ? "" : _key);
                 }
             }
         }
