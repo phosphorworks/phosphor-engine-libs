@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Style as Style
 import "../js/MatchWireValue.js" as MatchWireValue
-import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
  * @brief The dropdown a rule condition uses when its value is picked from a
@@ -26,7 +26,7 @@ import org.phosphor.control
  * because whatever applies an action looks its value up exactly. `picked(value)`
  * fires only when the user picks a value other than the stored one.
  */
-WideComboBox {
+Style.ComboBox {
     id: combo
 
     /// The stored wire value. Unset is undefined, null or "".
@@ -38,17 +38,107 @@ WideComboBox {
 
     readonly property bool _hasValue: combo.value !== undefined && combo.value !== null && combo.value !== ""
 
-    currentIndex: {
+    function _matchedIndex(): int {
         const items = combo.model || [];
         for (let i = 0; i < items.length; ++i) {
-            if (items[i] && MatchWireValue.same(items[i][combo.valueRole], combo.value))
+            const entry = items[i];
+            if (!entry)
+                continue;
+            const candidate = (combo.valueRole && typeof entry === "object") ? entry[combo.valueRole] : entry;
+            if (MatchWireValue.same(candidate, combo.value))
                 return i;
         }
         return -1;
     }
-    displayText: combo.currentIndex >= 0 ? combo.currentText : (combo._hasValue ? String(combo.value) : combo.placeholderText)
-    onActivated: function (index) {
-        if (!MatchWireValue.same(combo.currentValue, combo.value))
-            combo.picked(combo.currentValue);
+
+    function _labelForEntry(entry: var): string {
+        if (entry === undefined || entry === null)
+            return "";
+        if (combo.textRole && typeof entry === "object")
+            return String(entry[combo.textRole] ?? "");
+        return String(entry);
+    }
+
+    function _valueForEntry(entry: var): var {
+        if (entry === undefined || entry === null)
+            return undefined;
+        if (combo.valueRole && typeof entry === "object")
+            return entry[combo.valueRole];
+        return entry;
+    }
+
+    readonly property string _selectedLabel: {
+        const items = combo.model || [];
+        if (combo.currentIndex >= 0 && combo.currentIndex < items.length)
+            return combo._labelForEntry(items[combo.currentIndex]);
+        return "";
+    }
+
+    displayText: combo.currentIndex >= 0 ? combo._selectedLabel : (combo._hasValue ? String(combo.value) : combo.placeholderText)
+
+    onModelChanged: {
+        if (!popup.visible)
+            currentIndex = combo._matchedIndex();
+    }
+
+    onActivated: index => {
+        const items = combo.model || [];
+        if (index < 0 || index >= items.length)
+            return;
+        const chosen = combo._valueForEntry(items[index]);
+        if (!MatchWireValue.same(chosen, combo.value))
+            combo.picked(chosen);
+    }
+
+    Binding {
+        target: combo
+        property: "currentIndex"
+        value: combo._matchedIndex()
+        when: !combo.popup.visible
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding {
+        target: combo.popup
+        property: "width"
+        value: {
+            const winW = combo.Window.window ? combo.Window.window.width : 0;
+            const preferred = Math.max(combo.width, 280);
+            return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+        }
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding {
+        target: combo.popup
+        property: "leftMargin"
+        value: Metrics.space8
+        restoreMode: Binding.RestoreNone
+    }
+
+    Binding {
+        target: combo.popup
+        property: "rightMargin"
+        value: Metrics.space8
+        restoreMode: Binding.RestoreNone
+    }
+
+    contentItem: Text {
+        text: combo.displayText
+        textFormat: Text.PlainText
+        font: combo.font
+        color: (combo.currentIndex < 0 && !combo._hasValue) ? Theme.muted : Theme.text
+        elide: Text.ElideRight
+        verticalAlignment: Text.AlignVCenter
+    }
+
+    delegate: Style.ItemDelegate {
+        required property var modelData
+        required property int index
+
+        width: ListView.view ? ListView.view.width : combo.popup.width
+        text: combo._labelForEntry(modelData)
+        font.pixelSize: combo.font.pixelSize
+        highlighted: combo.highlightedIndex === index
     }
 }

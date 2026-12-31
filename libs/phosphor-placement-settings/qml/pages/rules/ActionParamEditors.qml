@@ -2,154 +2,123 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import Phosphor.Components as Components
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
  * @brief The per-parameter editor Components for ActionRow, hoisted out of it.
  *
  * ActionRow's `_params` Repeater/Loader picks one of these `Component`s by the
- * param `kind` (never an action-type ladder). They live here rather than inline
- * in ActionRow; the split is purely a home for the Components, not a
- * behavioral boundary.
- *
- * Each Component body is UNCHANGED from when it lived in ActionRow: it still
- * reads `row.*` (the ActionRow instance, injected below) and `parent.modelData`
- * (the hosting Loader's param descriptor, reached at runtime). ActionRow keeps
- * owning the state (`action`, `PlacementContext.settings`, `_withParam`, the schema/key
- * helpers); this object owns only the editor templates.
+ * param `kind` (never an action-type ladder). Each Component reads `row.*`
+ * (the ActionRow instance, injected below) and `parent.modelData` (the hosting
+ * Loader's param descriptor, reached at runtime).
  */
 QtObject {
     id: editors
 
-    /// The ActionRow these editors belong to. Named `row` so the moved Component
-    /// bodies resolve `row.action` / `row.actionEdited` / `row._withParam`
-    /// against it exactly as they did inline, with no rewrites.
+    /// The ActionRow these editors belong to.
     required property var row
 
     /// The reserved explicit-opt-out word (PhosphorZones::NoSnappingLayout /
-    /// NoTilingAlgorithm: one spelling, see the AssignmentEntry.h checklist).
-    /// Named once here so the two editors that offer the None row share it,
-    /// matching MonitorStatePage's `_noLayoutToken` convention.
+    /// NoTilingAlgorithm).
     readonly property string noLayoutToken: "none"
 
     /// The three routing-target pickers (RouteToScreen / RouteToDesktop /
-    /// RouteToWorkspace), which live in their own file, ActionParamPickers.
-    /// ActionRow reaches them through `paramEditors.pickers._…Editor`; they
-    /// take the same `row` handle.
+    /// RouteToWorkspace).
     property ActionParamPickers pickers: ActionParamPickers {
         row: editors.row
     }
 
-    // Param-editor Components. The `modelData` they reference is the
-    // **Loader**'s `modelData` (set by Repeater), reached via `parent.modelData`
-    // since each loaded item is parented to the Loader. A `required property
-    // var modelData` on the inner control wouldn't be initialized, because Loader
-    // doesn't auto-forward its own modelData into the loaded item's scope.
-    property Component _stringParamEditor: Component {
-        TextField {
-            readonly property var _param: parent.modelData
-
-            text: row.action[_param.key] !== undefined ? String(row.action[_param.key]) : ""
-            placeholderText: _param.label
-            Accessible.name: _param.label
-            // The descriptor publishes its cap as `max`, so the field cannot
-            // author a value the load-time validator would then drop. Guarded
-            // because `max` is optional on a string param.
-            maximumLength: _param.max !== undefined ? _param.max : 32767
-            // Stored trimmed. The validators measure the trimmed value, so
-            // committing the raw text would let a padded entry read as set
-            // while resolving to something else entirely. For the tab label
-            // font that is the difference between a family and a silent
-            // fallback face.
-            onEditingFinished: row.actionEdited(row._withParam(_param.key, text.trim()))
+    function _toHexArgb(c: color): string {
+        function pad(v: real): string {
+            return Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, "0");
         }
+        return ("#" + pad(c.a) + pad(c.r) + pad(c.g) + pad(c.b)).toUpperCase();
     }
 
-    /// The advisory `max` the descriptor publishes for a SnapToZone param
-    /// (the ordinal cap for `zones`, the per-name character cap for
-    /// `zoneNames`), read off the row's param schema so neither bound is
-    /// re-typed in QML. A schema that carries none means "no cap" rather than
-    /// a second copy of the constant.
-    function _snapToZoneBound(key) {
-        var params = row._params || [];
-        for (var i = 0; i < params.length; i++) {
+    function _parseIntSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        try {
+            const parsed = Number.fromLocaleString(locale, trimmed);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
+
+    function _snapToZoneBound(key: string): real {
+        const params = row._params || [];
+        for (let i = 0; i < params.length; ++i) {
             if (params[i].key === key && params[i].max !== undefined)
                 return params[i].max;
         }
         return Number.POSITIVE_INFINITY;
     }
 
-    /// Whether a SnapToZone action payload carries at least one VALID zone
-    /// name (non-blank and within the per-name cap after trimming). The
-    /// ordinal editor's empty guard consults this so "names only" is a
-    /// reachable state; the name editor's twin guard below consults the
-    /// ordinal list the same way. Validity, not mere presence: an over-long
-    /// name is one the validator rejects, so clearing the ordinals against it
-    /// would leave an action the save path refuses.
-    function _snapToZoneHasNames(action) {
-        var names = action ? action[row._zoneNamesKey] : undefined;
-        if (!Array.isArray(names))
+    function _isListLike(raw: var): bool {
+        return raw !== null && raw !== undefined && typeof raw !== "string" && (Array.isArray(raw) || typeof raw.length === "number");
+    }
+
+    function _snapToZoneHasNames(action: var): bool {
+        const names = action ? action[row._zoneNamesKey] : undefined;
+        if (!editors._isListLike(names))
             return false;
-        var max = editors._snapToZoneBound(row._zoneNamesKey);
-        for (var i = 0; i < names.length; i++) {
+        const max = editors._snapToZoneBound(row._zoneNamesKey);
+        for (let i = 0; i < names.length; ++i) {
             if (typeof names[i] !== "string")
                 continue;
-            var len = names[i].trim().length;
+            const len = names[i].trim().length;
             if (len > 0 && len <= max)
                 return true;
         }
         return false;
     }
 
-    /// Whether a SnapToZone action payload carries at least one VALID ordinal
-    /// (an integer in 1..max). Validity, not mere presence: a hand-edited
-    /// `zones: [0]` is rejected by the validator, so clearing the names against
-    /// it would leave an action the save path refuses.
-    function _snapToZoneHasOrdinals(action) {
-        var zones = action ? action[row._zoneOrdinalsKey] : undefined;
-        if (!Array.isArray(zones))
+    function _snapToZoneHasOrdinals(action: var): bool {
+        const zones = action ? action[row._zoneOrdinalsKey] : undefined;
+        if (!editors._isListLike(zones))
             return false;
-        var max = editors._snapToZoneBound(row._zoneOrdinalsKey);
-        for (var i = 0; i < zones.length; i++) {
-            var n = Number(zones[i]);
+        const max = editors._snapToZoneBound(row._zoneOrdinalsKey);
+        for (let i = 0; i < zones.length; ++i) {
+            const n = Number(zones[i]);
             if (Number.isInteger(n) && n >= 1 && n <= max)
                 return true;
         }
         return false;
     }
 
-    // Zone-name input for `kind == "zoneNames"` (SnapToZone): a free-text field
-    // plus a picker of the names the layouts on disk already use. Parsing and
-    // formatting go through the controller (RuleAuthoring::parseZoneNameList /
-    // formatZoneNameList) so the field, the picker and the rule-list summary
-    // agree on what a name list is: `,` / `;` separated, a name containing a
-    // separator rides inside straight double quotes, trimmed, deduped
-    // case-insensitively, capped at the descriptor's per-name length. Stores a
-    // JSON array of name strings; multiple names span their combined area
-    // together with any ordinals.
+    property Component _stringParamEditor: Component {
+        Style.TextField {
+            readonly property var _param: parent.modelData
+
+            objectName: "actionStringParamField"
+            text: row.action[_param.key] !== undefined ? String(row.action[_param.key]) : ""
+            placeholderText: _param.label
+            Accessible.name: _param.label
+            maximumLength: _param.max !== undefined ? _param.max : 32767
+            onEditingFinished: row.actionEdited(row._withParam(_param.key, text.trim()))
+        }
+    }
+
     property Component _zoneNamesEditor: Component {
         RowLayout {
             id: zoneNamesRow
 
             readonly property var _param: parent.modelData
-            readonly property var _names: Array.isArray(row.action[_param.key]) ? row.action[_param.key] : []
-            // Names the picker may still add: the controller's list minus the
-            // ones already chosen, compared the way the engine matches them
-            // (trimmed, case-insensitive). Mirrors the decoration-chain
-            // picker's `_addable`; the button disables when nothing is left.
+            readonly property var _names: editors._isListLike(row.action[_param.key]) ? Array.from(row.action[_param.key]) : []
             readonly property var _addable: {
-                var known = row.controller ? row.controller.zoneNames : [];
-                var chosen = Object.create(null);
-                for (var i = 0; i < _names.length; i++)
+                const known = row.controller ? row.controller.zoneNames : [];
+                const chosen = Object.create(null);
+                for (let i = 0; i < _names.length; ++i)
                     chosen[String(_names[i]).trim().toLowerCase()] = true;
-                var out = [];
-                for (var k = 0; k < known.length; k++) {
-                    var name = String(known[k]);
+                const out = [];
+                for (let k = 0; k < known.length; ++k) {
+                    const name = String(known[k]);
                     if (chosen[name.trim().toLowerCase()])
                         continue;
                     out.push({
@@ -160,119 +129,146 @@ QtObject {
                 return out;
             }
 
-            spacing: Kirigami.Units.smallSpacing
+            spacing: Metrics.space8
 
-            function commit(parsed) {
-                // A SnapToZone action needs at least one target across its name
-                // and ordinal lists. With no valid ordinals, an empty name list
-                // would leave an action the validator rejects (Save is gated on
-                // it, with a generic footer message), so keep the last value
-                // instead, restored via Qt.binding so the declarative text
-                // binding survives. With ordinals present, clearing the names is
-                // a legitimate "numbers only" target.
+            function commit(parsed: var): void {
                 if (parsed.length === 0 && !editors._snapToZoneHasOrdinals(row.action)) {
                     zoneNamesField.text = Qt.binding(function () {
-                        return row.controller ? row.controller.formatZoneNameList(zoneNamesRow._names) : zoneNamesRow._names.join(", ");
+                        return row.controller ? row.controller.formatZoneNameList(zoneNamesRow._names) : Array.from(zoneNamesRow._names).join(", ");
                     });
                     return;
                 }
                 row.actionEdited(row._withParam(_param.key, parsed));
             }
 
-            TextField {
+            Style.TextField {
                 id: zoneNamesField
 
+                objectName: "actionZoneNamesField"
                 Layout.fillWidth: true
-                // Normalized display (trimmed, deduped, separator-bearing names
-                // quoted) re-binds after each edit.
-                text: row.controller ? row.controller.formatZoneNameList(zoneNamesRow._names) : zoneNamesRow._names.join(", ")
+                text: row.controller ? row.controller.formatZoneNameList(zoneNamesRow._names) : Array.from(zoneNamesRow._names).join(", ")
                 placeholderText: PlacementI18n.i18nc("@info:placeholder zone names for a snap-to-zone rule", "e.g. Editor, Terminal")
                 Accessible.name: zoneNamesRow._param.label
                 Accessible.description: PlacementI18n.i18nc("@info:accessibility zone names field of a snap-to-zone rule", "Zone names to snap matched windows to, found in whichever layout is active. Multiple zones span their combined area.")
-                // Array.from: a QStringList crosses into QML as a sequence
-                // wrapper, not a JS Array, and the stored payload must be a
-                // real array (the guards and the summary test Array.isArray).
                 onEditingFinished: zoneNamesRow.commit(row.controller ? Array.from(row.controller.parseZoneNameList(text)) : [])
             }
 
-            // The shared picker rather than a hand-rolled Menu + MenuItem list:
-            // CategoryMenuButton is built once and keeps its menu alive across
-            // opens, defers the selection through Qt.callLater, and rebuilds
-            // lazily when `items` changes while open, which is the documented
-            // guard against Qt 6's QQuickMenu teardown race. Picking a name
-            // shrinks `_addable`, so the list the user just clicked changes
-            // under the click; that is exactly the case the shared component
-            // handles.
-            Components.CategoryMenuButton {
+            Style.ComboBox {
                 id: zoneNamePicker
 
-                items: zoneNamesRow._addable
+                objectName: "actionZoneNameAddCombo"
+                model: zoneNamesRow._addable
                 enabled: zoneNamesRow._addable.length > 0
-                currentId: ""
-                includeNoneEntry: false
-                placeholderText: PlacementI18n.i18nc("@action:button", "Add a name…")
+                currentIndex: -1
+                displayText: PlacementI18n.i18nc("@action:button", "Add a name…")
+                Accessible.name: displayText
                 Accessible.description: PlacementI18n.i18nc("@info:accessibility", "Add a zone name from your layouts")
-                onSelected: function (id) {
+                onModelChanged: {
+                    if (!popup.visible)
+                        currentIndex = -1;
+                }
+                onActivated: index => {
+                    if (index < 0 || index >= zoneNamesRow._addable.length) {
+                        currentIndex = -1;
+                        return;
+                    }
+                    const id = String(zoneNamesRow._addable[index].id || "");
+                    currentIndex = -1;
                     if (!id || id.length === 0)
                         return;
-                    // The typed text may hold an uncommitted edit: merge it
-                    // rather than discard it, then append the picked name.
-                    var next = row.controller ? Array.from(row.controller.parseZoneNameList(zoneNamesField.text)) : zoneNamesRow._names.slice();
-                    for (var i = 0; i < next.length; i++) {
-                        if (String(next[i]).trim().toLowerCase() === String(id).trim().toLowerCase())
+                    const next = row.controller ? Array.from(row.controller.parseZoneNameList(zoneNamesField.text)) : Array.from(zoneNamesRow._names);
+                    for (let i = 0; i < next.length; ++i) {
+                        if (String(next[i]).trim().toLowerCase() === id.trim().toLowerCase())
                             return;
                     }
                     next.push(id);
                     zoneNamesRow.commit(next);
                 }
+
+                Binding {
+                    target: zoneNamePicker
+                    property: "currentIndex"
+                    value: -1
+                    when: !zoneNamePicker.popup.visible
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Binding {
+                    target: zoneNamePicker.popup
+                    property: "width"
+                    value: {
+                        const winW = zoneNamePicker.Window.window ? zoneNamePicker.Window.window.width : 0;
+                        const preferred = Math.max(zoneNamePicker.width, 220);
+                        return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                    }
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Binding {
+                    target: zoneNamePicker.popup
+                    property: "leftMargin"
+                    value: Metrics.space8
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Binding {
+                    target: zoneNamePicker.popup
+                    property: "rightMargin"
+                    value: Metrics.space8
+                    restoreMode: Binding.RestoreNone
+                }
+
+                contentItem: Text {
+                    text: zoneNamePicker.displayText
+                    textFormat: Text.PlainText
+                    font: zoneNamePicker.font
+                    color: Theme.muted
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                delegate: Style.ItemDelegate {
+                    required property var modelData
+                    required property int index
+
+                    width: ListView.view ? ListView.view.width : zoneNamePicker.popup.width
+                    text: String(modelData.name || "")
+                    font.pixelSize: zoneNamePicker.font.pixelSize
+                    highlighted: zoneNamePicker.highlightedIndex === index
+                }
             }
         }
     }
 
-    // Comma/space/range-separated zone-number input for `kind == "zoneOrdinals"`
-    // (SnapToZone). Stores a JSON array of 1-based ordinals; multiple ordinals
-    // span their combined area. Accepts "1, 2", "1;2", "1 2", and ranges "1-3".
     property Component _zoneOrdinalsEditor: Component {
-        TextField {
+        Style.TextField {
             readonly property var _param: parent.modelData
-            readonly property var _zones: Array.isArray(row.action[_param.key]) ? row.action[_param.key] : []
-            // The SnapToZone ordinal cap (PhosphorRules::MaxZoneOrdinal,
-            // published by the descriptor as this param's `max`). Both parse
-            // paths below clamp against it: the range path so an unbounded
-            // "1-100000" cannot build a huge array on the UI thread, and the
-            // single-ordinal path so a typed "70" is dropped at parse time
-            // rather than committed as a value the validator rejects.
+            readonly property var _zones: editors._isListLike(row.action[_param.key]) ? Array.from(row.action[_param.key]) : []
             readonly property real _maxZoneOrdinal: editors._snapToZoneBound(_param.key)
 
-            // Normalized display (sorted, deduped) re-binds after each edit.
-            text: _zones.join(", ")
+            objectName: "actionZoneOrdinalsField"
+            text: Array.from(_zones).join(", ")
             placeholderText: PlacementI18n.i18nc("@info:placeholder zone numbers for a snap-to-zone rule", "e.g. 1, 2 or 1-2")
             Accessible.name: _param.label
             Accessible.description: PlacementI18n.i18nc("@info:accessibility zone numbers field of a snap-to-zone rule", "One or more 1-based zone numbers to snap matched windows to. Multiple zones span their combined area.")
             onEditingFinished: {
-                // Parse comma/semicolon/space-separated ordinals and "lo-hi"
-                // ranges into a deduped, ascending array of 1-based integers.
-                var seen = ({});
-                var parsed = [];
-                var tokens = text.split(/[,;\s]+/);
-                for (var i = 0; i < tokens.length; i++) {
-                    var t = tokens[i].trim();
+                const seen = ({});
+                const parsed = [];
+                const tokens = text.split(/[,;\s]+/);
+                for (let i = 0; i < tokens.length; ++i) {
+                    const t = tokens[i].trim();
                     if (t.length === 0)
                         continue;
-                    var range = t.match(/^(\d+)-(\d+)$/);
+                    const range = t.match(/^(\d+)-(\d+)$/);
                     if (range) {
-                        // A range expands to one entry per ordinal, so it needs
-                        // a finite cap to be safe on the UI thread; a schema
-                        // that publishes none cannot bound it, and the range is
-                        // refused rather than expanded unbounded.
                         if (!isFinite(_maxZoneOrdinal))
                             continue;
-                        var lo = parseInt(range[1], 10);
-                        var hi = parseInt(range[2], 10);
+                        const lo = parseInt(range[1], 10);
+                        let hi = parseInt(range[2], 10);
                         if (hi > _maxZoneOrdinal)
                             hi = _maxZoneOrdinal;
                         if (lo >= 1 && hi >= lo) {
-                            for (var z = lo; z <= hi; z++) {
+                            for (let z = lo; z <= hi; ++z) {
                                 if (!seen[z]) {
                                     seen[z] = true;
                                     parsed.push(z);
@@ -282,30 +278,17 @@ QtObject {
                         continue;
                     }
                     if (/^\d+$/.test(t)) {
-                        var n = parseInt(t, 10);
+                        const n = parseInt(t, 10);
                         if (n >= 1 && n <= _maxZoneOrdinal && !seen[n]) {
                             seen[n] = true;
                             parsed.push(n);
                         }
                     }
                 }
-                parsed.sort(function (a, b) {
-                    return a - b;
-                });
-                // A SnapToZone action needs at least one target across its
-                // ordinal and name lists (the descriptor validator rejects an
-                // action with neither). If the user cleared the field or typed
-                // only invalid tokens AND no zone names are set, keep the last
-                // valid value rather than committing an empty list. That would
-                // leave an action the validator rejects (Save is gated on it,
-                // with a generic footer message that does not name the field).
-                // Restore via Qt.binding (not a bare `text = ...`) so the
-                // declarative `text: _zones.join(", ")` binding survives and
-                // keeps normalizing on later edits. With names present, an
-                // empty ordinal list is a legitimate "names only" target.
+                parsed.sort((a, b) => a - b);
                 if (parsed.length === 0 && !editors._snapToZoneHasNames(row.action)) {
                     text = Qt.binding(function () {
-                        return _zones.join(", ");
+                        return Array.from(_zones).join(", ");
                     });
                     return;
                 }
@@ -315,115 +298,228 @@ QtObject {
     }
 
     property Component _numberParamEditor: Component {
-        SpinBox {
-            readonly property var _param: parent.modelData
-            // "percent" stores `display * scale`; "number" stores the raw value.
-            readonly property real _scale: _param.scale !== undefined ? _param.scale : 1
-            readonly property real _stored: row.action[_param.key] !== undefined ? row.action[_param.key] : 0
+        Style.SpinBox {
+            id: paramSpin
 
-            from: _param.min !== undefined ? _param.min : 0
-            to: _param.max !== undefined ? _param.max : 999999
-            value: Math.round(_stored / _scale)
+            readonly property var _param: parent.modelData
+            readonly property real _scale: {
+                const s = _param.scale !== undefined ? Number(_param.scale) : 1;
+                return (isFinite(s) && s > 0) ? s : 1;
+            }
+            readonly property real _stored: {
+                const raw = Number(row.action[_param.key]);
+                return isFinite(raw) ? raw : 0;
+            }
+            readonly property int _minVal: _param.min !== undefined ? Math.round(_param.min) : 0
+            readonly property int _maxVal: _param.max !== undefined ? Math.round(_param.max) : 999999
+            readonly property int _targetValue: _scale > 0 ? Math.round(_stored / _scale) : Math.round(_stored)
+
+            property bool _syncing: false
+            property bool _emitting: false
+
+            function _syncSpin(targetValue: int): void {
+                try {
+                    paramSpin._syncing = true;
+                    paramSpin.focus = false;
+                    paramSpin.value = targetValue;
+                    if (paramSpin.contentItem && paramSpin.contentItem.text !== undefined) {
+                        paramSpin.contentItem.text = paramSpin.textFromValue(targetValue, paramSpin.locale);
+                        paramSpin.contentItem.text = Qt.binding(() => paramSpin.displayText);
+                    }
+                } finally {
+                    paramSpin._syncing = false;
+                }
+            }
+
+            function clearSpinFocus(): void {
+                try {
+                    paramSpin._syncing = true;
+                    paramSpin.focus = false;
+                } finally {
+                    paramSpin._syncing = false;
+                }
+            }
+
+            objectName: "actionNumberParamSpin"
+            from: _minVal
+            to: _maxVal
+            editable: true
+            validator: null
+            suffix: _param.kind === "percent" ? PlacementI18n.i18nc("percent sign suffix", "%") : ""
+            valueFromText: (text, locale) => editors._parseIntSpin(text, locale, paramSpin.value, paramSpin._minVal, paramSpin._maxVal)
             Accessible.name: _param.label
-            onValueModified: row.actionEdited(row._withParam(_param.key, value * _scale))
+            onValueModified: {
+                if (paramSpin._syncing)
+                    return;
+                paramSpin._emitting = true;
+                try {
+                    row.actionEdited(row._withParam(_param.key, value * _scale));
+                } finally {
+                    paramSpin._emitting = false;
+                }
+            }
+
+            Binding {
+                target: paramSpin
+                property: "value"
+                value: paramSpin._targetValue
+                when: !paramSpin.activeFocus
+                restoreMode: Binding.RestoreNone
+            }
+
+            Connections {
+                target: row
+                function onActionChanged() {
+                    if (paramSpin._emitting)
+                        return;
+                    paramSpin._syncSpin(paramSpin._targetValue);
+                }
+            }
         }
     }
 
-    // Toggle editor for `kind == "bool"` params (e.g. SetHideTitleBar /
-    // SetBorderVisible / SetUsePerSideOuterGap / RestorePosition. Dispatch is by
-    // `kind`, not this list). Stores a JSON bool.
     property Component _boolParamEditor: Component {
-        // SettingsSwitch is a fixed-size custom Item whose track fills its
-        // bounds, but the hosting Loader is `Layout.fillWidth` (for the text /
-        // combo editors), which would stretch the toggle into a full-width pill.
-        // Host it in a fill wrapper and keep the toggle at its implicit size,
-        // left- and vertically-centered, matching the compact placement the
-        // stock Switch produced.
         Item {
             readonly property var _param: parent.modelData
 
             implicitWidth: boolToggle.implicitWidth
             implicitHeight: boolToggle.implicitHeight
 
-            SettingsSwitch {
+            Style.Switch {
                 id: boolToggle
 
+                objectName: "actionBoolParamSwitch"
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                checked: row.action[_param.key] === true
-                accessibleName: _param.label
-                // Caption the toggle with the action's polarity-aware phrase
-                // ("Show border" / "Hide border", "Lock layout" / "Don't lock
-                // layout") so its current effect is legible, not just whether it
-                // is on. The wording comes from the param descriptor's
-                // onLabel/offLabel (RuleAuthoring::boolActionStateLabel, shared
-                // with the rule-list summary); a bool param without a curated
-                // phrase falls back to plain On / Off.
-                label: checked ? (_param.onLabel !== undefined ? _param.onLabel : PlacementI18n.i18n("On")) : (_param.offLabel !== undefined ? _param.offLabel : PlacementI18n.i18n("Off"))
-                onToggled: function (newValue) {
-                    row.actionEdited(row._withParam(_param.key, newValue));
+                Accessible.name: _param.label
+                text: checked ? (_param.onLabel !== undefined ? _param.onLabel : PlacementI18n.i18n("On")) : (_param.offLabel !== undefined ? _param.offLabel : PlacementI18n.i18n("Off"))
+                onToggled: row.actionEdited(row._withParam(_param.key, checked))
+
+                Binding {
+                    target: boolToggle
+                    property: "checked"
+                    value: row.action[_param.key] === true
+                    restoreMode: Binding.RestoreNone
                 }
             }
         }
     }
 
-    // Color swatch + picker for `kind == "color"` params: the single `value`
-    // color on SetBorderColorActive / SetBorderColorInactive / SetTintColor
-    // plus the overlay-color actions. Stores a `#AARRGGBB` wire string
-    // (alpha-first, matching QColor::HexArgb and the global zone/border
-    // colors) so transparency set in the picker survives. The validator
-    // accepts the `#AARRGGBB` shape and the effect-side consumer parses it via
-    // `QColor(QString)` (which reads 9-digit hex alpha-first).
-    //
-    // Presented through ThemeFallbackColorControl (the same swatch, hex
-    // label, and reset every settings-page color row uses), with "accent" as
-    // the sentinel. Only the three border/tint actions carry the accent
-    // concept (their consumer resolves the token; the overlay-color actions'
-    // validator is plain hex), so Reset exists only on those.
+    // Color swatch + hex + optional Accent reset using Phosphor.Design ColorButton.
+    // When a page-level `appSettings.colorPicker` is supplied (RulesPage), opens
+    // it with self-disconnecting handlers; otherwise uses ColorButton's built-in
+    // ColorPicker popup directly.
     property Component _colorParamEditor: Component {
         RowLayout {
             id: colorEditorRoot
 
             readonly property var _param: parent.modelData
-            // Final fallback (color param with no stored value) derives from
-            // the theme's accent rather than a hardcoded hex (CLAUDE.md:
-            // never hardcode colors). Unreachable in practice, because
-            // defaultPayloadFor always seeds a color param.
-            readonly property string _hex: (row.action[_param.key] !== undefined && row.action[_param.key] !== "") ? String(row.action[_param.key]) : String(Kirigami.Theme.highlightColor)
-            // Whether this action's consumer resolves the "accent" sentinel:
-            // published on the param descriptor (acceptsAccent) so this
-            // editor, defaultPayloadFor's seeding, and ActionRow's
-            // type-switch migration all read one C++ source of truth.
+            readonly property string _hex: (row.action[_param.key] !== undefined && row.action[_param.key] !== "") ? String(row.action[_param.key]) : String(Theme.accent)
             readonly property bool _accentCapable: colorEditorRoot._param.acceptsAccent === true
-            // The accent sentinel follows the system color scheme per focus state,
-            // the same split updateWindowDecoration applies: the focused (active) slot
-            // adopts the highlight color, the unfocused (inactive) slot the inactive
-            // color. Preview the matching system color WITH its alpha so the swatch
-            // shows what the border will actually draw instead of one opaque accent
-            // for both. Falls back to the theme highlight when settings are absent.
-            readonly property color _accentColor: !row.appSettings ? Kirigami.Theme.highlightColor : (row.action.type === "setBorderColorInactive" ? row.appSettings.inactiveColor : row.appSettings.highlightColor)
+            readonly property bool _followsAccent: colorEditorRoot._accentCapable && colorEditorRoot._hex === "accent"
+            readonly property color _accentColor: {
+                if (!row.appSettings)
+                    return Theme.accent;
+                const candidate = row.action.type === "setBorderColorInactive" ? row.appSettings.inactiveColor : row.appSettings.highlightColor;
+                return (candidate !== undefined && candidate !== null && candidate !== "") ? candidate : Theme.accent;
+            }
+            readonly property var _externalPicker: (row.appSettings && row.appSettings.colorPicker) ? row.appSettings.colorPicker : null
 
-            spacing: Kirigami.Units.smallSpacing
+            property var _disconnectPending: null
 
-            ThemeFallbackColorControl {
-                storedColor: colorEditorRoot._hex
-                sentinel: "accent"
-                fallbackLabel: PlacementI18n.i18n("Accent")
-                themeColor: colorEditorRoot._accentColor
-                // Reset only where the sentinel means something: writing
-                // "accent" into an overlay-color action would fail its
-                // plain-hex validator.
-                showReset: colorEditorRoot._accentCapable
-                resetAccessibleName: PlacementI18n.i18n("Reset to the system accent color")
-                resetToolTip: PlacementI18n.i18n("Follow the system accent color")
-                // The PAGE-LEVEL color picker (via the PlacementContext.settings bridge)
-                // rather than a delegate-scoped ColorDialog: a rule-list
-                // rebuild while the dialog is open would destroy this delegate
-                // and tear the popup down under the user.
-                picker: row.appSettings ? row.appSettings.colorPicker : null
-                swatchAccessibleName: colorEditorRoot._param.label
-                onColorChosen: function (hex) {
-                    row.actionEdited(row._withParam(colorEditorRoot._param.key, hex));
+            Component.onDestruction: {
+                if (colorEditorRoot._disconnectPending)
+                    colorEditorRoot._disconnectPending();
+            }
+
+            spacing: Metrics.space8
+
+            ColorButton {
+                id: swatchButton
+
+                objectName: "actionColorSwatchButton"
+                Layout.alignment: Qt.AlignVCenter
+                text: colorEditorRoot._param.label
+                showValue: false
+                alpha: true
+                picker: colorEditorRoot._externalPicker === null
+                Accessible.description: colorEditorRoot._followsAccent ? PlacementI18n.i18n("Following the system accent color") : PlacementI18n.i18n("Current color: %1", swatchButton.color.toString())
+                onEdited: {
+                    if (colorEditorRoot._externalPicker === null)
+                        row.actionEdited(row._withParam(colorEditorRoot._param.key, editors._toHexArgb(color)));
+                }
+                onClicked: {
+                    const dialog = colorEditorRoot._externalPicker;
+                    if (!dialog || dialog.visible)
+                        return;
+
+                    function acceptedHandler() {
+                        colorEditorRoot._disconnectPending = null;
+                        dialog.accepted.disconnect(acceptedHandler);
+                        dialog.rejected.disconnect(rejectedHandler);
+                        row.actionEdited(row._withParam(colorEditorRoot._param.key, editors._toHexArgb(dialog.selectedColor)));
+                    }
+
+                    function rejectedHandler() {
+                        colorEditorRoot._disconnectPending = null;
+                        dialog.accepted.disconnect(acceptedHandler);
+                        dialog.rejected.disconnect(rejectedHandler);
+                    }
+
+                    dialog.accepted.connect(acceptedHandler);
+                    dialog.rejected.connect(rejectedHandler);
+                    colorEditorRoot._disconnectPending = function () {
+                        if (!dialog)
+                            return;
+                        dialog.accepted.disconnect(acceptedHandler);
+                        dialog.rejected.disconnect(rejectedHandler);
+                    };
+                    dialog.selectedColor = swatchButton.color;
+                    dialog.open();
+                }
+
+                Binding {
+                    target: swatchButton
+                    property: "color"
+                    value: colorEditorRoot._followsAccent ? colorEditorRoot._accentColor : colorEditorRoot._hex
+                    when: !swatchButton.open
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+
+            Text {
+                objectName: "actionColorHexLabel"
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: Math.min(implicitWidth, 108)
+                text: colorEditorRoot._followsAccent ? PlacementI18n.i18n("Accent") : colorEditorRoot._hex.toUpperCase()
+                textFormat: Text.PlainText
+                color: colorEditorRoot._followsAccent ? Theme.muted : Theme.text
+                font.family: colorEditorRoot._followsAccent ? Metrics.fontUi : Metrics.fontMono
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignLeft
+                LayoutMirroring.enabled: false
+            }
+
+            IconButton {
+                id: resetColorButton
+
+                objectName: "actionColorResetButton"
+                Layout.alignment: Qt.AlignVCenter
+                visible: colorEditorRoot._accentCapable
+                enabled: !colorEditorRoot._followsAccent
+                iconName: "restart"
+                text: PlacementI18n.i18n("Reset to the system accent color")
+                onClicked: {
+                    row.actionEdited(row._withParam(colorEditorRoot._param.key, "accent"));
+                    swatchButton.forceActiveFocus();
+                }
+
+                Style.ToolTip {
+                    visible: resetColorButton.visible && (resetColorButton.hovered || resetColorButton.activeFocus)
+                    text: PlacementI18n.i18n("Follow the system accent color")
+                    delay: 500
                 }
             }
 
@@ -434,52 +530,82 @@ QtObject {
     }
 
     property Component _enumParamEditor: Component {
-        WideComboBox {
+        Style.ComboBox {
+            id: enumCombo
+
             readonly property var _param: parent.modelData
-            // Enum options carry `{value, label}` pairs. `value` is the wire
-            // token stored in the rule, `label` is the properly-cased UI
-            // string. `textRole` / `valueRole` make the ComboBox display the
-            // label while `currentValue` reads back the underlying wire token.
             readonly property var _options: _param.options || []
 
-            model: _options
-            textRole: "label"
-            valueRole: "value"
-            currentIndex: {
-                var target = row.action[_param.key];
-                for (var i = 0; i < _options.length; ++i) {
+            function _matchedIndex(): int {
+                const target = row.action[_param.key];
+                for (let i = 0; i < _options.length; ++i) {
                     if (_options[i].value === target)
                         return i;
                 }
                 return -1;
             }
-            // A stored token this build's option list does not carry leaves
-            // currentIndex at -1, and ComboBox's default `displayText` is
-            // `currentText`, which is empty there. The result is a blank combo that hides
-            // what the rule pins, while the read-only summary shows the raw
-            // token. Fall back to the token for the same reason the layout
-            // and template editors below and the screen and desktop pickers
-            // in ActionParamPickers do.
-            displayText: currentIndex >= 0 ? currentText : (row.action[_param.key] || "")
+
+            readonly property int _matchedIdx: enumCombo._matchedIndex()
+
+            objectName: "actionEnumParamCombo"
+            model: _options
+            displayText: _matchedIdx >= 0 && _matchedIdx < _options.length ? String(_options[_matchedIdx].label || "") : String(row.action[_param.key] || "")
             Accessible.name: _param.label
-            onActivated: function (index) {
-                row.actionEdited(row._withParam(_param.key, currentValue));
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = enumCombo._matchedIndex();
+            }
+            onActivated: index => {
+                if (index < 0 || index >= _options.length)
+                    return;
+                row.actionEdited(row._withParam(_param.key, _options[index].value));
+            }
+
+            Binding {
+                target: enumCombo
+                property: "currentIndex"
+                value: enumCombo._matchedIdx
+                when: !enumCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: enumCombo.popup
+                property: "width"
+                value: {
+                    const winW = enumCombo.Window.window ? enumCombo.Window.window.width : 0;
+                    const preferred = Math.max(enumCombo.width, 220);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: enumCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: enumCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            delegate: Style.ItemDelegate {
+                required property var modelData
+                required property int index
+
+                width: ListView.view ? ListView.view.width : enumCombo.popup.width
+                text: String(modelData.label || "")
+                font.pixelSize: enumCombo.font.pixelSize
+                highlighted: enumCombo.highlightedIndex === index
             }
         }
     }
 
-    // The snapping-layout and tiling-algorithm action editors use the rich
-    // `LayoutComboBox` (preview tile + category / aspect badges), the same
-    // component the assignment pages use. `layoutFilter` separates the two
-    // streams: 0 = manual / snapping layouts, 1 = autotile algorithms.
-    // `showNoneOption: false` because the action either targets a layout or
-    // has no value (no implicit "Default" fallback inside a rule). The
-    // explicit-none row is a different thing and both editors carry it: the
-    // reserved word is a real value the action can carry (opt the context
-    // out of layouts entirely), so without the row a stored token had no
-    // entry to match and could not be re-picked. The scrolling-template
-    // editor below uses a plain combo instead, for the reason its own
-    // comment gives.
     property Component _snappingLayoutEditor: Component {
         LayoutComboBox {
             readonly property var _param: parent.modelData
@@ -489,59 +615,37 @@ QtObject {
             currentLayoutId: row.action[_param.key] || ""
             layoutFilter: 0
             showNoneOption: false
-            // The reserved "explicitly no layout" word
-            // (PhosphorZones::NoSnappingLayout, whose spelling checklist
-            // names this site).
             showExplicitNoneOption: true
             explicitNoneValue: editors.noLayoutToken
             showPreview: true
-            // Surface an unresolvable stored id verbatim, matching every
-            // sibling wire-value editor in this file: a rule pinned to a
-            // layout that has since been deleted matches no row, so the combo
-            // sits at currentIndex -1 and would otherwise render blank,
-            // hiding what the rule actually points at, with no "not in your
-            // list" message here to compensate.
             displayText: currentIndex >= 0 ? currentText : (row.action[_param.key] || "")
-            onActivated: function (index) {
-                row.actionEdited(row._withParam(_param.key, currentValue));
+            onActivated: index => {
+                if (index < 0 || index >= count)
+                    return;
+                const picked = String(valueAt(index) ?? currentValue ?? "");
+                if (picked.length === 0)
+                    return;
+                row.actionEdited(row._withParam(_param.key, picked));
             }
         }
     }
 
-    // Native scrolling-template picker for SetScrollingTemplate. A plain
-    // combo over the template family in the shared layouts model. The rich
-    // LayoutComboBox streams are keyed to manual/autotile categories, and a
-    // template row needs neither aspect badges nor category chips. A stored
-    // id whose template was deleted still surfaces verbatim.
     property Component _scrollingTemplateEditor: Component {
-        WideComboBox {
+        Style.ComboBox {
             id: templateCombo
 
             readonly property var _param: parent.modelData
-            // The reserved "explicitly no template" word the action can carry,
-            // as opposed to an empty slot, which inherits the configured
-            // default. The authoritative declaration is
-            // PhosphorZones::NoScrollingTemplate in AssignmentEntry.h, whose
-            // spelling checklist names this site.
             readonly property string _noTemplateToken: "none"
             readonly property var _templates: {
-                let entries = [];
+                const entries = [];
                 const all = (row.appSettings && row.appSettings.layouts) || [];
-                for (let i = 0; i < all.length; i++) {
+                for (let i = 0; i < all.length; ++i) {
                     if (all[i].isScrollingTemplate === true)
                         entries.push({
                             "label": all[i].displayName,
                             "id": all[i].id
                         });
                 }
-                // The reserved "explicitly no template" word, last, the way
-                // every other template list in the app orders it (the unified
-                // layout list sorts it there and the layout picker reads it off
-                // the tail). It is a real value the action can carry, so
-                // without a row for it the stored token had no entry to match
-                // and fell through to the raw-id displayText below, printing
-                // "none" at the user. And an action already set to it could
-                // not be re-picked once changed.
                 entries.push({
                     "label": PlacementI18n.i18nc("@item:inlistbox scrolling template rule action, use no template at all", "None"),
                     "id": templateCombo._noTemplateToken
@@ -549,33 +653,85 @@ QtObject {
                 return entries;
             }
 
-            model: _templates
-            textRole: "label"
-            valueRole: "id"
-            currentIndex: {
-                var target = row.action[_param.key] || "";
-                for (var i = 0; i < templateCombo._templates.length; ++i) {
+            function _matchedIndex(): int {
+                const target = row.action[_param.key] || "";
+                for (let i = 0; i < templateCombo._templates.length; ++i) {
                     if (templateCombo._templates[i].id === target)
                         return i;
                 }
                 return -1;
             }
-            displayText: currentIndex >= 0 ? currentText : (row.action[_param.key] || PlacementI18n.i18n("Choose a template…"))
+
+            readonly property int _matchedIdx: templateCombo._matchedIndex()
+
+            objectName: "actionScrollingTemplateCombo"
+            model: _templates
+            displayText: _matchedIdx >= 0 && _matchedIdx < _templates.length ? String(_templates[_matchedIdx].label || "") : (row.action[_param.key] || PlacementI18n.i18n("Choose a template…"))
             Accessible.name: _param.label
-            onActivated: function (index) {
-                row.actionEdited(row._withParam(_param.key, currentValue));
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = templateCombo._matchedIndex();
+            }
+            onActivated: index => {
+                if (index < 0 || index >= _templates.length)
+                    return;
+                row.actionEdited(row._withParam(_param.key, _templates[index].id));
+            }
+
+            Binding {
+                target: templateCombo
+                property: "currentIndex"
+                value: templateCombo._matchedIdx
+                when: !templateCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: templateCombo.popup
+                property: "width"
+                value: {
+                    const winW = templateCombo.Window.window ? templateCombo.Window.window.width : 0;
+                    const preferred = Math.max(templateCombo.width, 240);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: templateCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: templateCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            contentItem: Text {
+                text: templateCombo.displayText
+                textFormat: Text.PlainText
+                font: templateCombo.font
+                color: (templateCombo._matchedIdx < 0 && !row.action[templateCombo._param.key]) ? Theme.muted : Theme.text
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            delegate: Style.ItemDelegate {
+                required property var modelData
+                required property int index
+
+                width: ListView.view ? ListView.view.width : templateCombo.popup.width
+                text: String(modelData.label || "")
+                font.pixelSize: templateCombo.font.pixelSize
+                highlighted: templateCombo.highlightedIndex === index
             }
         }
     }
 
-    // The rule wire format stores the BARE algorithm registry id (e.g. "bsp"),
-    // but LayoutComboBox keys autotile entries by the "autotile:<id>" prefixed
-    // form that `PlacementContext.settings.layouts` ships (shared with every layout picker).
-    // Bridge the prefix on the way in, so the saved bare id resolves to a
-    // model entry instead of leaving the combo blank. Strip it on the way
-    // out, so the rule keeps the bare id the daemon resolves against rather
-    // than a prefixed value it can't match. Mirrors the translation in
-    // MonitorStatePage / TilingAlgorithmPage.
     property Component _tilingAlgorithmEditor: Component {
         LayoutComboBox {
             readonly property var _param: parent.modelData
@@ -583,17 +739,6 @@ QtObject {
             Accessible.name: _param.label
             appSettings: row.appSettings
             currentLayoutId: {
-                // Prefix only when not already prefixed: the wire format is the
-                // bare id ("bsp"), but a value corrupted by the pre-fix editor
-                // (which wrote the combo's "autotile:bsp" verbatim) must round-
-                // trip too, and double-prefixing it would leave the combo
-                // blank. Matches the list resolver's already-prefixed handling.
-                // The reserved word stays bare: the explicit-none row is keyed
-                // "none", and prefixing it would leave the combo blank for a
-                // stored opt-out. A hand-edited "autotile:none" gets the same
-                // tolerance the corrupted prefixed real ids get. It is mapped to
-                // the bare word so it seats the None row instead of leaving
-                // the combo blank.
                 const stored = row.action[_param.key] || "";
                 if (stored === "autotile:" + editors.noLayoutToken)
                     return editors.noLayoutToken;
@@ -603,102 +748,51 @@ QtObject {
             }
             layoutFilter: 1
             showNoneOption: false
-            // The reserved "explicitly no algorithm" word
-            // (PhosphorZones::NoTilingAlgorithm, whose spelling checklist
-            // names this site). Bare on the wire like the algorithm ids.
-            // NOT offered for setAlgorithmParam, which shares this editor by
-            // kind: parameters tuned for "no algorithm" is a meaningless
-            // payload, and the SetAlgorithmParam summary would render the raw
-            // word as an algorithm apparently named "none".
             showExplicitNoneOption: row.action.type !== "setAlgorithmParam"
             explicitNoneValue: editors.noLayoutToken
             showPreview: true
-            // Same verbatim fallback as the snapping editor above: an
-            // algorithm that is no longer installed matches no row, and a
-            // blank combo hides what the rule pins.
             displayText: currentIndex >= 0 ? currentText : (row.action[_param.key] || "")
-            onActivated: function (index) {
-                const bareId = currentValue.startsWith("autotile:") ? currentValue.substring(9) : currentValue;
+            onActivated: index => {
+                if (index < 0 || index >= count)
+                    return;
+                const picked = String(valueAt(index) ?? currentValue ?? "");
+                if (picked.length === 0)
+                    return;
+                const bareId = picked.startsWith("autotile:") ? picked.substring(9) : picked;
                 row.actionEdited(row._withParam(_param.key, bareId));
             }
         }
     }
 
-    // Animation-event picker. Flattens `eventSections()` from the animations
-    // controller into a single dropdown of leaf paths (skipping category-only
-    // rows). The wire value remains the dotted path (`window.open`).
     property Component _animationEventEditor: Component {
-        // Categorized event picker: the shared cascading category-menu button
-        // (Components.CategoryMenuButton), grouping the events by their section
-        // (Window / Editor / Overlays / …) into submenus instead of the long
-        // flat "Section · Event" combo. The read-only rule row still renders the
-        // full "Section · Event" label (see ActionListView._resolveParamValue).
-        Components.CategoryMenuButton {
+        Style.ComboBox {
+            id: animEventCombo
+
             readonly property var _param: parent.modelData
-
-            /// The event path this action currently stores, or "".
-            ///
-            /// A `string` property so its change signal fires only when the VALUE
-            /// changes. `items` below has to know the stored path (it keeps a
-            /// windowless one listed), and `_withParam` replaces the whole
-            /// `row.action` object on every param write, so reading
-            /// `row.action[_param.key]` from inside `items` would rebuild the
-            /// item list on each keystroke and slider tick. `onItemsChanged`
-            /// destroys and rebuilds the entire cascading menu, so that is a
-            /// full teardown per write. Routing through this value-stable id
-            /// keeps the rebuild to an actual event change. It is the same reason
-            /// ActionRow uses `_algorithmParamAlgoId` for its params editor.
             readonly property string _storedEvent: row.action[_param.key] || ""
-
-            // Map eventSections() into the picker's `{ id, name, category,
-            // categoryOrder }` shape: one item per leaf event, grouped under its
-            // section. `categoryOrder` preserves the section order (Window,
-            // Editor, Overlays, …); within a section the component sorts events
-            // by name. An unknown/custom stored path renders as "(missing: …)"
-            // rather than collapsing the picker, mirroring the prior fallback.
-            items: {
-                var controller = row.appSettings ? row.appSettings.animationsController : null;
+            readonly property var _items: {
+                const controller = row.appSettings ? row.appSettings.animationsController : null;
                 if (!controller)
                     return [];
 
-                var sections = controller.eventSections() || [];
-                var out = [];
-                for (var s = 0; s < sections.length; ++s) {
-                    var section = sections[s];
-                    var paths = section.paths || [];
-                    for (var p = 0; p < paths.length; ++p) {
-                        var entry = paths[p];
-                        // Skip category-only rows. Leaf events are the only
-                        // ones a rule can pin to.
+                const sections = controller.eventSections() || [];
+                const out = [];
+                for (let s = 0; s < sections.length; ++s) {
+                    const section = sections[s];
+                    const paths = section.paths || [];
+                    for (let p = 0; p < paths.length; ++p) {
+                        const entry = paths[p];
                         if (entry.isCategory)
                             continue;
 
-                        // Skip events no rule can reach. The compositor resolves
-                        // these windowless (a desktop switch, the scrolling
-                        // strip, an OSD, a panel, the editor's own widgets, the
-                        // whole shell subtree), and a rule's animation action is
-                        // matched against a window, so one pinned here would
-                        // save cleanly, show in the list, and never fire.
-                        //
-                        // A path ALREADY stored on this action stays listed even
-                        // when it is one of these. Dropping it would render the
-                        // stored value as "(missing: desktop.switch)", which is
-                        // a lie. The event exists and is spelled correctly, it
-                        // just cannot be driven per window. Keeping it means the
-                        // row still reads its real name, and the chip beside it
-                        // explains why nothing happens.
-                        var windowless = !entry.acceptsWindowRules;
+                        const windowless = !entry.acceptsWindowRules;
                         if (windowless && entry.path !== _storedEvent)
                             continue;
 
-                        // The one that survives is dimmed and carries its
-                        // reason, so the menu says why it is there rather than
-                        // reading as an ordinary offer the filter forgot.
                         out.push({
-                            "id": entry.path,
-                            "name": entry.label,
-                            "category": section.label,
-                            "categoryOrder": s,
+                            "id": String(entry.path),
+                            "name": String(entry.label),
+                            "category": String(section.label || ""),
                             "dimmed": windowless,
                             "dimReason": windowless ? PlacementI18n.i18n("This event is not driven per window, so a rule cannot change it. It stays here because this action already names it.") : ""
                         });
@@ -706,22 +800,128 @@ QtObject {
                 }
                 return out;
             }
-            currentId: row.action[_param.key] || ""
-            placeholderText: PlacementI18n.i18n("Choose an event…")
+
+            function _matchedIndex(): int {
+                if (_storedEvent.length === 0)
+                    return -1;
+                for (let i = 0; i < _items.length; ++i) {
+                    if (_items[i].id === _storedEvent)
+                        return i;
+                }
+                return -1;
+            }
+
+            readonly property int _matchedIdx: animEventCombo._matchedIndex()
+
+            objectName: "actionAnimationEventCombo"
+            model: _items
+            displayText: {
+                if (_matchedIdx >= 0 && _matchedIdx < _items.length)
+                    return _items[_matchedIdx].name;
+                if (_storedEvent.length > 0)
+                    return PlacementI18n.i18nc("@info item missing", "(missing: %1)", _storedEvent);
+                return PlacementI18n.i18n("Choose an event…");
+            }
+            Accessible.name: displayText
             Accessible.description: _param.label
-            onSelected: function (value) {
-                row.actionEdited(row._withParam(_param.key, value));
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = animEventCombo._matchedIndex();
+            }
+            onActivated: index => {
+                if (index < 0 || index >= _items.length)
+                    return;
+                row.actionEdited(row._withParam(_param.key, _items[index].id));
+            }
+
+            Binding {
+                target: animEventCombo
+                property: "currentIndex"
+                value: animEventCombo._matchedIdx
+                when: !animEventCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: animEventCombo.popup
+                property: "width"
+                value: {
+                    const winW = animEventCombo.Window.window ? animEventCombo.Window.window.width : 0;
+                    const preferred = Math.max(animEventCombo.width, 300);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: animEventCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: animEventCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            contentItem: Text {
+                text: animEventCombo.displayText
+                textFormat: Text.PlainText
+                font: animEventCombo.font
+                color: (animEventCombo._matchedIdx < 0 && animEventCombo._storedEvent.length === 0) ? Theme.muted : Theme.text
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            delegate: Style.ItemDelegate {
+                id: eventDel
+
+                required property var modelData
+                required property int index
+
+                readonly property bool _dimmed: modelData.dimmed === true
+                readonly property string _reason: String(modelData.dimReason || "")
+
+                width: ListView.view ? ListView.view.width : animEventCombo.popup.width
+                text: modelData.category ? (modelData.category + " / " + modelData.name) : modelData.name
+                opacity: _dimmed ? Theme.disabled : 1
+                highlighted: animEventCombo.highlightedIndex === index
+                Accessible.description: _reason
+
+                Style.ToolTip {
+                    visible: animEventCombo.popup.visible && eventDel.visible && eventDel._dimmed && eventDel.hovered && eventDel._reason !== ""
+                    text: eventDel._reason
+                    delay: 500
+                }
+
+                contentItem: RowLayout {
+                    spacing: Metrics.space6
+
+                    Icon {
+                        visible: eventDel._dimmed
+                        name: "warning"
+                        size: Metrics.iconSmall
+                        color: Theme.warning
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: eventDel.text
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font: animEventCombo.font
+                        color: Theme.text
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
             }
         }
     }
 
-    // Curve picker. Wraps `CurveEditorDialog`, the same dialog the per-event
-    // animation card uses. The stored wire value is a single `curve` string:
-    //   - named easing (e.g. `out-cubic`)
-    //   - bezier (`cubic-bezier:x1,y1,x2,y2`)
-    //   - spring (`spring:omega,zeta`)
-    // Parse decides which mode to seed the dialog with; Apply encodes the
-    // dialog's working state back into one of those forms.
     property Component _curveEditorEditor: Component {
         Item {
             id: curveSlot
@@ -729,39 +929,40 @@ QtObject {
             readonly property var _param: parent.modelData
             readonly property string _stored: row.action[_param.key] !== undefined ? String(row.action[_param.key]) : ""
             readonly property bool _isSpring: _stored.indexOf("spring:") === 0
-            // All-or-nothing decode via the shared parser; a non-spring
-            // `_stored` yields the engine spring defaults, matching the
-            // old per-property guards without a second hand-rolled parse.
             readonly property var _spring: CurvePresets.parseSpring(_stored)
             readonly property real _springOmega: _spring.omega
             readonly property real _springZeta: _spring.zeta
             readonly property string _easingCurve: _isSpring ? CurvePresets.defaultEasingCurve : (_stored || CurvePresets.defaultEasingCurve)
-            // Shared naming with the rule-list summary. CurvePresets.curveLabel
-            // formats the spring case and defers easing to curveDisplayName.
-            // Pass the spring wire value through verbatim; otherwise the resolved
-            // easing curve (stored, or the default for a not-yet-set action).
             readonly property string _displayName: CurvePresets.curveLabel(_isSpring ? _stored : _easingCurve)
+
+            property var _disconnectPending: null
+
+            Component.onDestruction: {
+                if (curveSlot._disconnectPending)
+                    curveSlot._disconnectPending();
+            }
 
             implicitHeight: curveButton.implicitHeight
             implicitWidth: curveButton.implicitWidth
 
-            Button {
+            PushButton {
                 id: curveButton
 
+                objectName: "actionCurvePickerButton"
                 anchors.fill: parent
                 text: curveSlot._displayName
                 Accessible.name: curveSlot._param.label
                 onClicked: {
-                    // Open the PAGE-LEVEL curve editor (via the PlacementContext.settings
-                    // bridge) rather than a delegate-scoped one, so a rule-list
-                    // rebuild while it is open cannot tear the popup down under
-                    // the user. The target param key is captured in the
-                    // transient handlers, which self-disconnect on close.
-                    var picker = row.appSettings ? row.appSettings.curvePicker : null;
-                    if (!picker)
+                    const picker = row.appSettings ? row.appSettings.curvePicker : null;
+                    if (!picker || picker.visible)
                         return;
-                    var key = curveSlot._param.key;
+                    if (curveSlot._disconnectPending)
+                        curveSlot._disconnectPending();
+                    const key = curveSlot._param.key;
                     function cleanup() {
+                        curveSlot._disconnectPending = null;
+                        if (!picker)
+                            return;
                         picker.curveApplied.disconnect(curveHandler);
                         picker.springApplied.disconnect(springHandler);
                         picker.closed.disconnect(cleanup);
@@ -777,10 +978,9 @@ QtObject {
                     picker.curveApplied.connect(curveHandler);
                     picker.springApplied.connect(springHandler);
                     picker.closed.connect(cleanup);
-                    // Through the controller's humanizer rather than the raw
-                    // dotted path (eventLabel() returns the English form by
-                    // contract, so this one word is untranslated, because a rule's
-                    // free-form event field has no i18n literal to pass).
+                    curveSlot._disconnectPending = cleanup;
+                    if (picker.focusReturnItem !== undefined)
+                        picker.focusReturnItem = curveButton;
                     picker.openFor({
                         "eventLabel": (row.action.event && row.appSettings && row.appSettings.animationsController) ? row.appSettings.animationsController.eventLabel(row.action.event) : "",
                         "timingMode": curveSlot._isSpring ? CurvePresets.timingModeSpring : CurvePresets.timingModeEasing,
@@ -795,91 +995,139 @@ QtObject {
     }
 
     property Component _decorationChainEditor: Component {
-        // Inline half of the OverrideDecorationChain editor: a compact
-        // add-picker sitting in the THEN row (mirroring the shader-effect
-        // picker's placement); selecting a pack APPENDS it to the action's
-        // chain. The chain rows themselves render full-width BELOW the row
-        // via decorationChainLoader, exactly like the shader-uniform editor
-        // splits from its inline effect picker.
-        Components.CategoryMenuButton {
+        Style.ComboBox {
+            id: decoAddCombo
+
             readonly property var _param: parent.modelData
-            readonly property var _chain: row.action[row._decorationChainKey] || []
-            // Packs not already in the chain; re-evaluates as the chain grows.
+            readonly property var _chain: editors._isListLike(row.action[row._decorationChainKey]) ? Array.from(row.action[row._decorationChainKey]) : []
             readonly property var _addable: {
-                var all = row.appSettings && row.appSettings.decorationPage ? row.appSettings.decorationPage.availableShaderEffects() : [];
-                var out = [];
-                for (var i = 0; i < all.length; i++) {
+                const all = row.appSettings && row.appSettings.decorationPage ? row.appSettings.decorationPage.availableShaderEffects() : [];
+                const out = [];
+                for (let i = 0; i < all.length; ++i) {
                     if (all[i] && all[i].id && _chain.indexOf(all[i].id) < 0)
                         out.push(all[i]);
                 }
+                out.sort((a, b) => {
+                    const catA = String(a.category || "");
+                    const catB = String(b.category || "");
+                    if (catA !== catB)
+                        return catA.localeCompare(catB);
+                    return String(a.name || a.id).localeCompare(String(b.name || b.id));
+                });
                 return out;
             }
 
-            items: _addable
+            objectName: "actionDecorationAddCombo"
+            model: _addable
             enabled: _addable.length > 0
-            currentId: ""
-            includeNoneEntry: false
-            placeholderText: PlacementI18n.i18nc("@action:button", "Add a pack…")
+            currentIndex: -1
+            displayText: PlacementI18n.i18nc("@action:button", "Add a pack…")
+            Accessible.name: displayText
             Accessible.description: _param.label
-            onSelected: function (id) {
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = -1;
+            }
+            onActivated: index => {
+                if (index < 0 || index >= _addable.length) {
+                    currentIndex = -1;
+                    return;
+                }
+                const id = String(_addable[index].id || "");
+                currentIndex = -1;
                 if (!id || id.length === 0)
                     return;
-                var next = _chain.slice();
+                const next = Array.from(_chain);
                 next.push(id);
                 row.actionEdited(row._withParam(row._decorationChainKey, next));
+            }
+
+            Binding {
+                target: decoAddCombo
+                property: "currentIndex"
+                value: -1
+                when: !decoAddCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: decoAddCombo.popup
+                property: "width"
+                value: {
+                    const winW = decoAddCombo.Window.window ? decoAddCombo.Window.window.width : 0;
+                    const preferred = Math.max(decoAddCombo.width, 280);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: decoAddCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: decoAddCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            contentItem: Text {
+                text: decoAddCombo.displayText
+                textFormat: Text.PlainText
+                font: decoAddCombo.font
+                color: Theme.muted
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            delegate: Style.ItemDelegate {
+                required property var modelData
+                required property int index
+
+                width: ListView.view ? ListView.view.width : decoAddCombo.popup.width
+                text: modelData.category ? (String(modelData.category) + " / " + String(modelData.name || modelData.id)) : String(modelData.name || modelData.id)
+                font.pixelSize: decoAddCombo.font.pixelSize
+                highlighted: decoAddCombo.highlightedIndex === index
             }
         }
     }
 
     property Component _decorationChainListEditor: Component {
-        // Below-row half of the OverrideDecorationChain editor: the SAME chain
-        // rows the decoration surface cards embed (reorder, remove, expand for
-        // descriptions + per-pack parameters), rewired so every signal mutates
-        // the ACTION payload. No add row (the inline picker above owns adding)
-        // and no layer toggles. An empty chain is the "no decoration" sentinel.
         ChainEditor {
             availableShaders: row.appSettings && row.appSettings.decorationPage ? row.appSettings.decorationPage.availableShaderEffects() : []
             chain: row.action[row._decorationChainKey] || []
-            // Hoisted stable-empty identity (same as _shaderParamsEditor's
-            // currentValues) rather than an inline `({})` that churns a new
-            // object per binding evaluation. Both axes read the same map: a rule
-            // action has no ancestor to inherit from, so what it stores IS its own.
             packParameters: row.action[row._decorationParamsKey] || row._emptyShaderParams
             packOwnParameters: row.action[row._decorationParamsKey] || row._emptyShaderParams
-            // The compositor already honors a rule's per-layer presets
-            // (decorations.cpp resolves each one), so without these two bindings
-            // the key shipped consumable but unauthorable. The null bridge hid
-            // every layer's preset row, and a rule that carried one showed its
-            // sliders at the pack defaults.
             presetBridge: row.appSettings ? row.appSettings.surfacePresets : null
             packPresetIds: row.action[row._decorationPresetsKey] || row._emptyShaderParams
             showLayerToggles: false
             showAddRow: false
-            onChainChangeRequested: function (newChain) {
-                // Prune params AND presets of removed packs, mirroring
-                // DecorationPageController.setChain: re-adding a pack starts
-                // from its defaults rather than resurrecting old overrides.
-                var cur = row.action[row._decorationParamsKey] || {};
-                var pruned = {};
-                for (var pid in cur) {
+            onChainChangeRequested: newChain => {
+                const cur = row.action[row._decorationParamsKey] || {};
+                const pruned = {};
+                for (const pid in cur) {
                     if (newChain.indexOf(pid) >= 0)
                         pruned[pid] = cur[pid];
                 }
-                var curPresets = row.action[row._decorationPresetsKey] || {};
-                var prunedPresets = {};
-                for (var ppid in curPresets) {
+                const curPresets = row.action[row._decorationPresetsKey] || {};
+                const prunedPresets = {};
+                for (const ppid in curPresets) {
                     if (newChain.indexOf(ppid) >= 0)
                         prunedPresets[ppid] = curPresets[ppid];
                 }
-                var next = row._withParam(row._decorationChainKey, newChain);
+                const next = row._withParam(row._decorationChainKey, newChain);
                 next[row._decorationParamsKey] = pruned;
                 next[row._decorationPresetsKey] = prunedPresets;
                 row.actionEdited(next);
             }
-            onPresetChangeRequested: function (packId, presetId) {
-                var cur = row.action[row._decorationPresetsKey] || {};
-                var presets = {};
-                for (var pid in cur)
+            onPresetChangeRequested: (packId, presetId) => {
+                const cur = row.action[row._decorationPresetsKey] || {};
+                const presets = {};
+                for (const pid in cur)
                     presets[pid] = cur[pid];
                 if (presetId.length > 0)
                     presets[packId] = presetId;
@@ -887,55 +1135,52 @@ QtObject {
                     delete presets[packId];
                 row.actionEdited(row._withParam(row._decorationPresetsKey, presets));
             }
-            onPresetRevertRequested: function (packId) {
-                // Drop this layer's own param values so every one of them resolves
-                // from the preset again, the same meaning the assignment cards give
-                // the gesture.
-                var cur = row.action[row._decorationParamsKey] || {};
-                var params = {};
-                for (var pid in cur) {
+            onPresetRevertRequested: packId => {
+                const cur = row.action[row._decorationParamsKey] || {};
+                const params = {};
+                for (const pid in cur) {
                     if (pid !== packId)
                         params[pid] = cur[pid];
                 }
                 row.actionEdited(row._withParam(row._decorationParamsKey, params));
             }
-            onParamChangeRequested: function (packId, paramId, value) {
-                var cur = row.action[row._decorationParamsKey] || {};
-                var params = {};
-                for (var pid in cur)
+            onParamChangeRequested: (packId, paramId, value) => {
+                const cur = row.action[row._decorationParamsKey] || {};
+                const params = {};
+                for (const pid in cur)
                     params[pid] = cur[pid];
-                var packParams = {};
-                var curPack = params[packId] || {};
-                for (var k in curPack)
+                const packParams = {};
+                const curPack = params[packId] || {};
+                for (const k in curPack)
                     packParams[k] = curPack[k];
                 packParams[paramId] = value;
                 params[packId] = packParams;
                 row.actionEdited(row._withParam(row._decorationParamsKey, params));
             }
-            onParamsRandomizeRequested: function (packId, rolled) {
-                var cur = row.action[row._decorationParamsKey] || {};
-                var params = {};
-                for (var pid in cur)
+            onParamsRandomizeRequested: (packId, rolled) => {
+                const cur = row.action[row._decorationParamsKey] || {};
+                const params = {};
+                for (const pid in cur)
                     params[pid] = cur[pid];
-                var packParams = {};
-                var curPack = params[packId] || {};
-                for (var k in curPack)
+                const packParams = {};
+                const curPack = params[packId] || {};
+                for (const k in curPack)
                     packParams[k] = curPack[k];
-                for (var r in rolled)
+                for (const r in rolled)
                     packParams[r] = rolled[r];
                 params[packId] = packParams;
                 row.actionEdited(row._withParam(row._decorationParamsKey, params));
             }
-            onParamsResetRequested: function (packId, defaults) {
-                var cur = row.action[row._decorationParamsKey] || {};
-                var params = {};
-                for (var pid in cur)
+            onParamsResetRequested: (packId, defaults) => {
+                const cur = row.action[row._decorationParamsKey] || {};
+                const params = {};
+                for (const pid in cur)
                     params[pid] = cur[pid];
-                var packParams = {};
-                var curPack = params[packId] || {};
-                for (var k in curPack)
+                const packParams = {};
+                const curPack = params[packId] || {};
+                for (const k in curPack)
                     packParams[k] = curPack[k];
-                for (var d in defaults)
+                for (const d in defaults)
                     packParams[d] = defaults[d];
                 params[packId] = packParams;
                 row.actionEdited(row._withParam(row._decorationParamsKey, params));
@@ -943,160 +1188,375 @@ QtObject {
         }
     }
 
-    // Shader-effect picker: a cascading category menu fed by the path-aware
-    // `availableShaderEffectsForPath(event)`, so shaders group by category and
-    // ones incompatible with the action's target event render dimmed. Wire
-    // value is the effect id.
     property Component _shaderEffectEditor: Component {
-        // Cascading category menu (the same widget ActionRow.qml uses for its
-        // action-type picker, and the animations page for its shader picker)
-        // instead of a flat combo, so shaders group by category. The list is
-        // path-aware: it is pre-filtered to the shaders that can drive this
-        // action's target event, so a geometry-only shader (window-morph) is
-        // omitted on a show/hide event, matching the animations page and the
-        // WHEN/THEN pickers in this same editor.
-        Components.CategoryMenuButton {
+        Style.ComboBox {
+            id: shaderEffectCombo
+
             readonly property var _param: parent.modelData
-            // Reading `row.action.event` re-filters the list when the user
-            // changes the action's target event. Empty event → the controller
-            // leaves every shader compatible (nothing to filter yet).
+            readonly property string _currentId: row.action[_param.key] || ""
             readonly property var _effects: {
-                var controller = row.appSettings ? row.appSettings.animationsController : null;
+                const controller = row.appSettings ? row.appSettings.animationsController : null;
                 if (!controller)
                     return [];
-
-                return controller.availableShaderEffectsForPath(row.action.event || "");
+                const list = (controller.availableShaderEffectsForPath(row.action.event || "") || []).filter(e => e && e.id);
+                list.sort((a, b) => {
+                    const catA = String(a.category || "");
+                    const catB = String(b.category || "");
+                    if (catA !== catB)
+                        return catA.localeCompare(catB);
+                    return String(a.name || a.id).localeCompare(String(b.name || b.id));
+                });
+                return list;
             }
 
-            items: _effects
-            currentId: row.action[_param.key] || ""
-            // CategoryMenuButton renders "(missing: <id>)" on its own for a
-            // stale / uninstalled shader id, so the placeholder is only seen
-            // when nothing is selected.
-            placeholderText: PlacementI18n.i18n("Choose a shader…")
+            function _matchedIndex(): int {
+                if (_currentId.length === 0)
+                    return -1;
+                for (let i = 0; i < _effects.length; ++i) {
+                    if (_effects[i].id === _currentId)
+                        return i;
+                }
+                return -1;
+            }
+
+            readonly property int _matchedIdx: shaderEffectCombo._matchedIndex()
+
+            objectName: "actionShaderEffectCombo"
+            model: _effects
+            displayText: {
+                if (_matchedIdx >= 0 && _matchedIdx < _effects.length)
+                    return String(_effects[_matchedIdx].name || _effects[_matchedIdx].id);
+                if (_currentId.length > 0)
+                    return PlacementI18n.i18nc("@info item missing", "(missing: %1)", _currentId);
+                return PlacementI18n.i18n("Choose a shader…");
+            }
+            Accessible.name: displayText
             Accessible.description: _param.label
-            onSelected: function (id) {
-                row.actionEdited(row._withParam(_param.key, id));
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = shaderEffectCombo._matchedIndex();
+            }
+            onActivated: index => {
+                if (index < 0 || index >= _effects.length)
+                    return;
+                row.actionEdited(row._withParam(_param.key, String(_effects[index].id)));
+            }
+
+            Binding {
+                target: shaderEffectCombo
+                property: "currentIndex"
+                value: shaderEffectCombo._matchedIdx
+                when: !shaderEffectCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: shaderEffectCombo.popup
+                property: "width"
+                value: {
+                    const winW = shaderEffectCombo.Window.window ? shaderEffectCombo.Window.window.width : 0;
+                    const preferred = Math.max(shaderEffectCombo.width, 300);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: shaderEffectCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: shaderEffectCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            contentItem: Text {
+                text: shaderEffectCombo.displayText
+                textFormat: Text.PlainText
+                font: shaderEffectCombo.font
+                color: (shaderEffectCombo._matchedIdx < 0 && shaderEffectCombo._currentId.length === 0) ? Theme.muted : Theme.text
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            delegate: Style.ItemDelegate {
+                id: effectDel
+
+                required property var modelData
+                required property int index
+
+                readonly property bool _dimmed: modelData.dimmed === true
+                readonly property string _reason: String(modelData.dimReason || "")
+
+                width: ListView.view ? ListView.view.width : shaderEffectCombo.popup.width
+                text: modelData.category ? (String(modelData.category) + " / " + String(modelData.name || modelData.id)) : String(modelData.name || modelData.id)
+                opacity: _dimmed ? Theme.disabled : 1
+                highlighted: shaderEffectCombo.highlightedIndex === index
+                Accessible.description: _reason
+
+                Style.ToolTip {
+                    visible: shaderEffectCombo.popup.visible && effectDel.visible && effectDel._dimmed && effectDel.hovered && effectDel._reason !== ""
+                    text: effectDel._reason
+                    delay: 500
+                }
+
+                contentItem: RowLayout {
+                    spacing: Metrics.space6
+
+                    Icon {
+                        visible: effectDel._dimmed
+                        name: "warning"
+                        size: Metrics.iconSmall
+                        color: Theme.warning
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: effectDel.text
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font: shaderEffectCombo.font
+                        color: Theme.text
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
             }
         }
     }
 
-    // The OverlayShaderTree NODE an OverrideOverlayShader rule targets. It is the
-    // overlay twin of _animationEventEditor, where the animation rule picks the
-    // event node it overrides. The rows are the assignments page's own cards
-    // (assignableLayouts: every layout, plus any layout an override still
-    // names after the layout was deleted, labeled the way that page labels
-    // it), and the "Global default" entry is the tree's baseline node, stored
-    // as the empty id exactly as the page addresses it. The wording is the
-    // page's uncontexted string so the two share one catalog entry.
     property Component _overlayLayoutEditor: Component {
-        Components.CategoryMenuButton {
+        Style.ComboBox {
+            id: overlayLayoutCombo
+
             readonly property var _param: parent.modelData
-
-            items: {
-                var controller = row.appSettings ? row.appSettings.overlaysPage : null;
+            readonly property string _currentId: row.action[_param.key] || ""
+            readonly property var _entries: {
+                const out = [
+                    {
+                        "id": "",
+                        "name": PlacementI18n.i18n("Global default")
+                    }
+                ];
+                const controller = row.appSettings ? row.appSettings.overlaysPage : null;
                 if (!controller)
-                    return [];
+                    return out;
 
-                var rows = controller.assignableLayouts() || [];
-                var out = [];
-                for (var i = 0; i < rows.length; ++i) {
-                    var entry = rows[i];
+                const rows = controller.assignableLayouts() || [];
+                for (let i = 0; i < rows.length; ++i) {
+                    const entry = rows[i];
                     out.push({
-                        "id": entry.id,
+                        "id": String(entry.id),
                         "name": entry.missing ? controller.absentLayoutLabel(entry.id) : (entry.name || PlacementI18n.i18n("Unnamed Layout"))
                     });
                 }
                 return out;
             }
-            includeNoneEntry: true
-            noneId: ""
-            noneText: PlacementI18n.i18n("Global default")
-            currentId: row.action[_param.key] || ""
+
+            function _matchedIndex(): int {
+                for (let i = 0; i < _entries.length; ++i) {
+                    if (_entries[i].id === _currentId)
+                        return i;
+                }
+                return -1;
+            }
+
+            readonly property int _matchedIdx: overlayLayoutCombo._matchedIndex()
+
+            objectName: "actionOverlayLayoutCombo"
+            model: _entries
+            displayText: _matchedIdx >= 0 && _matchedIdx < _entries.length ? String(_entries[_matchedIdx].name || "") : (_currentId.length > 0 ? PlacementI18n.i18nc("@info item missing", "(missing: %1)", _currentId) : PlacementI18n.i18n("Global default"))
+            Accessible.name: displayText
             Accessible.description: _param.label
-            onSelected: function (id) {
-                row.actionEdited(row._withParam(_param.key, id));
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = overlayLayoutCombo._matchedIndex();
+            }
+            onActivated: index => {
+                if (index < 0 || index >= _entries.length)
+                    return;
+                row.actionEdited(row._withParam(_param.key, _entries[index].id));
+            }
+
+            Binding {
+                target: overlayLayoutCombo
+                property: "currentIndex"
+                value: overlayLayoutCombo._matchedIdx
+                when: !overlayLayoutCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: overlayLayoutCombo.popup
+                property: "width"
+                value: {
+                    const winW = overlayLayoutCombo.Window.window ? overlayLayoutCombo.Window.window.width : 0;
+                    const preferred = Math.max(overlayLayoutCombo.width, 260);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: overlayLayoutCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: overlayLayoutCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            delegate: Style.ItemDelegate {
+                required property var modelData
+                required property int index
+
+                width: ListView.view ? ListView.view.width : overlayLayoutCombo.popup.width
+                text: String(modelData.name || "")
+                font.pixelSize: overlayLayoutCombo.font.pixelSize
+                highlighted: overlayLayoutCombo.highlightedIndex === index
             }
         }
     }
 
-    // Overlay-shader picker for OverrideOverlayShader actions: the zone
-    // overlay shader registry (Appearance → Overlays), distinct from the
-    // animation shaders above. Wire value is the shader id.
     property Component _overlayShaderEditor: Component {
-        // Cascading category menu of the zone overlay shaders, grouped by
-        // category. Same registry the Appearance → Overlays pages browse and
-        // whose ids the OverlayShaderTree assignments store. Distinct from
-        // _shaderEffectEditor, which lists the ANIMATION shaders. No path-aware
-        // dim/incompatible state here (overlay shaders are event-agnostic,
-        // unlike the per-event animation shaders). Wire value is the shader id;
-        // an unknown/uninstalled id renders as "(missing: <id>)".
-        //
-        // "None" is a real entry, not a placeholder: an empty shader on the
-        // wire is the rule's "no shader" sentinel, the same suppression the
-        // tree's own override card offers under the same word (and the same
-        // context, so the two share a catalog entry). Showing it for the
-        // empty state says what saving the row as it stands would do.
-        Components.CategoryMenuButton {
-            readonly property var _param: parent.modelData
+        Style.ComboBox {
+            id: overlayShaderCombo
 
-            items: {
-                var controller = row.appSettings ? row.appSettings.overlaysPage : null;
-                return controller ? controller.availableShaderEffects() : [];
+            readonly property var _param: parent.modelData
+            readonly property string _currentId: row.action[_param.key] || ""
+            readonly property var _entries: {
+                const out = [
+                    {
+                        "id": "",
+                        "name": PlacementI18n.i18nc("@item no overlay shader assigned", "None"),
+                        "category": ""
+                    }
+                ];
+                const controller = row.appSettings ? row.appSettings.overlaysPage : null;
+                const raw = controller ? (controller.availableShaderEffects() || []) : [];
+                const sorted = raw.filter(e => e && e.id).slice();
+                sorted.sort((a, b) => {
+                    const catA = String(a.category || "");
+                    const catB = String(b.category || "");
+                    if (catA !== catB)
+                        return catA.localeCompare(catB);
+                    return String(a.name || a.id).localeCompare(String(b.name || b.id));
+                });
+                for (let i = 0; i < sorted.length; ++i)
+                    out.push(sorted[i]);
+                return out;
             }
-            includeNoneEntry: true
-            noneId: ""
-            noneText: PlacementI18n.i18nc("@item no overlay shader assigned", "None")
-            currentId: row.action[_param.key] || ""
+
+            function _matchedIndex(): int {
+                for (let i = 0; i < _entries.length; ++i) {
+                    if (_entries[i].id === _currentId)
+                        return i;
+                }
+                return -1;
+            }
+
+            readonly property int _matchedIdx: overlayShaderCombo._matchedIndex()
+
+            objectName: "actionOverlayShaderCombo"
+            model: _entries
+            displayText: {
+                if (_matchedIdx >= 0 && _matchedIdx < _entries.length)
+                    return String(_entries[_matchedIdx].name || _entries[_matchedIdx].id);
+                if (_currentId.length > 0)
+                    return PlacementI18n.i18nc("@info item missing", "(missing: %1)", _currentId);
+                return PlacementI18n.i18nc("@item no overlay shader assigned", "None");
+            }
+            Accessible.name: displayText
             Accessible.description: _param.label
-            onSelected: function (id) {
-                row.actionEdited(row._withParam(_param.key, id));
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = overlayShaderCombo._matchedIndex();
+            }
+            onActivated: index => {
+                if (index < 0 || index >= _entries.length)
+                    return;
+                row.actionEdited(row._withParam(_param.key, String(_entries[index].id || "")));
+            }
+
+            Binding {
+                target: overlayShaderCombo
+                property: "currentIndex"
+                value: overlayShaderCombo._matchedIdx
+                when: !overlayShaderCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: overlayShaderCombo.popup
+                property: "width"
+                value: {
+                    const winW = overlayShaderCombo.Window.window ? overlayShaderCombo.Window.window.width : 0;
+                    const preferred = Math.max(overlayShaderCombo.width, 280);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: overlayShaderCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: overlayShaderCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            delegate: Style.ItemDelegate {
+                required property var modelData
+                required property int index
+
+                width: ListView.view ? ListView.view.width : overlayShaderCombo.popup.width
+                text: modelData.category ? (String(modelData.category) + " / " + String(modelData.name || modelData.id)) : String(modelData.name || modelData.id)
+                font.pixelSize: overlayShaderCombo.font.pixelSize
+                highlighted: overlayShaderCombo.highlightedIndex === index
             }
         }
     }
 
-    // Inline shader-uniform editor shared by both shader-override actions
-    // (OverrideAnimationShader and OverrideOverlayShader). Its body, preset merge
-    // included, lives in ActionShaderParamsEditor.qml, as the preset combo's
-    // lives in ActionPresetEditor.qml.
     property Component _shaderParamsEditor: Component {
         ActionShaderParamsEditor {
             row: editors.row
         }
     }
 
-    // Inline custom-parameter editor for SetAlgorithmParam: a Repeater over the
-    // algorithm's Luau-declared param schema (`_activeAlgorithmParamSchema`),
-    // rendering a slider / switch / combo per param type and writing each value
-    // into the action's nested `params` object via `_writeAlgorithmParam`. The
-    // autotile analogue of `_shaderParamsEditor`; mirrors the per-algorithm
-    // editor on the tiling settings page (TilingAlgorithmPage.qml).
     property Component _algorithmParamsEditor: Component {
-        // The shared parameter editor, same as the shader / decoration-pack
-        // param UIs, minus the lock / randomize affordances. The algorithm
-        // schema is adapted to the descriptor shape via row._adapted*.
-        Components.ParameterEditor {
+        PlacementShaderParamsEditor {
             id: algorithmParamEditor
 
+            objectName: "actionAlgorithmParamsEditor"
             parameters: row._adaptedAlgorithmParamSchema
             currentValues: row._algorithmParamValues
             compact: true
             enableLocking: false
             enableRandomize: false
-            // No lock/randomize for algorithm params, but reset-to-default is
-            // useful on its own. It clears the rule's overrides back to the
-            // algorithm's declared defaults.
             enableReset: true
             enableImage: false
             enableGroups: false
-            showParametersHeader: true
-            onValueChanged: function (paramId, value) {
+            onValueChanged: (effectId, paramId, value) => {
                 row._writeAlgorithmParam(paramId, value);
             }
-            onResetRequested: {
-                // Replace the override map with every param's default in one
-                // write (batch, like the shader action's reset).
-                row.actionEdited(row._withParam("params", algorithmParamEditor.computeDefaults()));
+            onResetRequested: defaults => {
+                row.actionEdited(row._withParam("params", defaults));
             }
         }
     }

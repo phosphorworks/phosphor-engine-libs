@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
@@ -36,53 +35,43 @@ ColumnLayout {
 
     signal actionsEdited(var updatedActions)
 
-    function _replaceAt(index, updated) {
-        var next = editor.actions.slice();
+    function _replaceAt(index: int, updated: var): void {
+        const next = editor.actions.slice();
         next[index] = updated;
         editor.actionsEdited(next);
     }
 
-    function _removeAt(index) {
-        var next = editor.actions.slice();
+    function _removeAt(index: int): void {
+        const next = editor.actions.slice();
         next.splice(index, 1);
         editor.actionsEdited(next);
     }
 
-    function _append() {
+    function _append(): void {
         // Append a type-less placeholder so the user must explicitly choose
-        // the action from the picker. Auto-seeding a concrete type (the first
-        // compatible entry) made every new action silently default to that
-        // type and look like it. The row renders just the "Choose…" picker
-        // until a type is picked; ActionRow's onSelected then seeds that
-        // type's param defaults via the controller's `defaultPayloadFor`
-        // (the same path a type switch uses). `canSave` gates on every action
-        // carrying a type, so an unfilled placeholder can't be saved.
-        var next = editor.actions.slice();
+        // the action from the picker.
+        const next = editor.actions.slice();
         next.push({
             "type": ""
         });
         editor.actionsEdited(next);
     }
 
-    spacing: Kirigami.Units.smallSpacing
+    spacing: Metrics.space8
 
-    Label {
+    Text {
         text: PlacementI18n.i18n("THEN")
-        font.weight: Font.DemiBold
-        opacity: 0.7
+        textFormat: Text.PlainText
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textCaption
+        font.weight: Metrics.weightStrong
         font.capitalization: Font.AllUppercase
+        color: Theme.muted
     }
 
     // Drive the row list off the action COUNT (an int), not the `actions`
-    // array itself. Every param edit round-trips through `_replaceAt`, which
-    // `.slice()`s the array and emits a NEW array reference; binding the
-    // Repeater `model` to that var array makes Qt reset the model and rebuild
-    // EVERY ActionRow on each keystroke. That destroys and recreates the focused
-    // editor (e.g. an opacity / animation-duration SpinBox) so it loses focus
-    // and the user's input every time. An int `length` model only changes when
-    // rows are added/removed, so a value edit re-binds each row's `action` in
-    // place without recreating the delegate. This mirrors MatchExpressionEditor,
-    // whose child Repeater keys off `_children.length` for the same reason.
+    // array itself, so a value edit re-binds each row's `action` in place
+    // without recreating focused editors.
     Repeater {
         model: editor.actions.length
 
@@ -95,23 +84,28 @@ ColumnLayout {
             actionTypeOptions: editor.actionTypeOptions
             appSettings: editor.appSettings
             matchIsContextOnly: editor.matchIsContextOnly
-            onActionEdited: function (updated) {
+            onActionEdited: updated => {
                 editor._replaceAt(index, updated);
             }
             onRemoveRequested: editor._removeAt(index)
         }
     }
 
-    Label {
+    Text {
         visible: editor.actions.length === 0
         text: PlacementI18n.i18n("No actions yet. Add at least one.")
-        opacity: 0.6
+        textFormat: Text.PlainText
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textBody
+        font.weight: Metrics.weightBody
         font.italic: true
+        color: Theme.muted
     }
 
-    Button {
+    PushButton {
+        objectName: "addActionButton"
         text: PlacementI18n.i18n("Add action")
-        icon.name: "list-add"
+        icon.name: "plus"
         flat: true
         // No registered action types ⇒ nothing to add; disable rather than
         // appending a hardcoded fallback type.
