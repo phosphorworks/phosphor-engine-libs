@@ -1,82 +1,64 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+import "../js/SearchAnchorHelpers.js" as SearchAnchors
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
- * @brief The Global animation defaults card: the enable toggle plus the
+ * @brief The Global animation defaults section: the enable toggle plus the
  * shared AnimationProfileEditor wired to the Settings-driven Global profile
  * (animationEasingCurve / animationDuration).
  *
- * Hosted by BOTH the advanced Animations → General page and the simple-mode
+ * Hosted by BOTH the advanced Animations -> General page and the simple-mode
  * Animations page, so the spring encode/parse round-trip and the
  * seed/commit guards exist once. Consumers append their own rows below the
  * editor as default children (the General page's sequencing / stagger /
- * minimum-distance rows); the simple page passes none. The timing editor is
- * the FULL one in both hosts (curve summary, Customize dialog,
- * Easing/Spring, Duration) even though simple mode trims the per-event cards
- * below it: the curve is a global choice every card inherits, so simple mode
- * still needs one place to make it.
- *
- * Timing state is cached per axis (`_lastEasingCurve` vs
- * `_lastSpringOmega`/`_lastSpringZeta`) so toggling Easing ↔ Spring
- * round-trips without losing the other axis's tuning, and the cached spring
- * values are the ROUNDED ones. The encoded string is the canonical on-disk
- * form (2-decimal precision), so caching the raw inputs would leave the
- * cache a sub-precision tick off what the next reload parses back.
+ * minimum-distance rows); the simple page passes none.
  */
-SettingsCard {
+SettingSection {
     id: card
 
-    /// The ISettings object holding the global animation profile. The rows of
-    /// the Profile write its fields through the per-field setters of
-    /// Settings, which merge them into the one Profile blob.
+    /// The ISettings object holding the global animation profile.
     required property QtObject cardSettings
     /// The ConfigPage of the host page. Its data has the switch of the
     /// animations at the anchor of this card (animationsGeneralPageEntries()),
     /// and its `shaders` part is the animations controller of the editor.
     required property QtObject controller
-    /// Extra rows appended below the timing editor. Aliased to `children`
-    /// rather than `data` so it agrees with the empty-slot collapse below,
-    /// which measures visual children: `data` also accepts non-Item objects
-    /// (Timer, Connections) that never reach `children`, which would leave a
-    /// populated slot measuring as empty. Both current hosts append only
-    /// visual rows, so this is behavior-preserving, and a consumer that
-    /// tries to append a non-visual object now fails loudly at load instead
-    /// of silently landing in a slot that stays collapsed.
+    /// Whether the section header displays a collapse toggle.
+    property bool collapsible: false
+    property bool expanded: true
+    /// Extra rows appended below the timing editor.
     default property alias extraContent: extraColumn.children
 
+    readonly property string searchAnchor: "globalAnimationDefaults"
     readonly property string _springPrefix: "spring:"
     readonly property bool _isSpring: card._isSpringCurve(card.cardSettings.animationEasingCurve)
     readonly property int _currentTimingMode: _isSpring ? CurvePresets.timingModeSpring : CurvePresets.timingModeEasing
+
+    property int _rev: 0
+    property QtObject _anchorHost: null
     property string _lastEasingCurve: CurvePresets.defaultEasingCurve
     property real _lastSpringOmega: CurvePresets.defaultSpringOmega
     property real _lastSpringZeta: CurvePresets.defaultSpringZeta
-    // Set while WE are writing so the change-signal handlers below don't
-    // re-seed the editor mid-edit (e.g. during a duration drag).
     property bool _committingEditor: false
 
-    function _isSpringCurve(curveStr) {
+    readonly property bool toggleChecked: {
+        void card._rev;
+        return Boolean(card.controller && card.controller.values ? card.controller.values.globalAnimationDefaults : true);
+    }
+
+    function _isSpringCurve(curveStr: var): bool {
         return typeof curveStr === "string" && curveStr.indexOf(card._springPrefix) === 0;
     }
 
-    // Refresh the cached easing/spring values from whichever axis the
-    // current curve string describes.
-    function _syncCachedValues() {
+    function _syncCachedValues(): void {
         const c = card.cardSettings.animationEasingCurve;
         if (typeof c !== "string")
             return;
         if (card._isSpringCurve(c)) {
-            // CurvePresets.parseSpring is all-or-nothing (matches the engine's
-            // Spring::fromString): a hand-edited "spring:14,abc" seeds the
-            // cache with the engine defaults (12, 0.8), the same values a
-            // per-event card resolves for the inherited curve, so the two
-            // never describe the same spring differently.
             const s = CurvePresets.parseSpring(c);
             card._lastSpringOmega = s.omega;
             card._lastSpringZeta = s.zeta;
@@ -85,9 +67,7 @@ SettingsCard {
         }
     }
 
-    // Push the saved profile into the editor. Property assignment doesn't
-    // emit the editor's valueChanged, so this never re-enters _commitEditor.
-    function _seedEditor() {
+    function _seedEditor(): void {
         editor.timingMode = card._currentTimingMode;
         editor.easingCurve = card._lastEasingCurve;
         editor.springOmega = card._lastSpringOmega;
@@ -95,12 +75,10 @@ SettingsCard {
         editor.duration = card.cardSettings.animationDuration;
     }
 
-    function _writeSpring(omega, zeta) {
+    function _writeSpring(omega: real, zeta: real): void {
         const omegaRounded = parseFloat(omega.toFixed(2));
         const zetaRounded = parseFloat(zeta.toFixed(2));
         const encoded = card._springPrefix + omegaRounded + "," + zetaRounded;
-        // No-op guard before mutating the cache so re-selecting the already
-        // active mode/values doesn't churn bindings.
         if (card.cardSettings.animationEasingCurve === encoded)
             return;
         card._lastSpringOmega = omegaRounded;
@@ -108,21 +86,14 @@ SettingsCard {
         card.cardSettings.animationEasingCurve = encoded;
     }
 
-    function _writeEasing(curveStr) {
+    function _writeEasing(curveStr: string): void {
         if (card.cardSettings.animationEasingCurve === curveStr)
             return;
         card._lastEasingCurve = curveStr;
         card.cardSettings.animationEasingCurve = curveStr;
     }
 
-    // Commit the editor's working state back to the Global profile.
-    function _commitEditor() {
-        // try/finally, not a straight-line set/clear pair: QML has no RAII, and
-        // a throw between them (cardSettings resolving undefined during a page
-        // teardown, a property write rejecting) would latch the flag TRUE. That
-        // is permanent, not transient: both change handlers would stop
-        // re-seeding the editor for the rest of the session. Same hazard and
-        // same shape as AnimationEventCard._committing.
+    function _commitEditor(): void {
         card._committingEditor = true;
         try {
             if (editor.timingMode === CurvePresets.timingModeSpring)
@@ -136,15 +107,49 @@ SettingsCard {
         }
     }
 
+    function _registerAnchor(): void {
+        if (card._anchorHost)
+            return;
+        const host = SearchAnchors.pageFor(card);
+        if (!host)
+            return;
+        card._anchorHost = host;
+        host.registerSearchAnchor(card.searchAnchor, card);
+    }
+
+    function _unregisterAnchor(): void {
+        const host = card._anchorHost;
+        if (!host)
+            return;
+        card._anchorHost = null;
+        host.unregisterSearchAnchor(card.searchAnchor, card);
+    }
+
+    objectName: "sectionGlobalAnimationDefaults"
+    width: parent ? parent.width : 0
+    text: PlacementI18n.i18n("Global animation defaults")
+    active: card.toggleChecked
+
     Component.onCompleted: {
         card._syncCachedValues();
         card._seedEditor();
+        card._registerAnchor();
+        if (!card._anchorHost)
+            Qt.callLater(card._registerAnchor);
+    }
+    Component.onDestruction: card._unregisterAnchor()
+
+    Connections {
+        target: card.controller
+
+        function onChanged() {
+            card._rev = card._rev + 1;
+        }
     }
 
-    // External writes (a Discard, a profile switch, the other page in a
-    // past session) move the profile under us. Re-seed, but never while
-    // WE are the writer mid-edit.
     Connections {
+        target: card.cardSettings
+
         function onAnimationEasingCurveChanged() {
             card._syncCachedValues();
             if (!card._committingEditor)
@@ -155,57 +160,72 @@ SettingsCard {
             if (!card._committingEditor)
                 card._seedEditor();
         }
-
-        target: card.cardSettings
     }
 
-    headerText: PlacementI18n.i18n("Global animation defaults")
-    searchAnchor: "globalAnimationDefaults"
-    showToggle: true
-    toggleChecked: card.controller.values.globalAnimationDefaults
-    onToggleClicked: function (checked) {
-        card.controller.values.globalAnimationDefaults = checked;
+    trailing: Row {
+        spacing: Metrics.space8
+
+        Style.Switch {
+            id: globalEnableSwitch
+
+            objectName: "globalAnimationDefaultsSwitch"
+            anchors.verticalCenter: parent.verticalCenter
+            Accessible.name: PlacementI18n.i18n("Enable global animations")
+            onToggled: {
+                if (card.controller && card.controller.values)
+                    card.controller.values.globalAnimationDefaults = checked;
+            }
+
+            Binding {
+                target: globalEnableSwitch
+                property: "checked"
+                value: card.toggleChecked
+                restoreMode: Binding.RestoreNone
+            }
+        }
+
+        IconButton {
+            objectName: "globalDefaultsCollapseButton"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: card.collapsible
+            width: visible ? implicitWidth : 0
+            iconName: card.expanded ? "chevronDown" : "chevronRight"
+            text: card.expanded ? PlacementI18n.i18n("Collapse") : PlacementI18n.i18n("Expand")
+            onClicked: card.expanded = !card.expanded
+        }
     }
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
+    SettingGroup {
+        width: parent.width
+        visible: card.expanded
 
-        // Compact curve summary (thumbnail + "Customize…" → dialog) plus the
-        // timing-mode and duration rows. It is the same AnimationProfileEditor
-        // that the per-event override cards use.
         AnimationProfileEditor {
             id: editor
 
-            Layout.fillWidth: true
+            objectName: "globalAnimationProfileEditor"
+            width: parent.width
             animations: card.controller.parts.shaders
             enabled: card.toggleChecked
-            // The Global default has no shader leg in this UI. Shader
-            // overrides live on the per-event and Rules layers.
             shaderLegSupported: false
-            // No shader leg means no preset axis, said outright rather than by
-            // handing the editor a null bridge. A null bridge and a forgotten
-            // binding are indistinguishable, which is the whole reason the property
-            // below is required.
             shaderPresetBridge: null
             shaderSupportsPresets: false
-            // Bound explicitly because the property is REQUIRED, and the value says what
-            // this host is: a global-defaults card has no per-event assignment behind it,
-            // so there is no own map to mark rows from. Stated rather than defaulted, which
-            // is the whole point of the property being required. A host that simply forgot
-            // it should fail to build rather than silently mark nothing.
             shaderOwnParams: ({})
             eventLabel: PlacementI18n.i18n("Global animation defaults")
             onValueChanged: card._commitEditor()
         }
 
-        ColumnLayout {
+        Rectangle {
+            width: parent.width
+            height: Metrics.lineWidth
+            color: Theme.line
+            visible: extraColumn.children.length > 0
+        }
+
+        Column {
             id: extraColumn
 
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.largeSpacing
-            // An empty slot still costs the parent's largeSpacing gap, so a
-            // consumer that appends nothing (the simple page) would get
-            // stray bottom padding the General page's card does not have.
+            width: parent.width
+            spacing: 0
             visible: extraColumn.children.length > 0
         }
     }

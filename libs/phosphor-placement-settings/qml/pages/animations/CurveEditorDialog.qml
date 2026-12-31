@@ -3,24 +3,22 @@
 
 import "../../js/EasingCurve.js" as Easing
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import QtQuick.Templates as T
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
- * @brief Popup dialog for full curve editing (drag-handle bezier or spring sliders).
+ * @brief Modal popup dialog for full curve editing (drag-handle bezier or spring sliders).
  *
  * Spring axis uses (omega, zeta) per `PhosphorAnimation::Spring`. The
- * `Save as preset…` footer saves the working curve through
+ * `Save as preset…` footer tool saves the working curve through
  * `AnimationsPageController::addUserPreset`, plus the duration the host passes
  * in. That is for easing mode only, since a spring has no duration the user
  * can see.
- * The host gives that controller as `animations`. It also gives the bounds
- * of the spring sliders.
  */
-Kirigami.Dialog {
+T.Popup {
     id: root
 
     required property QtObject animations
@@ -32,446 +30,599 @@ Kirigami.Dialog {
     property real springOmega: CurvePresets.defaultSpringOmega
     property real springZeta: CurvePresets.defaultSpringZeta
     /// Duration in milliseconds of the event being edited, stamped into a saved
-    /// preset alongside the curve. Bound by the host so a preset saved from an
-    /// event with its own duration override records that duration, not the
-    /// global default the event does not use.
+    /// preset alongside the curve.
     property int duration: CurvePresets.defaultDurationMs
-    // Working state, seeded onOpened and cleared onClosed. Apply only
-    // commits when `_dirty` flipped (i.e. the working state diverged
-    // from the seed values). Without that check, a parent re-binding
-    // `easingCurve` while the dialog is open would otherwise see Apply
-    // write the now-stale `_workingCurve` back through.
+
+    /// Optional overlay parent and host item supplied by the caller.
+    property Item overlayParent: null
+    property Item hostItem: null
+    property Item focusReturnItem: null
+    property Item fallbackFocusItem: null
+
+    // Working state, seeded onOpened and cleared onClosed.
     property string _workingCurve: ""
     property real _workingOmega: 0
     property real _workingZeta: 0
-    /// The timing AXIS this session opened on, snapshotted alongside the values.
-    ///
-    /// `timingMode` is bound to the host, and the host assigns its own
-    /// `currentTimingMode` imperatively on every refresh from the profile tree.
-    /// A page Discard, a profile switch, or any ancestor-path override
-    /// broadcast can trigger while this dialog is open. Branching Apply on the
-    /// LIVE binding then commits the wrong axis: a user who dragged a bezier gets
-    /// a spring written from the values seeded at open, and the bezier is thrown
-    /// away. The `_dirty` guard cannot catch that, because it tracks the VALUES.
-    /// The editors below are gated on this too, so the dialog stays a stable
-    /// modal over the state it opened on.
     property int _workingMode: CurvePresets.timingModeEasing
-    /// The duration snapshotted at open, for the same reason as _workingMode:
-    /// `duration` reaches this dialog through the same live host chain the
-    /// mode does (the card's _applyEffective reassigns currentDuration on
-    /// every refresh, including _reseedFromInherited at Global-slider drag
-    /// rate), so reading it live shifted the EasingPreview tempo mid-tuning
-    /// and changed the duration "Save as preset…" stamps.
     property real _workingDuration: 0
     property bool _dirty: false
     property bool _savingPreset: false
+    property Item _capturedFocusReturn: null
+
+    readonly property Item _host: root.overlayParent ?? root.parent
+    readonly property string title: root.eventLabel.length > 0 ? PlacementI18n.i18nc("@title:window", "Customize curve for %1", root.eventLabel) : PlacementI18n.i18nc("@title:window", "Customize curve")
 
     signal curveApplied(string curve)
     signal springApplied(real omega, real zeta)
 
-    // Label-free when the host has no event to name (a rule action with no
-    // event selected yet), rather than trailing a dangling preposition.
-    title: eventLabel.length > 0 ? PlacementI18n.i18nc("@title:window", "Customize curve for %1", eventLabel) : PlacementI18n.i18nc("@title:window", "Customize curve")
-    preferredWidth: Math.min(Kirigami.Units.gridUnit * 40, parent ? parent.width * 0.85 : Kirigami.Units.gridUnit * 40)
-    preferredHeight: Math.min(Kirigami.Units.gridUnit * 32, parent ? parent.height * 0.8 : Kirigami.Units.gridUnit * 32)
-    standardButtons: Kirigami.Dialog.Apply | Kirigami.Dialog.Cancel
-    onApplied: {
+    function _applyAndClose(): void {
+        if (!root.opened)
+            return;
         if (root._dirty) {
             if (root._workingMode === CurvePresets.timingModeEasing)
                 root.curveApplied(root._workingCurve);
             else
-                root.springApplied(_workingOmega, _workingZeta);
+                root.springApplied(root._workingOmega, root._workingZeta);
         }
-        close();
+        root.close();
     }
-    onRejected: close()
+
+    function _savePreset(): void {
+        if (!root.opened || !root._savingPreset)
+            return;
+        const trimmed = saveNameField.text.trim();
+        if (trimmed.length === 0)
+            return;
+
+        const profile = {};
+        if (root._workingMode === CurvePresets.timingModeEasing) {
+            profile.curve = root._workingCurve;
+            profile.duration = root._workingDuration;
+        } else {
+            profile.curve = "spring:" + root._workingOmega.toFixed(2) + "," + root._workingZeta.toFixed(2);
+        }
+        if (root.animations.addUserPreset(trimmed, profile)) {
+            root._savingPreset = false;
+            dialogCard.forceActiveFocus();
+        }
+    }
+
+    function _focusSaveFieldLater(): void {
+        if (!root || !root.opened || !root._savingPreset)
+            return;
+        saveNameField.forceActiveFocus();
+    }
+
+    objectName: "curveEditorDialog"
+    modal: true
+    dim: true
+    focus: true
+    padding: 0
+    margins: Metrics.space8
+    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+    anchors.centerIn: parent
+    width: {
+        const preferred = 620;
+        const avail = root._host && root._host.width > 0 ? Math.max(0, root._host.width - 2 * root.margins) : preferred;
+        return Math.min(preferred, avail);
+    }
+    height: {
+        const avail = root._host && root._host.height > 0 ? Math.max(0, root._host.height - 2 * root.margins) : dialogCard.implicitHeight;
+        return Math.min(dialogCard.implicitHeight, avail);
+    }
+
+    Binding {
+        target: root
+        property: "parent"
+        value: root.overlayParent
+        when: root.overlayParent !== null
+        restoreMode: Binding.RestoreNone
+    }
+
+    onVisibleChanged: PlacementWindow.holdHistoryInput(root.hostItem ?? root.parent, root, visible)
+    Component.onDestruction: PlacementWindow.holdHistoryInput(root.hostItem ?? root.parent, root, false)
+
+    onAboutToShow: {
+        const win = dialogCard.Window.window;
+        root._capturedFocusReturn = root.focusReturnItem ?? (win ? win.activeFocusItem : null);
+    }
+
+    onOpened: {
+        root._savingPreset = false;
+        root._workingCurve = root.easingCurve;
+        root._workingOmega = root.springOmega;
+        root._workingZeta = root.springZeta;
+        root._workingMode = root.timingMode;
+        root._workingDuration = root.duration;
+        root._dirty = false;
+        bodyFlickable.contentY = 0;
+        dialogCard.forceActiveFocus();
+    }
+
     onClosed: {
-        // Clear working state so the next open() re-seeds from the
-        // (possibly updated) parent bindings rather than reusing stale
-        // values from this session. Mode and duration are not touched here.
-        // onOpened seeds both unconditionally, so clearing them would be dead
-        // work and the old close-time seed of duration was in fact the source
-        // of the first-open stamp bug.
         root._workingCurve = "";
         root._workingOmega = 0;
         root._workingZeta = 0;
         root._dirty = false;
-    }
-    onOpened: {
         root._savingPreset = false;
-        // Setting `_workingCurve` flows into easingPreviewInDialog.curve via
-        // the declarative binding `curve: root._workingCurve` below. The
-        // EasingPreview's onCurveChanged handler then drives parseCurve +
-        // replay automatically. No imperative assignment is needed (and
-        // assigning easingPreviewInDialog.curve directly would SEVER the
-        // declarative binding from _workingCurve).
-        _workingCurve = easingCurve;
-        _workingOmega = springOmega;
-        _workingZeta = springZeta;
-        root._workingMode = root.timingMode;
-        // Seed the duration snapshot at OPEN, alongside _workingMode and for the
-        // same reason: read live it would shift the preview tempo mid-tuning and,
-        // worse, "Save as preset…" stamped whatever it happened to hold: 0 on a
-        // first open, which _usableDuration then discards, silently dropping the
-        // duration the user saved with the curve.
-        root._workingDuration = root.duration;
-        root._dirty = false;
+        const restoreTarget = root._capturedFocusReturn;
+        root._capturedFocusReturn = null;
+        root.focusReturnItem = null;
+        if (restoreTarget && restoreTarget.parent && restoreTarget.Window.window !== null && restoreTarget.visible && restoreTarget.enabled) {
+            restoreTarget.forceActiveFocus(Qt.OtherFocusReason);
+        } else if (root.fallbackFocusItem && root.fallbackFocusItem.parent && root.fallbackFocusItem.Window.window !== null && root.fallbackFocusItem.visible && root.fallbackFocusItem.enabled) {
+            root.fallbackFocusItem.forceActiveFocus(Qt.OtherFocusReason);
+        }
     }
 
-    ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
+    background: Item {}
 
-        // ── Easing mode ─────────────────────────────────────────────
-        EasingPreview {
-            id: easingPreviewInDialog
+    T.Overlay.modal: Rectangle {
+        color: Theme.shade
+    }
 
-            visible: root._workingMode === CurvePresets.timingModeEasing
-            Layout.fillWidth: true
-            curve: root._workingCurve
-            // The edited event's duration AT OPEN, not the live host value.
-            // Replaying at a tempo the event never uses means the user tunes
-            // against the wrong feel, and it must agree with the duration
-            // "Save as preset…" stamps below. Both go through the
-            // _workingDuration snapshot so an external refresh mid-session
-            // cannot shift either.
-            animationDuration: root._workingDuration
-            previewEnabled: root.visible && root._workingMode === CurvePresets.timingModeEasing
-            onCurveEdited: function (newCurve) {
-                root._workingCurve = newCurve;
-                root._dirty = true;
+    contentItem: DialogCard {
+        id: dialogCard
+
+        readonly property real _maxBodyHeight: {
+            const chromeReserve = root._savingPreset ? 184 : 148;
+            const avail = root._host && root._host.height > 0 ? Math.max(0, root._host.height - 2 * root.margins - chromeReserve) : 520;
+            return avail;
+        }
+
+        objectName: "curveEditorCard"
+        width: root.width
+        title: root.title
+        acceptText: PlacementI18n.i18n("Apply")
+        rejectText: PlacementI18n.i18n("Cancel")
+        onAccepted: root._applyAndClose()
+        onRejected: root.close()
+
+        tools: Row {
+            spacing: Metrics.space6
+
+            PushButton {
+                id: saveAsPresetButton
+
+                objectName: "saveAsPresetButton"
+                anchors.verticalCenter: parent.verticalCenter
+                flat: true
+                icon.name: "star"
+                text: PlacementI18n.i18n("Save as preset…")
+                Accessible.name: PlacementI18n.i18n("Save current curve as preset")
+                visible: !root._savingPreset
+                onClicked: {
+                    root._savingPreset = true;
+                    saveNameField.text = "";
+                    Qt.callLater(root._focusSaveFieldLater);
+                }
             }
-        }
 
-        // ── Easing controls ─────────────────────────────────────────
-        SettingsSeparator {
-            visible: root._workingMode === CurvePresets.timingModeEasing
-        }
+            Style.TextField {
+                id: saveNameField
 
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeEasing
-            title: PlacementI18n.i18n("Preset")
+                objectName: "savePresetNameField"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root._savingPreset
+                width: 180
+                Accessible.name: PlacementI18n.i18n("Preset name")
+                placeholderText: PlacementI18n.i18n("Preset name…")
+                Keys.onReturnPressed: event => {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat)
+                        root._savePreset();
+                }
+                Keys.onEnterPressed: event => {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat)
+                        root._savePreset();
+                }
+                Keys.onEscapePressed: event => {
+                    root._savingPreset = false;
+                    event.accepted = true;
+                    dialogCard.forceActiveFocus();
+                }
+            }
 
-            WideComboBox {
-                id: dialogCurvePreset
+            IconButton {
+                objectName: "confirmSavePresetButton"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root._savingPreset
+                iconName: "check"
+                text: PlacementI18n.i18n("Save preset")
+                enabled: saveNameField.text.trim().length > 0
+                onClicked: root._savePreset()
+            }
 
-                Accessible.name: PlacementI18n.i18n("Easing preset")
-                displayText: currentIndex < 0 ? PlacementI18n.i18n("Custom") : currentText
-                model: CurvePresets.easingStyles.map(s => {
-                    return s.label;
-                })
-                currentIndex: CurvePresets.findIndices(root._workingCurve).styleIndex
-                onActivated: index => {
-                    var dirIdx = dialogDirection.currentIndex >= 0 ? dialogDirection.currentIndex : 1;
-                    var curve = CurvePresets.curveForSelection(index, dirIdx);
-                    if (curve) {
-                        root._workingCurve = curve;
-                        root._dirty = true;
-                    }
+            IconButton {
+                objectName: "cancelSavePresetButton"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root._savingPreset
+                iconName: "close"
+                text: PlacementI18n.i18n("Cancel saving preset")
+                onClicked: {
+                    root._savingPreset = false;
+                    dialogCard.forceActiveFocus();
                 }
             }
         }
 
-        SettingsSeparator {
-            visible: root._workingMode === CurvePresets.timingModeEasing
-        }
+        Flickable {
+            id: bodyFlickable
 
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeEasing
-            title: PlacementI18n.i18n("Direction")
-            description: PlacementI18n.i18n("Ease In accelerates, Ease Out decelerates")
+            width: parent.width
+            height: Math.min(bodyColumn.implicitHeight, dialogCard._maxBodyHeight)
+            contentWidth: width
+            contentHeight: bodyColumn.implicitHeight
+            flickableDirection: Flickable.VerticalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
 
-            WideComboBox {
-                id: dialogDirection
+            T.ScrollIndicator.vertical: Style.ScrollIndicator {}
 
-                // Linear's three directions are byte-identical (the curve
-                // is the identity bezier 0,0,1,1 in every direction); the
-                // combo would otherwise appear interactive while being a
-                // no-op. Disable when the style picker is on Linear so the
-                // dead control is visually gray rather than misleading.
-                //
-                // `> 0`, not `!== 0`: findIndices returns styleIndex -1 for a
-                // curve it does not recognize, which is what a hand-dragged
-                // bezier produces. At -1 the onActivated handler below
-                // early-returns on every selection, so the combo has to read as
-                // dead there too. `!== 0` left it enabled and silently inert,
-                // the exact failure this line exists to prevent.
-                enabled: dialogCurvePreset.currentIndex > 0
-                Accessible.name: PlacementI18n.i18n("Easing direction")
-                model: CurvePresets.easingDirections.map(d => {
-                    return d.label;
-                })
-                currentIndex: CurvePresets.findIndices(root._workingCurve).dirIndex
-                onActivated: index => {
-                    var styleIdx = dialogCurvePreset.currentIndex;
-                    if (styleIdx >= 0) {
-                        var curve = CurvePresets.curveForSelection(styleIdx, index);
-                        if (curve) {
-                            root._workingCurve = curve;
-                            root._dirty = true;
+            Column {
+                id: bodyColumn
+
+                width: bodyFlickable.width
+                spacing: Metrics.gapLoose
+
+                // ── Easing mode ─────────────────────────────────────────────
+                EasingPreview {
+                    id: easingPreviewInDialog
+
+                    objectName: "easingPreviewInDialog"
+                    width: parent.width
+                    visible: root._workingMode === CurvePresets.timingModeEasing
+                    curve: root._workingCurve
+                    animationDuration: root._workingDuration
+                    previewEnabled: root.visible && root._workingMode === CurvePresets.timingModeEasing
+                    onCurveEdited: newCurve => {
+                        root._workingCurve = newCurve;
+                        root._dirty = true;
+                    }
+                }
+
+                SettingGroup {
+                    width: parent.width
+                    visible: root._workingMode === CurvePresets.timingModeEasing
+
+                    SettingRow {
+                        width: parent.width
+                        text: PlacementI18n.i18n("Preset")
+
+                        Style.ComboBox {
+                            id: dialogCurvePreset
+
+                            objectName: "dialogCurvePresetCombo"
+                            width: 196
+                            Accessible.name: PlacementI18n.i18n("Easing preset")
+                            displayText: currentIndex < 0 ? PlacementI18n.i18n("Custom") : currentText
+                            model: CurvePresets.easingStyles.map(s => s.label)
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = CurvePresets.findIndices(root._workingCurve).styleIndex;
+                            }
+                            onActivated: index => {
+                                const dirIdx = dialogDirection.currentIndex >= 0 ? dialogDirection.currentIndex : 1;
+                                const curve = CurvePresets.curveForSelection(index, dirIdx);
+                                if (curve) {
+                                    root._workingCurve = curve;
+                                    root._dirty = true;
+                                }
+                            }
+
+                            Binding {
+                                target: dialogCurvePreset
+                                property: "currentIndex"
+                                value: CurvePresets.findIndices(root._workingCurve).styleIndex
+                                when: !dialogCurvePreset.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: dialogCurvePreset.popup
+                                property: "width"
+                                value: Math.max(dialogCurvePreset.width, 220)
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: dialogCurvePreset.popup
+                                property: "x"
+                                value: dialogCurvePreset.width - dialogCurvePreset.popup.width
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: dialogCurvePreset.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: dialogCurvePreset.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        text: PlacementI18n.i18n("Direction")
+                        enabled: dialogCurvePreset.currentIndex > 0
+
+                        Style.ComboBox {
+                            id: dialogDirection
+
+                            objectName: "dialogDirectionCombo"
+                            width: 196
+                            enabled: dialogCurvePreset.currentIndex > 0
+                            Accessible.name: PlacementI18n.i18n("Easing direction")
+                            model: CurvePresets.easingDirections.map(d => d.label)
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = CurvePresets.findIndices(root._workingCurve).dirIndex;
+                            }
+                            onActivated: index => {
+                                const styleIdx = dialogCurvePreset.currentIndex;
+                                if (styleIdx >= 0) {
+                                    const curve = CurvePresets.curveForSelection(styleIdx, index);
+                                    if (curve) {
+                                        root._workingCurve = curve;
+                                        root._dirty = true;
+                                    }
+                                }
+                            }
+
+                            Binding {
+                                target: dialogDirection
+                                property: "currentIndex"
+                                value: CurvePresets.findIndices(root._workingCurve).dirIndex
+                                when: !dialogDirection.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: dialogDirection.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: dialogDirection.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        visible: easingPreviewInDialog.curveType.indexOf("elastic") >= 0 || easingPreviewInDialog.curveType.indexOf("bounce") >= 0
+                        text: easingPreviewInDialog.curveType.indexOf("elastic") >= 0 ? PlacementI18n.i18n("Overshoot") : PlacementI18n.i18n("Amplitude")
+
+                        Style.Slider {
+                            id: amplitudeSlider
+
+                            readonly property bool isElastic: easingPreviewInDialog.curveType.indexOf("elastic") >= 0
+
+                            objectName: "amplitudeSlider"
+                            Accessible.name: isElastic ? PlacementI18n.i18n("Overshoot") : PlacementI18n.i18n("Amplitude")
+                            from: isElastic ? Easing.minElasticPeak(easingPreviewInDialog.elasticPeriod) : 0.5
+                            to: isElastic ? 2 : 3
+                            stepSize: 0.05
+                            format: v => amplitudeSlider.isElastic ? PlacementI18n.i18nc("a whole-number percentage", "%1%", "+" + Math.round((v - 1) * 100)) : v.toFixed(1)
+                            onMoved: {
+                                const ct = easingPreviewInDialog.curveType;
+                                const amp = value.toFixed(2);
+                                if (ct.indexOf("elastic") >= 0) {
+                                    const per = easingPreviewInDialog.elasticPeriod.toFixed(2);
+                                    root._workingCurve = ct + ":" + amp + "," + per;
+                                } else {
+                                    root._workingCurve = ct + ":" + amp + "," + easingPreviewInDialog.bouncesCount;
+                                }
+                                root._dirty = true;
+                            }
+
+                            Binding {
+                                target: amplitudeSlider
+                                property: "value"
+                                value: easingPreviewInDialog.curveAmplitude
+                                when: !amplitudeSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        visible: easingPreviewInDialog.curveType.indexOf("elastic") >= 0
+                        text: PlacementI18n.i18n("Period")
+
+                        Style.Slider {
+                            id: periodSlider
+
+                            objectName: "periodSlider"
+                            Accessible.name: PlacementI18n.i18n("Period")
+                            from: 0.1
+                            to: 1
+                            stepSize: 0.05
+                            decimals: 2
+                            onMoved: {
+                                const ct = easingPreviewInDialog.curveType;
+                                const amp = Easing.clampAmplitude(true, easingPreviewInDialog.curveAmplitude, value).toFixed(2);
+                                root._workingCurve = ct + ":" + amp + "," + value.toFixed(2);
+                                root._dirty = true;
+                            }
+
+                            Binding {
+                                target: periodSlider
+                                property: "value"
+                                value: easingPreviewInDialog.elasticPeriod
+                                when: !periodSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        width: parent.width
+                        visible: easingPreviewInDialog.curveType.indexOf("bounce") >= 0
+                        text: PlacementI18n.i18n("Bounces")
+
+                        Style.Slider {
+                            id: bouncesSlider
+
+                            objectName: "bouncesSlider"
+                            Accessible.name: PlacementI18n.i18n("Bounces")
+                            from: 1
+                            to: 8
+                            stepSize: 1
+                            decimals: 0
+                            onMoved: {
+                                const ct = easingPreviewInDialog.curveType;
+                                const amp = easingPreviewInDialog.curveAmplitude.toFixed(2);
+                                root._workingCurve = ct + ":" + amp + "," + Math.round(value);
+                                root._dirty = true;
+                            }
+
+                            Binding {
+                                target: bouncesSlider
+                                property: "value"
+                                value: easingPreviewInDialog.bouncesCount
+                                when: !bouncesSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        SettingsSeparator {
-            visible: root._workingMode === CurvePresets.timingModeEasing && easingPreviewInDialog.curveType !== "bezier"
-        }
+                // ── Spring mode ─────────────────────────────────────────────
+                SpringPreview {
+                    id: springPreviewInDialog
 
-        // Amplitude (elastic + bounce)
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeEasing && (easingPreviewInDialog.curveType.indexOf("elastic") >= 0 || easingPreviewInDialog.curveType.indexOf("bounce") >= 0)
-            title: easingPreviewInDialog.curveType.indexOf("elastic") >= 0 ? PlacementI18n.i18n("Overshoot") : PlacementI18n.i18n("Amplitude")
-            description: easingPreviewInDialog.curveType.indexOf("elastic") >= 0 ? PlacementI18n.i18n("How far past the target it travels before settling back") : PlacementI18n.i18n("Height of bounce peaks")
-
-            SettingsSlider {
-                readonly property bool isElastic: easingPreviewInDialog.curveType.indexOf("elastic") >= 0
-
-                accessibleName: isElastic ? PlacementI18n.i18n("Overshoot") : PlacementI18n.i18n("Amplitude")
-                // Mirrors Easing::clampAmplitude (js/EasingCurve.js). Elastic's
-                // value is its peak and its floor moves with the period.
-                from: isElastic ? Easing.minElasticPeak(easingPreviewInDialog.elasticPeriod) : 0.5
-                to: isElastic ? 2 : 3
-                stepSize: 0.05
-                value: easingPreviewInDialog.curveAmplitude
-                formatValue: function (v) {
-                    return isElastic ? PlacementI18n.i18nc("a whole-number percentage", "%1%", "+" + Math.round((v - 1) * 100)) : v.toFixed(1);
+                    objectName: "springPreviewInDialog"
+                    width: parent.width
+                    visible: root._workingMode === CurvePresets.timingModeSpring
+                    omega: root._workingOmega
+                    zeta: root._workingZeta
+                    previewEnabled: root.visible && root._workingMode === CurvePresets.timingModeSpring
                 }
-                onMoved: value => {
-                    var ct = easingPreviewInDialog.curveType;
-                    var amp = value.toFixed(2);
-                    if (ct.indexOf("elastic") >= 0) {
-                        var per = easingPreviewInDialog.elasticPeriod.toFixed(2);
-                        root._workingCurve = ct + ":" + amp + "," + per;
-                    } else {
-                        root._workingCurve = ct + ":" + amp + "," + easingPreviewInDialog.bouncesCount;
+
+                SettingGroup {
+                    width: parent.width
+                    visible: root._workingMode === CurvePresets.timingModeSpring
+
+                    SettingRow {
+                        width: parent.width
+                        text: PlacementI18n.i18n("Preset")
+
+                        Style.ComboBox {
+                            id: springPresetCombo
+
+                            objectName: "springPresetCombo"
+                            width: 196
+                            Accessible.name: PlacementI18n.i18n("Spring preset")
+                            displayText: currentIndex < 0 ? PlacementI18n.i18n("Custom") : currentText
+                            model: CurvePresets.springPresets.map(p => p.label)
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = CurvePresets.springPresetIndex(root._workingOmega, root._workingZeta);
+                            }
+                            onActivated: index => {
+                                if (index >= 0 && index < CurvePresets.springPresets.length) {
+                                    const p = CurvePresets.springPresets[index];
+                                    root._workingOmega = p.omega;
+                                    root._workingZeta = p.zeta;
+                                    root._dirty = true;
+                                }
+                            }
+
+                            Binding {
+                                target: springPresetCombo
+                                property: "currentIndex"
+                                value: CurvePresets.springPresetIndex(root._workingOmega, root._workingZeta)
+                                when: !springPresetCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: springPresetCombo.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: springPresetCombo.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
-                    root._dirty = true;
-                }
-            }
-        }
 
-        // Period (elastic only)
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeEasing && easingPreviewInDialog.curveType.indexOf("elastic") >= 0
-            title: PlacementI18n.i18n("Period")
-            description: PlacementI18n.i18n("Lower values wobble faster")
+                    SettingRow {
+                        width: parent.width
+                        text: PlacementI18n.i18n("Speed (ω)")
 
-            SettingsSlider {
-                accessibleName: PlacementI18n.i18n("Period")
-                from: 0.1
-                to: 1
-                stepSize: 0.05
-                value: easingPreviewInDialog.elasticPeriod
-                formatValue: function (v) {
-                    return v.toFixed(2);
-                }
-                onMoved: value => {
-                    var ct = easingPreviewInDialog.curveType;
-                    // Re-clamp against the NEW period, because elastic's amplitude floor
-                    // moves with it (minElasticPeak, js/EasingCurve.js).
-                    var amp = Easing.clampAmplitude(true, easingPreviewInDialog.curveAmplitude, value).toFixed(2);
-                    root._workingCurve = ct + ":" + amp + "," + value.toFixed(2);
-                    root._dirty = true;
-                }
-            }
-        }
+                        Style.Slider {
+                            id: springOmegaSlider
 
-        // Bounces (bounce only)
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeEasing && easingPreviewInDialog.curveType.indexOf("bounce") >= 0
-            title: PlacementI18n.i18n("Bounces")
-            description: PlacementI18n.i18n("Number of bounce repetitions")
+                            objectName: "springOmegaSlider"
+                            Accessible.name: PlacementI18n.i18n("Speed")
+                            from: root.animations.springOmegaMin
+                            to: root.animations.springOmegaMax
+                            stepSize: 0.5
+                            decimals: 1
+                            onMoved: {
+                                root._workingOmega = value;
+                                root._dirty = true;
+                            }
 
-            SettingsSlider {
-                accessibleName: PlacementI18n.i18n("Bounces")
-                from: 1
-                to: 8
-                stepSize: 1
-                value: easingPreviewInDialog.bouncesCount
-                valueSuffix: ""
-                onMoved: value => {
-                    var ct = easingPreviewInDialog.curveType;
-                    var amp = easingPreviewInDialog.curveAmplitude.toFixed(2);
-                    root._workingCurve = ct + ":" + amp + "," + Math.round(value);
-                    root._dirty = true;
-                }
-            }
-        }
-
-        // ── Spring mode ─────────────────────────────────────────────
-        SpringPreview {
-            visible: root._workingMode === CurvePresets.timingModeSpring
-            Layout.fillWidth: true
-            omega: root._workingOmega
-            zeta: root._workingZeta
-            previewEnabled: root.visible && root._workingMode === CurvePresets.timingModeSpring
-        }
-
-        SettingsSeparator {
-            visible: root._workingMode === CurvePresets.timingModeSpring
-        }
-
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeSpring
-            title: PlacementI18n.i18n("Preset")
-            description: PlacementI18n.i18n("Quick-select spring behavior")
-
-            WideComboBox {
-                id: springPresetCombo
-
-                Accessible.name: PlacementI18n.i18n("Spring preset")
-                displayText: currentIndex < 0 ? PlacementI18n.i18n("Custom") : currentText
-                model: CurvePresets.springPresets.map(p => {
-                    return p.label;
-                })
-                currentIndex: CurvePresets.springPresetIndex(root._workingOmega, root._workingZeta)
-                onActivated: index => {
-                    if (index >= 0 && index < CurvePresets.springPresets.length) {
-                        var p = CurvePresets.springPresets[index];
-                        root._workingOmega = p.omega;
-                        root._workingZeta = p.zeta;
-                        root._dirty = true;
+                            Binding {
+                                target: springOmegaSlider
+                                property: "value"
+                                value: root._workingOmega
+                                when: !springOmegaSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
-                }
-            }
-        }
 
-        SettingsSeparator {
-            visible: root._workingMode === CurvePresets.timingModeSpring
-        }
+                    SettingRow {
+                        width: parent.width
+                        text: PlacementI18n.i18n("Damping ratio (ζ)")
 
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeSpring
-            title: PlacementI18n.i18n("Speed (ω)")
-            description: PlacementI18n.i18n("Higher values make the spring respond faster")
+                        Style.Slider {
+                            id: springZetaSlider
 
-            SettingsSlider {
-                accessibleName: PlacementI18n.i18n("Speed")
-                from: root.animations.springOmegaMin
-                to: root.animations.springOmegaMax
-                stepSize: 0.5
-                value: root._workingOmega
-                formatValue: function (v) {
-                    return v.toFixed(1);
-                }
-                onMoved: value => {
-                    root._workingOmega = value;
-                    root._dirty = true;
-                }
-            }
-        }
+                            objectName: "springZetaSlider"
+                            Accessible.name: PlacementI18n.i18n("Damping ratio")
+                            from: root.animations.springZetaMin
+                            to: root.animations.springZetaMax
+                            stepSize: 0.05
+                            decimals: 2
+                            onMoved: {
+                                root._workingZeta = value;
+                                root._dirty = true;
+                            }
 
-        SettingsSeparator {
-            visible: root._workingMode === CurvePresets.timingModeSpring
-        }
-
-        SettingsRow {
-            visible: root._workingMode === CurvePresets.timingModeSpring
-            title: PlacementI18n.i18n("Damping ratio (ζ)")
-            description: PlacementI18n.i18n("Values below 1 bounce before settling. At 1 and above the spring settles without bouncing, more slowly the higher it goes.")
-
-            SettingsSlider {
-                accessibleName: PlacementI18n.i18n("Damping ratio")
-                from: root.animations.springZetaMin
-                to: root.animations.springZetaMax
-                stepSize: 0.05
-                value: root._workingZeta
-                formatValue: function (v) {
-                    return v.toFixed(2);
-                }
-                onMoved: value => {
-                    root._workingZeta = value;
-                    root._dirty = true;
-                }
-            }
-        }
-    }
-
-    // Save-as-preset footer.
-    footerLeadingComponent: Component {
-        RowLayout {
-            spacing: Kirigami.Units.smallSpacing
-
-            ToolButton {
-                text: PlacementI18n.i18n("Save as preset…")
-                icon.name: "bookmark-new"
-                Accessible.name: PlacementI18n.i18n("Save current curve as preset")
-                visible: !root._savingPreset
-                onClicked: root._savingPreset = true
-            }
-
-            TextField {
-                id: saveNameField
-
-                visible: root._savingPreset
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
-                Accessible.name: PlacementI18n.i18n("Preset name")
-                placeholderText: PlacementI18n.i18n("Preset name…")
-                onVisibleChanged: {
-                    if (visible) {
-                        text = "";
-                        forceActiveFocus();
+                            Binding {
+                                target: springZetaSlider
+                                property: "value"
+                                value: root._workingZeta
+                                when: !springZetaSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
                 }
-                onAccepted: {
-                    var trimmed = text.trim();
-                    if (trimmed.length === 0)
-                        return;
-
-                    // Build a Profile JSON shaped like Profile::toJson():
-                    // a single `curve` string (easing wire format or
-                    // "spring:omega,zeta") plus duration. The controller
-                    // stamps `name` automatically.
-                    var profile = {};
-                    if (root._workingMode === CurvePresets.timingModeEasing) {
-                        profile.curve = root._workingCurve;
-                        profile.duration = root._workingDuration;
-                    } else {
-                        // No duration on a spring preset. A spring derives its
-                        // own settle time from omega and zeta, so the editor
-                        // hides the Duration row entirely in this mode. The
-                        // value here would be the easing-side duration the user
-                        // cannot see on this card, silently pinned onto
-                        // whatever event the preset is later applied to.
-                        profile.curve = "spring:" + root._workingOmega.toFixed(2) + "," + root._workingZeta.toFixed(2);
-                    }
-                    // addUserPreset rejects names that collide with a
-                    // built-in event path (would shadow an override
-                    // slot on disk). On rejection, leave the entry
-                    // field open so the user can rename instead of
-                    // silently dismissing. The input text stays in
-                    // place because we only flip _savingPreset on
-                    // success.
-                    if (root.animations.addUserPreset(trimmed, profile))
-                        root._savingPreset = false;
-                }
-                Keys.onEscapePressed: function (event) {
-                    // Accept it: unaccepted, Escape propagates on to the
-                    // Kirigami.Dialog and closes the whole editor when the user
-                    // only meant to abandon the preset name.
-                    root._savingPreset = false;
-                    event.accepted = true;
-                }
-            }
-
-            ToolButton {
-                visible: root._savingPreset
-                icon.name: "document-save"
-                Accessible.name: PlacementI18n.i18n("Save preset")
-                enabled: saveNameField.text.trim().length > 0
-                onClicked: saveNameField.accepted()
-                ToolTip.text: PlacementI18n.i18n("Save")
-                ToolTip.visible: hovered
-            }
-
-            ToolButton {
-                visible: root._savingPreset
-                icon.name: "dialog-cancel"
-                Accessible.name: PlacementI18n.i18n("Cancel saving preset")
-                onClicked: root._savingPreset = false
-                ToolTip.text: PlacementI18n.i18n("Cancel")
-                ToolTip.visible: hovered
             }
         }
     }

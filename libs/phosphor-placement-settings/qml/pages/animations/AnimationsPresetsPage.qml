@@ -2,419 +2,644 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import QtQuick.Templates as T
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Settings
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
 /**
- * @brief Animations → Presets: built-in and user curve / spring presets.
+ * @brief Animations -> Presets: built-in and user curve / spring presets.
  *
- * Mirrors PR #291's two-pane layout (Easing / Spring × Built-in / User).
  * Built-ins live in the CurvePresets singleton; user presets are read
  * from `~/.local/share/phosphor-works/profiles/` via
- * `AnimationsPageController.userPresets()` (file-per-preset, name field
- * disambiguates from per-event override files).
+ * `AnimationsPageController.userPresets()`.
  *
- * "Use as Default" routes through `PlacementContext.settings.animationEasingCurve`, which is
- * the existing config-driven Global path, and additionally through
- * `animationDuration` when the preset carries one (user easing presets do;
- * built-ins and spring presets do not). For a spring preset the curve string is
- * the wire form `"spring:omega,zeta"`; the Settings::animationProfile getter
- * routes it through CurveRegistry like any other curve string.
+ * "Use as default" routes through `PlacementContext.settings.animationEasingCurve`,
+ * and additionally through `animationDuration` when the preset carries one.
  */
-SettingsFlickable {
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context. `controller` is this page's ConfigPage,
-    // with the animations controller as its `shaders` part. settingsApp is
-    // declared even though this page does not read it: PageHost passes it to
-    // every such page.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    required property PhosphorControl.ApplicationController settingsApp
 
+    readonly property Item _overlay: T.Overlay.overlay
     readonly property QtObject shaders: root.controller.parts.shaders
-    // Refresh hook bound to the controller signal below. The list is loaded
-    // from a Q_INVOKABLE. QML can't observe the controller's internal state
-    // through that boundary, so the Connections block below manually
-    // reassigns `userPresetsList` whenever the controller emits a change
-    // signal. The cached `_easingUserPresets` / `_springUserPresets`
-    // bindings re-evaluate from the new list automatically.
     property var userPresetsList: root.shaders.userPresets()
-    // QVariantList from C++
     readonly property var _easingUserPresets: filterUserPresets(false)
-    // QVariantList from C++
     readonly property var _springUserPresets: filterUserPresets(true)
-    /// Name of the preset whose delete is in flight, empty when none. A
-    /// string rather than a bool so only the affected row disables while
-    /// userPresetsChanged confirms the removal.
     property string _deletingPresetName: ""
+    property Item _deleteReturnFocus: null
+    property Item _deleteFallbackFocus: null
 
-    function isSpringEntry(curveStr) {
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
+
+    function isSpringEntry(curveStr: var): bool {
         return typeof curveStr === "string" && curveStr.indexOf("spring:") === 0;
     }
 
-    // Filter user presets by easing/spring AND keep the preset name +
-    // payload in one entry the QML rows can bind to without further
-    // shuffling.
-    function filterUserPresets(wantSpring) {
-        var result = [];
-        for (var i = 0; i < userPresetsList.length; i++) {
-            var entry = userPresetsList[i];
-            var isSpring = isSpringEntry(entry.curve);
+    function filterUserPresets(wantSpring: bool): var {
+        const result = [];
+        for (let i = 0; i < userPresetsList.length; ++i) {
+            const entry = userPresetsList[i];
+            const isSpring = isSpringEntry(entry.curve);
             if (isSpring === wantSpring)
                 result.push(entry);
         }
         return result;
     }
 
-    /// @p duration is optional: built-in presets carry none, and a spring
-    /// preset deliberately stores none (it derives its own settle time). When a
-    /// preset DOES carry one, applying it writes that duration too. Otherwise
-    /// the duration a user saved with the curve was recorded and then silently
-    /// ignored on every use, which is worse than not recording it.
-    // The single predicate for "this preset carries a usable duration",
-    // returning the value the write would use or -1. Both the row label and
-    // applyAsDefault() go through it, so a row can never show a duration that
-    // is then not written, or hide one that is. Entries come straight out of a
-    // JSON file the user can hand-edit, so the type check is not optional:
-    // `"500"` would otherwise pass `> 0` on its way to an int Q_PROPERTY.
-    function _usableDuration(d) {
+    function _usableDuration(d: var): int {
         return (typeof d === "number" && isFinite(d) && d > 0) ? Math.round(d) : -1;
     }
 
-    function applyAsDefault(curveStr, duration) {
-        // Global path is settings-driven (kSettingsDrivenProfilePaths in
-        // src/runtime/engine/animation_profiles.cpp). Writing through the existing
-        // animationEasingCurve Q_PROPERTY lets the daemon's
-        // publishActiveAnimationProfile pick it up via the same wire
-        // every other Global edit uses.
+    function applyAsDefault(curveStr: string, duration: var): void {
         PlacementContext.settings.animationEasingCurve = curveStr;
         const ms = root._usableDuration(duration);
         if (ms > 0)
             PlacementContext.settings.animationDuration = ms;
     }
 
-    // `naturalContentHeight`, not `contentHeight`: reassigning userPresetsList
-    // below swaps the JS-array models of both user-preset Repeaters, which
-    // tears every delegate down for a few frames. See the model-swap scroll
-    // guard in SettingsFlickable.
-    naturalContentHeight: content.implicitHeight
-    clip: true
+    function _openDeleteConfirm(presetName: string, triggerItem: Item, fallbackItem: Item): void {
+        root._deleteReturnFocus = triggerItem ?? Window.activeFocusItem;
+        root._deleteFallbackFocus = fallbackItem ?? easingSectionToggle;
+        deletePresetConfirm.presetName = presetName;
+        deletePresetConfirm.open();
+    }
+
+    function _confirmDelete(): void {
+        if (!deletePresetConfirm.opened)
+            return;
+        const name = deletePresetConfirm.presetName;
+        root._deletingPresetName = name;
+        if (!root.shaders.removeUserPreset(name))
+            root._deletingPresetName = "";
+        deletePresetConfirm.close();
+    }
+
+    objectName: "animationsPresetsPage"
 
     Connections {
+        target: root.shaders
+
         function onUserPresetsChanged() {
-            // Hold the current height across the delegate teardown the model
-            // swap causes, or the page snaps to the top whenever a preset is
-            // saved or deleted while scrolled down.
-            root.holdContentHeight();
+            scroller.holdContentHeight();
             root.userPresetsList = root.shaders.userPresets();
             root._deletingPresetName = "";
         }
-
-        target: root.shaders
     }
 
-    /// ONE page-level dialog for both preset lists, opened with the target
-    /// name captured on `presetName` (the convention LayoutBrowserPage /
-    /// ShaderSetsPage / ProfilesPage use). The previous shape (a
-    /// PromptDialog INSIDE each Repeater delegate) meant any external write
-    /// to the profiles dir rebuilt the model and destroyed a delegate with
-    /// its popup still open (the Qt6 popup-teardown hazard), and its
-    /// onDiscarded read modelData off a delegate possibly mid-teardown.
-    Kirigami.PromptDialog {
+    T.Popup {
         id: deletePresetConfirm
 
         property string presetName: ""
 
-        title: PlacementI18n.i18n("Delete preset?")
-        subtitle: PlacementI18n.i18n("“%1” will be permanently removed.", presetName)
-        standardButtons: Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
-        onDiscarded: {
-            // Block the row until userPresetsChanged confirms the removal.
-            // removeUserPreset returns false on rare disk failures (file
-            // race / permissions) and emits no signal in that case. Without
-            // restoring the guard here the row would lock forever.
-            root._deletingPresetName = presetName;
-            if (!root.shaders.removeUserPreset(presetName))
-                root._deletingPresetName = "";
+        readonly property Item _host: root._overlay ?? root
 
-            deletePresetConfirm.close();
+        objectName: "deletePresetPopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        margins: Metrics.space8
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: root._overlay ?? root
+        anchors.centerIn: parent
+        width: {
+            const preferred = 440;
+            const avail = deletePresetConfirm._host && deletePresetConfirm._host.width > 0 ? Math.max(0, deletePresetConfirm._host.width - 2 * deletePresetConfirm.margins) : preferred;
+            return Math.min(preferred, avail);
+        }
+        height: {
+            const avail = deletePresetConfirm._host && deletePresetConfirm._host.height > 0 ? Math.max(0, deletePresetConfirm._host.height - 2 * deletePresetConfirm.margins) : deletePresetCard.implicitHeight;
+            return Math.min(deletePresetCard.implicitHeight, avail);
+        }
+
+        onVisibleChanged: PlacementWindow.holdHistoryInput(root, deletePresetConfirm, visible)
+        Component.onDestruction: PlacementWindow.holdHistoryInput(root, deletePresetConfirm, false)
+
+        onOpened: deletePresetCard.forceActiveFocus()
+        onClosed: {
+            const restoreTarget = root._deleteReturnFocus;
+            const fallbackTarget = root._deleteFallbackFocus ?? easingSectionToggle;
+            root._deleteReturnFocus = null;
+            root._deleteFallbackFocus = null;
+            if (restoreTarget && restoreTarget.parent && restoreTarget.Window.window !== null && restoreTarget.visible && restoreTarget.enabled)
+                restoreTarget.forceActiveFocus(Qt.OtherFocusReason);
+            else if (fallbackTarget && fallbackTarget.Window.window !== null && fallbackTarget.visible && fallbackTarget.enabled)
+                fallbackTarget.forceActiveFocus(Qt.OtherFocusReason);
+        }
+
+        background: Item {}
+
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
+
+        contentItem: DialogCard {
+            id: deletePresetCard
+
+            objectName: "deletePresetCard"
+            width: deletePresetConfirm.width
+            title: PlacementI18n.i18n("Delete preset?")
+            text: PlacementI18n.i18n("“%1” will be permanently removed.", deletePresetConfirm.presetName)
+            acceptText: PlacementI18n.i18n("Delete")
+            rejectText: PlacementI18n.i18n("Cancel")
+            defaultAnswer: "reject"
+            onAccepted: root._confirmDelete()
+            onRejected: deletePresetConfirm.close()
         }
     }
 
-    ColumnLayout {
-        id: content
+    SettingsFlickable {
+        id: scroller
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: content.implicitHeight + 2 * Metrics.pageMargin
+        clip: true
 
-        // ════════════════ EASING PRESETS ════════════════
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Easing presets")
-            searchAnchor: "easingPresets"
-            collapsible: true
+        Column {
+            id: content
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
 
-                // Built-ins
-                Repeater {
-                    model: CurvePresets.quickPresets
+            // ════════════════ EASING PRESETS ════════════════
+            SettingSection {
+                id: easingPresetsSection
 
-                    delegate: RowLayout {
-                        required property var modelData
+                readonly property string searchAnchor: "easingPresets"
+                property bool expanded: true
 
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.rightMargin: Kirigami.Units.largeSpacing
-                        spacing: Kirigami.Units.smallSpacing
+                objectName: "sectionEasingPresets"
+                width: parent.width
+                text: PlacementI18n.i18n("Easing presets")
 
-                        CurveThumbnail {
-                            implicitWidth: Kirigami.Units.gridUnit * 5
-                            implicitHeight: Kirigami.Units.gridUnit * 3
-                            curve: modelData.curve
-                            timingMode: CurvePresets.timingModeEasing
-                            Accessible.name: PlacementI18n.i18n("Curve preview for %1", modelData.label)
-                        }
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, easingPresetsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, easingPresetsSection)
 
-                        Label {
-                            Layout.fillWidth: true
-                            text: modelData.label
-                            color: Kirigami.Theme.textColor
-                        }
+                trailing: IconButton {
+                    id: easingSectionToggle
 
-                        Label {
-                            // Through _usableDuration like the user rows, so
-                            // the row-shows-what-the-write-does invariant the
-                            // predicate documents holds here too. quickPresets
-                            // carry no duration today, so this renders the
-                            // bare curve, but a future duration-bearing
-                            // built-in cannot silently diverge.
+                    objectName: "easingPresetsToggleButton"
+                    iconName: easingPresetsSection.expanded ? "chevronDown" : "chevronRight"
+                    text: easingPresetsSection.expanded ? PlacementI18n.i18n("Collapse") : PlacementI18n.i18n("Expand")
+                    onClicked: easingPresetsSection.expanded = !easingPresetsSection.expanded
+                }
+
+                SettingGroup {
+                    width: parent.width
+                    visible: easingPresetsSection.expanded
+
+                    // Built-in easing presets
+                    Repeater {
+                        model: CurvePresets.quickPresets
+
+                        delegate: Item {
+                            id: builtInEasingRow
+
+                            required property var modelData
+                            required property int index
+
                             readonly property int usableDuration: root._usableDuration(modelData.duration)
-                            text: usableDuration > 0 ? PlacementI18n.i18nc("curve, then duration in milliseconds", "%1 · %2 ms", modelData.curve, usableDuration) : modelData.curve
-                            color: Kirigami.Theme.disabledTextColor
-                            font.pointSize: SmallText.pointSize
-                        }
 
-                        Button {
-                            Accessible.name: PlacementI18n.i18n("Use %1 as default", modelData.label)
-                            text: PlacementI18n.i18n("Use as default")
-                            onClicked: root.applyAsDefault(modelData.curve, modelData.duration)
-                        }
-                    }
-                }
+                            width: parent ? parent.width : 0
+                            implicitHeight: Math.max(Metrics.rowHeight, builtInEasingThumb.implicitHeight + Metrics.space16)
 
-                // User presets
-                SettingsSeparator {
-                    visible: root._easingUserPresets.length > 0
-                }
+                            Rectangle {
+                                width: parent.width
+                                height: Metrics.lineWidth
+                                color: Theme.line
+                                visible: builtInEasingRow.index > 0
+                            }
 
-                Repeater {
-                    model: root._easingUserPresets
+                            CurveThumbnail {
+                                id: builtInEasingThumb
 
-                    delegate: RowLayout {
-                        required property var modelData
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                curve: builtInEasingRow.modelData.curve
+                                timingMode: CurvePresets.timingModeEasing
+                                Accessible.name: PlacementI18n.i18n("Curve preview for %1", builtInEasingRow.modelData.label)
+                            }
 
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.rightMargin: Kirigami.Units.largeSpacing
-                        spacing: Kirigami.Units.smallSpacing
+                            PushButton {
+                                id: builtInEasingApplyBtn
 
-                        CurveThumbnail {
-                            implicitWidth: Kirigami.Units.gridUnit * 5
-                            implicitHeight: Kirigami.Units.gridUnit * 3
-                            curve: modelData.curve || CurvePresets.defaultEasingCurve
-                            timingMode: CurvePresets.timingModeEasing
-                            Accessible.name: PlacementI18n.i18n("Curve preview for %1", modelData.name)
-                        }
+                                objectName: "useEasingPreset_" + builtInEasingRow.index
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                Accessible.name: PlacementI18n.i18n("Use %1 as default", builtInEasingRow.modelData.label)
+                                text: PlacementI18n.i18n("Use as default")
+                                onClicked: root.applyAsDefault(builtInEasingRow.modelData.curve, builtInEasingRow.modelData.duration)
+                            }
 
-                        Label {
-                            Layout.fillWidth: true
-                            // Through i18nc so the marker can be repositioned
-                            // for RTL; the star is what visually distinguishes
-                            // a user preset from the built-in rows above, so
-                            // Accessible.name spells the distinction out.
-                            text: PlacementI18n.i18nc("marks a user-created preset", "★ %1", modelData.name)
-                            Accessible.name: PlacementI18n.i18n("User preset %1", modelData.name)
-                            color: Kirigami.Theme.textColor
-                        }
+                            Column {
+                                anchors.left: builtInEasingThumb.right
+                                anchors.leftMargin: Metrics.space12
+                                anchors.right: builtInEasingApplyBtn.left
+                                anchors.rightMargin: Metrics.space12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Metrics.space2
 
-                        Label {
-                            // Names the duration when the preset carries one:
-                            // "Use as Default" writes it, so it has to be
-                            // visible before the click.
-                            text: root._usableDuration(modelData.duration) > 0 ? PlacementI18n.i18nc("curve, then duration in milliseconds", "%1 · %2 ms", modelData.curve || "", root._usableDuration(modelData.duration)) : (modelData.curve || "")
-                            color: Kirigami.Theme.disabledTextColor
-                            font.pointSize: SmallText.pointSize
-                        }
+                                Text {
+                                    width: parent.width
+                                    text: builtInEasingRow.modelData.label
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: Theme.text
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textBody
+                                    font.weight: Metrics.weightStrong
+                                }
 
-                        Button {
-                            Accessible.name: PlacementI18n.i18n("Use %1 as default", modelData.name)
-                            text: PlacementI18n.i18n("Use as default")
-                            onClicked: root.applyAsDefault(modelData.curve, modelData.duration)
-                        }
-
-                        Button {
-                            Accessible.name: PlacementI18n.i18n("Delete preset %1", modelData.name)
-                            icon.name: "edit-delete"
-                            display: AbstractButton.IconOnly
-                            ToolTip.text: PlacementI18n.i18n("Delete preset")
-                            ToolTip.visible: hovered
-                            enabled: root._deletingPresetName !== modelData.name
-                            onClicked: {
-                                deletePresetConfirm.presetName = modelData.name;
-                                deletePresetConfirm.open();
+                                Text {
+                                    width: parent.width
+                                    text: builtInEasingRow.usableDuration > 0 ? PlacementI18n.i18nc("curve, then duration in milliseconds", "%1 · %2 ms", builtInEasingRow.modelData.curve, builtInEasingRow.usableDuration) : builtInEasingRow.modelData.curve
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: Theme.muted
+                                    font.family: Metrics.fontMono
+                                    font.pixelSize: Metrics.textLabel
+                                    font.weight: Metrics.weightBody
+                                }
                             }
                         }
                     }
-                }
 
-                Label {
-                    visible: root._easingUserPresets.length === 0
-                    text: PlacementI18n.i18n("No custom easing presets yet. Use “Save as preset…” in the curve editor to create one.")
-                    color: Kirigami.Theme.disabledTextColor
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    font.italic: true
+                    // Divider before user presets
+                    Rectangle {
+                        width: parent.width
+                        height: Metrics.lineWidth
+                        color: Theme.line
+                        visible: root._easingUserPresets.length > 0
+                    }
+
+                    // User easing presets
+                    Repeater {
+                        model: root._easingUserPresets
+
+                        delegate: Item {
+                            id: userEasingRow
+
+                            required property var modelData
+                            required property int index
+
+                            readonly property int usableDuration: root._usableDuration(modelData.duration)
+
+                            objectName: "userEasingPresetRow_" + userEasingRow.index
+                            width: parent ? parent.width : 0
+                            implicitHeight: Math.max(Metrics.rowHeight, userEasingThumb.implicitHeight + Metrics.space16)
+
+                            Rectangle {
+                                width: parent.width
+                                height: Metrics.lineWidth
+                                color: Theme.line
+                                visible: userEasingRow.index > 0
+                            }
+
+                            CurveThumbnail {
+                                id: userEasingThumb
+
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                curve: userEasingRow.modelData.curve || CurvePresets.defaultEasingCurve
+                                timingMode: CurvePresets.timingModeEasing
+                                Accessible.name: PlacementI18n.i18n("Curve preview for %1", userEasingRow.modelData.name)
+                            }
+
+                            Row {
+                                id: userEasingActions
+
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Metrics.space8
+
+                                PushButton {
+                                    objectName: "useUserEasingPreset_" + userEasingRow.index
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Accessible.name: PlacementI18n.i18n("Use %1 as default", userEasingRow.modelData.name)
+                                    text: PlacementI18n.i18n("Use as default")
+                                    onClicked: root.applyAsDefault(userEasingRow.modelData.curve, userEasingRow.modelData.duration)
+                                }
+
+                                IconButton {
+                                    id: deleteUserEasingBtn
+
+                                    objectName: "deleteUserEasingPreset_" + userEasingRow.index
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    iconName: "trash"
+                                    text: PlacementI18n.i18n("Delete preset %1", userEasingRow.modelData.name)
+                                    enabled: root._deletingPresetName !== userEasingRow.modelData.name
+                                    onClicked: root._openDeleteConfirm(userEasingRow.modelData.name, deleteUserEasingBtn, easingSectionToggle)
+                                }
+                            }
+
+                            Column {
+                                anchors.left: userEasingThumb.right
+                                anchors.leftMargin: Metrics.space12
+                                anchors.right: userEasingActions.left
+                                anchors.rightMargin: Metrics.space12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Metrics.space2
+
+                                Text {
+                                    width: parent.width
+                                    text: PlacementI18n.i18nc("marks a user-created preset", "★ %1", userEasingRow.modelData.name)
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    Accessible.name: PlacementI18n.i18n("User preset %1", userEasingRow.modelData.name)
+                                    color: Theme.text
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textBody
+                                    font.weight: Metrics.weightStrong
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: userEasingRow.usableDuration > 0 ? PlacementI18n.i18nc("curve, then duration in milliseconds", "%1 · %2 ms", userEasingRow.modelData.curve || "", userEasingRow.usableDuration) : (userEasingRow.modelData.curve || "")
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: Theme.muted
+                                    font.family: Metrics.fontMono
+                                    font.pixelSize: Metrics.textLabel
+                                    font.weight: Metrics.weightBody
+                                }
+                            }
+                        }
+                    }
+
+                    Item {
+                        width: parent.width
+                        visible: root._easingUserPresets.length === 0
+                        height: visible ? emptyEasingText.implicitHeight + Metrics.space16 : 0
+
+                        Rectangle {
+                            width: parent.width
+                            height: Metrics.lineWidth
+                            color: Theme.line
+                        }
+
+                        Text {
+                            id: emptyEasingText
+
+                            objectName: "emptyEasingUserPresetsLabel"
+                            y: Metrics.space8
+                            width: parent.width
+                            text: PlacementI18n.i18n("No custom easing presets yet. Use “Save as preset…” in the curve editor to create one.")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Theme.muted
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textLabel
+                            font.weight: Metrics.weightBody
+                            font.italic: true
+                        }
+                    }
                 }
             }
-        }
 
-        // ════════════════ SPRING PRESETS ════════════════
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Spring presets")
-            searchAnchor: "springPresets"
-            collapsible: true
+            // ════════════════ SPRING PRESETS ════════════════
+            SettingSection {
+                id: springPresetsSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                readonly property string searchAnchor: "springPresets"
+                property bool expanded: true
 
-                // Built-ins
-                Repeater {
-                    model: CurvePresets.springPresets
+                objectName: "sectionSpringPresets"
+                width: parent.width
+                text: PlacementI18n.i18n("Spring presets")
 
-                    delegate: RowLayout {
-                        required property var modelData
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, springPresetsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, springPresetsSection)
 
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.rightMargin: Kirigami.Units.largeSpacing
-                        spacing: Kirigami.Units.smallSpacing
+                trailing: IconButton {
+                    id: springSectionToggle
 
-                        CurveThumbnail {
-                            implicitWidth: Kirigami.Units.gridUnit * 5
-                            implicitHeight: Kirigami.Units.gridUnit * 3
-                            timingMode: CurvePresets.timingModeSpring
-                            curve: ""
-                            omega: modelData.omega
-                            zeta: modelData.zeta
-                            Accessible.name: PlacementI18n.i18n("Spring preview for %1", modelData.label)
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            text: modelData.label
-                            color: Kirigami.Theme.textColor
-                        }
-
-                        Label {
-                            text: PlacementI18n.i18n("ω=%1 · ζ=%2", modelData.omega.toFixed(1), modelData.zeta.toFixed(2))
-                            color: Kirigami.Theme.disabledTextColor
-                            font.pointSize: SmallText.pointSize
-                        }
-
-                        Button {
-                            Accessible.name: PlacementI18n.i18n("Use %1 as default", modelData.label)
-                            text: PlacementI18n.i18n("Use as default")
-                            onClicked: root.applyAsDefault("spring:" + modelData.omega.toFixed(2) + "," + modelData.zeta.toFixed(2))
-                        }
-                    }
+                    objectName: "springPresetsToggleButton"
+                    iconName: springPresetsSection.expanded ? "chevronDown" : "chevronRight"
+                    text: springPresetsSection.expanded ? PlacementI18n.i18n("Collapse") : PlacementI18n.i18n("Expand")
+                    onClicked: springPresetsSection.expanded = !springPresetsSection.expanded
                 }
 
-                // User presets
-                SettingsSeparator {
-                    visible: root._springUserPresets.length > 0
-                }
+                SettingGroup {
+                    width: parent.width
+                    visible: springPresetsSection.expanded
 
-                Repeater {
-                    model: root._springUserPresets
+                    // Built-in spring presets
+                    Repeater {
+                        model: CurvePresets.springPresets
 
-                    delegate: RowLayout {
-                        id: row
+                        delegate: Item {
+                            id: builtInSpringRow
 
-                        required property var modelData
-                        readonly property var _spring: CurvePresets.parseSpring(modelData.curve)
+                            required property var modelData
+                            required property int index
 
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.rightMargin: Kirigami.Units.largeSpacing
-                        spacing: Kirigami.Units.smallSpacing
+                            width: parent ? parent.width : 0
+                            implicitHeight: Math.max(Metrics.rowHeight, builtInSpringThumb.implicitHeight + Metrics.space16)
 
-                        CurveThumbnail {
-                            implicitWidth: Kirigami.Units.gridUnit * 5
-                            implicitHeight: Kirigami.Units.gridUnit * 3
-                            timingMode: CurvePresets.timingModeSpring
-                            curve: ""
-                            omega: row._spring.omega
-                            zeta: row._spring.zeta
-                            Accessible.name: PlacementI18n.i18n("Spring preview for %1", modelData.name)
-                        }
+                            Rectangle {
+                                width: parent.width
+                                height: Metrics.lineWidth
+                                color: Theme.line
+                                visible: builtInSpringRow.index > 0
+                            }
 
-                        Label {
-                            Layout.fillWidth: true
-                            // Same marker treatment as the easing list above.
-                            text: PlacementI18n.i18nc("marks a user-created preset", "★ %1", modelData.name)
-                            Accessible.name: PlacementI18n.i18n("User preset %1", modelData.name)
-                            color: Kirigami.Theme.textColor
-                        }
+                            CurveThumbnail {
+                                id: builtInSpringThumb
 
-                        Label {
-                            text: PlacementI18n.i18n("ω=%1 · ζ=%2", row._spring.omega.toFixed(1), row._spring.zeta.toFixed(2))
-                            color: Kirigami.Theme.disabledTextColor
-                            font.pointSize: SmallText.pointSize
-                        }
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                timingMode: CurvePresets.timingModeSpring
+                                curve: ""
+                                omega: builtInSpringRow.modelData.omega
+                                zeta: builtInSpringRow.modelData.zeta
+                                Accessible.name: PlacementI18n.i18n("Spring preview for %1", builtInSpringRow.modelData.label)
+                            }
 
-                        Button {
-                            Accessible.name: PlacementI18n.i18n("Use %1 as default", modelData.name)
-                            text: PlacementI18n.i18n("Use as default")
-                            // Curve only, like the built-in spring rows above.
-                            // A spring settles on its own physics, so the row
-                            // shows no duration, and must not write one a
-                            // hand-edited file happens to carry.
-                            onClicked: root.applyAsDefault(modelData.curve)
-                        }
+                            PushButton {
+                                id: builtInSpringApplyBtn
 
-                        Button {
-                            Accessible.name: PlacementI18n.i18n("Delete preset %1", modelData.name)
-                            icon.name: "edit-delete"
-                            display: AbstractButton.IconOnly
-                            ToolTip.text: PlacementI18n.i18n("Delete preset")
-                            ToolTip.visible: hovered
-                            enabled: root._deletingPresetName !== modelData.name
-                            onClicked: {
-                                deletePresetConfirm.presetName = modelData.name;
-                                deletePresetConfirm.open();
+                                objectName: "useSpringPreset_" + builtInSpringRow.index
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                Accessible.name: PlacementI18n.i18n("Use %1 as default", builtInSpringRow.modelData.label)
+                                text: PlacementI18n.i18n("Use as default")
+                                onClicked: root.applyAsDefault("spring:" + builtInSpringRow.modelData.omega.toFixed(2) + "," + builtInSpringRow.modelData.zeta.toFixed(2), undefined)
+                            }
+
+                            Column {
+                                anchors.left: builtInSpringThumb.right
+                                anchors.leftMargin: Metrics.space12
+                                anchors.right: builtInSpringApplyBtn.left
+                                anchors.rightMargin: Metrics.space12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Metrics.space2
+
+                                Text {
+                                    width: parent.width
+                                    text: builtInSpringRow.modelData.label
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: Theme.text
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textBody
+                                    font.weight: Metrics.weightStrong
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: PlacementI18n.i18n("ω=%1 · ζ=%2", builtInSpringRow.modelData.omega.toFixed(1), builtInSpringRow.modelData.zeta.toFixed(2))
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: Theme.muted
+                                    font.family: Metrics.fontMono
+                                    font.pixelSize: Metrics.textLabel
+                                    font.weight: Metrics.weightBody
+                                }
                             }
                         }
                     }
-                }
 
-                Label {
-                    visible: root._springUserPresets.length === 0
-                    text: PlacementI18n.i18n("No custom spring presets yet. Use “Save as preset…” in the curve editor to create one.")
-                    color: Kirigami.Theme.disabledTextColor
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    font.italic: true
+                    // Divider before user spring presets
+                    Rectangle {
+                        width: parent.width
+                        height: Metrics.lineWidth
+                        color: Theme.line
+                        visible: root._springUserPresets.length > 0
+                    }
+
+                    // User spring presets
+                    Repeater {
+                        model: root._springUserPresets
+
+                        delegate: Item {
+                            id: userSpringRow
+
+                            required property var modelData
+                            required property int index
+
+                            readonly property var _spring: CurvePresets.parseSpring(modelData.curve)
+
+                            objectName: "userSpringPresetRow_" + userSpringRow.index
+                            width: parent ? parent.width : 0
+                            implicitHeight: Math.max(Metrics.rowHeight, userSpringThumb.implicitHeight + Metrics.space16)
+
+                            Rectangle {
+                                width: parent.width
+                                height: Metrics.lineWidth
+                                color: Theme.line
+                                visible: userSpringRow.index > 0
+                            }
+
+                            CurveThumbnail {
+                                id: userSpringThumb
+
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                timingMode: CurvePresets.timingModeSpring
+                                curve: ""
+                                omega: userSpringRow._spring.omega
+                                zeta: userSpringRow._spring.zeta
+                                Accessible.name: PlacementI18n.i18n("Spring preview for %1", userSpringRow.modelData.name)
+                            }
+
+                            Row {
+                                id: userSpringActions
+
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Metrics.space8
+
+                                PushButton {
+                                    objectName: "useUserSpringPreset_" + userSpringRow.index
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Accessible.name: PlacementI18n.i18n("Use %1 as default", userSpringRow.modelData.name)
+                                    text: PlacementI18n.i18n("Use as default")
+                                    onClicked: root.applyAsDefault(userSpringRow.modelData.curve, undefined)
+                                }
+
+                                IconButton {
+                                    id: deleteUserSpringBtn
+
+                                    objectName: "deleteUserSpringPreset_" + userSpringRow.index
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    iconName: "trash"
+                                    text: PlacementI18n.i18n("Delete preset %1", userSpringRow.modelData.name)
+                                    enabled: root._deletingPresetName !== userSpringRow.modelData.name
+                                    onClicked: root._openDeleteConfirm(userSpringRow.modelData.name, deleteUserSpringBtn, springSectionToggle)
+                                }
+                            }
+
+                            Column {
+                                anchors.left: userSpringThumb.right
+                                anchors.leftMargin: Metrics.space12
+                                anchors.right: userSpringActions.left
+                                anchors.rightMargin: Metrics.space12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Metrics.space2
+
+                                Text {
+                                    width: parent.width
+                                    text: PlacementI18n.i18nc("marks a user-created preset", "★ %1", userSpringRow.modelData.name)
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    Accessible.name: PlacementI18n.i18n("User preset %1", userSpringRow.modelData.name)
+                                    color: Theme.text
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textBody
+                                    font.weight: Metrics.weightStrong
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: PlacementI18n.i18n("ω=%1 · ζ=%2", userSpringRow._spring.omega.toFixed(1), userSpringRow._spring.zeta.toFixed(2))
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: Theme.muted
+                                    font.family: Metrics.fontMono
+                                    font.pixelSize: Metrics.textLabel
+                                    font.weight: Metrics.weightBody
+                                }
+                            }
+                        }
+                    }
+
+                    Item {
+                        width: parent.width
+                        visible: root._springUserPresets.length === 0
+                        height: visible ? emptySpringText.implicitHeight + Metrics.space16 : 0
+
+                        Rectangle {
+                            width: parent.width
+                            height: Metrics.lineWidth
+                            color: Theme.line
+                        }
+
+                        Text {
+                            id: emptySpringText
+
+                            objectName: "emptySpringUserPresetsLabel"
+                            y: Metrics.space8
+                            width: parent.width
+                            text: PlacementI18n.i18n("No custom spring presets yet. Use “Save as preset…” in the curve editor to create one.")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Theme.muted
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textLabel
+                            font.weight: Metrics.weightBody
+                            font.italic: true
+                        }
+                    }
                 }
             }
         }
