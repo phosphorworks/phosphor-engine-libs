@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import Phosphor.Settings
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 // Window APPEARANCE events (a window materializing or dissolving: open, close,
 // minimize, focus). The window MOVEMENT events (move/resize/snap/...) live on

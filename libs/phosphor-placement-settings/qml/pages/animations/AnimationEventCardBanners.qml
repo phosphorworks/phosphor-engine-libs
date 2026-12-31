@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
@@ -16,7 +14,7 @@ import org.phosphor.placementsettings
  * hides itself entirely when no banner has anything to say, so it never
  * contributes a phantom spacing slot to the card's column.
  */
-ColumnLayout {
+Column {
     id: root
 
     /// Flips the info banner between the parent-node fan-out note and the
@@ -63,17 +61,17 @@ ColumnLayout {
     readonly property bool _staleParamsVisible: isParentNode && staleParamChildrenCount > 0
     readonly property bool _currentVisible: !overrideActive
 
-    spacing: Kirigami.Units.smallSpacing
-    // An all-hidden ColumnLayout still occupies a spacing slot in the
-    // card's column; collapse it outright when nothing is shown.
+    objectName: "animationEventCardBanners"
+    width: parent ? parent.width : Metrics.pageWidth
+    spacing: Metrics.space8
+    // Collapse outright when nothing is shown so it contributes no spacing slot.
     visible: _infoVisible || _shadowingVisible || _staleParamsVisible || mirrorsDiverged || _currentVisible
 
     // ── Inheritance info ──────────────────────────────────────────────
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.leftMargin: Kirigami.Units.largeSpacing
-        Layout.rightMargin: Kirigami.Units.largeSpacing
-        type: Kirigami.MessageType.Information
+    InlineMessage {
+        objectName: "inheritanceInfoBanner"
+        width: parent.width
+        kind: "info"
         visible: root._infoVisible
         text: {
             if (root.isParentNode)
@@ -105,22 +103,22 @@ ColumnLayout {
     // own value and the user never sees the shadowing leaf. Surface it
     // explicitly with one-click remediation; without the button, the
     // only fix is to find each shadowing leaf manually and clear it.
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.leftMargin: Kirigami.Units.largeSpacing
-        Layout.rightMargin: Kirigami.Units.largeSpacing
-        type: Kirigami.MessageType.Warning
+    InlineMessage {
+        id: shadowingBanner
+
+        objectName: "shadowingChildrenBanner"
+        width: parent.width
+        kind: "warning"
         visible: root._shadowingVisible
-        text: PlacementI18n.i18np("%n descendant event has a shader override that shadows this parent.", "%n descendant events have shader overrides that shadow this parent.", root.shadowingChildrenCount)
-        actions: [
-            Kirigami.Action {
-                text: PlacementI18n.i18n("Clear shadowing children")
-                icon.name: "edit-clear-all"
-                onTriggered: {
-                    root.clearShadowingRequested();
-                }
-            }
-        ]
+        text: root.shadowingChildrenCount === 1 ? PlacementI18n.i18n("1 descendant event has a shader override that shadows this parent.") : PlacementI18n.i18n("%1 descendant events have shader overrides that shadow this parent.", root.shadowingChildrenCount)
+
+        PushButton {
+            objectName: "clearShadowingButton"
+            width: Math.min(implicitWidth, Math.max(0, Math.floor(shadowingBanner.width * 0.45)))
+            icon.name: "clear"
+            text: PlacementI18n.i18n("Clear shadowing children")
+            onClicked: root.clearShadowingRequested()
+        }
     }
 
     // ── Orphaned parameter values (parent-node cards only) ────────────
@@ -139,22 +137,22 @@ ColumnLayout {
     // render this pack's defaults. The action DISCARDS (switching this row
     // back to the pack those values were authored against would revive them),
     // so it says discard rather than clear or tidy.
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.leftMargin: Kirigami.Units.largeSpacing
-        Layout.rightMargin: Kirigami.Units.largeSpacing
-        type: Kirigami.MessageType.Information
+    InlineMessage {
+        id: staleParamsBanner
+
+        objectName: "staleParamsBanner"
+        width: parent.width
+        kind: "info"
         visible: root._staleParamsVisible
-        text: PlacementI18n.i18np("%n event below this one kept settings from a different shader pack, so they no longer apply.", "%n events below this one kept settings from a different shader pack, so they no longer apply.", root.staleParamChildrenCount)
-        actions: [
-            Kirigami.Action {
-                text: PlacementI18n.i18n("Discard those settings")
-                icon.name: "edit-clear-all"
-                onTriggered: {
-                    root.clearStaleParamsRequested();
-                }
-            }
-        ]
+        text: root.staleParamChildrenCount === 1 ? PlacementI18n.i18n("1 event below this one kept settings from a different shader pack, so they no longer apply.") : PlacementI18n.i18n("%1 events below this one kept settings from a different shader pack, so they no longer apply.", root.staleParamChildrenCount)
+
+        PushButton {
+            objectName: "clearStaleParamsButton"
+            width: Math.min(implicitWidth, Math.max(0, Math.floor(staleParamsBanner.width * 0.45)))
+            icon.name: "clear"
+            text: PlacementI18n.i18n("Discard those settings")
+            onClicked: root.clearStaleParamsRequested()
+        }
     }
 
     // ── Mirror divergence warning (mirrored cards only) ───────────────
@@ -162,11 +160,10 @@ ColumnLayout {
     // mirror given its own value elsewhere is not shown by any control
     // here and the next edit on that setting replaces it. Warn before
     // that happens rather than after.
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.leftMargin: Kirigami.Units.largeSpacing
-        Layout.rightMargin: Kirigami.Units.largeSpacing
-        type: Kirigami.MessageType.Warning
+    InlineMessage {
+        objectName: "mirrorDivergenceBanner"
+        width: parent.width
+        kind: "warning"
         visible: root.mirrorsDiverged
         // Names both axes `divergentPathCount` compares, because
         // both have a group writer. Writes are per setting: editing the
@@ -184,15 +181,17 @@ ColumnLayout {
     }
 
     // ── Italic "Current:" line (override off) ─────────────────────────
-    Label {
-        Layout.fillWidth: true
-        // Inset to match the banners above instead of hugging the left
-        // edge.
-        Layout.leftMargin: Kirigami.Units.largeSpacing
-        Layout.rightMargin: Kirigami.Units.largeSpacing
+    Text {
+        objectName: "inheritSummaryLabel"
+        width: parent.width
         visible: root._currentVisible
         text: PlacementI18n.i18n("Current: %1", root.inheritSummary)
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textLabel
+        font.weight: Metrics.weightBody
         font.italic: true
-        color: Kirigami.Theme.disabledTextColor
+        color: Theme.muted
     }
 }

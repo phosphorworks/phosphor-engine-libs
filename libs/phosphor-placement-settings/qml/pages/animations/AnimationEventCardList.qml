@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+
 import "../../js/SearchAnchorHelpers.js" as SearchAnchors
+import QtQuick
+import Phosphor.Design
+import Phosphor.Settings
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
 /**
@@ -15,14 +16,11 @@ import org.phosphor.placementsettings
  * shader picker, sliders, dialogs), so building a whole page of them
  * eagerly was the dominant first-visit cost on the animation-event pages.
  *
- * The root stays a SettingsFlickable so the Kirigami.WheelHandler (Plasma
- * wheel-scroll speed, bug 385836) is preserved untouched. There is no ListView
- * and no re-derived wheel math. Cards are recycle-safe: AnimationEventCard
- * holds no persistent state of its own (its Component.onCompleted re-reads
- * from the animations controller), so a freshly-built card always
- * shows the committed tree state. Each Loader LATCHES active once it
- * enters the viewport and never unloads, so no transient UI (open dialogs,
- * focus, master-toggle collapse state) is lost on scroll.
+ * Cards are recycle-safe: AnimationEventCard holds no persistent state of its
+ * own (its Component.onCompleted re-reads from the animations controller), so
+ * a freshly-built card always shows the committed tree state. Each Loader
+ * LATCHES active once it enters the viewport and never unloads, so no
+ * transient UI (open dialogs, focus, collapse state) is lost on scroll.
  *
  * Consumers provide `eventModel` (and an Accessible.name):
  *
@@ -45,7 +43,7 @@ SettingsFlickable {
     // declared even though the list does not read it: PageHost passes it to
     // every such page.
     required property QtObject controller
-    required property ApplicationController settingsApp
+    required property PhosphorControl.ApplicationController settingsApp
 
     /// Ordered list of `{ eventPath: string, eventLabel: string,
     /// isParentNode: bool, mirrorPaths?: [string],
@@ -82,36 +80,41 @@ SettingsFlickable {
     // Build-ahead margin above/below the visible viewport so a card is
     // built slightly before it scrolls into view. This keeps a fast flick from
     // landing on an un-built placeholder.
-    readonly property real buildBuffer: Kirigami.Units.gridUnit * 20
+    readonly property real buildBuffer: Metrics.lineBody * 20
     // Placeholder height a not-yet-built card reserves in the layout so
     // contentHeight (and scroll position) stays stable until the real card
     // materializes. Sized to a collapsed card (header + inheritance banner
     // + "Current:" line).
-    readonly property real placeholderHeight: Kirigami.Units.gridUnit * 7
+    readonly property real placeholderHeight: Metrics.lineBody * 7
 
-    contentHeight: col.implicitHeight
-    clip: true
+    contentWidth: width
+    naturalContentHeight: col.implicitHeight + 2 * Metrics.pageMargin
 
-    ColumnLayout {
+    Column {
         id: col
 
-        width: page.width
-        spacing: Kirigami.Units.smallSpacing
+        x: page.centeredContentX
+        y: Metrics.space8
+        width: page.centeredContentWidth
+        spacing: Metrics.gapSection
 
         // Optional page-level orientation banner, mirroring the decoration
         // surface pages. Pages with an "All" cascade parent set `headerText`
         // to a short inheritance explainer; pages without one leave it empty
         // and rely on the per-card banners alone.
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            Layout.bottomMargin: Kirigami.Units.smallSpacing
-            type: Kirigami.MessageType.Information
+        InlineMessage {
+            objectName: "pageHeaderBanner"
+            width: parent.width
+            kind: "info"
             visible: page.headerText.length > 0
             text: page.headerText
         }
 
         Loader {
-            Layout.fillWidth: true
+            id: headerLoader
+
+            objectName: "pageHeaderLoader"
+            width: parent.width
             active: page.headerComponent !== null
             visible: active
             sourceComponent: page.headerComponent
@@ -140,9 +143,8 @@ SettingsFlickable {
                 // Loader always exists (with reserved placeholder height) even
                 // before its card builds, so it is the stable reveal target.
                 // revealAnchor scrolls to + pulses it, and the card builds
-                // lazily as it enters view (card arg is null → scroll+pulse
-                // only, no expand). Registration is purely additive: it never
-                // touches the viewport/latching logic above.
+                // lazily as it enters view. Registration is purely additive: it
+                // never touches the viewport/latching logic above.
                 readonly property string searchAnchor: cardLoader.modelData.eventPath || ""
                 // Only leaf events are addressable. Parent rows ("All X
                 // Events") carry isParentNode: true and are page-level group
@@ -151,145 +153,114 @@ SettingsFlickable {
                 // The anchors of the rows in the card's extraComponent.
                 readonly property var extraAnchors: cardLoader.modelData.extraAnchors || []
 
-                Layout.fillWidth: true
+                /// Exactly what was handed to registerSearchAnchor, so
+                /// Component.onDestruction unregisters the SAME object rather
+                /// than recomputing an identity that can diverge.
+                property Item _registeredAnchorItem: null
+                property QtObject _anchorHost: null
+
+                objectName: "eventCardLoader_" + cardLoader.searchAnchor
+                width: parent ? parent.width : 0
                 // Reserve the real card height once built (a Loader's
                 // implicitHeight reflects its loaded item's implicitHeight),
-                // placeholder otherwise. Reading `cardLoader.implicitHeight`
-                // rather than `item.implicitHeight` keeps the access typed,
-                // because `Loader.item` is an untyped QtObject. `> 0` covers the
-                // async window where active is true but item not yet built.
-                Layout.preferredHeight: cardLoader.active && cardLoader.implicitHeight > 0 ? cardLoader.implicitHeight : page.placeholderHeight
+                // placeholder otherwise. `> 0` covers the async window where
+                // active is true but item not yet built.
+                height: cardLoader.active && cardLoader.implicitHeight > 0 ? cardLoader.implicitHeight : page.placeholderHeight
                 active: _everInView
                 asynchronous: true
-                // Deliberately NOT `visible: active`. QtQuick.Layouts
-                // excludes invisible items from layout entirely, so an
-                // inactive (not-yet-built) Loader marked invisible would
+                // Deliberately NOT `visible: active`. Column skips invisible
+                // children, so an inactive Loader marked invisible would
                 // reserve ZERO height instead of `placeholderHeight`. Every
                 // card's `y` would then collapse toward 0, the viewport test
                 // below would see them all on-screen, and the whole page
-                // would build at once, which defeats the virtualization. An
-                // inactive Loader has no `item`, so it paints nothing while
-                // visible; leaving it visible keeps it a layout participant
-                // that carries the placeholder height.
+                // would build at once, which defeats the virtualization.
 
-                // Imperative one-shot latch. A declarative `Binding { when:
-                // <reads y> }` loops: building the card changes
-                // Layout.preferredHeight, which makes the ColumnLayout
-                // re-assign every child's `y` in the same pass, re-firing
-                // the `when` that reads `y`. Qt flags that as a binding
-                // loop. Checking imperatively on the relevant change signals
-                // and returning once latched breaks the cycle. `y` is read
-                // live but never bound; placeholderHeight (constant)
-                // estimates the slot's bottom so the build height never
-                // feeds back in. A ColumnLayout derives a child's `y` from
-                // the items ABOVE it, never from this Loader's own
-                // height/active, so reading `y` here is safe.
-                function _checkInView() {
-                    if (cardLoader._everInView)
-                        return;
+                // Imperative one-shot latch. Checking imperatively on the
+                // relevant change signals and returning once latched breaks
+                // any `y` <-> `height` binding cycle.
+                function _checkInView(): void {
                     // Fast page-switching can destroy this delegate while a
                     // queued Qt.callLater / onYChanged is still pending; the
-                    // dying context resolves `page` to undefined. Bail instead
-                    // of throwing a TypeError reading page.placeholderHeight.
-                    if (!page)
+                    // dying context resolves `cardLoader` or `page` to null/undefined.
+                    if (!cardLoader || cardLoader._everInView || !page)
                         return;
-                    const top = cardLoader.y;
+                    const top = col.y + cardLoader.y;
                     if ((top + page.placeholderHeight) >= (page.contentY - page.buildBuffer) && top <= (page.contentY + page.height + page.buildBuffer))
                         cardLoader._everInView = true;
                 }
-                onYChanged: cardLoader._checkInView()
-                // Deferred one tick: a ColumnLayout assigns child `y` on a
-                // polish pass AFTER Component.onCompleted runs, so a check
-                // here would read the pre-layout `y` (0 for every card) and
-                // latch the whole page in-view. Qt.callLater runs the first
-                // check once layout has positioned this Loader, so the
-                // viewport test sees the real slot position. Later re-checks
-                // come from onYChanged / the page Connections below.
 
-                /// Exactly what was handed to registerSearchAnchor, so
-                /// Component.onDestruction unregisters the SAME object rather
-                /// than recomputing an identity that can diverge. A mismatch
-                /// fails the registry's identity check silently, leaking the
-                /// entry and blocking re-registration for the page's lifetime.
-                property Item _registeredAnchorItem: null
+                onYChanged: cardLoader._checkInView()
 
                 Component.onCompleted: {
-                    Qt.callLater(cardLoader._checkInView);
-                    // Defer registration like SettingsRow does: the parent
-                    // chain up to the page only settles after construction.
-                    // Register the Loader itself so a reveal can scroll + pulse
-                    // before the card exists; onLoaded re-registers the card.
                     Qt.callLater(function () {
-                        // The delegate can be destroyed before this coalesced
-                        // call runs (fast page switching, eventModel
-                        // reassignment), leaving cardLoader null. This is the same
-                        // guard _checkInView carries for the same reason.
+                        if (cardLoader)
+                            cardLoader._checkInView();
+                    });
+                    // Defer registration so the parent chain settles after
+                    // construction. Register the Loader itself so a reveal can
+                    // scroll + pulse before the card exists; onLoaded
+                    // re-registers the card's SettingSection.
+                    Qt.callLater(function () {
                         if (!cardLoader || !cardLoader.searchable)
                             return;
+                        if (cardLoader.status === Loader.Ready && cardLoader._registeredAnchorItem !== null)
+                            return;
 
-                        var pg = SearchAnchors.pageFor(cardLoader);
+                        const pg = SearchAnchors.pageFor(cardLoader);
                         if (pg) {
-                            cardLoader._registeredAnchorItem = cardLoader;
-                            pg.registerSearchAnchor(cardLoader.searchAnchor, cardLoader);
+                            cardLoader._anchorHost = pg;
+                            const built = cardLoader.status === Loader.Ready ? (cardLoader.item as AnimationEventCard) : null;
+                            const target = (built && built.settingsCard) ? built.settingsCard : cardLoader;
+                            cardLoader._registeredAnchorItem = target;
+                            pg.registerSearchAnchor(cardLoader.searchAnchor, target);
                         }
                     });
                     // The rows of the card's extraComponent register their
                     // own anchors when the card is built. Until then the
                     // Loader stands in for them, as it does for the event
-                    // anchor above. A row registers through its own
-                    // Qt.callLater once it is built, which replaces the
-                    // Loader. If the card is already built when this call
-                    // runs, the rows have their own anchors, so the Loader
-                    // does not register over them.
+                    // anchor above.
                     Qt.callLater(function () {
                         if (!cardLoader || cardLoader.extraAnchors.length === 0)
                             return;
                         if (cardLoader.status === Loader.Ready)
                             return;
 
-                        var pg = SearchAnchors.pageFor(cardLoader);
+                        const pg = SearchAnchors.pageFor(cardLoader);
                         if (!pg)
                             return;
 
-                        for (var i = 0; i < cardLoader.extraAnchors.length; ++i)
+                        cardLoader._anchorHost = pg;
+                        for (let i = 0; i < cardLoader.extraAnchors.length; ++i)
                             pg.registerSearchAnchor(cardLoader.extraAnchors[i], cardLoader);
                     });
                 }
+
                 Component.onDestruction: {
                     if (!cardLoader.searchable && cardLoader.extraAnchors.length === 0)
                         return;
 
-                    var pg = SearchAnchors.pageFor(cardLoader);
+                    const pg = cardLoader._anchorHost || SearchAnchors.pageFor(cardLoader);
+                    cardLoader._anchorHost = null;
                     if (!pg)
                         return;
 
                     if (cardLoader.searchable)
                         pg.unregisterSearchAnchor(cardLoader.searchAnchor, cardLoader._registeredAnchorItem);
-                    // Removes only an entry that is still this Loader's: a
-                    // row that registered over it unregisters itself.
-                    for (var i = 0; i < cardLoader.extraAnchors.length; ++i)
+                    for (let i = 0; i < cardLoader.extraAnchors.length; ++i)
                         pg.unregisterSearchAnchor(cardLoader.extraAnchors[i], cardLoader);
                 }
+
                 // Once the card is built, re-register the anchor against the
-                // card ITSELF rather than this Loader. revealAnchor expands a
-                // collapsed card by walking UP from the registered item
-                // (SearchAnchorHelpers.cardChainFor), and the SettingsCard is a
-                // DESCENDANT of the Loader, so a Loader-registered anchor has
-                // no card anywhere on its chain: a deep link scrolled to and
-                // pulsed a card that stayed collapsed. Registering the card
-                // makes it the head of its own chain, which the reveal seeds
-                // explicitly for card-level anchors.
-                //
-                // The pre-build registration below still uses the Loader,
-                // because until the card exists the Loader is the only thing
-                // with a position to scroll to.
+                // card's SettingSection rather than this Loader so revealAnchor
+                // expands a collapsed card cleanly.
                 onLoaded: {
                     if (!cardLoader.searchable)
                         return;
 
-                    var pg = SearchAnchors.pageFor(cardLoader);
-                    var built = cardLoader.item as AnimationEventCard;
+                    const pg = cardLoader._anchorHost || SearchAnchors.pageFor(cardLoader);
+                    const built = cardLoader.item as AnimationEventCard;
                     if (pg && built && built.settingsCard) {
+                        cardLoader._anchorHost = pg;
                         cardLoader._registeredAnchorItem = built.settingsCard;
                         pg.registerSearchAnchor(cardLoader.searchAnchor, built.settingsCard);
                     }
@@ -297,6 +268,7 @@ SettingsFlickable {
 
                 Connections {
                     target: page
+
                     function onContentYChanged() {
                         cardLoader._checkInView();
                     }
@@ -306,9 +278,7 @@ SettingsFlickable {
                 }
 
                 sourceComponent: AnimationEventCard {
-                    // Width is driven by the Loader (Layout.fillWidth →
-                    // Loader.width → item.width); the card's implicitHeight
-                    // drives Layout.preferredHeight above.
+                    width: cardLoader.width
                     eventPath: cardLoader.modelData.eventPath
                     eventLabel: cardLoader.modelData.eventLabel
                     shaders: page.controller.parts.shaders

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import QtQuick.Templates as T
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 /**
@@ -49,7 +51,7 @@ import org.phosphor.placementsettings
  * Shared by the rule editor's action row and the read-only rule summary so the
  * two surfaces cannot drift.
  */
-Kirigami.Icon {
+T.Control {
     id: chip
 
     /// The action JSON (`{ type, event, ... }`).
@@ -91,23 +93,46 @@ Kirigami.Icon {
     /// a shader override on an event that carries no shader leg anywhere.
     readonly property bool _noShaderAnywhere: chip._inert && chip.action.type === "overrideAnimationShader" && !chip.animationsController.supportsShaderLeg(chip._event)
 
+    readonly property string tooltipText: chip._noShaderAnywhere ? PlacementI18n.i18n("Rules match windows, and this event does not belong to a window, so this action never runs. This event takes no shader anywhere, so the action can be removed.") : PlacementI18n.i18n("Rules match windows, and this event does not belong to a window, so this action never runs. Set the animation for this event on the Animations pages instead, where it applies everywhere.")
+
+    objectName: "inertAnimationEventChip"
     visible: _inert
+    padding: 0
+    hoverEnabled: true
+    // Reachable by keyboard as well as by pointer, so a screen reader or
+    // keyboard user can reach the explanation for why the rule does nothing.
+    activeFocusOnTab: true
+    implicitWidth: Metrics.iconSmall
+    implicitHeight: Metrics.iconSmall
     Layout.alignment: Qt.AlignVCenter
-    Layout.preferredWidth: Kirigami.Units.iconSizes.small
-    Layout.preferredHeight: Kirigami.Units.iconSizes.small
-    source: "dialog-warning"
+    Layout.preferredWidth: Metrics.iconSmall
+    Layout.preferredHeight: Metrics.iconSmall
     // Icon-only, so it needs a role of its own or a screen reader passes over
     // the one thing on screen that explains why the rule does nothing.
     Accessible.role: Accessible.AlertMessage
     Accessible.name: PlacementI18n.i18n("This event is not driven per window, so the rule cannot change it")
-    Accessible.description: ToolTip.text
-    // Reachable by keyboard as well as by pointer, for the same reason.
-    activeFocusOnTab: true
-    ToolTip.visible: inertHover.hovered || chip.activeFocus
-    ToolTip.delay: Kirigami.Units.toolTipDelay
-    ToolTip.text: chip._noShaderAnywhere ? PlacementI18n.i18n("Rules match windows, and this event does not belong to a window, so this action never runs. This event takes no shader anywhere, so the action can be removed.") : PlacementI18n.i18n("Rules match windows, and this event does not belong to a window, so this action never runs. Set the animation for this event on the Animations pages instead, where it applies everywhere.")
+    Accessible.description: chip.tooltipText
 
-    HoverHandler {
-        id: inertHover
+    contentItem: Icon {
+        name: "warning"
+        size: Metrics.iconSmall
+        color: Theme.warning
+    }
+
+    background: Item {
+        FocusRing {
+            target: chip
+            around: Metrics.radiusInner
+        }
+    }
+
+    Style.ToolTip {
+        id: chipToolTip
+
+        objectName: "inertAnimationEventToolTip"
+        width: Math.min(Metrics.sidePanelWidth, (chip.Window.window ? chip.Window.window.width - 2 * Metrics.space16 : Metrics.sidePanelWidth))
+        visible: chip.visible && (chip.hovered || chip.activeFocus)
+        delay: 500
+        text: chip.tooltipText
     }
 }
