@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import QtQuick.Templates as T
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 /**
@@ -27,7 +29,7 @@ import org.phosphor.placementsettings
  * the two surfaces cannot drift. Same chip-plus-tooltip shape as the
  * editor's type-incompatibility warning.
  */
-Kirigami.Icon {
+T.Control {
     id: chip
 
     /// The action JSON (`{ type, event, effectId, ... }`).
@@ -45,21 +47,46 @@ Kirigami.Icon {
         if (chip.action.event !== "window.appearance.minimize" && chip.action.event !== "window.movement.placeIn" && chip.action.event !== "window.movement.placeOut")
             return false;
 
-        var suppressed = chip.animationsController ? chip.animationsController.stockSuppressedEvents : [];
+        const suppressed = (chip.animationsController && chip.animationsController.stockSuppressedEvents) || [];
         return suppressed.indexOf(chip.action.event) === -1;
     }
 
-    visible: _conflict
-    Layout.alignment: Qt.AlignVCenter
-    Layout.preferredWidth: Kirigami.Units.iconSizes.small
-    Layout.preferredHeight: Kirigami.Units.iconSizes.small
-    source: "dialog-information"
-    Accessible.name: PlacementI18n.i18n("May run alongside the KDE animation for this event")
-    ToolTip.visible: conflictHover.hovered
-    ToolTip.delay: Kirigami.Units.toolTipDelay
-    ToolTip.text: chip.action && chip.action.event !== "window.appearance.minimize" ? PlacementI18n.i18n("A rule cannot turn off the KDE maximize animation for matched windows. If it is enabled in System Settings → Desktop Effects, both animations will play together when such a window maximizes or restores.") : PlacementI18n.i18n("A rule cannot turn off the KDE minimize animation (Magic Lamp or Squash) for matched windows. If one is enabled in System Settings → Desktop Effects, both animations will play together.")
+    readonly property string tooltipText: chip.action && chip.action.event !== "window.appearance.minimize" ? PlacementI18n.i18n("A rule cannot turn off the KDE maximize animation for matched windows. If it is enabled in System Settings → Desktop Effects, both animations will play together when such a window maximizes or restores.") : PlacementI18n.i18n("A rule cannot turn off the KDE minimize animation (Magic Lamp or Squash) for matched windows. If one is enabled in System Settings → Desktop Effects, both animations will play together.")
 
-    HoverHandler {
-        id: conflictHover
+    objectName: "stockAnimationConflictChip"
+    visible: _conflict
+    padding: 0
+    hoverEnabled: true
+    activeFocusOnTab: true
+    implicitWidth: Metrics.iconSmall
+    implicitHeight: Metrics.iconSmall
+    Layout.alignment: Qt.AlignVCenter
+    Layout.preferredWidth: Metrics.iconSmall
+    Layout.preferredHeight: Metrics.iconSmall
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: PlacementI18n.i18n("May run alongside the KDE animation for this event")
+    Accessible.description: chip.tooltipText
+
+    contentItem: Icon {
+        name: "info"
+        size: Metrics.iconSmall
+        color: Theme.accent
+    }
+
+    background: Item {
+        FocusRing {
+            target: chip
+            around: Metrics.radiusInner
+        }
+    }
+
+    Style.ToolTip {
+        id: chipToolTip
+
+        objectName: "stockAnimationConflictToolTip"
+        width: Math.min(Metrics.sidePanelWidth, (chip.Window.window ? chip.Window.window.width - 2 * Metrics.space16 : Metrics.sidePanelWidth))
+        visible: chip.visible && (chip.hovered || chip.activeFocus)
+        delay: 500
+        text: chip.tooltipText
     }
 }

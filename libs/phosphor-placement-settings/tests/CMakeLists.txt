@@ -153,8 +153,23 @@ target_link_libraries(test_preset_percent
 )
 phosphor_placement_settings_add_test(components/test_revert_link_focus.cpp QML)
 phosphor_placement_settings_add_test(components/test_rule_row_live_switch.cpp QML)
+target_link_libraries(test_rule_row_live_switch
+    PRIVATE
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+)
 phosphor_placement_settings_add_test(components/test_rule_row_width.cpp QML)
+target_link_libraries(test_rule_row_width
+    PRIVATE
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+)
 phosphor_placement_settings_add_test(components/test_small_text_font.cpp QML)
+target_link_libraries(test_small_text_font
+    PRIVATE
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+)
 phosphor_placement_settings_add_test(config/test_settingsvaluelabels.cpp)
 phosphor_placement_settings_add_test(module/test_placement_module.cpp MODULE)
 phosphor_placement_settings_add_test(module/test_placement_module_chrome.cpp MODULE)
@@ -296,6 +311,19 @@ target_link_libraries(test_placement_animations_curves_general_pages
         Qt6::QuickControls2
 )
 phosphor_append_test_environment(test_placement_animations_curves_general_pages "QSG_RHI_BACKEND=software")
+phosphor_placement_settings_add_test(module/test_placement_animations_event_cards.cpp MODULE)
+target_link_libraries(test_placement_animations_event_cards
+    PRIVATE
+        PhosphorSurfaceQuickQmlplugin
+        PhosphorZoneRenderingQmlplugin
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+        PhosphorSettingsQmlplugin
+        PhosphorControlQmlplugin
+        Qt6::Quick
+        Qt6::QuickControls2
+)
+phosphor_append_test_environment(test_placement_animations_event_cards "QSG_RHI_BACKEND=software")
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp MODULE)
 phosphor_placement_settings_add_test(module/test_placement_snapping_module.cpp MODULE)
 add_dependencies(test_placement_snapping_module PhosphorPlacementSnappingModule)

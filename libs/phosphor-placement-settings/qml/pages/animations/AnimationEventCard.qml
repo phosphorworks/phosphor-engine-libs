@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
  * @brief Reusable card for per-event animation configuration.
@@ -139,10 +138,11 @@ Item {
     }
     /// Every path this card writes: its own, then the surviving mirrors.
     readonly property var _writePaths: [root.eventPath].concat(root._validMirrorPaths)
-    /// The card's hosting SettingsCard. The virtualized card list re-registers
+    /// The card's hosting SettingSection. The virtualized card list re-registers
     /// its search anchor against this once the card builds, so a deep-link
     /// reveal can expand the card when it's collapsed.
     readonly property Item settingsCard: card
+    property alias expanded: card.expanded
     // ── Internal state, one source of truth per UX axis ─────────────
     // The on-disk schema is `Profile::toJson()`: a single `curve`
     // string that's either an easing wire format ("x1,y1,x2,y2",
@@ -340,6 +340,10 @@ Item {
     // and hands the answer down as `shaderLegSupported`, which keeps the editor
     // reusable by hosts with no event path (GlobalTimingDefaultsCard).
     readonly property bool _shaderLegSupported: root.shaders.supportsShaderLeg(root.eventPath)
+    /// Mirrors AnimationProfileEditor's own visibility predicate so the outer
+    /// SettingGroup never reads a descendant's `.visible` (which latches off
+    /// permanently across a parent collapse/expand cycle).
+    readonly property bool _editorShown: root._timingEditorOpen || root._shaderLegSupported
     // Number of shader overrides on paths strictly DEEPER than this card's
     // eventPath. Only meaningful for parent-node cards: a stale leaf
     // override (e.g. `popup.layoutPicker.show = "dissolve"` set in
@@ -692,8 +696,9 @@ Item {
         return false;
     }
 
+    objectName: "animationEventCard_" + root.eventPath
+    implicitWidth: card.implicitWidth
     implicitHeight: card.implicitHeight
-    Layout.fillWidth: true
     Component.onCompleted: {
         // Name whatever _validMirrorPaths dropped. The drop itself is the
         // guard. It keeps a rejected mirror out of every writer and out of the
@@ -767,7 +772,7 @@ Item {
         target: root.shaders
     }
 
-    SettingsCard {
+    SettingSection {
         // ── Shared timing + shader editor body ────────────────────
         // All the inline timing controls (curve thumbnail,
         // Customize… button, timing-mode combo, duration slider)
@@ -787,28 +792,20 @@ Item {
 
         id: card
 
-        anchors.fill: parent
-        headerText: root.eventLabel
-        showToggle: true
-        // Checked when this event has a direct override or the editor is open.
-        toggleChecked: root._timingEditorOpen
+        property bool expanded: true
+
+        signal toggleClicked(bool checked)
+
+        objectName: "eventCardSection"
+        width: parent.width
+        text: root.eventLabel
         // The toggle REPORTS whether this event has any direct override; it is
-        // not a precondition for making one. Gating the body on it would
-        // disable and hide every row including the shader picker, so a user
-        // could not drop a shader on an event without first creating a timing
-        // override they did not want. Picking a shader flips the toggle on by
+        // not a precondition for making one. Leaving `active` true keeps the
+        // body (banners, extra rows, shader picker) reachable even when no
+        // direct override exists yet. Picking a shader flips the toggle on by
         // itself, because refreshFromTree derives it from both axes. It also
         // opens the timing section with it, because `showTimingSection` is fed
-        // from `_timingEditorOpen`, which is that same two-axis reading. That
-        // is not an oversight to be fixed by giving the section its own
-        // spelling: `_timingEditorOpen` deliberately drives the toggle, the
-        // section's visibility and both edit guards from ONE expression, and
-        // the fifth site that remembers only half of it is the bug that
-        // spelling prevents. An event with a shader and no timing override
-        // therefore shows the timing rows, with both captions correctly
-        // reporting that it is following inherited values.
-        gateBodyOnToggle: false
-        collapsible: root.collapsible
+        // from `_timingEditorOpen`, which is that same two-axis reading.
         onToggleClicked: function (checked) {
             if (checked) {
                 // Persist an empty timing override so Save sees the switch,
@@ -847,15 +844,57 @@ Item {
             }
         }
 
-        contentItem: ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing
+        trailing: Row {
+            spacing: Metrics.space8
+
+            Style.Switch {
+                id: overrideSwitch
+
+                objectName: "overrideSwitch"
+                anchors.verticalCenter: parent.verticalCenter
+                Accessible.name: PlacementI18n.i18n("Customize animation for %1", root.eventLabel)
+                onToggled: {
+                    card.toggleClicked(checked);
+                    if (overrideSwitch.checked !== root._timingEditorOpen)
+                        overrideSwitch.checked = root._timingEditorOpen;
+                }
+
+                Binding {
+                    target: overrideSwitch
+                    property: "checked"
+                    value: root._timingEditorOpen
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+
+            IconButton {
+                id: collapseButton
+
+                objectName: "collapseButton"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.collapsible
+                width: visible ? implicitWidth : 0
+                iconName: card.expanded ? "chevronDown" : "chevronRight"
+                text: card.expanded ? PlacementI18n.i18n("Collapse %1", root.eventLabel) : PlacementI18n.i18n("Expand %1", root.eventLabel)
+                Accessible.description: card.expanded ? PlacementI18n.i18n("Expanded. Activate to collapse.") : PlacementI18n.i18n("Collapsed. Activate to expand.")
+                onClicked: card.expanded = !card.expanded
+            }
+        }
+
+        Column {
+            id: cardBody
+
+            objectName: "eventCardBody"
+            width: parent.width
+            spacing: Metrics.gapLoose
+            visible: !root.collapsible || card.expanded
 
             // ── Inheritance banners + "Current:" line ─────────────────
             // Presentation-only stack, split into its own component. Every
             // value is fed from the card's derived state; the shadowing
             // warning's one action is emitted back.
             AnimationEventCardBanners {
-                Layout.fillWidth: true
+                width: parent.width
                 isParentNode: root.isParentNode
                 overrideActive: root.overrideEnabled
                 timingEditorOpen: root._timingEditorOpen
@@ -878,290 +917,303 @@ Item {
                 onClearStaleParamsRequested: root._clearStaleParamDescendantsOnAll()
             }
 
-            // ── Rows of the host page for this event ──────────────────
-            Loader {
-                id: extraLoader
+            SettingGroup {
+                id: cardGroup
 
-                Layout.fillWidth: true
-                // Not item.visible: an item that hides itself would latch off.
-                readonly property bool extraShown: extraLoader.status === Loader.Ready && (extraLoader.item.shownCount === undefined || extraLoader.item.shownCount > 0)
+                objectName: "eventCardGroup"
+                width: parent.width
+                visible: extraLoader.extraShown || root._editorShown
 
-                active: root.extraComponent !== null
-                visible: extraLoader.extraShown
-                sourceComponent: root.extraComponent
-            }
+                // ── Rows of the host page for this event ──────────────────
+                Loader {
+                    id: extraLoader
 
-            SettingsSeparator {
-                visible: extraLoader.extraShown
-            }
+                    // Not item.visible: an item that hides itself would latch off.
+                    readonly property bool extraShown: extraLoader.status === Loader.Ready && extraLoader.item !== null && (extraLoader.item.shownCount === undefined || extraLoader.item.shownCount > 0)
 
-            // Section visibility splits the per-axis behavior the
-            // inline layout used to encode: the timing section only
-            // surfaces while the timing editor is engaged (a direct
-            // override exists, or the toggle latched it open), while
-            // the shader section is visible whenever the event
-            // supports a shader leg (independent of the timing
-            // override, because picking a shader doesn't require
-            // enabling the timing override).
-            AnimationProfileEditor {
-                id: editor
+                    width: parent.width
+                    active: root.extraComponent !== null
+                    visible: extraLoader.extraShown
+                    sourceComponent: root.extraComponent
+                }
 
-                Layout.fillWidth: true
-                animations: root.shaders
-                eventLabel: root.eventLabel
-                shaderLegSupported: root._shaderLegSupported
-                showTimingSection: root._timingEditorOpen
-                simpleTiming: root.simpleTiming
-                showOverrideStatus: true
-                curveOverridden: root._ownsCurveOverride
-                // The caption describes THIS event, the remove control acts on
-                // the whole write group, so the two are fed from different
-                // predicates on purpose. See `_anyWritePathOwnsShaderPack`.
-                shaderOwnsPack: root._ownsShaderPack
-                shaderOwnsParamsOnly: root._ownsShaderParamsOnly
-                shaderOwnsPresetOnly: root._ownsShaderPresetOnly
-                // Not "only": the caption mentions the preset additively, so a card
-                // storing a preset AND a parameter says both.
-                shaderOwnsPreset: !root._ownsShaderPack && root._primaryPresetId.length > 0
-                shaderParamsStale: root._shaderParamsStale
-                // The raw map, NOT `currentShaderParams`: that one is the
-                // resolved walk-up this card displays, and the preset axis has
-                // to know what this event stores of its own.
-                shaderOwnParams: (root._primaryRawShader && root._primaryRawShader.parameters) || ({})
-                shaderInheritedParams: root._inheritedShaderParams.parameters || ({})
-                shaderInheritedFrom: root.pageEventLabels[root._inheritedShaderParams.path || ""] || root._inheritedShaderParams.label || ""
-                shaderOverrideStored: root._storesShaderOverride
-                shaderBlocksInherited: root._shaderBlocksInherited
-                shaderPackRemovable: root._anyWritePathOwnsShaderPack
-                shaderPackNameIsExact: root._allWritePathsHoldShownPack
-                durationOverridden: root._ownsDurationOverride
-                enableLocking: true
-                enableRandomize: true
-                enableImage: false
-                // Live preview of the picked pack in the expanded shader
-                // section, on the animations page's own preview controller.
-                shaderPreviewController: root.shaders.previewController
-                // Named parameter presets for the animation family. The bridge
-                // is shared across every card; each one only ever asks it about
-                // the pack it is showing.
-                shaderPresetBridge: root.presets
-                // Live per-field commit. The slider's 30 Hz drag fires
-                // `durationEdited` on every move, writing only the duration
-                // field of the merged Profile JSON. Curve edits (mode combo,
-                // curve dialog, spring dialog) write only the curve field.
-                // The guard mirrors the section's own visibility so a
-                // programmatic emit can never write while the editor is
-                // hidden.
-                onDurationEdited: {
-                    if (root._timingEditorOpen)
-                        root.commitDurationOverride();
+                Rectangle {
+                    width: parent.width
+                    height: Metrics.lineWidth
+                    color: Theme.line
+                    visible: extraLoader.extraShown && root._editorShown
                 }
-                onCurveEdited: {
-                    if (root._timingEditorOpen)
-                        root.commitCurveOverride();
-                }
-                // The per-field revert links restore inheritance for one
-                // field without touching the other or the shader leg.
-                //
-                // The latch is set on SUCCESS so the timing editor stays open
-                // afterwards. `selfDriven` alone is not enough: it only helps a
-                // card whose latch is already set, and the common case is an
-                // override that predates the session, where the section is open
-                // via `overrideEnabled` and the latch is false. Reverting the
-                // last remaining field then drops overrideEnabled and collapses
-                // the editor under the cursor of the user who just clicked
-                // inside it. Gated on the return, which is a CHANGED COUNT: 0
-                // means the field was already inherited everywhere and nothing
-                // needed doing, so the editor stays as it was. A PARTIAL result
-                // reports the count that did land and so still latches the editor
-                // open, because the primary path really was cleared and
-                // collapsing the card under the user is the regression this whole
-                // interaction exists to prevent.
-                onCurveRevertRequested: {
-                    if (root._clearFieldOnAll("curve"))
-                        root._editingTiming = true;
-                }
-                onDurationRevertRequested: {
-                    if (root._clearFieldOnAll("duration"))
-                        root._editingTiming = true;
-                }
-                // Picker model fed via the registry-tick dependency
-                // so the binding re-evaluates on
-                // `shaderEffectsChanged`.
-                // Path-aware list: pre-filtered to the shaders that can drive
-                // this event, so the category picker only offers compatible
-                // shaders (e.g. the geometry-only window-morph is omitted on a
-                // show/hide event).
-                availableShaders: {
-                    void (root._shaderRegistryRev);
-                    return root.shaders.availableShaderEffectsForPath(root.eventPath);
-                }
-                // Parameter schema for the picked shader, fed in the same
-                // registry-tick-bound way so the editor doesn't reach the
-                // controller itself.
-                shaderParamSchema: {
-                    void (root._shaderRegistryRev);
-                    return editor.shaderEffectId.length > 0 ? root.shaders.shaderParameters(editor.shaderEffectId) : [];
-                }
-                // Lock state is deliberately not handled here: it is working
-                // state only, and AnimationProfileEditor does not re-emit it
-                // (see its ShaderParamsEditor handler). Nothing to connect.
-                onShaderEffectActivated: function (id) {
-                    var sid = id || "";
-                    // The no-op guards below test EVERY write path, not
-                    // just the primary: with mirrorPaths set, the primary
-                    // can already hold the picked value while a mirror
-                    // still carries a divergent one, and returning early
-                    // on the primary alone would leave the group split.
-                    if (root._allWritePathsHold(sid))
-                        return;
 
-                    // "None" picks the engaged-empty inheritance-blocking
-                    // sentinel. Otherwise this is one of two different things
-                    // wearing one signal, and they must not write the same
-                    // parameter map.
-                    //
-                    // A SWITCH to a different pack drops the previous pack's
-                    // parameters, because parameter ids are per-pack and the
-                    // old map means nothing to the new one. That is the
-                    // long-standing behavior and it is correct.
-                    //
-                    // A PROMOTION (picking the pack this event is already
-                    // showing, to own it rather than inherit it) must keep
-                    // them. Passing an empty map here silently deleted the
-                    // parameters the user had just tuned, because the guard
-                    // above cannot short-circuit a promotion: after a
-                    // params-only write the event holds no `effectId` at all,
-                    // and `allPathsHoldShaderEffect` treats an absent id as
-                    // equal to nothing, sentinel included. So the write went
-                    // ahead and `setShaderOverrideOnPaths` rebuilt the profile
-                    // from the id alone.
-                    //
-                    // What is carried is what this event STORES, never
-                    // `currentShaderParams`. That one is the RESOLVED map, so
-                    // on an event that owns nothing it holds the ancestor's
-                    // values, and carrying it would pin a frozen copy of them
-                    // onto an event that had tuned nothing. That severs the same
-                    // cascade this handler exists to preserve. Reading the
-                    // stored map instead answers both cases with one test:
-                    // empty means there is nothing of this event's own to
-                    // keep, so an empty map goes down and
-                    // `setShaderOverrideOnPaths` leaves `parameters` unset,
-                    // which keeps the ancestor's values resolving.
-                    const ownParams = (root._primaryRawShader && root._primaryRawShader.parameters) || ({});
-                    const keepParams = sid.length > 0 && sid === root.currentShaderEffectId && Object.keys(ownParams).length > 0;
-                    root._setShaderOverrideOnAll(sid, keepParams ? ownParams : ({}));
-                }
-                // Drop this event's own shader choice so it follows its
-                // ancestors again. The opposite of the None sentinel above,
-                // which BLOCKS them.
-                onShaderRevertRequested: {
-                    root._clearShaderOverrideOnAll();
-                }
-                onShaderParamWriteRequested: function (effectId, paramId, value) {
-                    root._writeShaderParam(effectId, paramId, value);
-                }
-                onShaderPresetWriteRequested: function (presetId) {
-                    root._setShaderPresetOnAll(presetId);
-                }
-                onShaderPresetRevertRequested: {
-                    // Dropping the deltas is the whole revert: every value then
-                    // resolves from the preset again.
-                    root._setShaderParamsOnAll({});
-                }
-                // The same revert, on the ancestor that stores the edits this event
-                // plays. Only that path is written, not this card's group: the
-                // edits are the ancestor's, and its other descendants follow too.
-                onShaderInheritedRevertRequested: {
-                    const source = root._inheritedShaderParams.path || "";
-                    if (source.length > 0)
-                        root.shaders.setShaderParametersOnPaths([source], ({}));
-                }
-                // Lock-toggle handlers are no-ops here.
-                // AnimationProfileEditor self-updates its own
-                // `lockedShaderParams` (which is aliased onto this
-                // card's `lockedShaderParams`) before emitting, so a
-                // re-assign here would be idempotent. The signals
-                // remain connect-free until / unless the lock state
-                // becomes persistent (today it's working-state only).
-                onRandomizeRequested: function (rolled) {
-                    // Editor already staged `rolled` onto its
-                    // `shaderParams`; this card's persistence is
-                    // through the controller, so route the rolled map
-                    // through the batch writer (a single
-                    // setShaderParametersOnPaths call carrying every roll).
-                    root._writeAllShaderParams(root.currentShaderEffectId, rolled);
-                }
-                onResetRequested: function (defaults) {
-                    // Same batch path as randomize: one
-                    // setShaderParametersOnPaths carrying every param at its
-                    // default.
-                    //
-                    // Except when the reset would change nothing a user can
-                    // see. On an event that owns no parameters of its own,
-                    // whose ancestors left theirs at the pack defaults too,
-                    // writing those defaults creates a params-only override
-                    // that renders identically and silently stops the event
-                    // following later parameter edits from its ancestor. There
-                    // is nothing to reset, so nothing is written.
-                    //
-                    // Deliberately here and NOT in `_writeAllShaderParams`:
-                    // randomize shares that writer, and on an inheriting event
-                    // creating ownership is exactly what randomize is for. A
-                    // guard in the shared writer would make it a silent no-op.
-                    //
-                    // The comparison reads the tree, NOT `currentShaderParams`.
-                    // That property is an alias onto the editor's own
-                    // `shaderParams`, and the editor assigns the default map to
-                    // it BEFORE emitting this signal. So comparing against it
-                    // would compare `defaults` with itself, come back true
-                    // every time, and collapse this guard into "the event owns
-                    // no parameters". Reset would then be a silent no-op on
-                    // every inheriting event, including the one case that must
-                    // still write: an ancestor whose parameters are tuned away
-                    // from the pack defaults.
-                    //
-                    // The refresh is not optional either, for the same staging
-                    // reason: returning without it leaves the parameter rows
-                    // showing values that no longer describe anything stored.
-                    const resolvedNow = root.shaders.resolvedShaderProfile(root.eventPath);
-                    const resolvedParams = (resolvedNow && resolvedNow.parameters) || ({});
-                    // Asked of the whole GROUP, because the write below is a
-                    // group write. Parameters reach a resolve only from a stored
-                    // override (the built-in per-event default contributes an
-                    // effectId and nothing else), so a path inheriting nothing
-                    // resolves an EMPTY map while its rows already render the
-                    // pack's own defaults. `_groupIsAtPackDefaults` overlays
-                    // what each path resolves onto the defaults and compares
-                    // that, which answers the question actually being asked and
-                    // stays right for a partial ancestor map, where comparing
-                    // the stored map directly is wrong in both directions.
-                    // With a preset engaged the baseline is the PRESET, which is
-                    // what the rows are showing. So reset means "drop my deltas",
-                    // not "write the pack defaults". Writing the defaults would
-                    // pin every parameter over a preset that stays selected, and
-                    // the guard below would not even let that happen on an event
-                    // carrying a preset and no deltas: it is preset-blind, reads
-                    // both maps as empty, and returns early, so reset was a silent
-                    // no-op while the rows visibly showed the preset's values.
-                    // The RESOLVED preset id, not the event's own: the rows display
-                    // the resolved one, and an event that inherits a preset and owns
-                    // nothing has an empty own id, so testing that let it fall into
-                    // the preset-blind branch below and hit exactly the defect this
-                    // comment describes. Writing an empty own map is right for the
-                    // inherited case too, because an empty map keeps the inherited
-                    // preset resolving. The sibling hosts already test the resolved
-                    // id (OverlayShaderAssignmentCard's `_editPresetId`,
-                    // DecorationSurfaceCard's `_presetIds`).
-                    if (root.currentShaderPresetId.length > 0) {
-                        root._writeAllShaderParams(root.currentShaderEffectId, ({}));
-                        return;
+                // Section visibility splits the per-axis behavior the
+                // inline layout used to encode: the timing section only
+                // surfaces while the timing editor is engaged (a direct
+                // override exists, or the toggle latched it open), while
+                // the shader section is visible whenever the event
+                // supports a shader leg (independent of the timing
+                // override, because picking a shader doesn't require
+                // enabling the timing override).
+                AnimationProfileEditor {
+                    id: editor
+
+                    width: parent.width
+                    animations: root.shaders
+                    eventLabel: root.eventLabel
+                    shaderLegSupported: root._shaderLegSupported
+                    showTimingSection: root._timingEditorOpen
+                    simpleTiming: root.simpleTiming
+                    showOverrideStatus: true
+                    curveOverridden: root._ownsCurveOverride
+                    // The caption describes THIS event, the remove control acts on
+                    // the whole write group, so the two are fed from different
+                    // predicates on purpose. See `_anyWritePathOwnsShaderPack`.
+                    shaderOwnsPack: root._ownsShaderPack
+                    shaderOwnsParamsOnly: root._ownsShaderParamsOnly
+                    shaderOwnsPresetOnly: root._ownsShaderPresetOnly
+                    // Not "only": the caption mentions the preset additively, so a card
+                    // storing a preset AND a parameter says both.
+                    shaderOwnsPreset: !root._ownsShaderPack && root._primaryPresetId.length > 0
+                    shaderParamsStale: root._shaderParamsStale
+                    // The raw map, NOT `currentShaderParams`: that one is the
+                    // resolved walk-up this card displays, and the preset axis has
+                    // to know what this event stores of its own.
+                    shaderOwnParams: (root._primaryRawShader && root._primaryRawShader.parameters) || ({})
+                    shaderInheritedParams: root._inheritedShaderParams.parameters || ({})
+                    shaderInheritedFrom: root.pageEventLabels[root._inheritedShaderParams.path || ""] || root._inheritedShaderParams.label || ""
+                    shaderOverrideStored: root._storesShaderOverride
+                    shaderBlocksInherited: root._shaderBlocksInherited
+                    shaderPackRemovable: root._anyWritePathOwnsShaderPack
+                    shaderPackNameIsExact: root._allWritePathsHoldShownPack
+                    durationOverridden: root._ownsDurationOverride
+                    enableLocking: true
+                    enableRandomize: true
+                    enableImage: false
+                    // Live preview of the picked pack in the expanded shader
+                    // section, on the animations page's own preview controller.
+                    // Gate on card expansion so collapsing the card tears down
+                    // the live preview pane instead of leaving it active hidden.
+                    shaderPreviewController: (!root.collapsible || card.expanded) ? root.shaders.previewController : null
+                    // Named parameter presets for the animation family. The bridge
+                    // is shared across every card; each one only ever asks it about
+                    // the pack it is showing.
+                    shaderPresetBridge: root.presets
+                    // Live per-field commit. The slider's 30 Hz drag fires
+                    // `durationEdited` on every move, writing only the duration
+                    // field of the merged Profile JSON. Curve edits (mode combo,
+                    // curve dialog, spring dialog) write only the curve field.
+                    // The guard mirrors the section's own visibility so a
+                    // programmatic emit can never write while the editor is
+                    // hidden.
+                    onDurationEdited: {
+                        if (root._timingEditorOpen)
+                            root.commitDurationOverride();
                     }
-                    if (root._groupIsAtPackDefaults(defaults)) {
-                        root.refreshShaderFromTree();
-                        return;
+                    onCurveEdited: {
+                        if (root._timingEditorOpen)
+                            root.commitCurveOverride();
                     }
-                    root._writeAllShaderParams(root.currentShaderEffectId, defaults);
+                    // The per-field revert links restore inheritance for one
+                    // field without touching the other or the shader leg.
+                    //
+                    // The latch is set on SUCCESS so the timing editor stays open
+                    // afterwards. `selfDriven` alone is not enough: it only helps a
+                    // card whose latch is already set, and the common case is an
+                    // override that predates the session, where the section is open
+                    // via `overrideEnabled` and the latch is false. Reverting the
+                    // last remaining field then drops overrideEnabled and collapses
+                    // the editor under the cursor of the user who just clicked
+                    // inside it. Gated on the return, which is a CHANGED COUNT: 0
+                    // means the field was already inherited everywhere and nothing
+                    // needed doing, so the editor stays as it was. A PARTIAL result
+                    // reports the count that did land and so still latches the editor
+                    // open, because the primary path really was cleared and
+                    // collapsing the card under the user is the regression this whole
+                    // interaction exists to prevent.
+                    onCurveRevertRequested: {
+                        if (root._clearFieldOnAll("curve"))
+                            root._editingTiming = true;
+                    }
+                    onDurationRevertRequested: {
+                        if (root._clearFieldOnAll("duration"))
+                            root._editingTiming = true;
+                    }
+                    // Picker model fed via the registry-tick dependency
+                    // so the binding re-evaluates on
+                    // `shaderEffectsChanged`.
+                    // Path-aware list: pre-filtered to the shaders that can drive
+                    // this event, so the category picker only offers compatible
+                    // shaders (e.g. the geometry-only window-morph is omitted on a
+                    // show/hide event).
+                    availableShaders: {
+                        void (root._shaderRegistryRev);
+                        return root.shaders.availableShaderEffectsForPath(root.eventPath);
+                    }
+                    // Parameter schema for the picked shader, fed in the same
+                    // registry-tick-bound way so the editor doesn't reach the
+                    // controller itself.
+                    shaderParamSchema: {
+                        void (root._shaderRegistryRev);
+                        return editor.shaderEffectId.length > 0 ? root.shaders.shaderParameters(editor.shaderEffectId) : [];
+                    }
+                    // Lock state is deliberately not handled here: it is working
+                    // state only, and AnimationProfileEditor does not re-emit it
+                    // (see its ShaderParamsEditor handler). Nothing to connect.
+                    onShaderEffectActivated: function (id) {
+                        var sid = id || "";
+                        // The no-op guards below test EVERY write path, not
+                        // just the primary: with mirrorPaths set, the primary
+                        // can already hold the picked value while a mirror
+                        // still carries a divergent one, and returning early
+                        // on the primary alone would leave the group split.
+                        if (root._allWritePathsHold(sid))
+                            return;
+
+                        // "None" picks the engaged-empty inheritance-blocking
+                        // sentinel. Otherwise this is one of two different things
+                        // wearing one signal, and they must not write the same
+                        // parameter map.
+                        //
+                        // A SWITCH to a different pack drops the previous pack's
+                        // parameters, because parameter ids are per-pack and the
+                        // old map means nothing to the new one. That is the
+                        // long-standing behavior and it is correct.
+                        //
+                        // A PROMOTION (picking the pack this event is already
+                        // showing, to own it rather than inherit it) must keep
+                        // them. Passing an empty map here silently deleted the
+                        // parameters the user had just tuned, because the guard
+                        // above cannot short-circuit a promotion: after a
+                        // params-only write the event holds no `effectId` at all,
+                        // and `allPathsHoldShaderEffect` treats an absent id as
+                        // equal to nothing, sentinel included. So the write went
+                        // ahead and `setShaderOverrideOnPaths` rebuilt the profile
+                        // from the id alone.
+                        //
+                        // What is carried is what this event STORES, never
+                        // `currentShaderParams`. That one is the RESOLVED map, so
+                        // on an event that owns nothing it holds the ancestor's
+                        // values, and carrying it would pin a frozen copy of them
+                        // onto an event that had tuned nothing. That severs the same
+                        // cascade this handler exists to preserve. Reading the
+                        // stored map instead answers both cases with one test:
+                        // empty means there is nothing of this event's own to
+                        // keep, so an empty map goes down and
+                        // `setShaderOverrideOnPaths` leaves `parameters` unset,
+                        // which keeps the ancestor's values resolving.
+                        const ownParams = (root._primaryRawShader && root._primaryRawShader.parameters) || ({});
+                        const keepParams = sid.length > 0 && sid === root.currentShaderEffectId && Object.keys(ownParams).length > 0;
+                        root._setShaderOverrideOnAll(sid, keepParams ? ownParams : ({}));
+                    }
+                    // Drop this event's own shader choice so it follows its
+                    // ancestors again. The opposite of the None sentinel above,
+                    // which BLOCKS them.
+                    onShaderRevertRequested: {
+                        root._clearShaderOverrideOnAll();
+                    }
+                    onShaderParamWriteRequested: function (effectId, paramId, value) {
+                        root._writeShaderParam(effectId, paramId, value);
+                    }
+                    onShaderPresetWriteRequested: function (presetId) {
+                        root._setShaderPresetOnAll(presetId);
+                    }
+                    onShaderPresetRevertRequested: {
+                        // Dropping the deltas is the whole revert: every value then
+                        // resolves from the preset again.
+                        root._setShaderParamsOnAll({});
+                    }
+                    // The same revert, on the ancestor that stores the edits this event
+                    // plays. Only that path is written, not this card's group: the
+                    // edits are the ancestor's, and its other descendants follow too.
+                    onShaderInheritedRevertRequested: {
+                        const source = root._inheritedShaderParams.path || "";
+                        if (source.length > 0)
+                            root.shaders.setShaderParametersOnPaths([source], ({}));
+                    }
+                    // Lock-toggle handlers are no-ops here.
+                    // AnimationProfileEditor self-updates its own
+                    // `lockedShaderParams` (which is aliased onto this
+                    // card's `lockedShaderParams`) before emitting, so a
+                    // re-assign here would be idempotent. The signals
+                    // remain connect-free until / unless the lock state
+                    // becomes persistent (today it's working-state only).
+                    onRandomizeRequested: function (rolled) {
+                        // Editor already staged `rolled` onto its
+                        // `shaderParams`; this card's persistence is
+                        // through the controller, so route the rolled map
+                        // through the batch writer (a single
+                        // setShaderParametersOnPaths call carrying every roll).
+                        root._writeAllShaderParams(root.currentShaderEffectId, rolled);
+                    }
+                    onResetRequested: function (defaults) {
+                        // Same batch path as randomize: one
+                        // setShaderParametersOnPaths carrying every param at its
+                        // default.
+                        //
+                        // Except when the reset would change nothing a user can
+                        // see. On an event that owns no parameters of its own,
+                        // whose ancestors left theirs at the pack defaults too,
+                        // writing those defaults creates a params-only override
+                        // that renders identically and silently stops the event
+                        // following later parameter edits from its ancestor. There
+                        // is nothing to reset, so nothing is written.
+                        //
+                        // Deliberately here and NOT in `_writeAllShaderParams`:
+                        // randomize shares that writer, and on an inheriting event
+                        // creating ownership is exactly what randomize is for. A
+                        // guard in the shared writer would make it a silent no-op.
+                        //
+                        // The comparison reads the tree, NOT `currentShaderParams`.
+                        // That property is an alias onto the editor's own
+                        // `shaderParams`, and the editor assigns the default map to
+                        // it BEFORE emitting this signal. So comparing against it
+                        // would compare `defaults` with itself, come back true
+                        // every time, and collapse this guard into "the event owns
+                        // no parameters". Reset would then be a silent no-op on
+                        // every inheriting event, including the one case that must
+                        // still write: an ancestor whose parameters are tuned away
+                        // from the pack defaults.
+                        //
+                        // The refresh is not optional either, for the same staging
+                        // reason: returning without it leaves the parameter rows
+                        // showing values that no longer describe anything stored.
+                        const resolvedNow = root.shaders.resolvedShaderProfile(root.eventPath);
+                        const resolvedParams = (resolvedNow && resolvedNow.parameters) || ({});
+                        // Asked of the whole GROUP, because the write below is a
+                        // group write. Parameters reach a resolve only from a stored
+                        // override (the built-in per-event default contributes an
+                        // effectId and nothing else), so a path inheriting nothing
+                        // resolves an EMPTY map while its rows already render the
+                        // pack's own defaults. `_groupIsAtPackDefaults` overlays
+                        // what each path resolves onto the defaults and compares
+                        // that, which answers the question actually being asked and
+                        // stays right for a partial ancestor map, where comparing
+                        // the stored map directly is wrong in both directions.
+                        // With a preset engaged the baseline is the PRESET, which is
+                        // what the rows are showing. So reset means "drop my deltas",
+                        // not "write the pack defaults". Writing the defaults would
+                        // pin every parameter over a preset that stays selected, and
+                        // the guard below would not even let that happen on an event
+                        // carrying a preset and no deltas: it is preset-blind, reads
+                        // both maps as empty, and returns early, so reset was a silent
+                        // no-op while the rows visibly showed the preset's values.
+                        // The RESOLVED preset id, not the event's own: the rows display
+                        // the resolved one, and an event that inherits a preset and owns
+                        // nothing has an empty own id, so testing that let it fall into
+                        // the preset-blind branch below and hit exactly the defect this
+                        // comment describes. Writing an empty own map is right for the
+                        // inherited case too, because an empty map keeps the inherited
+                        // preset resolving. The sibling hosts already test the resolved
+                        // id (OverlayShaderAssignmentCard's `_editPresetId`,
+                        // DecorationSurfaceCard's `_presetIds`).
+                        if (root.currentShaderPresetId.length > 0) {
+                            root._writeAllShaderParams(root.currentShaderEffectId, ({}));
+                            return;
+                        }
+                        if (root._groupIsAtPackDefaults(defaults)) {
+                            root.refreshShaderFromTree();
+                            return;
+                        }
+                        root._writeAllShaderParams(root.currentShaderEffectId, defaults);
+                    }
                 }
             }
         }
