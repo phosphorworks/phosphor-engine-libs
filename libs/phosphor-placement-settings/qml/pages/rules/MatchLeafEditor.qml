@@ -15,9 +15,10 @@ import org.phosphor.placementsettings
  * The field is a categorized picker and the operator is a dropdown; the value
  * editor is chosen by the field's value kind (see the Loader below): a text
  * field, a number, a switch, or a picker for kinds whose values come from a
- * list. Two-way: edits emit `leafChanged(updatedLeaf)`.
+ * list. In a narrow row, the value has a line of its own below the dropdowns.
+ * Two-way: edits emit `leafChanged(updatedLeaf)`.
  */
-RowLayout {
+GridLayout {
     id: leaf
 
     /// The leaf JSON object: `{ field: "appId", op: "equals", value: ... }`.
@@ -32,6 +33,12 @@ RowLayout {
     required property var fieldOptions
     // Widest operator label across the FULL operator vocabulary, in pixels.
     required property real widestOperatorTextWidth
+
+    readonly property real _fieldWidth: 168
+    readonly property real _operatorWidth: Math.max(120, leaf.widestOperatorTextWidth + Metrics.space12 + Metrics.space32 + Metrics.space8)
+    readonly property real _valueWidth: 160
+    /// True when the row has no room for the dropdowns and the value side by side.
+    readonly property bool _narrow: leaf._hasField && leaf.width < Metrics.iconSmall + leaf._fieldWidth + leaf._operatorWidth + leaf._valueWidth + removeConditionButton.implicitWidth + 4 * leaf.columnSpacing
 
     readonly property var _fieldEntry: leaf._entryForWire(leaf.fieldOptions, leaf.node.field)
     readonly property bool _hasField: leaf.node.field !== undefined && String(leaf.node.field).length > 0
@@ -201,7 +208,8 @@ RowLayout {
             valueLoader.item.clearSpinFocus();
     }
 
-    spacing: Metrics.space8
+    columnSpacing: Metrics.space8
+    rowSpacing: Metrics.space8
 
     Item {
         id: fieldInfoIcon
@@ -210,6 +218,8 @@ RowLayout {
 
         implicitWidth: Metrics.iconSmall
         implicitHeight: Metrics.iconSmall
+        Layout.row: 0
+        Layout.column: 0
         Layout.preferredWidth: Metrics.iconSmall
         Layout.preferredHeight: Metrics.iconSmall
         Layout.alignment: Qt.AlignTop
@@ -242,8 +252,14 @@ RowLayout {
         readonly property int _selectedIdx: leaf._fieldItemIndex(leaf.node.field)
 
         objectName: "matchFieldCombo"
+        Layout.row: 0
+        Layout.column: 1
         Layout.alignment: Qt.AlignTop
-        Layout.preferredWidth: 168
+        // Shorter in a narrow window, so that the row stays in the card.
+        Layout.fillWidth: true
+        Layout.minimumWidth: 64
+        Layout.preferredWidth: leaf._fieldWidth
+        Layout.maximumWidth: leaf._fieldWidth
         model: leaf._sortedFieldItems
         displayText: {
             if (_selectedIdx >= 0 && _selectedIdx < leaf._sortedFieldItems.length)
@@ -345,8 +361,13 @@ RowLayout {
 
         objectName: "matchOperatorCombo"
         visible: leaf._hasField
+        Layout.row: 0
+        Layout.column: 2
         Layout.alignment: Qt.AlignTop
-        Layout.preferredWidth: Math.max(120, leaf.widestOperatorTextWidth + Metrics.space12 + Metrics.space32 + Metrics.space8)
+        Layout.fillWidth: true
+        Layout.minimumWidth: 64
+        Layout.preferredWidth: leaf._operatorWidth
+        Layout.maximumWidth: leaf._operatorWidth
         model: leaf._operatorOptions
         displayText: {
             const idx = leaf._indexForWire(leaf._operatorOptions, leaf.node.op);
@@ -414,7 +435,13 @@ RowLayout {
     Loader {
         id: valueLoader
 
+        Layout.row: leaf._narrow ? 1 : 0
+        Layout.column: leaf._narrow ? 1 : 3
+        Layout.columnSpan: leaf._narrow ? 4 : 1
         Layout.fillWidth: true
+        // The rest of the row. A long hint below a value does not make the
+        // dropdowns shorter.
+        Layout.preferredWidth: leaf._valueWidth
         visible: leaf._hasField
         active: leaf._hasField
         Layout.alignment: leaf._valueKind === "bool" ? Qt.AlignVCenter : Qt.AlignTop
@@ -459,9 +486,13 @@ RowLayout {
         }
     }
 
+    // Keeps the remove button at the end of the first line.
     Item {
+        Layout.row: 0
+        Layout.column: 3
         Layout.fillWidth: true
-        visible: !leaf._hasField
+        Layout.preferredWidth: 0
+        visible: !leaf._hasField || leaf._narrow
     }
 
     IconButton {
@@ -471,6 +502,8 @@ RowLayout {
         visible: leaf.removable
         iconName: "trash"
         text: PlacementI18n.i18n("Remove this condition")
+        Layout.row: 0
+        Layout.column: 4
         Layout.alignment: Qt.AlignTop
         onClicked: {
             leaf.clearEditorFocus();

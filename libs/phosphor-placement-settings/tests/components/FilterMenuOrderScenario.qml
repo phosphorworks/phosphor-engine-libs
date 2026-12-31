@@ -8,7 +8,7 @@
 // must stay current when rows before it come or go.
 
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Templates as T
 import org.phosphor.placementsettings
 
 Window {
@@ -56,7 +56,7 @@ Window {
     }
     function menuOf(button) {
         for (const c of button.data) {
-            if (c instanceof Menu)
+            if (c instanceof T.Menu)
                 return c;
         }
         return null;
@@ -65,7 +65,7 @@ Window {
         let r = [];
         for (let i = 0; i < menu.count; ++i) {
             const it = menu.itemAt(i);
-            r.push(it instanceof MenuSeparator ? "separator" : it.text);
+            r.push(it instanceof T.MenuSeparator ? "separator" : it.text);
         }
         return r.join(",");
     }

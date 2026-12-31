@@ -141,11 +141,20 @@ QtObject {
                 row.actionEdited(row._withParam(_param.key, parsed));
             }
 
+            // The field always shows a name of a normal length.
+            TextMetrics {
+                id: zoneNameMetrics
+
+                font: zoneNamesField.font
+                text: "Editor, Terminal"
+            }
+
             Style.TextField {
                 id: zoneNamesField
 
                 objectName: "actionZoneNamesField"
                 Layout.fillWidth: true
+                Layout.minimumWidth: Math.ceil(zoneNameMetrics.advanceWidth) + leftPadding + rightPadding
                 text: row.controller ? row.controller.formatZoneNameList(zoneNamesRow._names) : Array.from(zoneNamesRow._names).join(", ")
                 placeholderText: PlacementI18n.i18nc("@info:placeholder zone names for a snap-to-zone rule", "e.g. Editor, Terminal")
                 Accessible.name: zoneNamesRow._param.label
@@ -157,6 +166,10 @@ QtObject {
                 id: zoneNamePicker
 
                 objectName: "actionZoneNameAddCombo"
+                // The button gets shorter before the field does.
+                Layout.fillWidth: true
+                Layout.minimumWidth: Metrics.targetMin
+                Layout.maximumWidth: implicitWidth
                 model: zoneNamesRow._addable
                 enabled: zoneNamesRow._addable.length > 0
                 currentIndex: -1

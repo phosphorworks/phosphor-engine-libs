@@ -1129,9 +1129,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   - The list of the screens names the primary monitor.
   - Ctrl+F goes to the search field of the layouts, the shaders and the window picker.
   - A text with a count uses the plural forms of the catalog again (`PlacementI18n.i18np()`).
+- `phosphor-placement-settings`: the fields of a rule for the zone names and for the value of a condition have room for
+  a name in a window of any size. The buttons of the rule editor stay visible under the pointer when no KDE color
+  scheme is set. Escape in the color window no longer reaches the rule editor behind it.
+- `phosphor-placement-settings`: the entries of the sidebar and the search results show their icons.
 
 ### Removed
 
+- **Breaking.** `phosphor-placement-settings`: remove the QML types `WizardConfigCard`, `WizardFooter`,
+  `WizardPreviewBadge`, `WizardPreviewFrame`, `WizardStepIndicator` and `WizardTemplateCard`, and the key `icon` of
+  `RuleController::ruleTemplates()`. The rule dialogs use `DialogCard` and `Stepper` of Phosphor.Design, and the
+  starting points have no picture.
 - **Breaking.** `phosphor-placement-settings`: remove the QML types `ReorderableColumn`, `ShortcutCaptureField` and
   `AccessibleExpansion`. Use `SettingsReorderList`, `SettingsShortcutField` and `AccessibleExpansion` of
   `org.phosphor.control` (phosphor-control). The `shortcuts` of the field is optional there.

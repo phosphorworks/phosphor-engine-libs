@@ -5,7 +5,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Settings as Settings
 import org.phosphor.animation
 import org.phosphor.control
 import org.phosphor.placementsettings
@@ -34,7 +35,7 @@ import "../../js/MatchWireValue.js" as MatchWireValue
  * reusable GroupSortBar / GroupSortLogic components live on for the library
  * pages and any future use.)
  */
-SettingsFlickable {
+Settings.SettingsFlickable {
     id: page
 
     /// The RuleController: the staged rules and their model. Its `parts` are
@@ -300,7 +301,9 @@ SettingsFlickable {
     // them rebuilds without a second edit here.
     readonly property var _summaryRoles: [RuleModel.SectionRole, RuleModel.MatchSummaryRole, RuleModel.ActionSummaryRole, RuleModel.ScreenIdsRole, RuleModel.ConditionCountRole, RuleModel.ActionCountRole, RuleModel.IsCompositeRole, RuleModel.ValidationIssueCountRole, RuleModel.InertAnimationActionCountRole, RuleModel.PriorityRole]
 
-    contentHeight: mainCol.implicitHeight
+    // The rows need the width of the window, so there is no limit but the margins.
+    maxContentWidth: width
+    naturalContentHeight: mainCol.implicitHeight + Metrics.pageMargin
     clip: true
 
     // Re-derive filteredRules on every structural or per-rule change so a rule
@@ -429,6 +432,7 @@ SettingsFlickable {
     AddRuleWizard {
         id: addRuleWizard
 
+        overlayParent: page.Overlay.overlay ?? page
         controller: page.controller
         appSettings: page._editorAppSettings
         onRuleSaved: function (ruleJson) {
@@ -456,6 +460,7 @@ SettingsFlickable {
     ColorDialog {
         id: colorParamDialog
 
+        objectName: "ruleColorDialog"
         title: PlacementI18n.i18n("Choose Color")
         options: ColorDialog.ShowAlphaChannel
     }
@@ -481,9 +486,23 @@ SettingsFlickable {
         }
     }
 
+    QuestionDialog {
+        id: forceSaveConfirm
+
+        objectName: "forceSaveQuestion"
+        overlayParent: page.Overlay.overlay ?? page
+        title: PlacementI18n.i18n("Replace the rules in the file?")
+        text: PlacementI18n.i18n("The file changed while you edited. Your rules replace the changes in the file.")
+        acceptText: PlacementI18n.i18n("Replace")
+        // The async commit keeps the window alive when the host is slow.
+        // applyResult has the outcome.
+        onAccepted: page.controller.asyncCommit(true)
+    }
+
     RuleEditorSheet {
         id: ruleEditorSheet
 
+        overlayParent: page.Overlay.overlay ?? page
         controller: page.controller
         appSettings: page._editorAppSettings
         onRuleSaved: function (ruleJson) {
@@ -494,71 +513,36 @@ SettingsFlickable {
     ColumnLayout {
         id: mainCol
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+        x: page.centeredContentX
+        width: page.centeredContentWidth
+        spacing: Metrics.gapLoose
 
-        Kirigami.InlineMessage {
+        InlineMessage {
+            objectName: "rulesDaemonMessage"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Warning
+            kind: "warning"
             visible: !page.controller.daemonReachable
             text: PlacementI18n.i18n("The daemon is not running. Rules cannot be loaded or saved until it starts.")
         }
 
-        Kirigami.InlineMessage {
+        // The normal save refuses while the file has changes that the page does
+        // not have. "Save anyway" asks first, and then forces the save.
+        InlineMessage {
+            objectName: "rulesChangedMessage"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Warning
+            kind: "warning"
             visible: page.controller.daemonChangedWhileDirty
             text: PlacementI18n.i18n("The rules changed on disk while you were editing. Saving now will overwrite those changes. Review your edits before saving, or discard them to reload.")
-            // Escape hatch. The controller's normal asyncCommit(false)
-            // refuses when daemonChangedWhileDirty is set so the user doesn't
-            // silently overwrite. `asyncCommit(true)` (the QML-callable
-            // force variant on RuleController) bypasses the guard
-            // for the "I know, save anyway" path; mirrors the SettingsCard
-            // confirm-prompt UX so the user has to acknowledge the
-            // overwrite explicitly.
-            actions: [
-                Kirigami.Action {
-                    icon.name: "document-save"
-                    text: PlacementI18n.i18n("Save anyway")
-                    onTriggered: forceSaveConfirm.open()
-                },
-                Kirigami.Action {
-                    icon.name: "edit-undo"
-                    text: PlacementI18n.i18n("Discard and reload")
-                    onTriggered: page.controller.revert()
-                }
-            ]
-        }
 
-        Kirigami.PromptDialog {
-            id: forceSaveConfirm
+            PushButton {
+                text: PlacementI18n.i18n("Save anyway")
+                onClicked: forceSaveConfirm.open()
+            }
 
-            // Included in page.anyModalOpen (top of file) via a direct
-            // `forceSaveConfirm.visible` read. There is no open-state bridge, since the
-            // id resolves across plain nesting within this component.
-            title: PlacementI18n.i18n("Overwrite daemon-side changes?")
-            subtitle: PlacementI18n.i18n("Saving will replace the rule set that the daemon currently has on disk with your staged edits. Any rules that changed there while you were editing will be lost.")
-            standardButtons: Kirigami.Dialog.NoButton
-            customFooterActions: [
-                Kirigami.Action {
-                    icon.name: "dialog-cancel"
-                    text: PlacementI18n.i18n("Cancel")
-                    onTriggered: forceSaveConfirm.close()
-                },
-                Kirigami.Action {
-                    icon.name: "document-save"
-                    text: PlacementI18n.i18n("Overwrite")
-                    onTriggered: {
-                        // Use the async commit path so a slow or stuck host
-                        // does not freeze the chrome.
-                        // applyResult fires later with the outcome.
-                        // Surface a toast on failure via the one-shot
-                        // wiring below.
-                        forceSaveConfirm.close();
-                        page.controller.asyncCommit(true);
-                    }
-                }
-            ]
+            PushButton {
+                text: PlacementI18n.i18n("Discard and reload")
+                onClicked: page.controller.revert()
+            }
         }
 
         // ── Monitor overview strip ──
@@ -592,9 +576,16 @@ SettingsFlickable {
         // ── Search + filter + Add rule ──
         RowLayout {
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
+            spacing: Metrics.space8
 
-            Kirigami.SearchField {
+            FindShortcut {
+                field: rulesSearchField
+            }
+
+            SearchField {
+                id: rulesSearchField
+
+                objectName: "rulesSearchField"
                 Layout.fillWidth: true
                 placeholderText: PlacementI18n.i18n("Search rules…")
                 Accessible.name: PlacementI18n.i18n("Search rules")
@@ -612,6 +603,8 @@ SettingsFlickable {
             // be redundant.
             FilterMenuButton {
                 id: rulesFilterButton
+
+                objectName: "rulesFilterButton"
 
                 menuTitle: PlacementI18n.i18nc("@title:menu", "Filter Rules")
                 groups: [[
@@ -642,29 +635,28 @@ SettingsFlickable {
                     ]]
             }
 
-            Button {
+            PushButton {
+                objectName: "addRuleButton"
                 text: PlacementI18n.i18n("Add rule")
-                icon.name: "list-add"
+                icon.name: "plus"
                 Accessible.name: PlacementI18n.i18n("Add a new rule")
                 onClicked: addRuleWizard.open()
             }
         }
 
         // ── Empty state ──
-        Kirigami.PlaceholderMessage {
+        EmptyState {
             // When the daemon is unreachable the model is empty because it
-            // could not be loaded, not because the user has no rules. Gate
-            // the "No rules yet" copy on daemonReachable so the inline
-            // warning above is the only thing shown in that case.
+            // could not be loaded, not because the user has no rules. The
+            // message above then says what is wrong.
             readonly property bool _daemonDown: !page.controller.daemonReachable
             readonly property bool _trulyEmpty: page.ruleModel.count === 0 && !_daemonDown
 
+            objectName: "rulesEmptyState"
             Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.gridUnit * 2
             visible: page.filteredRules.length === 0 && !_daemonDown
-            icon.name: "view-list-details"
+            iconName: _trulyEmpty ? "edit" : "search"
             text: _trulyEmpty ? PlacementI18n.i18n("No rules yet") : PlacementI18n.i18n("No rules match the current filter")
-            explanation: _trulyEmpty ? PlacementI18n.i18n("Add a rule to assign layouts to monitors, float application windows, or override animations.") : PlacementI18n.i18n("Try a different filter or search term.")
         }
 
         // ── The flat priority list ──

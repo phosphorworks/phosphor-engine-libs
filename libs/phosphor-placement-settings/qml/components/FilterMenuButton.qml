@@ -2,21 +2,21 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Templates as T
 import QtQml.Models
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import "../js/MenuInsert.js" as MenuInsert
 import org.phosphor.placementsettings
 
 /**
- * @brief A "view-filter" tool button whose menu is groups of multi-select
+ * @brief A filter button whose menu is groups of multi-select
  *        checkboxes, modeled on the library pages' filter button.
  *
  * Data-driven via `groups`: an array of groups, each an array of
  * `{ key, label, count? }` entries. Each group is rendered as a run of
  * checkable items, with a separator between groups and a separator + Reset
- * action at the bottom. Used directly by the Rules page and shader browser,
- * and hosted invisibly by LayoutFilterBar for the library pages' menus.
+ * action at the bottom. The Rules page uses it.
  *
  * `excluded` holds the keys the user has unchecked (empty = everything shown),
  * so options default to checked and a newly-appearing option shows up checked
@@ -37,7 +37,7 @@ import org.phosphor.placementsettings
  *   }
  *   // consume via filterButton.isIncluded(key) / filterButton.excluded
  */
-ToolButton {
+PushButton {
     id: root
 
     /// Grouped checkbox model: `[[{ key, label, count? }, …], …]`. `key` is any
@@ -113,10 +113,12 @@ ToolButton {
         excluded = [];
         resetTriggered();
     }
-    /// Open the filter menu without going through the button (for hosts that
-    /// keep their own toolbar button and embed this one invisibly).
+    /// Open the filter menu below the button, or close it.
     function popup() {
-        filterMenu.popup();
+        if (filterMenu.visible)
+            filterMenu.close();
+        else
+            filterMenu.open();
     }
     // Reassign a fresh array (mutating in place would not notify bindings).
     function _setIncluded(key, included) {
@@ -151,17 +153,22 @@ ToolButton {
             excluded = next;
     }
 
-    icon.name: "view-filter"
-    // Active state is binding-driven, not a user toggle, so checkable is omitted.
-    checked: root.hasActiveFilters
+    highlighted: root.hasActiveFilters
+    icon.name: "filter"
+    text: root.excluded.length > 0 ? PlacementI18n.i18nc("@action:button", "Filter (%1)", root.excluded.length) : PlacementI18n.i18nc("@action:button", "Filter")
     onClicked: popup()
     Accessible.name: root.hasActiveFilters ? PlacementI18n.i18nc("@action:button", "Filter (active)") : PlacementI18n.i18nc("@action:button", "Filter")
-    ToolTip.visible: hovered
-    ToolTip.delay: Kirigami.Units.toolTipDelay
-    ToolTip.text: root.hasActiveFilters ? PlacementI18n.i18nc("@info:tooltip", "Filters active. Click to change") : PlacementI18n.i18nc("@info:tooltip", "Filter")
 
-    Menu {
+    Style.Menu {
         id: filterMenu
+
+        objectName: "filterMenu"
+        // The end of the button stays in its place when the number in its text
+        // changes, and the menu with it.
+        x: root.mirrored ? 0 : root.width - width
+        y: root.height + Metrics.space4
+        // A press on the button is for the button, which closes the menu.
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
 
         title: root.menuTitle
 
@@ -203,7 +210,10 @@ ToolButton {
                         StayOpenMenuItem {
                             required property var modelData
 
-                            text: (modelData.count !== undefined) ? PlacementI18n.i18nc("@option:check filter item with item count", "%1 (%2)", modelData.label, modelData.count) : modelData.label
+                            // A menu item reads a single "&" as the mark of a mnemonic.
+                            readonly property string _label: String(modelData.label).replace(/&/g, "&&")
+
+                            text: (modelData.count !== undefined) ? PlacementI18n.i18nc("@option:check filter item with item count", "%1 (%2)", _label, modelData.count) : _label
                             Accessible.name: modelData.label
                             onToggled: root._setIncluded(modelData.key, checked)
 
@@ -221,15 +231,14 @@ ToolButton {
 
                     DelegateChoice {
                         roleValue: "separator"
-                        MenuSeparator {}
+                        Style.MenuSeparator {}
                     }
 
                     DelegateChoice {
                         roleValue: "reset"
 
-                        MenuItem {
+                        Style.MenuItem {
                             text: PlacementI18n.i18nc("@action reset all filter checkboxes", "Reset Filters")
-                            icon.name: "edit-reset"
                             enabled: root.hasActiveFilters
                             onTriggered: root.reset()
                         }

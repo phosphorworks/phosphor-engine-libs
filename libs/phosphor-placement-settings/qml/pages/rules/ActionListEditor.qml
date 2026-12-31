@@ -59,16 +59,6 @@ ColumnLayout {
 
     spacing: Metrics.space8
 
-    Text {
-        text: PlacementI18n.i18n("THEN")
-        textFormat: Text.PlainText
-        font.family: Metrics.fontUi
-        font.pixelSize: Metrics.textCaption
-        font.weight: Metrics.weightStrong
-        font.capitalization: Font.AllUppercase
-        color: Theme.muted
-    }
-
     // Drive the row list off the action COUNT (an int), not the `actions`
     // array itself, so a value edit re-binds each row's `action` in place
     // without recreating focused editors.

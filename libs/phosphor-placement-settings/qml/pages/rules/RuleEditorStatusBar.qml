@@ -2,20 +2,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
  * @brief The slot-priority helper hint, the completeness gate, the semantic
  *        validation messages and the placement-mode inert-action hint.
  *
- * Lives in the footer of both `RuleEditorSheet` and `AddRuleWizard` so the
+ * Lives below the editor of both `RuleEditorSheet` and `AddRuleWizard` so the
  * messaging surface stays identical between the create and edit flows.
  * Bound to a `RuleEditorBody` via the consumer's working-rule props.
  */
-ColumnLayout {
+Column {
     id: root
 
     /// True iff the working rule is currently saveable. It drives whether the
@@ -49,29 +47,24 @@ ColumnLayout {
         return false;
     }
 
-    spacing: Kirigami.Units.smallSpacing
+    spacing: Metrics.space12
 
-    // Helper hint. Pinned in the consumer's footer so a tall rule (many
-    // conditions / actions) can't push it out of view on a small window.
-    // `Layout.preferredWidth: 0` is the canonical anti-binding-loop guard
-    // for wrap-text labels inside OverlaySheet/Dialog implicit-height
-    // chains. Without it the host complains about implicitHeight loops.
-    Label {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 0
-        wrapMode: Text.WordWrap
-        font.italic: true
-        opacity: 0.6
+    Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: Theme.muted
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textCaption
+        font.weight: Metrics.weightBody
         text: PlacementI18n.i18n("The first rule (by priority) to fill each action slot wins that slot. Actions in different slots stack.")
     }
 
     // Completeness gate, shown when Save is blocked for a structural
     // reason (missing action / blank leaf) that is NOT a semantic
     // validation issue.
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 0
-        type: Kirigami.MessageType.Information
+    InlineMessage {
+        width: parent.width
         visible: !root.canSave && root.validationIssues.length === 0
         text: {
             if (!root.workingRule.actions || root.workingRule.actions.length === 0)
@@ -88,10 +81,9 @@ ColumnLayout {
     // editor. Each line is localized here from the issue `code` (the lib's
     // `message` is English-only and for logging, as PhosphorRules::Rule.h says). Save is
     // also gated on this list via canSave.
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 0
-        type: Kirigami.MessageType.Warning
+    InlineMessage {
+        width: parent.width
+        kind: "warning"
         visible: root.validationIssues.length > 0
         text: {
             if (root.validationIssues.length === 0)
@@ -124,10 +116,8 @@ ColumnLayout {
         }
     }
 
-    Kirigami.InlineMessage {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 0
-        type: Kirigami.MessageType.Information
+    InlineMessage {
+        width: parent.width
         visible: root.modeScopedHint.length > 0
         text: root.modeScopedHint
     }

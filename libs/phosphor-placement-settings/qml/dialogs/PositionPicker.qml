@@ -115,9 +115,9 @@ Item {
                             Accessible.name: root.positionLabels[cell.index]
                             Accessible.checked: cell.isSelected
                             Accessible.focusable: true
-                            // Keyboard path matching WizardTemplateCard: each
-                            // cell is a Tab stop, Return/Enter/Space activates,
-                            // and focus shows through the highlight border.
+                            // Each cell is a Tab stop, Return, Enter and
+                            // Space activate it, and focus shows through the
+                            // highlight border.
                             activeFocusOnTab: root.enabled
                             Keys.onReturnPressed: root.positionSelected(cell.index)
                             Keys.onEnterPressed: root.positionSelected(cell.index)

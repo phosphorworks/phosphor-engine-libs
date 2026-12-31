@@ -2,155 +2,125 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
- * @brief "Choose a starting point" tile grid for the new-rule wizard.
+ * @brief The first step of a new rule: the starting points.
  *
- * Two sections: pre-fab templates (a fully-formed rule with actions seeded)
- * on top, then the bare subjects (an empty rule pre-shaped for one match
- * dimension). Activating a tile emits `chosen(ruleJson)`; the parent wizard
- * stages that rule in its step-2 working-rule.
+ * The templates give a rule with its actions. The subjects give a rule with
+ * one condition. `newRule()` makes the rule of the selected tile.
  */
-ColumnLayout {
+Column {
     id: root
 
     /// The RuleController. It supplies `ruleTemplates()` and the
     /// `newEmptyRule(subject)` / `newRuleFromTemplate(id)` constructors.
     required property var controller
-    // Cache once. `ruleTemplates()` allocates a fresh QVariantList on every
-    // call, and the Repeater would re-evaluate on every unrelated binding tick.
-    readonly property var _templates: root.controller.ruleTemplates()
-    // Static subject catalog. It is kept in QML because the labels and
-    // descriptions are pure UI text and the icons are freedesktop ids the
-    // controller doesn't need to know about. Order matches AddRuleSheet's
-    // pre-wizard convention: context-based subjects first (the "where" axis),
-    // then window-based (the "what" axis).
-    readonly property var _subjects: [
+    property string selectedKind: ""
+    property string selectedId: ""
+
+    // Cached, because `ruleTemplates()` makes a new list for each call.
+    readonly property var _sections: [
         {
-            "id": "monitor",
-            "label": PlacementI18n.i18n("Monitor"),
-            "description": PlacementI18n.i18n("Assign a layout or engine to a monitor context."),
-            "icon": "video-display"
+            "kind": "template",
+            "text": PlacementI18n.i18n("Quick start"),
+            "entries": root.controller.ruleTemplates()
         },
         {
-            "id": "desktop",
-            "label": PlacementI18n.i18n("Desktop"),
-            "description": PlacementI18n.i18n("Assign a layout or engine to a virtual desktop."),
-            "icon": "preferences-desktop-virtual"
-        },
-        {
-            "id": "activity",
-            "label": PlacementI18n.i18n("Activity"),
-            "description": PlacementI18n.i18n("Assign a layout or engine to a Plasma activity."),
-            "icon": "activities"
-        },
-        {
-            "id": "application",
-            "label": PlacementI18n.i18n("Application"),
-            "description": PlacementI18n.i18n("Float, exclude or tweak windows of a specific app."),
-            "icon": "application-x-executable"
-        },
-        {
-            "id": "animation",
-            "label": PlacementI18n.i18n("Animation"),
-            "description": PlacementI18n.i18n("Override duration, curve or shader for an animation event."),
-            "icon": "media-playback-start"
-        },
-        {
-            "id": "custom",
-            "label": PlacementI18n.i18n("Custom"),
-            "description": PlacementI18n.i18n("Build a composite AND / OR / NOT match expression."),
-            "icon": "configure"
+            "kind": "subject",
+            "text": PlacementI18n.i18n("Or start with a condition"),
+            "entries": [
+                {
+                    "id": "monitor",
+                    "label": PlacementI18n.i18n("Monitor"),
+                    "description": PlacementI18n.i18n("Assign a layout or engine to a monitor context.")
+                },
+                {
+                    "id": "desktop",
+                    "label": PlacementI18n.i18n("Desktop"),
+                    "description": PlacementI18n.i18n("Assign a layout or engine to a virtual desktop.")
+                },
+                {
+                    "id": "activity",
+                    "label": PlacementI18n.i18n("Activity"),
+                    "description": PlacementI18n.i18n("Assign a layout or engine to a Plasma activity.")
+                },
+                {
+                    "id": "application",
+                    "label": PlacementI18n.i18n("Application"),
+                    "description": PlacementI18n.i18n("Float, exclude or tweak windows of a specific app.")
+                },
+                {
+                    "id": "animation",
+                    "label": PlacementI18n.i18n("Animation"),
+                    "description": PlacementI18n.i18n("Override duration, curve or shader for an animation event.")
+                },
+                {
+                    "id": "custom",
+                    "label": PlacementI18n.i18n("Custom"),
+                    "description": PlacementI18n.i18n("Build a composite AND / OR / NOT match expression.")
+                }
+            ]
         }
     ]
-    readonly property int _tileHeight: Kirigami.Units.gridUnit * 9
 
-    /// Emitted with the freshly-stamped rule JSON when a tile is activated.
-    /// The parent stages the rule and advances to step 2. The picker does
-    /// not own working state.
-    signal chosen(string kind, string id, var ruleJson)
+    /// The user chose the selected tile and wants the next step.
+    signal activated
 
-    function _chooseTemplate(templateId) {
-        var rule = root.controller.newRuleFromTemplate(templateId);
-        root.chosen("template", templateId, rule);
+    function clear(): void {
+        root.selectedKind = "";
+        root.selectedId = "";
     }
 
-    function _chooseSubject(subjectId) {
-        var rule = root.controller.newEmptyRule(subjectId);
-        root.chosen("subject", subjectId, rule);
+    function newRule(): var {
+        return root.selectedKind === "template" ? root.controller.newRuleFromTemplate(root.selectedId) : root.controller.newEmptyRule(root.selectedId);
     }
 
-    spacing: Kirigami.Units.largeSpacing
+    spacing: Metrics.gapSection
 
-    // ── Quick-start templates ──
-    Label {
-        Layout.fillWidth: true
-        font.weight: Font.DemiBold
-        font.capitalization: Font.AllUppercase
-        opacity: 0.7
-        text: PlacementI18n.i18n("Quick start")
-        visible: root._templates.length > 0
-    }
+    Repeater {
+        model: root._sections
 
-    GridLayout {
-        Layout.fillWidth: true
-        columnSpacing: Kirigami.Units.largeSpacing
-        columns: 3
-        rowSpacing: Kirigami.Units.largeSpacing
-        visible: root._templates.length > 0
+        SettingSection {
+            id: section
 
-        Repeater {
-            model: root._templates
+            required property var modelData
 
-            delegate: RuleStartTile {
-                required property var modelData
+            visible: section.modelData.entries.length > 0
+            text: section.modelData.text
 
-                Layout.fillWidth: true
-                description: modelData.description
-                iconSource: modelData.icon
-                label: modelData.label
-                tileHeight: root._tileHeight
-                onActivated: root._chooseTemplate(modelData.id)
-            }
-        }
-    }
+            Flow {
+                id: tiles
 
-    Kirigami.Separator {
-        Layout.fillWidth: true
-        visible: root._templates.length > 0
-    }
+                width: parent.width
+                spacing: Metrics.gap
 
-    // ── Subjects (start from scratch) ──
-    Label {
-        Layout.fillWidth: true
-        font.weight: Font.DemiBold
-        font.capitalization: Font.AllUppercase
-        opacity: 0.7
-        text: root._templates.length > 0 ? PlacementI18n.i18n("Or start from scratch") : PlacementI18n.i18n("What should this rule be about?")
-    }
+                Repeater {
+                    model: section.modelData.entries
 
-    GridLayout {
-        Layout.fillWidth: true
-        columnSpacing: Kirigami.Units.largeSpacing
-        columns: 3
-        rowSpacing: Kirigami.Units.largeSpacing
+                    RuleStartTile {
+                        id: tile
 
-        Repeater {
-            model: root._subjects
+                        required property var modelData
 
-            delegate: RuleStartTile {
-                required property var modelData
+                        function select(): void {
+                            root.selectedKind = section.modelData.kind;
+                            root.selectedId = tile.modelData.id;
+                        }
 
-                Layout.fillWidth: true
-                description: modelData.description
-                iconSource: modelData.icon
-                label: modelData.label
-                tileHeight: root._tileHeight
-                onActivated: root._chooseSubject(modelData.id)
+                        objectName: "ruleStart_" + tile.modelData.id
+                        width: Math.floor((tiles.width - Metrics.gap) / 2)
+                        label: tile.modelData.label
+                        description: tile.modelData.description
+                        selected: root.selectedKind === section.modelData.kind && root.selectedId === tile.modelData.id
+                        onClicked: tile.select()
+                        onActivated: {
+                            tile.select();
+                            root.activated();
+                        }
+                    }
+                }
             }
         }
     }

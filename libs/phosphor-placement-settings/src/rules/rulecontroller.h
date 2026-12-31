@@ -376,7 +376,7 @@ public:
     Q_INVOKABLE QVariantMap newEmptyRule(const QString& subject) const;
 
     /// Catalog of pre-fab rule templates surfaced as quick-starts in the
-    /// AddRuleSheet. Each entry is `{ id, label, description, icon }`.
+    /// AddRuleWizard. Each entry is `{ id, label, description }`.
     /// Use `newRuleFromTemplate(id)` to materialize the rule.
     Q_INVOKABLE QVariantList ruleTemplates() const;
 

@@ -276,7 +276,11 @@ ColumnLayout {
             readonly property int _selectedIdx: root._typeItemIndex(root.action.type)
 
             objectName: "actionTypeCombo"
+            // Shorter in a narrow window, so that the row stays in the card.
+            Layout.fillWidth: true
+            Layout.minimumWidth: 96
             Layout.preferredWidth: 224
+            Layout.maximumWidth: 224
             model: root._sortedTypeItems
             displayText: {
                 if (_selectedIdx >= 0 && _selectedIdx < root._sortedTypeItems.length)
@@ -532,8 +536,9 @@ ColumnLayout {
                     if (modelData.kind === "zoneOrdinals")
                         return paramEditors._zoneOrdinalsEditor;
 
+                    // On a line of its own below the row.
                     if (modelData.kind === "zoneNames")
-                        return paramEditors._zoneNamesEditor;
+                        return null;
 
                     if (modelData.kind === "screenId")
                         return paramEditors.pickers._screenIdEditor;
@@ -567,6 +572,17 @@ ColumnLayout {
                 delay: 500
             }
         }
+    }
+
+    // ── Zone names. A name is long, and the row has the zone numbers too ─────
+    Loader {
+        readonly property var modelData: root._params.find(param => param.kind === "zoneNames") ?? null
+
+        Layout.fillWidth: true
+        Layout.leftMargin: Metrics.iconSmall + Metrics.space8
+        active: modelData !== null
+        visible: active
+        sourceComponent: paramEditors._zoneNamesEditor
     }
 
     // ── Input-format hint for the current params ─────────────────────────────

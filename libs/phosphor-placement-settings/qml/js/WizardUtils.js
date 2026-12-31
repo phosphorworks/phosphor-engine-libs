@@ -18,33 +18,3 @@ function clampedScreenAspectRatio(screenWidth, screenHeight) {
         return Math.max(1, Math.min(3.6, screenWidth / screenHeight));
     return 16 / 9;
 }
-
-/**
- * Wizard color palette built from the proper Kirigami semantic tokens.
- * Centralizes the palette shared across wizard dialogs: surfaces use
- * alternateBackgroundColor, borders use the frameContrast-interpolated
- * border color, and hover uses hoverColor. Only the accent selection tints
- * are derived from highlightColor.
- *
- * @param {color} altBg          - Kirigami.Theme.alternateBackgroundColor
- * @param {color} borderColor    - Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
- * @param {color} highlightColor - Kirigami.Theme.highlightColor
- * @param {color} hoverColor     - Kirigami.Theme.hoverColor
- * @returns {Object} palette with the frame colors (subtleBg, subtleBorder,
- *          accentBorder) and the WizardTemplateCard state colors (highlightBg,
- *          hoverBg, defaultBg, selectedBorder, hoverBorder, defaultBorder)
- */
-function wizardColors(altBg, borderColor, highlightColor, hoverColor) {
-    return {
-        "subtleBg":        altBg,
-        "subtleBorder":    borderColor,
-        "accentBorder":    Qt.rgba(highlightColor.r, highlightColor.g, highlightColor.b, 0.3),
-        // Card-specific colors (WizardTemplateCard)
-        "highlightBg":    Qt.rgba(highlightColor.r, highlightColor.g, highlightColor.b, 0.15),
-        "hoverBg":        Qt.tint(altBg, Qt.alpha(hoverColor, 0.1)),
-        "defaultBg":      altBg,
-        "selectedBorder": Qt.rgba(highlightColor.r, highlightColor.g, highlightColor.b, 0.6),
-        "hoverBorder":    hoverColor,
-        "defaultBorder":  borderColor
-    };
-}

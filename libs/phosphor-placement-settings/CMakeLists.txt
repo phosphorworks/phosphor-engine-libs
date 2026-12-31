@@ -380,6 +380,7 @@ set(phosphorplacementsettings_QML
     qml/components/WindowFilterCard.qml
     qml/dialogs/FontPickerDialog.qml
     qml/dialogs/PositionPicker.qml
+    qml/dialogs/QuestionDialog.qml
     qml/dialogs/WindowPickerDialog.qml
     qml/js/AlgorithmCapabilities.js
     qml/js/EasingCurve.js
@@ -473,6 +474,7 @@ set(phosphorplacementsettings_QML
     qml/pages/rules/MatchExpressionEditor.qml
     qml/pages/rules/MatchExpressionView.qml
     qml/pages/rules/MatchLeafEditor.qml
+    qml/pages/rules/RuleDialog.qml
     qml/pages/rules/RuleEditorBody.qml
     qml/pages/rules/RuleEditorSheet.qml
     qml/pages/rules/RuleEditorStatusBar.qml
@@ -552,12 +554,6 @@ set(phosphorplacementsettings_QML
     qml/pages/tiling/TilingQuickShortcutsPage.qml
     qml/pages/tiling/TilingSimplePage.qml
     qml/pages/tiling/TilingWindowHandlingCard.qml
-    qml/pages/wizard/WizardConfigCard.qml
-    qml/pages/wizard/WizardFooter.qml
-    qml/pages/wizard/WizardPreviewBadge.qml
-    qml/pages/wizard/WizardPreviewFrame.qml
-    qml/pages/wizard/WizardStepIndicator.qml
-    qml/pages/wizard/WizardTemplateCard.qml
     qml/pages/workspaces/NamedWorkspaceRow.qml
     qml/pages/workspaces/NamedWorkspacesPage.qml
     qml/pages/workspaces/WorkspacesBehaviorPage.qml
