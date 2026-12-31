@@ -119,10 +119,11 @@ Column {
         return limit;
     }
 
-    // The value counts too, because the user can have a value between two steps.
-    function _sliderDecimals(step: real, value: real): int {
+    // The steps start at the minimum, so its decimals count. The value counts too, because the user
+    // can have a value between two steps.
+    function _sliderDecimals(step: real, from: real, value: real): int {
         const forStep = isFinite(step) && step > 0 ? root._decimalsOf(step, 3) : 2;
-        return Math.max(forStep, root._decimalsOf(value, 2));
+        return Math.max(forStep, root._decimalsOf(from, 3), root._decimalsOf(value, 3));
     }
 
     function _paramValue(param: var): var {
@@ -656,7 +657,7 @@ Column {
             Binding {
                 target: paramFloatSlider
                 property: "decimals"
-                value: root._sliderDecimals(paramFloatSlider.stepSize, paramFloatSlider.value)
+                value: root._sliderDecimals(paramFloatSlider.stepSize, paramFloatSlider.from, paramFloatSlider.value)
                 when: !paramFloatSlider.pressed
                 restoreMode: Binding.RestoreNone
             }
