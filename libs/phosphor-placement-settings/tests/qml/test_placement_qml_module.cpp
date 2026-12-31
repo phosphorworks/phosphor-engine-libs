@@ -7,8 +7,12 @@
 // scoped settings card, the layout thumbnail and the shader preview items.
 
 #include "helpers/KirigamiGuard.h"
+#include "qmlsource.h"
 
 #include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -401,6 +405,39 @@ private Q_SLOTS:
 
         card->setProperty("scope", QVariant::fromValue<QObject*>(nullptr));
         QCOMPARE(loader->property("active").toBool(), false);
+    }
+
+    /// The sidebar draws the symbols of Phosphor.Design only. A name that it
+    /// does not know leaves an empty space in front of the page.
+    void moduleMetadata_iconsAreInPhosphorDesign()
+    {
+        QQmlEngine engine;
+        QObject* icons = engine.singletonInstance<QObject*>("Phosphor.Design", "Icons");
+        QVERIFY(icons != nullptr);
+        QStringList unknown;
+        const auto check = [&](const QString& where, const QString& icon) {
+            bool isKnown = false;
+            QVERIFY(QMetaObject::invokeMethod(icons, "has", Q_RETURN_ARG(bool, isKnown), Q_ARG(QString, icon)));
+            if (!isKnown) {
+                unknown.append(where + QLatin1String(": ") + icon);
+            }
+        };
+        for (const char* source :
+             {"module/placement-module.json", "snapping-module/placement-snapping-module.json",
+              "tiling-module/placement-tiling-module.json", "scrolling-module/placement-scrolling-module.json"}) {
+            const QString file = QString::fromLatin1(source);
+            const QJsonObject metadata = QJsonDocument::fromJson(PlacementTest::readModuleFile(file).toUtf8()).object();
+            const QJsonArray pages = metadata.value(QLatin1String("Pages")).toArray();
+            QVERIFY2(!pages.isEmpty(), source);
+            if (metadata.contains(QLatin1String("Icon"))) {
+                check(file, metadata.value(QLatin1String("Icon")).toString());
+            }
+            for (const QJsonValue& page : pages) {
+                check(page.toObject().value(QLatin1String("Id")).toString(),
+                      page.toObject().value(QLatin1String("Icon")).toString());
+            }
+        }
+        QCOMPARE(unknown, QStringList());
     }
 };
 

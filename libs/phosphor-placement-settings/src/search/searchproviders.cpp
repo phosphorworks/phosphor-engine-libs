@@ -46,16 +46,19 @@ QVector<SearchEntry> LayoutsSearchProvider::searchEntries() const
                 continue;
             }
             e.pageId = scopedPageId(QStringLiteral("scrolling-templates"));
+            e.icon = QStringLiteral("scrolling");
         } else if (m.value(QStringLiteral("isAutotile")).toBool()) {
             if (!m_includeTilingAlgorithms) {
                 continue;
             }
             e.pageId = scopedPageId(QStringLiteral("tiling-library"));
+            e.icon = QStringLiteral("tiling");
         } else {
             if (!m_includeSnappingLayouts) {
                 continue;
             }
             e.pageId = scopedPageId(QStringLiteral("snapping-layouts"));
+            e.icon = QStringLiteral("zones");
         }
         e.title = name;
         // Per-layout reveal anchor; LayoutGridDelegate registers "layout:<id>"
@@ -68,7 +71,6 @@ QVector<SearchEntry> LayoutsSearchProvider::searchEntries() const
         }
         // No subtitle: SearchController auto-derives the page breadcrumb, keeping
         // these consistent with section/setting results.
-        e.icon = QStringLiteral("view-grid-symbolic");
         out.push_back(e);
     }
     return out;
@@ -110,7 +112,7 @@ QVector<SearchEntry> RulesSearchProvider::searchEntries() const
         // rule it already IS the title, so leave the subtitle empty (the
         // SearchController then auto-derives the page breadcrumb).
         e.subtitle = name.isEmpty() ? QString() : model->data(idx, RuleModel::MatchSummaryRole).toString();
-        e.icon = QStringLiteral("window-symbolic");
+        e.icon = QStringLiteral("filter");
         out.push_back(e);
     }
     return out;
@@ -158,7 +160,7 @@ QVector<SearchEntry> ProfilesSearchProvider::searchEntries() const
         } else {
             e.subtitle = PlacementI18n::tr("Based on defaults");
         }
-        e.icon = QStringLiteral("bookmarks");
+        e.icon = QStringLiteral("user");
         out.push_back(e);
     }
     return out;
