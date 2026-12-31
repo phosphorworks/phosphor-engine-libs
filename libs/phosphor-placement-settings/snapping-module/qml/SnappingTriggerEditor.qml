@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls as QQC2
+import QtQuick.Templates as T
 import Phosphor.Design
 
 // Wraps Phosphor.Design.TriggerList with inline keyboard-modifier and
@@ -30,7 +30,7 @@ Item {
     }
 
     readonly property int _modifierFilter: Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier
-    readonly property Item _overlay: QQC2.Overlay.overlay
+    readonly property Item _overlay: T.Overlay.overlay
     readonly property var _triggers: {
         void (root.controller ? root.controller.revision : 0);
         return root.controller ? root.controller.triggerLabels(root.anchor) : [];
@@ -118,7 +118,7 @@ Item {
     // Transparent full-window modal overlay active only while capturing a
     // trigger; captures modifier keys, non-left mouse buttons anywhere in the
     // window, and cancels on Escape or left-click outside.
-    QQC2.Popup {
+    T.Popup {
         id: capturePopup
 
         objectName: "triggerCapturePopup"
@@ -131,7 +131,7 @@ Item {
         modal: true
         dim: false
         focus: true
-        closePolicy: QQC2.Popup.NoAutoClose
+        closePolicy: T.Popup.NoAutoClose
         background: Item {}
 
         onOpened: captureTarget.forceActiveFocus()
