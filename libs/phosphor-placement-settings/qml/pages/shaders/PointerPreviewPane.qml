@@ -2,70 +2,46 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import Phosphor.Components as Components
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-/**
- * @brief Live preview pane for a POINTER (cursor-decoration) pack.
- *
- * Fourth sibling of the zone/overlay pane (inline in
- * ShaderBrowserDetailDialog), DecorationPreviewPane and AnimationPreviewPane.
- * The stage itself is PointerPreviewCanvas, shared with the Pointer page's
- * layer cards so a pack cannot look like one thing in the catalog and
- * another on the page that uses it. This file adds the frame, the compile
- * cover, the pause control and the notices.
- */
+// Live preview pane for a pointer (cursor-decoration) pack, hosting PackPreview
+// inside a framed slot with Pause and Show cursor toggles plus pack notices.
 Item {
     id: root
 
-    /// PointerPreviewController, handed down by the detail dialog. This pane
-    /// never touches the page controller itself. The dialog owns that
-    /// relationship.
+    /// PointerPreviewController, handed down by the host.
     required property QtObject previewController
     /// The browsed pack's id.
     required property string packId
-    /// Live (transient) friendly parameter map from the dialog's editor.
+    /// Live (transient) friendly parameter map from the host's editor.
     property var liveParams: ({})
-    /// Gated by the dialog: false while the pane is hidden. Gates the shader
-    /// item's EXISTENCE; visibility only, never focus.
+    /// Gated by the host: false while the pane is hidden.
     property bool active: false
     /// Dropped-focus freeze: the clock stops, the preview holds its frame.
     property bool animating: true
 
-    ColumnLayout {
+    Item {
+        id: paneBody
+
         anchors.fill: parent
-        anchors.margins: Kirigami.Units.smallSpacing
-        spacing: Kirigami.Units.smallSpacing
+        anchors.margins: Metrics.space6
 
         Rectangle {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            radius: Kirigami.Units.smallSpacing
-            // The same slot color the other panes frame their previews with,
-            // so a pack looks the same in all of them and the wallpaper
-            // arriving is the only thing that changes.
-            color: Kirigami.Theme.alternateBackgroundColor
-            border.width: 1
-            border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
+            id: previewFrame
+
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: bottomControls.top
+            anchors.bottomMargin: Metrics.space6
+            radius: Metrics.radiusInner
+            color: Theme.field
+            border.width: Metrics.lineWidth
+            border.color: Theme.line
             clip: true
 
-            // The stage, hosted through the shared wrapper so this pane and a
-            // chain row show a pack identically. PackPreview owns the fixed
-            // composition canvas, the reduce-only fit into whatever room this
-            // frame has, the layering that fit needs to reach a render node,
-            // and the live-preview cap. This pane owns everything around it:
-            // the frame, the toggles below, the notices, and the cover.
-            //
-            // The fit matters here and not only in a chain row. A pointer
-            // pack's `reach` and trail width are declared in output pixels, so
-            // the stage composes at PreviewCanvas.size whatever this frame's
-            // size is, and this dialog's preview column can be as narrow as 20
-            // grid units. Unfitted, the stage overhangs the frame and the
-            // shader item, being a render node, paints straight past the
-            // frame's `clip`.
             PackPreview {
                 id: stage
 
@@ -75,65 +51,55 @@ Item {
                 previewController: root.previewController
                 packId: root.packId
                 params: root.liveParams
-                // `active` tracks visibility only. Focus freezes the clock
-                // through `animating` instead, the same split every other pane
-                // makes: dropping the whole stage on focus loss tore the
-                // shader down under a Plasma applet while the window was still
-                // fully visible.
                 active: root.active
                 animating: root.animating && !pauseToggle.checked
                 showCursor: cursorToggle.checked
-                // This pane covers the whole framed slot itself, below, rather
-                // than just the stage inside it; two covers would draw the
-                // same notice twice.
                 showPlaceholder: false
             }
 
-            // Covers the stage while the shader is still compiling, and stays
-            // up when it failed. Opaque and slot-colored, because the item
-            // underneath has to keep rendering to compile at all.
-            Components.ShaderPreviewPlaceholder {
+            PlacementPreviewPlaceholder {
                 anchors.fill: parent
                 anchors.margins: 1
                 visible: !stage.showable || stage.hasError
                 text: stage.hasError ? PlacementI18n.i18nc("@info:placeholder shader preview", "This pack's shader did not compile.") : PlacementI18n.i18nc("@info:placeholder shader preview", "Preview unavailable")
-                backgroundColor: Kirigami.Theme.alternateBackgroundColor
-                radius: Kirigami.Units.smallSpacing
+                backgroundColor: Theme.field
+                radius: Metrics.radiusInner
             }
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.largeSpacing
+        Column {
+            id: bottomControls
 
-            CheckBox {
-                id: pauseToggle
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            spacing: Metrics.space6
 
-                text: PlacementI18n.i18nc("@option:check pointer preview", "Pause")
+            Row {
+                width: parent.width
+                spacing: Metrics.space16
+
+                Style.CheckBox {
+                    id: pauseToggle
+
+                    objectName: "pointerPreviewPauseToggle"
+                    text: PlacementI18n.i18nc("@option:check pointer preview", "Pause")
+                }
+
+                Style.CheckBox {
+                    id: cursorToggle
+
+                    objectName: "pointerPreviewCursorToggle"
+                    checked: true
+                    text: PlacementI18n.i18nc("@option:check pointer preview", "Show cursor")
+                }
             }
 
-            CheckBox {
-                id: cursorToggle
-
-                // Starts on, because a pointer pack is judged against the
-                // cursor it decorates. Turning it off is the comparison: what
-                // the pack alone paints, with nothing else in the frame.
-                checked: true
-                text: PlacementI18n.i18nc("@option:check pointer preview", "Show cursor")
+            PointerPackNotices {
+                width: parent.width
+                previewController: root.previewController
+                packId: root.packId
             }
-
-            Item {
-                Layout.fillWidth: true
-            }
-        }
-
-        // The same notice strip the Pointer page's chain rows show under
-        // their preview, so the catalog and the page agree on what a pack
-        // needs.
-        PointerPackNotices {
-            Layout.fillWidth: true
-            previewController: root.previewController
-            packId: root.packId
         }
     }
 }

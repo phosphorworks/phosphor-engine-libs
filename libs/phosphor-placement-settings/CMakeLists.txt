@@ -510,6 +510,9 @@ set(phosphorplacementsettings_QML
     qml/pages/shaders/ImportDropCard.qml
     qml/pages/shaders/PackEditorBody.qml
     qml/pages/shaders/PackPreview.qml
+    qml/pages/shaders/PlacementPreviewCard.qml
+    qml/pages/shaders/PlacementPreviewPlaceholder.qml
+    qml/pages/shaders/PlacementShaderParamsEditor.qml
     qml/pages/shaders/PointerPackNotices.qml
     qml/pages/shaders/PointerPreviewCanvas.qml
     qml/pages/shaders/PointerPreviewPane.qml
