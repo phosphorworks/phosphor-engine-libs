@@ -425,6 +425,12 @@ Item {
                             onAddRequested: root._startCapture(root._triggers.length, true)
 
                             onRemoved: index => root._removeTrigger(index)
+
+                            TriggerCaptureHints {
+                                id: captureHints
+
+                                capturing: root._capturingIndex >= 0
+                            }
                         }
                     }
 
@@ -627,6 +633,7 @@ Item {
                     }
                     const bit = Number(mouse.button);
                     if (bit < 2 || bit > 128) {
+                        captureHints.refuse();
                         mouse.accepted = true;
                         return;
                     }

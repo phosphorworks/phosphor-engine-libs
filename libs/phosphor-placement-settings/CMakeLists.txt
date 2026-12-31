@@ -372,6 +372,7 @@ set(phosphorplacementsettings_QML
     qml/components/ThemeFallbackColorControl.qml
     qml/components/ThemeFallbackColorRow.qml
     qml/components/TipIconButton.qml
+    qml/components/TriggerCaptureHints.qml
     qml/components/TriggerGraceRow.qml
     qml/components/TriggerLabels.qml
     qml/components/WindowFilterCard.qml

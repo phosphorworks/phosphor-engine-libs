@@ -429,6 +429,12 @@ SettingSection {
                 onAddRequested: card._startCapture(card._triggers.length, true)
 
                 onRemoved: index => card._removeTrigger(index)
+
+                TriggerCaptureHints {
+                    id: captureHints
+
+                    capturing: card._capturingIndex >= 0
+                }
             }
         }
 
@@ -663,6 +669,7 @@ SettingSection {
                     }
                     const bit = Number(mouse.button);
                     if (bit < 2 || bit > 128) {
+                        captureHints.refuse();
                         mouse.accepted = true;
                         return;
                     }

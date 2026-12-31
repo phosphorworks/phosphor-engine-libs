@@ -394,6 +394,12 @@ SettingSection {
             onAddRequested: wheelRow._startCapture((wheelRow.triggers || []).length, true)
 
             onRemoved: index => wheelRow._removeTrigger(index)
+
+            TriggerCaptureHints {
+                id: captureHints
+
+                capturing: wheelRow._capturingIndex >= 0
+            }
         }
 
         T.Popup {
@@ -498,6 +504,7 @@ SettingSection {
                         }
                         const bit = Number(mouse.button);
                         if (bit < 2 || bit > 128) {
+                            captureHints.refuse();
                             mouse.accepted = true;
                             return;
                         }
