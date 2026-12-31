@@ -4,7 +4,6 @@
 // An assignment switches on a rule that the user switched off. The rule list
 // shows that while it is open, also for a switch that the user clicked in it.
 
-#include "helpers/KirigamiGuard.h"
 #include "qmlsource.h"
 #include "rules/rulecontroller.h"
 
@@ -76,7 +75,7 @@ Window {
 /// The switch of the first row below @p item.
 QQuickItem* findSwitch(QQuickItem* item)
 {
-    if (QByteArray(item->metaObject()->className()).startsWith("SettingsSwitch")) {
+    if (item->objectName() == QLatin1String("ruleEnabledSwitch")) {
         return item;
     }
     const QList<QQuickItem*> children = item->childItems();
@@ -97,7 +96,7 @@ class TestRuleRowLiveSwitch : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
     }
 
     void assignment_switchesTheRowOn()
@@ -120,7 +119,6 @@ private Q_SLOTS:
         RuleController controller(QStringLiteral("rules"), &pageStore);
 
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         engine.rootContext()->setContextProperty(QStringLiteral("ruleController"), &controller);
         QQmlComponent component(&engine);
         component.setData(kScene, QUrl(QStringLiteral("file:///test_rule_row_live_switch/Scene.qml")));
@@ -138,7 +136,10 @@ private Q_SLOTS:
         QTRY_COMPARE(isOn(), std::optional(true));
 
         // The user switches it off here, and saves.
-        QVERIFY(QMetaObject::invokeMethod(findSwitch(window->contentItem()), "toggled", Q_ARG(bool, false)));
+        QQuickItem* const toggle = findSwitch(window->contentItem());
+        QVERIFY(toggle != nullptr);
+        toggle->setProperty("checked", false);
+        QVERIFY(QMetaObject::invokeMethod(toggle, "toggled"));
         QTRY_COMPARE(isOn(), std::optional(false));
         controller.apply();
         QVERIFY(!controller.isDirty());

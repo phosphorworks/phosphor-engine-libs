@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Settings as Settings
 import org.phosphor.animation
@@ -432,7 +432,7 @@ Settings.SettingsFlickable {
     AddRuleWizard {
         id: addRuleWizard
 
-        overlayParent: page.Overlay.overlay ?? page
+        overlayParent: page.T.Overlay.overlay ?? page
         controller: page.controller
         appSettings: page._editorAppSettings
         onRuleSaved: function (ruleJson) {
@@ -446,7 +446,7 @@ Settings.SettingsFlickable {
     WindowPickerDialog {
         id: windowPickerDialog
 
-        overlayParent: page.Overlay.overlay ?? page
+        overlayParent: page.T.Overlay.overlay ?? page
         runningWindows: page.controller.parts.runningWindows
     }
 
@@ -472,7 +472,7 @@ Settings.SettingsFlickable {
     CurveEditorDialog {
         id: curveParamDialog
 
-        overlayParent: page.Overlay.overlay ?? page
+        overlayParent: page.T.Overlay.overlay ?? page
         animations: page.controller.parts.animations
 
         function openFor(cfg) {
@@ -490,7 +490,7 @@ Settings.SettingsFlickable {
         id: forceSaveConfirm
 
         objectName: "forceSaveQuestion"
-        overlayParent: page.Overlay.overlay ?? page
+        overlayParent: page.T.Overlay.overlay ?? page
         title: PlacementI18n.i18n("Replace the rules in the file?")
         text: PlacementI18n.i18n("The file changed while you edited. Your rules replace the changes in the file.")
         acceptText: PlacementI18n.i18n("Replace")
@@ -502,7 +502,7 @@ Settings.SettingsFlickable {
     RuleEditorSheet {
         id: ruleEditorSheet
 
-        overlayParent: page.Overlay.overlay ?? page
+        overlayParent: page.T.Overlay.overlay ?? page
         controller: page.controller
         appSettings: page._editorAppSettings
         onRuleSaved: function (ruleJson) {
@@ -664,23 +664,33 @@ Settings.SettingsFlickable {
         // grouping, so a single card hosts every (filtered) rule. The header
         // carries the count and the reorder hint; the section badge on each row
         // keeps category legible without grouping.
-        SettingsCard {
+        SettingSection {
+            objectName: "allRulesSection"
             Layout.fillWidth: true
             visible: page.filteredRules.length > 0
-            headerText: PlacementI18n.i18n("All rules")
-            headerTrailingText: {
-                var base = PlacementI18n.i18np("%n rule", "%n rules", page.filteredRules.length);
-                return PlacementI18n.i18nc("Suffix in the rule list header showing the count and a reorder hint", "%1 · drag to set precedence", base);
+            text: PlacementI18n.i18n("All rules")
+
+            trailing: Text {
+                text: {
+                    const base = PlacementI18n.i18np("%n rule", "%n rules", page.filteredRules.length);
+                    return PlacementI18n.i18nc("Suffix in the rule list header showing the count and a reorder hint", "%1 · drag to set precedence", base);
+                }
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
             }
 
-            contentItem: ColumnLayout {
-                spacing: 0
+            SettingGroup {
+                width: parent.width
 
                 // A drop re-stamps the global priority sequence via the
                 // controller's `renormalizePriorities`; managed System rules pin
                 // to the bottom and are non-draggable (handled per-row).
                 RuleSectionList {
-                    Layout.fillWidth: true
+                    width: parent.width
+                    rowPadding: 0
                     rules: page.filteredRules
                     reorderingEnabled: true
                     showSectionBadge: true

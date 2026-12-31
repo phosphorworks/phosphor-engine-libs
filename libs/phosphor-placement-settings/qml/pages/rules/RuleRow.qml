@@ -2,392 +2,664 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.animation
+import QtQuick.Templates as T
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
  * @brief One rule row in the flat RulesPage priority list.
  *
- * Layout: enabled toggle · name + match summary · `→` · action summary · badges
- * · edit / duplicate / delete. Composite rules show condition / action-count
- * badges. The enabled dot is a toggle; edit / duplicate / delete are buttons.
+ * Layout: optional grip · enabled switch · status markers · name + match
+ * summary · chips (section, composite, condition count, action count,
+ * priority) · chevron · action summary · edit / duplicate / delete / overflow
+ * menu. Clicking the header expands a read-only WHEN/THEN preview
+ * (`MatchExpressionView` + `ActionListView`).
  */
-ExpandableRowDelegate {
-    // Drag-reorder lives in the RuleSectionList container (which owns the grip
-    // column and the drop cascade), NOT in this delegate: a ColumnLayout-based
-    // Repeater snaps items back to their layout position the instant a MouseArea
-    // sets `drag.target`, so drag mechanics on the row itself would silently
-    // fail. Keeping drag out of this delegate also lets the row stay usable in a
-    // non-reorderable host without an "if draggable" branch.
-
+Item {
     id: row
 
-    /// Per-rule fields from RuleModel's roles.
+    /// Per-rule fields from RuleController::rulesSnapshot().
+    /// NOTE: Keep exactly these 11 `required property` declarations in the root
+    /// scope before the inline expansion body (`rulesSnapshotFeedsEveryRuleRowRequiredProperty`).
     required property string ruleId
     required property string ruleName
-    /// The rule's own enabled flag, distinct from `ItemDelegate.enabled`,
-    /// which gates the delegate's interactivity.
     required property bool ruleEnabled
     required property string matchSummary
     required property string actionSummary
     required property int conditionCount
     required property int actionCount
     required property bool isComposite
-    /// Number of semantic-validation issues the rule carries. A non-zero
-    /// count surfaces a warning icon next to the rule name so the user
-    /// knows the rule never fires (the picker now prevents the combination
-    /// for new rules, but a hand-edited JSON store keeps the offending rule).
     required property int validationIssueCount
-    /// Number of animation-override actions naming an event the compositor
-    /// resolves WITHOUT a window, which a rule therefore cannot drive. A
-    /// non-zero count surfaces its own marker beside the validation one, so an
-    /// inert rule reads as inert while the list is being scanned rather than
-    /// only once the editor is open. Deliberately separate from
-    /// `validationIssueCount`: those gate saving, and a rule that is merely
-    /// inert is not broken enough to block its owner from renaming it.
     required property int inertAnimationActionCount
-    /// The rule's raw priority integer, surfaced as a `Priority N` badge on
-    /// every row. In the flat list a rule's position already conveys precedence,
-    /// but the number stays important when the filter hides categories: the
-    /// visible rows are then a subset, so the badge is what tells the user the
-    /// true precedence of (and gaps between) the rules still on screen. Matches
-    /// the value the Advanced editor exposes and edits.
     required property int priority
-    /// True for app-managed System rules (the seeded baseline defaults). They
-    /// are non-deletable and pinned, so the delete affordance is shown but
-    /// disabled (kept visible to preserve column alignment).
+
+    /// True for app-managed System rules (seeded baseline defaults). They are
+    /// non-deletable and pinned to the bottom of the list.
     property bool managed: false
-    /// Localized section name shown as a small category badge, so category stays
-    /// legible in the flat (ungrouped) list. Empty hides the badge.
+    /// Localized section name shown as an accent chip. Empty hides the chip.
     property string sectionLabel: ""
-    /// RuleController. Needed to resolve a rule's match JSON
-    /// on-demand for the expansion view (`controller.ruleJson(ruleId).match`).
-    /// `null` disables expansion entirely; expansion-capable callers must
-    /// thread the controller through.
+    /// RuleController. Needed to resolve a rule's match/action JSON on demand
+    /// for the expansion view. `null` disables expansion.
     property var controller: null
-    /// Cached `controller.matchFields()`. Used by MatchExpressionView to
-    /// translate wire strings back to user-facing labels. Threaded down by
-    /// RulesPage so each row doesn't re-invoke the Q_INVOKABLE.
+    /// Cached `controller.matchFields()` threaded down from RulesPage.
     property var matchFieldOptions: []
-    /// Cached `controller.actionTypes()`. Same threading pattern as
-    /// matchFieldOptions. Used by ActionListView to resolve action-type
-    /// wire strings and per-param labels in the read-only THEN section.
+    /// Cached `controller.actionTypes()` threaded down from RulesPage.
     property var actionTypeOptions: []
-    /// Composite app-settings surface (layouts + animationsController)
-    /// passed through to ActionListView so the read-only THEN section
-    /// can resolve picker-aware param values (layout UUIDs, animation
-    /// events, shader effects, curves) to the same labels the rule
-    /// editor shows.
+    /// Composite app-settings surface threaded down to ActionListView.
     property var appSettings: null
-    /// The expandable-row shell (hover highlight, whole-row click-to-expand,
-    /// animated clip, lazy body Loader) is inherited from
-    /// ExpandableRowDelegate; the body is the read-only WHEN/THEN preview,
-    /// disabled when no controller is threaded in.
-    expansionContent: row.controller !== null ? expansionComponent : null
+    /// Expansion state of the read-only WHEN/THEN preview.
+    property bool expanded: false
+    /// Bumped by RuleSectionList when the rule snapshot updates so an already
+    /// expanded row refreshes its preview in place.
+    property int ruleRevision: 0
+    /// Reorder capabilities supplied by RuleSectionList.
+    property bool reorderingEnabled: false
+    property bool canMoveUp: false
+    property bool canMoveDown: false
+    /// Horizontal padding inside the row (0 when hosted inside SettingGroup,
+    /// Metrics.padCard when standalone).
+    property real leftPadding: Metrics.padCard
+    property real rightPadding: Metrics.padCard
+
+    readonly property real actionSummaryMinWidth: 96
+    readonly property real actionSummaryMaxWidth: 288
+    readonly property bool _expandable: row.controller !== null
+    readonly property string _displayLabel: row.ruleName.length > 0 ? row.ruleName : row.matchSummary
+    property string _dragRuleId: ""
 
     signal editRequested
     signal duplicateRequested
     signal deleteRequested
     // Parameter named `ruleEnabled` for symmetry with the `ruleEnabled`
-    // property. Using the bare name `enabled` would shadow the row's own
-    // `enabled` in any handler that relies on implicit-argument scope.
+    // property (avoids shadowing Item.enabled).
     signal toggleRequested(bool ruleEnabled)
+    /// Move `ruleId` by `delta` slots (-1 up, +1 down). `focusKind` is
+    /// `"header"`, `"menu"`, or `""` (drag).
+    signal moveRuleRequested(string ruleId, int delta, string focusKind)
 
-    // The WHEN / THEN capsules come from the shared SectionHeaderPill
-    // component, which the profile row's diff expansion uses too.
+    function focusHeader(): bool {
+        if (headerButton.Window.window === null || !headerButton.visible || !headerButton.enabled)
+            return false;
+        headerButton.forceActiveFocus(Qt.OtherFocusReason);
+        return headerButton.activeFocus;
+    }
 
-    // Instantiated inside a Repeater/ColumnLayout. `Layout.fillWidth: true`
-    // (set by the delegate's parent) drives the width. The hover highlight,
-    // the whole-row click-to-expand handling (toolbar buttons and the
-    // SettingsSwitch consume their own clicks first), and the animated
-    // expansion clip all come from the shared ExpandableRowDelegate shell;
-    // the children below are its header-row content.
+    function focusMoreMenuButton(): bool {
+        if (moreMenuButton.Window.window === null || !moreMenuButton.visible || !moreMenuButton.enabled)
+            return false;
+        moreMenuButton.forceActiveFocus(Qt.OtherFocusReason);
+        return moreMenuButton.activeFocus;
+    }
 
-    // Enable/disable toggle. Replaces an earlier filled-dot affordance
-    // that read as decorative: users couldn't tell it was clickable, and
-    // the disabled-state hollow ring wasn't obviously distinct. The
-    // SettingsSwitch is the same control the rest of the settings app
-    // uses for boolean toggles (animated knob via PhosphorMotionAnimation,
-    // PointingHandCursor on hover), so the affordance matches the user's
-    // existing mental model and screen-reader output stays unchanged.
-    SettingsSwitch {
-        Layout.alignment: Qt.AlignVCenter
-        checked: row.ruleEnabled
-        accessibleName: row.ruleEnabled ? PlacementI18n.i18n("Disable rule %1", row.ruleName) : PlacementI18n.i18n("Enable rule %1", row.ruleName)
-        onToggled: function (newValue) {
-            row.toggleRequested(newValue);
+    objectName: "ruleRow_" + row.ruleId
+    implicitWidth: headerRow.implicitWidth + row.leftPadding + row.rightPadding
+    implicitHeight: headerContainer.implicitHeight + reveal.height
+
+    // ── Header row ──
+    Item {
+        id: headerContainer
+
+        width: parent.width
+        implicitHeight: Math.max(Metrics.rowHeight, headerRow.implicitHeight + 2 * Metrics.space8)
+        height: implicitHeight
+
+        // Full-row click-to-expand and keyboard reorder surface behind controls.
+        T.AbstractButton {
+            id: headerButton
+
+            Keys.forwardTo: HeldKeys
+
+            objectName: "ruleHeaderButton"
+            anchors.fill: parent
+            anchors.leftMargin: row.leftPadding
+            anchors.rightMargin: row.rightPadding
+            anchors.topMargin: Metrics.space2
+            anchors.bottomMargin: Metrics.space2
+            hoverEnabled: true
+            activeFocusOnTab: true
+            focusPolicy: Qt.StrongFocus
+            Accessible.role: Accessible.Button
+            Accessible.name: row._displayLabel
+            Accessible.description: row._expandable ? (row.expanded ? PlacementI18n.i18n("Expanded") : PlacementI18n.i18n("Collapsed")) : ""
+            onClicked: {
+                if (row._expandable)
+                    row.expanded = !row.expanded;
+            }
+            Keys.onPressed: event => {
+                if (event.isAutoRepeat) {
+                    if ((event.modifiers & Qt.AltModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down))
+                        event.accepted = true;
+                    return;
+                }
+                if (row.reorderingEnabled && !row.managed && (event.modifiers & Qt.AltModifier)) {
+                    if (event.key === Qt.Key_Up && row.canMoveUp) {
+                        event.accepted = true;
+                        row.moveRuleRequested(row.ruleId, -1, "header");
+                        return;
+                    }
+                    if (event.key === Qt.Key_Down && row.canMoveDown) {
+                        event.accepted = true;
+                        row.moveRuleRequested(row.ruleId, 1, "header");
+                        return;
+                    }
+                }
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) && row._expandable) {
+                    event.accepted = true;
+                    row.expanded = !row.expanded;
+                }
+            }
+
+            background: Rectangle {
+                radius: Metrics.radiusControl
+                color: headerButton.hovered ? Theme.hover : "transparent"
+
+                Behavior on color {
+                    Tint {}
+                }
+
+                FocusRing {
+                    target: headerButton
+                    around: parent.radius
+                    anchors.margins: 0
+                }
+            }
+        }
+
+        RowLayout {
+            id: headerRow
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: row.leftPadding
+            anchors.rightMargin: row.rightPadding
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Metrics.space8
+
+            // Drag handle (reserved width on managed rows too for alignment).
+            Item {
+                id: gripHandle
+
+                property real _used: 0
+
+                objectName: "ruleGripHandle"
+                visible: row.reorderingEnabled
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: Metrics.iconSmall + Metrics.space4
+                Layout.preferredHeight: Metrics.targetMin
+                opacity: row.managed ? 0 : 1
+
+                Icon {
+                    anchors.centerIn: parent
+                    visible: !row.managed
+                    name: "grip"
+                    size: Metrics.iconSmall
+                    color: gripDrag.active || gripHover.hovered ? Theme.text : Theme.muted
+                }
+
+                HoverHandler {
+                    id: gripHover
+
+                    enabled: !row.managed
+                    cursorShape: gripDrag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                }
+
+                DragHandler {
+                    id: gripDrag
+
+                    enabled: row.reorderingEnabled && (!row.managed || gripDrag.active)
+                    target: null
+                    xAxis.enabled: false
+                    onActiveChanged: {
+                        gripHandle._used = 0;
+                        row._dragRuleId = active ? row.ruleId : "";
+                    }
+                    onTranslationChanged: {
+                        if (!active)
+                            return;
+                        const steps = Math.trunc((translation.y - gripHandle._used) / Metrics.rowHeight);
+                        if (steps === 0)
+                            return;
+                        gripHandle._used += steps * Metrics.rowHeight;
+                        row.moveRuleRequested(row._dragRuleId || row.ruleId, steps, "");
+                    }
+                }
+            }
+
+            Style.Switch {
+                id: enabledSwitch
+
+                objectName: "ruleEnabledSwitch"
+                Layout.alignment: Qt.AlignVCenter
+                Accessible.name: row.ruleEnabled ? PlacementI18n.i18n("Disable rule %1", row._displayLabel) : PlacementI18n.i18n("Enable rule %1", row._displayLabel)
+                onToggled: row.toggleRequested(checked)
+
+                Binding {
+                    target: enabledSwitch
+                    property: "checked"
+                    value: row.ruleEnabled
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+
+            // Validation warning marker.
+            Item {
+                id: warningBadge
+
+                objectName: "ruleValidationBadge"
+                visible: row.validationIssueCount > 0
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: Metrics.iconSmall
+                Layout.preferredHeight: Metrics.iconSmall
+                activeFocusOnTab: visible
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: PlacementI18n.i18np("%n validation issue", "%n validation issues", row.validationIssueCount)
+                Accessible.description: warningTip.text
+
+                FocusRing {
+                    target: warningBadge
+                    around: Metrics.radiusInner
+                    visible: warningBadge.activeFocus
+                }
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "warning"
+                    size: Metrics.iconSmall
+                    color: Theme.warning
+                }
+
+                HoverHandler {
+                    id: warningHover
+                }
+
+                Style.ToolTip {
+                    id: warningTip
+
+                    objectName: "ruleValidationToolTip"
+                    visible: warningBadge.visible && (warningHover.hovered || warningBadge.activeFocus)
+                    delay: 500
+                    width: Math.min(Metrics.sidePanelWidth, (warningBadge.Window.window ? Math.max(0, warningBadge.Window.window.width - 2 * Metrics.space16) : Metrics.sidePanelWidth))
+                    text: PlacementI18n.i18np("This rule has %n validation issue. Open the editor to see the details.", "This rule has %n validation issues. Open the editor to see the details.", row.validationIssueCount)
+                }
+            }
+
+            // Inert animation action marker.
+            Item {
+                id: inertBadge
+
+                objectName: "ruleInertBadge"
+                visible: row.inertAnimationActionCount > 0
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: Metrics.iconSmall
+                Layout.preferredHeight: Metrics.iconSmall
+                activeFocusOnTab: visible
+                Accessible.role: Accessible.StaticText
+                Accessible.name: PlacementI18n.i18np("%n animation action that cannot run", "%n animation actions that cannot run", row.inertAnimationActionCount)
+                Accessible.description: inertTip.text
+
+                FocusRing {
+                    target: inertBadge
+                    around: Metrics.radiusInner
+                    visible: inertBadge.activeFocus
+                }
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "info"
+                    size: Metrics.iconSmall
+                    color: Theme.accent
+                }
+
+                HoverHandler {
+                    id: inertHover
+                }
+
+                Style.ToolTip {
+                    id: inertTip
+
+                    objectName: "ruleInertToolTip"
+                    visible: inertBadge.visible && (inertHover.hovered || inertBadge.activeFocus)
+                    delay: 500
+                    width: Math.min(Metrics.sidePanelWidth, (inertBadge.Window.window ? Math.max(0, inertBadge.Window.window.width - 2 * Metrics.space16) : Metrics.sidePanelWidth))
+                    text: PlacementI18n.i18np("This rule has %n animation action naming an event that does not belong to a window, so it never runs. Rules match windows.", "This rule has %n animation actions naming events that do not belong to a window, so they never run. Rules match windows.", row.inertAnimationActionCount)
+                }
+            }
+
+            ColumnLayout {
+                id: nameColumn
+
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: Metrics.space2
+
+                Text {
+                    Layout.fillWidth: true
+                    text: row._displayLabel
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.text
+                    opacity: row.ruleEnabled ? 1 : Theme.disabled
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textBody
+                    font.weight: Metrics.weightStrong
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: row.matchSummary
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.muted
+                    opacity: row.ruleEnabled ? 1 : Theme.disabled
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textCaption
+                    font.weight: Metrics.weightBody
+                    visible: row.ruleName.length > 0
+                }
+            }
+
+            Chip {
+                visible: row.sectionLabel.length > 0
+                Layout.alignment: Qt.AlignVCenter
+                text: row.sectionLabel
+                tone: "accent"
+            }
+
+            Chip {
+                visible: row.isComposite
+                Layout.alignment: Qt.AlignVCenter
+                text: PlacementI18n.i18nc("Badge shown when the rule's match is a composite expression", "Composite")
+            }
+
+            Chip {
+                visible: row.isComposite
+                Layout.alignment: Qt.AlignVCenter
+                text: PlacementI18n.i18np("%n Condition", "%n Conditions", row.conditionCount)
+            }
+
+            Chip {
+                visible: row.actionCount > 1
+                Layout.alignment: Qt.AlignVCenter
+                text: PlacementI18n.i18np("%n Action", "%n Actions", row.actionCount)
+            }
+
+            Chip {
+                Layout.alignment: Qt.AlignVCenter
+                text: row.managed ? PlacementI18n.i18nc("Priority badge for a managed baseline rule that always sorts last", "Lowest priority") : PlacementI18n.i18nc("Badge showing the rule's raw priority integer", "Priority %1", row.priority)
+            }
+
+            Icon {
+                Layout.alignment: Qt.AlignVCenter
+                name: "chevronRight"
+                size: Metrics.iconSmall
+                color: headerButton.hovered ? Theme.text : Theme.muted
+                rotation: row.expanded ? 90 : 0
+
+                Behavior on rotation {
+                    SnapSpring {}
+                }
+            }
+
+            // Action summary: preferred/max 288px, shrinks down to 96px on narrow
+            // hosts so badges and action buttons never overflow the row.
+            Text {
+                Layout.alignment: Qt.AlignVCenter
+                Layout.fillWidth: true
+                Layout.minimumWidth: row.actionSummaryMinWidth
+                Layout.maximumWidth: row.actionSummaryMaxWidth
+                Layout.preferredWidth: row.actionSummaryMaxWidth
+                text: row.actionSummary
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                maximumLineCount: 2
+                wrapMode: Text.WordWrap
+                color: Theme.text
+                opacity: row.ruleEnabled ? 1 : Theme.disabled
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textBody
+                font.weight: Metrics.weightStrong
+            }
+
+            IconButton {
+                id: editButton
+
+                objectName: "ruleEditButton"
+                Layout.alignment: Qt.AlignVCenter
+                iconName: "edit"
+                text: PlacementI18n.i18n("Edit rule %1", row._displayLabel)
+                onClicked: row.editRequested()
+
+                Style.ToolTip {
+                    visible: editButton.visible && (editButton.hovered || editButton.activeFocus)
+                    delay: 500
+                    text: PlacementI18n.i18n("Edit rule")
+                }
+            }
+
+            IconButton {
+                id: duplicateButton
+
+                objectName: "ruleDuplicateButton"
+                Layout.alignment: Qt.AlignVCenter
+                iconName: "copy"
+                text: PlacementI18n.i18n("Duplicate rule %1", row._displayLabel)
+                onClicked: row.duplicateRequested()
+
+                Style.ToolTip {
+                    visible: duplicateButton.visible && (duplicateButton.hovered || duplicateButton.activeFocus)
+                    delay: 500
+                    text: PlacementI18n.i18n("Duplicate rule")
+                }
+            }
+
+            Item {
+                id: deleteButtonWrap
+
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: deleteButton.implicitWidth
+                implicitHeight: deleteButton.implicitHeight
+
+                IconButton {
+                    id: deleteButton
+
+                    objectName: "ruleDeleteButton"
+                    anchors.fill: parent
+                    enabled: !row.managed
+                    iconName: "trash"
+                    text: PlacementI18n.i18n("Delete rule %1", row._displayLabel)
+                    onClicked: row.deleteRequested()
+                }
+
+                HoverHandler {
+                    id: deleteWrapHover
+                }
+
+                Style.ToolTip {
+                    visible: deleteButtonWrap.visible && (deleteWrapHover.hovered || deleteButton.activeFocus)
+                    delay: 500
+                    text: row.managed ? PlacementI18n.i18n("System rules can't be deleted") : PlacementI18n.i18n("Delete rule")
+                }
+            }
+
+            IconButton {
+                id: moreMenuButton
+
+                objectName: "ruleMoreMenuButton"
+                Layout.alignment: Qt.AlignVCenter
+                iconName: "more"
+                text: PlacementI18n.i18n("More actions for %1", row._displayLabel)
+                onClicked: {
+                    if (moreMenu.visible) {
+                        moreMenu.close();
+                        return;
+                    }
+                    moreMenu._returnFocusTarget = moreMenuButton;
+                    moreMenu.popup(0, moreMenuButton.height + Metrics.space4);
+                }
+
+                Style.ToolTip {
+                    visible: moreMenuButton.visible && !moreMenu.visible && (moreMenuButton.hovered || moreMenuButton.activeFocus)
+                    delay: 500
+                    text: PlacementI18n.i18n("More actions")
+                }
+
+                Style.Menu {
+                    id: moreMenu
+
+                    property Item _returnFocusTarget: null
+
+                    objectName: "ruleMoreMenu"
+                    margins: Metrics.space8
+                    enter: Transition {}
+                    exit: Transition {}
+                    onVisibleChanged: PlacementWindow.holdHistoryInput(row, moreMenu, visible)
+                    onClosed: {
+                        const target = moreMenu._returnFocusTarget;
+                        moreMenu._returnFocusTarget = null;
+                        if (target && target.parent && target.Window.window !== null && target.visible && target.enabled)
+                            target.forceActiveFocus(Qt.OtherFocusReason);
+                    }
+                    Component.onDestruction: PlacementWindow.holdHistoryInput(row, moreMenu, false)
+
+                    Style.MenuItem {
+                        objectName: "ruleMenuMoveUp"
+                        visible: row.reorderingEnabled && !row.managed
+                        height: visible ? implicitHeight : 0
+                        enabled: row.canMoveUp
+                        iconName: "arrowUp"
+                        text: PlacementI18n.i18n("Move up")
+                        onTriggered: {
+                            moreMenu._returnFocusTarget = null;
+                            moreMenu.close();
+                            row.moveRuleRequested(row.ruleId, -1, "menu");
+                        }
+                    }
+
+                    Style.MenuItem {
+                        objectName: "ruleMenuMoveDown"
+                        visible: row.reorderingEnabled && !row.managed
+                        height: visible ? implicitHeight : 0
+                        enabled: row.canMoveDown
+                        iconName: "arrowDown"
+                        text: PlacementI18n.i18n("Move down")
+                        onTriggered: {
+                            moreMenu._returnFocusTarget = null;
+                            moreMenu.close();
+                            row.moveRuleRequested(row.ruleId, 1, "menu");
+                        }
+                    }
+
+                    Style.MenuItem {
+                        objectName: "ruleMenuEdit"
+                        iconName: "edit"
+                        text: PlacementI18n.i18n("Edit rule")
+                        onTriggered: {
+                            // Clear return target so menu's exit-transition onClosed
+                            // cannot steal focus from the newly-opened edit modal,
+                            // and focus the menu button inside Qt.callLater right
+                            // before opening the modal so it captures it cleanly.
+                            moreMenu._returnFocusTarget = null;
+                            Qt.callLater(function () {
+                                if (!row || row.Window.window === null)
+                                    return;
+                                if (moreMenuButton.visible && moreMenuButton.enabled && moreMenuButton.Window.window !== null)
+                                    moreMenuButton.forceActiveFocus(Qt.OtherFocusReason);
+                                row.editRequested();
+                            });
+                        }
+                    }
+
+                    Style.MenuItem {
+                        objectName: "ruleMenuDuplicate"
+                        iconName: "copy"
+                        text: PlacementI18n.i18n("Duplicate rule")
+                        onTriggered: row.duplicateRequested()
+                    }
+
+                    Style.MenuItem {
+                        objectName: "ruleMenuDelete"
+                        visible: !row.managed
+                        enabled: !row.managed
+                        height: visible ? implicitHeight : 0
+                        danger: true
+                        iconName: "trash"
+                        text: PlacementI18n.i18n("Delete rule")
+                        onTriggered: {
+                            // Clear return target so menu's exit-transition onClosed
+                            // cannot steal focus from the delete confirmation modal,
+                            // and focus the menu button inside Qt.callLater right
+                            // before opening the modal so it captures it cleanly.
+                            moreMenu._returnFocusTarget = null;
+                            Qt.callLater(function () {
+                                if (!row || row.Window.window === null)
+                                    return;
+                                if (moreMenuButton.visible && moreMenuButton.enabled && moreMenuButton.Window.window !== null)
+                                    moreMenuButton.forceActiveFocus(Qt.OtherFocusReason);
+                                row.deleteRequested();
+                            });
+                        }
+                    }
+                }
+            }
         }
     }
 
-    // Warning badge. It sits before the rule name so it's the first thing
-    // the eye hits when scanning the list. Hovering reveals the count
-    // explanation; the editor sheet itself shows the full per-issue
-    // messages. Hidden when the rule is well-formed.
-    Kirigami.Icon {
-        visible: row.validationIssueCount > 0
-        Layout.alignment: Qt.AlignVCenter
-        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-        source: "dialog-warning"
-        Accessible.name: PlacementI18n.i18np("%n validation issue", "%n validation issues", row.validationIssueCount)
-        ToolTip.visible: warningHover.hovered
-        ToolTip.delay: Kirigami.Units.toolTipDelay
-        ToolTip.text: PlacementI18n.i18np("This rule has %n validation issue. Open the editor to see the details.", "This rule has %n validation issues. Open the editor to see the details.", row.validationIssueCount)
+    // ── Expandable read-only WHEN / THEN preview ──
+    Item {
+        id: reveal
 
-        HoverHandler {
-            id: warningHover
+        y: headerContainer.height
+        width: parent.width
+        height: row.expanded && expansionLoader.item ? (expansionLoader.item.implicitHeight + Metrics.space16) : 0
+        clip: true
+        visible: height > 0.5
+
+        Behavior on height {
+            enabled: !Motion.reduced
+
+            FlowSpring {}
+        }
+
+        Loader {
+            id: expansionLoader
+
+            objectName: "ruleExpansionLoader"
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: row.leftPadding + Metrics.space12
+            anchors.rightMargin: row.rightPadding
+            y: Metrics.space4
+            active: row.expanded && row._expandable
+            visible: active
+            sourceComponent: expansionComponent
         }
     }
 
-    // "Nothing here can fire" marker: the collapsed-row twin of the rule
-    // editor's InertAnimationEventChip, so the three surfaces that show an
-    // animation action all say the same thing about it. Same shape as the
-    // validation icon above; a different glyph so the two read apart at a
-    // glance, since one blocks saving and this one does not.
-    Kirigami.Icon {
-        visible: row.inertAnimationActionCount > 0
-        Layout.alignment: Qt.AlignVCenter
-        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-        source: "documentinfo"
-        // StaticText, not AlertMessage: the badge above this one gates saving
-        // and carries no role, so announcing this informational marker as an
-        // alert would invert the urgency the two glyphs exist to convey. A role
-        // is still needed at all, because an icon with none is skipped outright.
-        Accessible.role: Accessible.StaticText
-        Accessible.name: PlacementI18n.i18np("%n animation action that cannot run", "%n animation actions that cannot run", row.inertAnimationActionCount)
-        Accessible.description: ToolTip.text
-        ToolTip.visible: inertHover.hovered
-        ToolTip.delay: Kirigami.Units.toolTipDelay
-        ToolTip.text: PlacementI18n.i18np("This rule has %n animation action naming an event that does not belong to a window, so it never runs. Rules match windows.", "This rule has %n animation actions naming events that do not belong to a window, so they never run. Rules match windows.", row.inertAnimationActionCount)
-
-        HoverHandler {
-            id: inertHover
-        }
-    }
-
-    ColumnLayout {
-        Layout.fillWidth: true
-        spacing: 0
-
-        Label {
-            Layout.fillWidth: true
-            text: row.ruleName.length > 0 ? row.ruleName : row.matchSummary
-            font.weight: Font.DemiBold
-            opacity: row.ruleEnabled ? 1 : 0.5
-            elide: Text.ElideRight
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: row.matchSummary
-            opacity: row.ruleEnabled ? 0.7 : 0.4
-            elide: Text.ElideRight
-            visible: row.ruleName.length > 0
-        }
-    }
-
-    // Section badge: the rule's category (Monitor / Application / …),
-    // shown first in the cluster so the flat priority list stays legible
-    // by category without grouping. Highlight-tinted (theme-derived, not
-    // hardcoded) to read as a category marker distinct from the neutral
-    // metadata badges that follow.
-    Rectangle {
-        visible: row.sectionLabel.length > 0
-        Layout.alignment: Qt.AlignVCenter
-        implicitWidth: sectionBadgeLabel.implicitWidth + Kirigami.Units.largeSpacing
-        implicitHeight: sectionBadgeLabel.implicitHeight + Kirigami.Units.smallSpacing
-        radius: Kirigami.Units.smallSpacing
-        color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.18)
-
-        Label {
-            id: sectionBadgeLabel
-
-            anchors.centerIn: parent
-            text: row.sectionLabel
-            font.pointSize: SmallText.pointSize
-            opacity: 0.85
-        }
-    }
-
-    // "Composite" badge, paired with the conditions count for composite
-    // rules. Surfaces the kind of rule the user is looking at without
-    // making them open the editor. Sentence case (project convention; the
-    // mockup's uppercase is intentionally not followed).
-    Rectangle {
-        visible: row.isComposite
-        Layout.alignment: Qt.AlignVCenter
-        implicitWidth: compositeLabel.implicitWidth + Kirigami.Units.largeSpacing
-        implicitHeight: compositeLabel.implicitHeight + Kirigami.Units.smallSpacing
-        radius: Kirigami.Units.smallSpacing
-        color: Kirigami.Theme.alternateBackgroundColor
-
-        Label {
-            id: compositeLabel
-
-            anchors.centerIn: parent
-            // Project badge convention: title-case the noun ("Composite",
-            // "Conditions", "Actions", "Priority …"). Same in the
-            // condition/action/priority badges below. Keeping them
-            // consistent lets the eye read the badge cluster as a unit.
-            text: PlacementI18n.i18nc("Badge shown when the rule's match is a composite expression", "Composite")
-            font.pointSize: SmallText.pointSize
-            opacity: 0.7
-        }
-    }
-
-    // Condition-count badge for composite rules.
-    Rectangle {
-        visible: row.isComposite
-        Layout.alignment: Qt.AlignVCenter
-        implicitWidth: condLabel.implicitWidth + Kirigami.Units.largeSpacing
-        implicitHeight: condLabel.implicitHeight + Kirigami.Units.smallSpacing
-        radius: Kirigami.Units.smallSpacing
-        color: Kirigami.Theme.alternateBackgroundColor
-
-        Label {
-            id: condLabel
-
-            anchors.centerIn: parent
-            text: PlacementI18n.i18np("%n Condition", "%n Conditions", row.conditionCount)
-            font.pointSize: SmallText.pointSize
-            opacity: 0.7
-        }
-    }
-
-    // Action-count badge, shown for rules carrying more than one action.
-    Rectangle {
-        visible: row.actionCount > 1
-        Layout.alignment: Qt.AlignVCenter
-        implicitWidth: actionLabel.implicitWidth + Kirigami.Units.largeSpacing
-        implicitHeight: actionLabel.implicitHeight + Kirigami.Units.smallSpacing
-        radius: Kirigami.Units.smallSpacing
-        color: Kirigami.Theme.alternateBackgroundColor
-
-        Label {
-            id: actionLabel
-
-            anchors.centerIn: parent
-            text: PlacementI18n.i18np("%n Action", "%n Actions", row.actionCount)
-            font.pointSize: SmallText.pointSize
-            opacity: 0.7
-        }
-    }
-
-    // Priority badge. It is kept on every row so precedence stays legible even
-    // when the filter hides categories (the visible rows are then a subset,
-    // so position alone can't convey the true ordering). Managed System
-    // rules are pinned to INT_MIN, so show that intent, not the raw number.
-    Rectangle {
-        Layout.alignment: Qt.AlignVCenter
-        implicitWidth: priorityLabel.implicitWidth + Kirigami.Units.largeSpacing
-        implicitHeight: priorityLabel.implicitHeight + Kirigami.Units.smallSpacing
-        radius: Kirigami.Units.smallSpacing
-        color: Kirigami.Theme.alternateBackgroundColor
-
-        Label {
-            id: priorityLabel
-
-            anchors.centerIn: parent
-            text: row.managed ? PlacementI18n.i18nc("Priority badge for a managed baseline rule that always sorts last", "Lowest priority") : PlacementI18n.i18nc("Badge showing the rule's raw priority integer", "Priority %1", row.priority)
-            font.pointSize: SmallText.pointSize
-            opacity: 0.7
-        }
-    }
-
-    // Doubles as the expand-state indicator AND the visual separator
-    // between the match and action halves (shared ExpandChevron).
-    ExpandChevron {
-        expanded: row.expanded
-    }
-
-    // Action summary. It wraps to two lines before eliding so multi-action
-    // labels like "Engine: Snapping · Snapping: Portrait 2-Row" don't get
-    // cut at "Portrait..." (a constant-width single-line elide makes the
-    // user open the editor just to see which layout the rule picks).
-    // Its column is 18 grid units wide when the row has the space. In a
-    // narrow window it gives up width down to 6 grid units, so that the
-    // badges and the buttons stay inside the row. Without fillWidth, a
-    // layout gives the label its preferred width and never less.
-    Label {
-        Layout.alignment: Qt.AlignVCenter
-        Layout.fillWidth: true
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 6
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 18
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 18
-        elide: Text.ElideRight
-        font.weight: Font.DemiBold
-        maximumLineCount: 2
-        opacity: row.ruleEnabled ? 1 : 0.5
-        text: row.actionSummary
-        wrapMode: Text.WordWrap
-    }
-
-    ToolButton {
-        icon.name: "document-edit"
-        Layout.alignment: Qt.AlignVCenter
-        ToolTip.text: PlacementI18n.i18n("Edit rule")
-        ToolTip.visible: hovered
-        Accessible.name: PlacementI18n.i18n("Edit rule %1", row.ruleName)
-        onClicked: row.editRequested()
-    }
-
-    // Duplicate. It clones the rule with a fresh UUID and inserts it just
-    // after the original. Cheap way to template a near-identical rule
-    // (same match, tweak the actions; or same actions, tweak the match)
-    // without re-entering the editor from scratch.
-    ToolButton {
-        icon.name: "edit-copy"
-        Layout.alignment: Qt.AlignVCenter
-        ToolTip.text: PlacementI18n.i18n("Duplicate rule")
-        ToolTip.visible: hovered
-        Accessible.name: PlacementI18n.i18n("Duplicate rule %1", row.ruleName)
-        onClicked: row.duplicateRequested()
-    }
-
-    ToolButton {
-        // Managed System rules (the seeded defaults) are non-deletable.
-        // They are shown but disabled, so the button keeps its column alignment
-        // with the deletable rows in other sections.
-        enabled: !row.managed
-        icon.name: "edit-delete"
-        Layout.alignment: Qt.AlignVCenter
-        ToolTip.text: row.managed ? PlacementI18n.i18n("System rules can't be deleted") : PlacementI18n.i18n("Delete rule")
-        ToolTip.visible: hovered
-        Accessible.name: PlacementI18n.i18n("Delete rule %1", row.ruleName)
-        onClicked: row.deleteRequested()
-    }
-
-    // Lazily-loaded read-only preview of the rule's full match tree,
-    // hosted by the shell's expansion Loader (see expansionContent above).
-    // The controller's `ruleJson` returns a deep copy of the rule, so the
-    // View walks its own data and a controller-side mutation won't yank
-    // the tree mid-render.
+    // Lazily-loaded read-only preview of the rule's full match tree and action
+    // list. `controller.ruleJson(ruleId)` returns a deep copy of the rule.
     Component {
         id: expansionComponent
 
         ColumnLayout {
-            // Read once per body instantiation. Any rule edit resets the host
-            // model, which recreates this delegate (and with it this body), so
-            // the read always lands on post-edit data. No revision counter is
-            // needed here. RuleSectionList restores the row's expanded state
-            // across that rebuild.
-            readonly property var _ruleJson: row.controller ? row.controller.ruleJson(row.ruleId) : ({})
+            readonly property var _ruleJson: {
+                void row.ruleRevision;
+                return row.controller ? row.controller.ruleJson(row.ruleId) : ({});
+            }
 
-            spacing: Kirigami.Units.smallSpacing
+            spacing: Metrics.space6
 
-            SectionHeaderPill {
+            Chip {
                 Layout.alignment: Qt.AlignLeft
                 text: PlacementI18n.i18n("WHEN")
+                tone: "accent"
             }
 
             MatchExpressionView {
                 Layout.fillWidth: true
-                matchJson: parent._ruleJson.match || ({
+                matchJson: (parent._ruleJson && parent._ruleJson.match) ? parent._ruleJson.match : ({
                         "all": []
                     })
                 controller: row.controller
@@ -395,15 +667,16 @@ ExpandableRowDelegate {
                 appSettings: row.appSettings
             }
 
-            SectionHeaderPill {
+            Chip {
                 Layout.alignment: Qt.AlignLeft
-                Layout.topMargin: Kirigami.Units.smallSpacing
+                Layout.topMargin: Metrics.space6
                 text: PlacementI18n.i18n("THEN")
+                tone: "accent"
             }
 
             ActionListView {
                 Layout.fillWidth: true
-                actionsJson: parent._ruleJson.actions || []
+                actionsJson: (parent._ruleJson && parent._ruleJson.actions) ? parent._ruleJson.actions : []
                 actionTypeOptions: row.actionTypeOptions
                 appSettings: row.appSettings
             }
