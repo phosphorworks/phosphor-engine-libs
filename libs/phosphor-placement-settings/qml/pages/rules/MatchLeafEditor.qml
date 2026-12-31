@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import Phosphor.Components as Components
+import QtQuick.Window
+import Phosphor.Design
+import Phosphor.Style as Style
 import "../../js/MatchWireValue.js" as MatchWireValue
 import org.phosphor.placementsettings
-import org.phosphor.control
 
 /**
  * @brief One leaf predicate row: `{ field, op, value }`.
@@ -29,46 +28,44 @@ RowLayout {
     /// activities, desktops and layouts the pickers list, and the shared
     /// running-windows picker.
     required property QtObject appSettings
-    // Each entry carries `{ value, wire, label, valueKind }`. The controller
-    // owns the enum↔wire-string table, and this component never reconstructs it.
-    // Cached once at RuleEditorSheet (matchFields() is a Q_INVOKABLE that
-    // allocates a fresh list per call) and threaded down via MatchExpressionEditor.
+    // Each entry carries `{ value, wire, label, valueKind }`.
     required property var fieldOptions
     // Widest operator label across the FULL operator vocabulary, in pixels.
-    // The operator dropdown is sized to this (not to the current field's
-    // operator subset) so the operator column lines up on every condition row
-    // and doesn't resize when the field changes. Measured once in
-    // RuleEditorBody and threaded down, because the sweep is field-independent
-    // and every leaf otherwise repeated the identical measurement.
     required property real widestOperatorTextWidth
-    // The current field's descriptor (by wire string), or undefined if the
-    // stored field is unknown / legacy.
+
     readonly property var _fieldEntry: leaf._entryForWire(leaf.fieldOptions, leaf.node.field)
-    // True once a field is chosen. A freshly-added condition seeds an empty
-    // field so the picker shows its placeholder and the user must select one;
-    // the operator / value editors stay hidden until then (mirroring how an
-    // action row shows no param editors until its type is picked). Keyed on
-    // the field STRING being non-empty, not on `_fieldEntry`, so a legacy /
-    // unknown field (non-empty but unrecognized) still shows its editors.
     readonly property bool _hasField: leaf.node.field !== undefined && String(leaf.node.field).length > 0
-    // Operator options depend on the current field's enum value.
     readonly property var _operatorOptions: leaf._fieldEntry !== undefined ? leaf.controller.operatorsForField(leaf._fieldEntry.value) : []
     readonly property string _valueKind: leaf._fieldEntry !== undefined ? leaf._fieldEntry.valueKind : "string"
 
+    /// Sorted categorized field entries for the field picker combo.
+    readonly property var _sortedFieldItems: {
+        const list = (leaf.fieldOptions || []).filter(o => o && o.wire);
+        const out = list.map(o => ({
+                    "id": String(o.wire),
+                    "name": String(o.label || o.wire),
+                    "category": String(o.category || ""),
+                    "categoryOrder": (o.categoryOrder !== undefined && o.categoryOrder !== null && isFinite(Number(o.categoryOrder))) ? Number(o.categoryOrder) : Infinity
+                }));
+        out.sort((a, b) => {
+            if (a.categoryOrder !== b.categoryOrder)
+                return a.categoryOrder - b.categoryOrder;
+            if (a.category !== b.category)
+                return a.category.localeCompare(b.category);
+            return a.name.localeCompare(b.name);
+        });
+        return out;
+    }
+
     /// True when this condition may be removed. False at the ROOT of a match,
-    /// where there is no enclosing group to remove it from. `removeRequested`
-    /// has no handler there, so the button would do nothing at all. Every
-    /// guided starting point seeds a bare leaf as the whole match, so the root
-    /// case is the common one rather than an edge.
+    /// where there is no enclosing group to remove it from.
     property bool removable: true
     /// The whole rule's match, so a screen-size condition can name the size of
-    /// the monitor the rule pins elsewhere in it. Threaded down from the root
-    /// MatchExpressionEditor.
+    /// the monitor the rule pins elsewhere in it.
     property var ruleMatch
     /// Under a Screen width, Screen height or Screen aspect ratio value: the
     /// current device-pixel size and nearest ratio of each monitor the rule
-    /// pins (RuleController::screenSizeHint). Empty for every other field, or
-    /// when the rule pins no connected monitor whose size the daemon knows.
+    /// pins (RuleController::screenSizeHint).
     readonly property string _screenSizeHint: {
         const field = leaf.node.field;
         if (field !== "screenWidth" && field !== "screenHeight" && field !== "screenAspectRatio")
@@ -80,29 +77,49 @@ RowLayout {
         return leaf.controller.screenSizeHint(leaf.appSettings.screens || [], leaf.ruleMatch);
     }
 
+    property var _disconnectWindowPicker: null
+
     signal leafChanged(var updatedLeaf)
     signal removeRequested
 
-    /// The descriptor in @p options whose `wire` equals @p wire, or undefined.
-    function _entryForWire(options, wire) {
-        for (var i = 0; i < options.length; ++i) {
+    Component.onDestruction: {
+        if (leaf._disconnectWindowPicker)
+            leaf._disconnectWindowPicker();
+    }
+
+    function _entryForWire(options: var, wire: var): var {
+        if (!options)
+            return undefined;
+        for (let i = 0; i < options.length; ++i) {
             if (options[i].wire === wire)
                 return options[i];
         }
         return undefined;
     }
 
-    /// The index of @p wire in @p options, or -1 when unknown. An unknown
-    /// (legacy) value must surface as no selection, never coerce to index 0.
-    function _indexForWire(options, wire) {
-        for (var i = 0; i < options.length; ++i) {
+    function _indexForWire(options: var, wire: var): int {
+        if (!options)
+            return -1;
+        for (let i = 0; i < options.length; ++i) {
             if (options[i].wire === wire)
                 return i;
         }
         return -1;
     }
 
-    function _emit(field, op, value) {
+    function _fieldItemIndex(wire: var): int {
+        const target = String(wire ?? "");
+        if (target.length === 0)
+            return -1;
+        const items = leaf._sortedFieldItems;
+        for (let i = 0; i < items.length; ++i) {
+            if (items[i].id === target)
+                return i;
+        }
+        return -1;
+    }
+
+    function _emit(field: var, op: var, value: var): void {
         leaf.leafChanged({
             "field": field,
             "op": op,
@@ -110,48 +127,40 @@ RowLayout {
         });
     }
 
-    /// True when the running-windows picker has a mode that fills @p wire
-    /// (AppId, WindowClass, DesktopFile and Title all have a 1:1 mode in
-    /// the WindowPickerDialog). Other string fields (e.g. WindowRole on a
-    /// rare X11 client) stay freeform.
-    function _fieldIsPickable(wire) {
+    function _fieldIsPickable(wire: var): bool {
         return wire === "appId" || wire === "windowClass" || wire === "desktopFile" || wire === "title";
     }
 
-    /// Open the running-windows picker on the leaf's behalf in the mode
-    /// that maps to the current field. The picker lives at the page level
-    /// (hosting it inside the OverlaySheet collapsed its content area),
-    /// shared across every leaf in every open rule editor, so we
-    /// dynamically wire a one-shot `picked` handler that fills THIS leaf
-    /// and then disconnects itself, instead of permanently binding the
-    /// dialog's `onPicked`. A matching `closed` listener disconnects the
-    /// handler when the user dismisses the dialog without picking
-    /// (Escape / outside-click). Without it the stale handler would
-    /// still be wired the next time ANY leaf opened the picker, and one
-    /// pick would fan out to every previously-canceled leaf.
-    function _openWindowPicker() {
-        function pickedHandler(value) {
+    function _openWindowPicker(triggerItem: Item): void {
+        const picker = leaf.appSettings ? leaf.appSettings.windowPicker : null;
+        if (!picker || picker.visible)
+            return;
+
+        if (leaf._disconnectWindowPicker)
+            leaf._disconnectWindowPicker();
+
+        function cleanup() {
+            leaf._disconnectWindowPicker = null;
+            if (!picker)
+                return;
             picker.picked.disconnect(pickedHandler);
             picker.closed.disconnect(closedHandler);
+        }
+
+        function pickedHandler(value) {
+            cleanup();
             leaf._emit(leaf.node.field, leaf.node.op, value);
         }
 
         function closedHandler() {
-            // `picked` already fired and self-disconnected before `closed`
-            // runs (Kirigami emits `closed` AFTER the close completes);
-            // disconnecting again is a no-op when the handler is no
-            // longer wired, so this branch handles dismissal without
-            // double-firing on a successful pick.
-            picker.picked.disconnect(pickedHandler);
-            picker.closed.disconnect(closedHandler);
+            cleanup();
         }
 
-        var picker = leaf.appSettings ? leaf.appSettings.windowPicker : null;
-        if (!picker)
-            return;
-
+        if (triggerItem && picker.focusReturnItem !== undefined)
+            picker.focusReturnItem = triggerItem;
         picker.picked.connect(pickedHandler);
         picker.closed.connect(closedHandler);
+        leaf._disconnectWindowPicker = cleanup;
         if (leaf.node.field === "appId")
             picker.openForApps();
         else if (leaf.node.field === "desktopFile")
@@ -162,9 +171,7 @@ RowLayout {
             picker.openForClasses();
     }
 
-    /// Short tooltip / accessible-name suffix for the pick button. Saves
-    /// the inline ternary chain from repeating in two places.
-    function _pickTooltip(wire) {
+    function _pickTooltip(wire: var): string {
         if (wire === "appId")
             return PlacementI18n.i18n("Pick from running applications");
 
@@ -177,76 +184,93 @@ RowLayout {
         return PlacementI18n.i18n("Pick from running windows");
     }
 
-    spacing: Kirigami.Units.smallSpacing
+    function _parseIntSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        try {
+            const parsed = Number.fromLocaleString(locale, trimmed);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
 
-    Kirigami.Icon {
+    function clearEditorFocus(): void {
+        if (valueLoader.item && typeof valueLoader.item.clearSpinFocus === "function")
+            valueLoader.item.clearSpinFocus();
+    }
+
+    spacing: Metrics.space8
+
+    Item {
         id: fieldInfoIcon
 
-        source: "dialog-information"
-        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-        // Top-align every control in the row so they line up with the value
-        // field's top. The value editor can grow tall (a wrapped operator hint
-        // sits beneath the field); vertically centering the siblings against that
-        // taller column would drop the combos and trash below the field. The icon
-        // is shorter than the field controls, so nudge it down to sit centered on
-        // the first control line rather than at its very top.
+        readonly property string _fieldDesc: leaf._fieldEntry !== undefined ? (leaf._fieldEntry.description || "") : ""
+
+        implicitWidth: Metrics.iconSmall
+        implicitHeight: Metrics.iconSmall
+        Layout.preferredWidth: Metrics.iconSmall
+        Layout.preferredHeight: Metrics.iconSmall
         Layout.alignment: Qt.AlignTop
         Layout.topMargin: Math.max(0, (fieldCombo.height - height) / 2)
-        color: Kirigami.Theme.highlightColor
-        // Hover help describing the selected field. An unknown / legacy field
-        // (_fieldEntry undefined) yields no text, so the tooltip just doesn't
-        // appear rather than showing an empty bubble.
-        readonly property string _fieldDesc: leaf._fieldEntry !== undefined ? (leaf._fieldEntry.description || "") : ""
+        Accessible.role: Accessible.StaticText
         Accessible.name: _fieldDesc
-        ToolTip.text: _fieldDesc
-        ToolTip.visible: fieldInfoHover.hovered && _fieldDesc !== ""
-        ToolTip.delay: Kirigami.Units.toolTipDelay
+
+        Icon {
+            anchors.centerIn: parent
+            name: "info"
+            size: Metrics.iconSmall
+            color: Theme.accent
+        }
 
         HoverHandler {
             id: fieldInfoHover
         }
+
+        Style.ToolTip {
+            text: fieldInfoIcon._fieldDesc
+            visible: fieldInfoIcon.visible && fieldInfoHover.hovered && fieldInfoIcon._fieldDesc !== ""
+            delay: 500
+        }
     }
 
-    // Categorized field picker: the same cascading category-menu button the
-    // shader choosers use (Components.CategoryMenuButton). The field list is long,
-    // so it's grouped into Identity / State / Size / Context. Keyed on the
-    // field's `wire` string, matching `leaf.node.field`.
-    Components.CategoryMenuButton {
+    Style.ComboBox {
         id: fieldCombo
 
+        readonly property string _placeholder: PlacementI18n.i18n("Choose…")
+        readonly property int _selectedIdx: leaf._fieldItemIndex(leaf.node.field)
+
+        objectName: "matchFieldCombo"
         Layout.alignment: Qt.AlignTop
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 9
-        // Map the field metadata to the picker's { id, name, category,
-        // categoryOrder } item shape.
-        items: leaf.fieldOptions.map(function (o) {
-            return {
-                "id": o.wire,
-                "name": o.label,
-                "category": o.category,
-                "categoryOrder": o.categoryOrder
-            };
-        })
-        currentId: leaf.node.field
-        placeholderText: PlacementI18n.i18n("Choose…")
+        Layout.preferredWidth: 168
+        model: leaf._sortedFieldItems
+        displayText: {
+            if (_selectedIdx >= 0 && _selectedIdx < leaf._sortedFieldItems.length)
+                return leaf._sortedFieldItems[_selectedIdx].name;
+            const raw = String(leaf.node.field ?? "");
+            if (raw.length > 0)
+                return PlacementI18n.i18nc("@info item missing", "(missing: %1)", raw);
+            return _placeholder;
+        }
+        Accessible.name: displayText
         Accessible.description: PlacementI18n.i18n("Match field")
-        onSelected: function (value) {
+        onModelChanged: {
+            if (!popup.visible)
+                currentIndex = leaf._fieldItemIndex(leaf.node.field);
+        }
+        onActivated: index => {
+            if (index < 0 || index >= leaf._sortedFieldItems.length)
+                return;
+            const value = leaf._sortedFieldItems[index].id;
             if (value === leaf.node.field)
                 return;
 
-            // Changing the field invalidates the carried-over value and
-            // (often) the carried-over operator. Concrete examples:
-            //   appId "firefox" + field→isFullscreen → predicate
-            //   `isFullscreen == "firefox"` (nonsense).
-            //   appId + AppIdMatches + field→title → AppIdMatches is not a
-            //   valid operator for Title, leaving the rule un-saveable.
-            // So we reset the value to empty and only carry the operator
-            // if the new field's allowed-operator set still includes it.
-            var newFieldEntry = leaf._entryForWire(leaf.fieldOptions, value);
-            var newOps = newFieldEntry !== undefined ? leaf.controller.operatorsForField(newFieldEntry.value) : [];
-            var carryOp = leaf.node.op;
-            var opStillValid = false;
-            for (var i = 0; i < newOps.length; ++i) {
+            const newFieldEntry = leaf._entryForWire(leaf.fieldOptions, value);
+            const newOps = newFieldEntry !== undefined ? leaf.controller.operatorsForField(newFieldEntry.value) : [];
+            let carryOp = leaf.node.op;
+            let opStillValid = false;
+            for (let i = 0; i < newOps.length; ++i) {
                 if (newOps[i].wire === carryOp) {
                     opStillValid = true;
                     break;
@@ -255,54 +279,144 @@ RowLayout {
             if (!opStillValid)
                 carryOp = newOps.length > 0 ? newOps[0].wire : "";
 
-            // Seed a value of the new field's kind so the leaf is immediately
-            // well-typed rather than carrying an empty string a bool/number
-            // field would coerce: bool -> false, number -> 0, and every other
-            // kind (the text field and every picker) -> "". The pickers treat
-            // "" as the "no value yet" state and show their placeholder until
-            // the user picks.
-            var newKind = newFieldEntry !== undefined ? newFieldEntry.valueKind : "string";
-            var seedValue = newKind === "bool" ? false : (newKind === "number" ? 0 : "");
+            const newKind = newFieldEntry !== undefined ? newFieldEntry.valueKind : "string";
+            const seedValue = newKind === "bool" ? false : (newKind === "number" ? 0 : "");
+            leaf.clearEditorFocus();
             leaf._emit(value, carryOp, seedValue);
+        }
+
+        Binding {
+            target: fieldCombo
+            property: "currentIndex"
+            value: leaf._fieldItemIndex(leaf.node.field)
+            when: !fieldCombo.popup.visible
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: fieldCombo.popup
+            property: "width"
+            value: {
+                const winW = fieldCombo.Window.window ? fieldCombo.Window.window.width : 0;
+                const preferred = Math.max(fieldCombo.width, 280);
+                return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+            }
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: fieldCombo.popup
+            property: "leftMargin"
+            value: Metrics.space8
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: fieldCombo.popup
+            property: "rightMargin"
+            value: Metrics.space8
+            restoreMode: Binding.RestoreNone
+        }
+
+        contentItem: Text {
+            text: fieldCombo.displayText
+            textFormat: Text.PlainText
+            font: fieldCombo.font
+            color: (fieldCombo._selectedIdx < 0 && !leaf._hasField) ? Theme.muted : Theme.text
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+        }
+
+        delegate: Style.ItemDelegate {
+            required property var modelData
+            required property int index
+
+            readonly property string _label: modelData.category ? (modelData.category + " / " + modelData.name) : modelData.name
+
+            width: ListView.view ? ListView.view.width : fieldCombo.popup.width
+            text: _label
+            font.pixelSize: fieldCombo.font.pixelSize
+            highlighted: fieldCombo.highlightedIndex === index
         }
     }
 
-    WideComboBox {
+    Style.ComboBox {
         id: opCombo
 
-        // Hidden until a field is chosen, because a field-less placeholder has no
-        // operator vocabulary to offer yet.
+        objectName: "matchOperatorCombo"
         visible: leaf._hasField
         Layout.alignment: Qt.AlignTop
-        // Fixed to the widest operator label across ALL fields' operator sets
-        // (plus chrome for the dropdown indicator + padding) instead of the
-        // WideComboBox auto-width, which keys off the CURRENT field's operator
-        // subset and so renders a different width per field (e.g. Desktop's
-        // numeric operators vs Monitor's string operators). The gridUnit * 3
-        // chrome allowance mirrors WideComboBox's own popup-width formula.
-        Layout.preferredWidth: leaf.widestOperatorTextWidth + Kirigami.Units.gridUnit * 3
-        textRole: "label"
-        valueRole: "wire"
+        Layout.preferredWidth: Math.max(120, leaf.widestOperatorTextWidth + Metrics.space12 + Metrics.space32 + Metrics.space8)
         model: leaf._operatorOptions
-        currentIndex: leaf._indexForWire(leaf._operatorOptions, leaf.node.op)
+        displayText: {
+            const idx = leaf._indexForWire(leaf._operatorOptions, leaf.node.op);
+            if (idx >= 0 && idx < leaf._operatorOptions.length)
+                return String(leaf._operatorOptions[idx].label || "");
+            return String(leaf.node.op ?? "");
+        }
         Accessible.name: PlacementI18n.i18n("Match operator")
-        onActivated: function (index) {
-            if (currentValue !== leaf.node.op)
-                leaf._emit(leaf.node.field, currentValue, leaf.node.value);
+        onModelChanged: {
+            if (!popup.visible)
+                currentIndex = leaf._indexForWire(leaf._operatorOptions, leaf.node.op);
+        }
+        onActivated: index => {
+            if (index < 0 || index >= leaf._operatorOptions.length)
+                return;
+            const chosen = leaf._operatorOptions[index].wire;
+            if (chosen !== leaf.node.op)
+                leaf._emit(leaf.node.field, chosen, leaf.node.value);
+        }
+
+        Binding {
+            target: opCombo
+            property: "currentIndex"
+            value: leaf._indexForWire(leaf._operatorOptions, leaf.node.op)
+            when: !opCombo.popup.visible
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: opCombo.popup
+            property: "width"
+            value: {
+                const winW = opCombo.Window.window ? opCombo.Window.window.width : 0;
+                const preferred = Math.max(opCombo.width, 200);
+                return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+            }
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: opCombo.popup
+            property: "leftMargin"
+            value: Metrics.space8
+            restoreMode: Binding.RestoreNone
+        }
+
+        Binding {
+            target: opCombo.popup
+            property: "rightMargin"
+            value: Metrics.space8
+            restoreMode: Binding.RestoreNone
+        }
+
+        delegate: Style.ItemDelegate {
+            required property var modelData
+            required property int index
+
+            width: ListView.view ? ListView.view.width : opCombo.popup.width
+            text: String(modelData.label || "")
+            font.pixelSize: opCombo.font.pixelSize
+            highlighted: opCombo.highlightedIndex === index
         }
     }
 
     Loader {
+        id: valueLoader
+
         Layout.fillWidth: true
-        // Hidden until a field is chosen. There is no value to type against a
-        // field-less placeholder (mirrors the operator combo above).
         visible: leaf._hasField
         active: leaf._hasField
-        // Most value editors top-align so a string editor's wrapped operator hint
-        // can grow downward without dragging the combos with it. The bool toggle
-        // is a short fixed-height control with no hint line, so it vertically
-        // centers against the taller field / operator combos instead of clinging
-        // to their top edge (which read as "not centered").
         Layout.alignment: leaf._valueKind === "bool" ? Qt.AlignVCenter : Qt.AlignTop
         sourceComponent: {
             if (leaf._valueKind === "bool")
@@ -345,88 +459,86 @@ RowLayout {
         }
     }
 
-    // Slack absorber for the field-less state. Before a field is chosen the
-    // operator combo and value editor are both hidden, so the row's only
-    // fillWidth item (the value Loader above) is invisible and absorbs no
-    // stretch. QtQuick.Layouts then hands the leftover width to the remaining
-    // cells that carry a Layout.alignment (the info icon, field picker and
-    // trash), inflating each cell and left-aligning its item inside. That
-    // pushes the field picker rightward (the "Choose…" inset) and un-pins the
-    // trash. This empty fillWidth item soaks up that slack instead, so the
-    // picker stays at its natural left position and the trash stays hard right.
-    // Once a field is chosen the value Loader becomes the fillWidth item, so
-    // this collapses out of the layout.
     Item {
         Layout.fillWidth: true
         visible: !leaf._hasField
     }
 
-    ToolButton {
+    IconButton {
+        id: removeConditionButton
+
+        objectName: "removeConditionButton"
         visible: leaf.removable
-        icon.name: "edit-delete"
+        iconName: "trash"
+        text: PlacementI18n.i18n("Remove this condition")
         Layout.alignment: Qt.AlignTop
-        ToolTip.text: PlacementI18n.i18n("Remove condition")
-        ToolTip.visible: hovered
-        Accessible.name: PlacementI18n.i18n("Remove this condition")
-        onClicked: leaf.removeRequested()
+        onClicked: {
+            leaf.clearEditorFocus();
+            leaf.removeRequested();
+        }
+
+        Style.ToolTip {
+            text: PlacementI18n.i18n("Remove condition")
+            visible: removeConditionButton.visible && (removeConditionButton.hovered || removeConditionButton.activeFocus)
+            delay: 500
+        }
     }
 
     Component {
         id: stringValueEditor
 
-        // ColumnLayout root so an operator-specific input hint (regex syntax /
-        // app-id-match semantics) can sit beneath the freeform field. The inner
-        // RowLayout keeps the "pick from running windows" button next to the
-        // field. That button only appears for fields where a live-window lookup
-        // makes sense (typing an AppId / windowClass from memory is the friction
-        // the picker existed to solve).
         ColumnLayout {
             id: stringEditorRoot
 
-            spacing: Kirigami.Units.smallSpacing / 2
+            spacing: Metrics.space4
 
-            // Operator-keyed input hint (regex / app-id match); empty for
-            // operators that need none. Re-reads when the operator changes.
             readonly property string _valueHint: leaf.controller ? leaf.controller.matchValueHint(leaf.node.op) : ""
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
+                spacing: Metrics.space6
 
-                TextField {
+                Style.TextField {
+                    id: stringValueField
+
+                    objectName: "matchStringValueField"
                     Accessible.name: PlacementI18n.i18n("Match value")
                     Layout.fillWidth: true
                     placeholderText: PlacementI18n.i18n("Value")
                     text: leaf.node.value !== undefined ? String(leaf.node.value) : ""
-                    // Only on a real change, like the pickers: editingFinished
-                    // also fires when focus leaves an untouched field.
                     onEditingFinished: {
-                        if (text !== (leaf.node.value !== undefined ? String(leaf.node.value) : ""))
+                        const stored = leaf.node.value !== undefined ? String(leaf.node.value) : "";
+                        if (text !== stored)
                             leaf._emit(leaf.node.field, leaf.node.op, text);
                     }
                 }
 
-                ToolButton {
-                    Accessible.name: leaf._pickTooltip(leaf.node.field)
+                IconButton {
+                    id: pickWindowButton
+
+                    objectName: "pickWindowButton"
                     Layout.alignment: Qt.AlignVCenter
-                    ToolTip.delay: Kirigami.Units.toolTipDelay
-                    ToolTip.text: leaf._pickTooltip(leaf.node.field)
-                    ToolTip.visible: hovered
-                    icon.name: "window-duplicate"
+                    iconName: "window"
+                    text: leaf._pickTooltip(leaf.node.field)
                     visible: leaf._fieldIsPickable(leaf.node.field)
-                    onClicked: leaf._openWindowPicker()
+                    onClicked: leaf._openWindowPicker(pickWindowButton)
+
+                    Style.ToolTip {
+                        text: leaf._pickTooltip(leaf.node.field)
+                        visible: pickWindowButton.visible && (pickWindowButton.hovered || pickWindowButton.activeFocus)
+                        delay: 500
+                    }
                 }
             }
 
-            // Muted helper line under the value field; only present when the
-            // current operator carries a hint. Plain text, word-wrapped, never
-            // interactive. Mirrors the action-param hint in ActionRow.
-            Label {
+            Text {
                 Layout.fillWidth: true
                 visible: stringEditorRoot._valueHint.length > 0
                 text: stringEditorRoot._valueHint
-                font.pointSize: SmallText.pointSize
-                color: Kirigami.Theme.disabledTextColor
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textCaption
+                font.weight: Metrics.weightBody
+                color: Theme.muted
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 Accessible.ignored: true
@@ -438,69 +550,89 @@ RowLayout {
         id: numberValueEditor
 
         ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing / 2
+            id: numberEditorRoot
 
-            // The style's typed-input handler assigns `value` directly, which
-            // severs the `value:` binding below after the first keystroke.
-            // The box is one instance across every numeric field (the Loader
-            // keeps it while the value kind stays "number"), so a later field
-            // switch, which seeds a new value, would leave it showing the old
-            // number. Following the node here keeps it in step either way.
+            property bool _syncing: false
+            property bool _emitting: false
+
+            function _syncSpin(targetValue: int): void {
+                try {
+                    numberEditorRoot._syncing = true;
+                    numberSpin.focus = false;
+                    numberSpin.value = targetValue;
+                    if (numberSpin.contentItem && numberSpin.contentItem.text !== undefined) {
+                        numberSpin.contentItem.text = numberSpin.textFromValue(targetValue, numberSpin.locale);
+                        numberSpin.contentItem.text = Qt.binding(() => numberSpin.displayText);
+                    }
+                } finally {
+                    numberEditorRoot._syncing = false;
+                }
+            }
+
+            function clearSpinFocus(): void {
+                try {
+                    numberEditorRoot._syncing = true;
+                    numberSpin.focus = false;
+                } finally {
+                    numberEditorRoot._syncing = false;
+                }
+            }
+
+            spacing: Metrics.space4
+
             Connections {
                 function onNodeChanged() {
-                    numberSpin.value = Number(leaf.node.value) || 0;
+                    if (numberEditorRoot._emitting)
+                        return;
+                    numberEditorRoot._syncSpin(Math.round(Number(leaf.node.value) || 0));
                 }
 
                 target: leaf
             }
 
-            SpinBox {
+            Style.SpinBox {
                 id: numberSpin
 
-                // PositionX / PositionY are the only SIGNED numeric fields: a
-                // monitor placed left of or above the primary starts at a negative
-                // frame coordinate, so a floor of 0 made those two conditions
-                // impossible to author and displayed a stored -1920 as 0 while the
-                // rule kept matching -1920. Every other numeric field (Width,
-                // Height, Pid, Tiled window count, Screen width, Screen height)
-                // is unsigned. Desktop has its own picker.
                 readonly property bool _signed: leaf.node.field === "positionX" || leaf.node.field === "positionY"
+                readonly property int _minVal: _signed ? -5e+06 : 0
+                readonly property int _maxVal: 5e+06
 
+                objectName: "matchNumberValueSpin"
                 Layout.fillWidth: true
-                // Numeric fields include Pid; the kernel pid_max ceiling is
-                // 4194304, so 5e6 covers every possible PID with headroom. It is
-                // written in scientific form because qmlformat rewrites large
-                // decimal literals to 6-significant-figure scientific notation.
-                // 5e6 is exact under that rounding (a plain 2147483647 is not).
-                // The signed floor mirrors the ceiling so a coordinate has the same
-                // range in both directions.
-                from: _signed ? -5e+06 : 0
-                to: 5e+06
-                value: Number(leaf.node.value) || 0
-                // Typed, not stepped: reaching a screen width such as 2560 by
-                // the arrows alone takes thousands of steps. The default
-                // textFromValue / valueFromText format through the style's
-                // locale, which in the desktop style omits group separators
-                // (as QSpinBox does), so the box shows plain digits while
-                // they are typed. Grouping and the px unit appear only in the
-                // read-only summaries (RuleAuthoring::numericMatchValueLabel).
+                from: _minVal
+                to: _maxVal
                 editable: true
+                validator: null
+                valueFromText: (text, locale) => leaf._parseIntSpin(text, locale, numberSpin.value, numberSpin._minVal, numberSpin._maxVal)
                 Accessible.name: PlacementI18n.i18n("Match value")
-                onValueModified: leaf._emit(leaf.node.field, leaf.node.op, value)
+                onValueModified: {
+                    if (numberEditorRoot._syncing)
+                        return;
+                    numberEditorRoot._emitting = true;
+                    try {
+                        leaf._emit(leaf.node.field, leaf.node.op, value);
+                    } finally {
+                        numberEditorRoot._emitting = false;
+                    }
+                }
+
+                Binding {
+                    target: numberSpin
+                    property: "value"
+                    value: Math.round(Number(leaf.node.value) || 0)
+                    when: !numberSpin.activeFocus
+                    restoreMode: Binding.RestoreNone
+                }
             }
 
-            // The pinned monitor's current size, under a Screen width or
-            // Screen height value. Same muted styling as the string editor's
-            // operator hint, but left announced where that hint is ignored by
-            // screen readers: this is the one place the editor states the
-            // monitor's current size, which is what the value is compared
-            // against.
-            Label {
+            Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: leaf._screenSizeHint
-                font.pointSize: SmallText.pointSize
-                color: Kirigami.Theme.disabledTextColor
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textCaption
+                font.weight: Metrics.weightBody
+                color: Theme.muted
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
@@ -510,39 +642,29 @@ RowLayout {
     Component {
         id: boolValueEditor
 
-        // SettingsSwitch is a fixed-size custom Item whose track fills its
-        // bounds, but the hosting Loader is Layout.fillWidth (for the text /
-        // combo editors), which would stretch the toggle into a full-width pill.
-        // Host it in a fill wrapper and keep the toggle at its implicit size,
-        // left- and vertically-centered. This is the same control and wrapper the
-        // action editor's bool param uses (ActionRow's _boolParamEditor), so
-        // a WHEN bool value and a THEN bool value share one widget.
         Item {
             implicitHeight: boolToggle.implicitHeight
 
-            SettingsSwitch {
+            Style.Switch {
                 id: boolToggle
 
+                objectName: "matchBoolValueSwitch"
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                checked: leaf.node.value === true
-                accessibleName: PlacementI18n.i18n("Match value")
-                // Echo the toggle's state as On / Off so the predicate value is
-                // legible at a glance (the field and operator to the left say
-                // what is being matched, this says to what). Same On / Off
-                // vocabulary as the read-only match summary.
-                label: checked ? PlacementI18n.i18n("On") : PlacementI18n.i18n("Off")
-                onToggled: function (newValue) {
-                    leaf._emit(leaf.node.field, leaf.node.op, newValue);
+                Accessible.name: PlacementI18n.i18n("Match value")
+                text: checked ? PlacementI18n.i18n("On") : PlacementI18n.i18n("Off")
+                onToggled: leaf._emit(leaf.node.field, leaf.node.op, checked)
+
+                Binding {
+                    target: boolToggle
+                    property: "checked"
+                    value: leaf.node.value === true
+                    restoreMode: Binding.RestoreNone
                 }
             }
         }
     }
 
-    // Virtual-desktop picker for the VirtualDesktop condition. The wire value stays
-    // the 1-based desktop NUMBER, so the operator semantics (equals / greater /
-    // less) are unchanged. The user just picks "2: Work" instead of typing a
-    // number. Mirrors the screen picker, and the RouteToDesktop action editor.
     Component {
         id: virtualDesktopValueEditor
 
@@ -551,14 +673,12 @@ RowLayout {
 
             readonly property int _count: leaf.appSettings && leaf.appSettings.virtualDesktopCount > 0 ? leaf.appSettings.virtualDesktopCount : 1
             readonly property var _names: (leaf.appSettings && leaf.appSettings.virtualDesktopNames) || []
+
             model: {
-                var items = [];
-                for (var i = 1; i <= desktopCombo._count; ++i) {
-                    var name = desktopCombo._names.length >= i ? desktopCombo._names[i - 1] : "";
+                const items = [];
+                for (let i = 1; i <= desktopCombo._count; ++i) {
+                    const name = desktopCombo._names.length >= i ? desktopCombo._names[i - 1] : "";
                     items.push({
-                        // Composed inside one i18nc so translators control the
-                        // order and the separator, the same way the monitor
-                        // picker below composes its primary marker.
                         "label": name && name.length > 0 ? PlacementI18n.i18nc("virtual desktop number, then its name", "%1: %2", i, name) : ("" + i),
                         "value": i
                     });
@@ -567,16 +687,10 @@ RowLayout {
             }
             textRole: "label"
             valueRole: "value"
-            // The wire value is the 1-based desktop number, possibly stored as a
-            // string. 0 and an unparseable value are no desktop, so they show
-            // the placeholder. A desktop beyond the current count (it was
-            // removed) shows its stored number, so the rule stays legible.
             value: Number(leaf.node.value) || ""
             placeholderText: PlacementI18n.i18n("Choose a desktop…")
             Accessible.name: PlacementI18n.i18n("Desktop")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
@@ -584,20 +698,11 @@ RowLayout {
         id: screenValueEditor
 
         MatchValueCombo {
-            // Drive the picker off `appSettings.screens` so the user picks
-            // "LG Ultra HD · DP-2" while the wire value remains the raw
-            // connector / virtual-screen id. displayLabel already carries the
-            // connector; append a Primary marker here (a plain ComboBox has no
-            // badge surface like the monitor tiles do) so the user can tell the
-            // primary monitor and which port each entry is on. A screen that
-            // isn't connected now (an offline monitor, a virtual-screen id
-            // whose physical monitor is unplugged) shows its stored id.
             readonly property var _screens: (leaf.appSettings && leaf.appSettings.screens) || []
-            model: _screens.map(function (s) {
-                var label = s.displayLabel || s.name || "";
+
+            model: _screens.map(s => {
+                let label = s.displayLabel || s.name || "";
                 if (s.isPrimary)
-                    // Composed inside one i18nc so translators control the
-                    // order and the separator survives RTL bidi runs.
                     label = PlacementI18n.i18nc("monitor name, then the primary-monitor marker", "%1 · %2", label, PlacementI18n.i18n("Primary"));
                 return {
                     "label": label,
@@ -609,9 +714,7 @@ RowLayout {
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose a monitor…")
             Accessible.name: PlacementI18n.i18n("Monitor")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
@@ -619,28 +722,16 @@ RowLayout {
         id: activityValueEditor
 
         MatchValueCombo {
-            // Picker over `appSettings.activities`; the wire value stays the
-            // activity UUID so the rule store format is unchanged. The `|| []`
-            // covers the property being absent as well as the bridge being
-            // null, matching the screen / layout pickers in this file. An
-            // activity that has been removed shows its stored id.
             model: (leaf.appSettings && leaf.appSettings.activities) || []
             textRole: "name"
             valueRole: "id"
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose an activity…")
             Accessible.name: PlacementI18n.i18n("Activity")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
-    // The closed-vocabulary editors below (window type, mode, orientation,
-    // aspect ratio, color scheme) read the field entry's `options`, `{value, wire, label}`
-    // triples from the controller. The stored value is the window type's enum
-    // int, or for the string fields the wire token itself. A value no option
-    // holds (a hand-edited rule, a token from a newer build) shows raw.
     Component {
         id: windowTypeValueEditor
 
@@ -651,9 +742,7 @@ RowLayout {
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose a window type…")
             Accessible.name: PlacementI18n.i18n("Window type")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
@@ -661,17 +750,13 @@ RowLayout {
         id: modeValueEditor
 
         MatchValueCombo {
-            // "snapping" / "tiling" / "scrolling"; Floating was dropped from
-            // the Mode condition.
             model: leaf._fieldEntry !== undefined ? (leaf._fieldEntry.options || []) : []
             textRole: "label"
             valueRole: "value"
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose a mode…")
             Accessible.name: PlacementI18n.i18n("Placement mode")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
@@ -685,9 +770,7 @@ RowLayout {
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose an orientation…")
             Accessible.name: PlacementI18n.i18n("Screen orientation")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
@@ -695,32 +778,27 @@ RowLayout {
         id: aspectRatioValueEditor
 
         ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing / 2
+            spacing: Metrics.space4
 
             MatchValueCombo {
                 Layout.fillWidth: true
-                // The value IS the wire token ("16:9", "32:9"), and the options
-                // come straight from the rules library's ratio table.
                 model: leaf._fieldEntry !== undefined ? (leaf._fieldEntry.options || []) : []
                 textRole: "label"
                 valueRole: "value"
                 value: leaf.node.value
                 placeholderText: PlacementI18n.i18n("Choose an aspect ratio…")
                 Accessible.name: PlacementI18n.i18n("Screen aspect ratio")
-                onPicked: function (value) {
-                    leaf._emit(leaf.node.field, leaf.node.op, value);
-                }
+                onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
             }
 
-            // The pinned monitor's current size and ratio, as under the
-            // Screen width and Screen height values, and announced for the
-            // same reason.
-            Label {
+            Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: leaf._screenSizeHint
-                font.pointSize: SmallText.pointSize
-                color: Kirigami.Theme.disabledTextColor
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textCaption
+                font.weight: Metrics.weightBody
+                color: Theme.muted
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
@@ -737,9 +815,7 @@ RowLayout {
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose a scheme…")
             Accessible.name: PlacementI18n.i18n("Color scheme")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
@@ -747,80 +823,104 @@ RowLayout {
         id: layoutValueEditor
 
         MatchValueCombo {
-            // Picker over `appSettings.activeLayoutMatchOptions`: the layouts
-            // list with each native template row rewritten to its derived
-            // "scrolling:<uuid>" wire form, plus the bare "scrolling:"
-            // sentinel entry for a scrolling screen with no template. The
-            // wire value stays the id the daemon's context resolvers stamp
-            // for the screen (snap UUID, "autotile:<algo>", bare "scrolling:",
-            // or the prefixed template form). A deleted layout shows its
-            // stored id.
             model: (leaf.appSettings && leaf.appSettings.activeLayoutMatchOptions) || []
             textRole: "displayName"
             valueRole: "id"
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose a layout…")
             Accessible.name: PlacementI18n.i18n("Active layout")
-            onPicked: function (value) {
-                leaf._emit(leaf.node.field, leaf.node.op, value);
-            }
+            onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
 
     Component {
         id: zoneValueEditor
 
-        Components.CategoryMenuButton {
+        Style.ComboBox {
             id: zonePicker
 
-            // Picker over `controller.zoneMatchOptions`, one submenu per
-            // layout in the layout pickers' order, so a long list of zones is
-            // reached by layout rather than scrolled through. The wire value
-            // stays the braced zone UUID the Zone condition matches on.
             readonly property var _zones: (leaf.controller && leaf.controller.zoneMatchOptions) || []
-            // The option the stored id names, matched ignoring case as the
-            // rule engine's Equals does, or null for an unset or vanished zone.
-            readonly property var _current: {
+            readonly property string _placeholder: zonePicker._zones.length > 0 ? PlacementI18n.i18n("Choose a zone…") : PlacementI18n.i18n("No zones in your layouts")
+            readonly property int _matchedIdx: {
                 const target = String(leaf.node.value || "");
                 if (target === "")
-                    return null;
+                    return -1;
                 for (let i = 0; i < zonePicker._zones.length; ++i) {
                     if (MatchWireValue.same(String(zonePicker._zones[i].id), target))
-                        return zonePicker._zones[i];
+                        return i;
                 }
-                return null;
+                return -1;
+            }
+            readonly property var _current: zonePicker._matchedIdx >= 0 ? zonePicker._zones[zonePicker._matchedIdx] : null
+
+            objectName: "matchZoneCombo"
+            model: zonePicker._zones
+            enabled: zonePicker._zones.length > 0
+            displayText: zonePicker._current ? String(zonePicker._current.displayName || "") : (leaf.node.value ? String(leaf.node.value) : zonePicker._placeholder)
+            Accessible.name: displayText
+            Accessible.description: PlacementI18n.i18n("Zone")
+            onModelChanged: {
+                if (!popup.visible)
+                    currentIndex = zonePicker._matchedIdx;
+            }
+            onActivated: index => {
+                if (index < 0 || index >= zonePicker._zones.length)
+                    return;
+                const id = String(zonePicker._zones[index].id || "");
+                if (id && !MatchWireValue.same(id, String(leaf.node.value || "")))
+                    leaf._emit(leaf.node.field, leaf.node.op, id);
             }
 
-            // The category string is split on "/" into a submenu level, so a
-            // slash in a layout name is shown as the look-alike division slash
-            // (U+2215) to keep the layout one submenu. `order` keeps each
-            // submenu in zone-number order, the order the options arrive in,
-            // where the menu would otherwise sort its items by name.
-            items: zonePicker._zones.map(function (zone, index) {
-                return {
-                    "id": zone.id,
-                    "name": zone.zoneName,
-                    "category": String(zone.layoutName).replace(/\//g, "∕"),
-                    "categoryOrder": zone.layoutOrder,
-                    "order": index
-                };
-            })
-            currentId: zonePicker._current ? zonePicker._current.id : ""
-            // With no zones there is nothing to pick, but a rule already
-            // pointing at a vanished zone keeps showing its id.
-            enabled: zonePicker._zones.length > 0
-            placeholderText: zonePicker._zones.length > 0 ? PlacementI18n.i18n("Choose a zone…") : PlacementI18n.i18n("No zones in your layouts")
-            // The button names the layout as well as the zone, since the zone
-            // name alone is ambiguous across layouts. A zone whose layout was
-            // deleted shows its stored id, as the other pickers do.
-            displayText: zonePicker._current ? zonePicker._current.displayName : (leaf.node.value ? String(leaf.node.value) : zonePicker.placeholderText)
-            // The button's accessible name is its selection (displayText), so
-            // the field goes in the description, as the other pickers on the
-            // rules page do.
-            Accessible.description: PlacementI18n.i18n("Zone")
-            onSelected: function (id) {
-                if (id && !MatchWireValue.same(String(id), String(leaf.node.value || "")))
-                    leaf._emit(leaf.node.field, leaf.node.op, id);
+            Binding {
+                target: zonePicker
+                property: "currentIndex"
+                value: zonePicker._matchedIdx
+                when: !zonePicker.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: zonePicker.popup
+                property: "width"
+                value: {
+                    const winW = zonePicker.Window.window ? zonePicker.Window.window.width : 0;
+                    const preferred = Math.max(zonePicker.width, 300);
+                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
+                }
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: zonePicker.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: zonePicker.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            contentItem: Text {
+                text: zonePicker.displayText
+                textFormat: Text.PlainText
+                font: zonePicker.font
+                color: (!zonePicker._current && !leaf.node.value) ? Theme.muted : Theme.text
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            delegate: Style.ItemDelegate {
+                required property var modelData
+                required property int index
+
+                width: ListView.view ? ListView.view.width : zonePicker.popup.width
+                text: String(modelData.displayName || modelData.zoneName || "")
+                font.pixelSize: zonePicker.font.pixelSize
+                highlighted: zonePicker.highlightedIndex === index
             }
         }
     }

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 /**
@@ -13,45 +13,26 @@ import org.phosphor.placementsettings
  *
  * Mirrors `MatchExpressionView` structurally for visual consistency: each
  * action renders at depth-1 in a flat tree, with a vertical guide and
- * L-stub at column 0 plus a blue bullet at the row's content edge. The
+ * L-stub at column 0 plus an accent bullet at the row's content edge. The
  * row carries a strong action-type label, then a sequence of
  * `LABEL value-pill` pairs (one per parameter), all aligned in tabular
  * columns that line up with the WHEN section's operator and value-pill
  * columns above.
- *
- * Param values resolve to the *same* user-facing labels the rule editor
- * shows: enum codes → option labels, layout / algorithm UUIDs → layout
- * names, animation-event dotted paths → "Section · Event", shader-effect
- * ids → effect names, curves → CurvePresets display names, percent
- * fractions → "NN%". Anything unrecognized falls through to the raw
- * wire string so future kinds at least stay legible.
  */
 ColumnLayout {
     id: root
 
     /// The actions list: `[{ type, ...params }, ...]`.
     required property var actionsJson
-    /// Cached `controller.actionTypes()` table. Same caching rationale
-    /// as `matchFieldOptions` in MatchExpressionView. The Q_INVOKABLE
-    /// allocates a fresh list per call.
+    /// Cached `controller.actionTypes()` table.
     required property var actionTypeOptions
-    /// The composite app-settings surface. It exposes `layouts` (for
-    /// snapping / tiling resolution) and `animationsController` (for
-    /// event / shader-effect resolution). Same object the rule editor
-    /// receives. May be null while the page is still wiring things up
-    /// (resolution falls back to the raw wire string in that case).
+    /// The composite app-settings surface. May be null while the page is
+    /// still wiring things up (resolution falls back to the raw wire string).
     property var appSettings: null
-    /// Bumped whenever either preset bridge reports a change, so the summary rows
-    /// below re-resolve a preset NAME they read imperatively.
-    ///
-    /// `_resolveParamValue` asks the bridge for the pack's presets, and a bridge call
-    /// is not a binding dependency: a preset renamed or deleted anywhere left this
-    /// read-only summary showing the old name until something unrelated happened to
-    /// re-evaluate. Every editing surface holds its rows imperatively against the same
-    /// hazard (PresetRow, ActionPresetEditor); a revision counter is the read-only
-    /// equivalent, and the same `void (rev)` idiom AnimationEventCard uses for the
-    /// shader registry.
+    /// Bumped whenever either preset bridge reports a change, so the summary
+    /// rows below re-resolve a preset NAME they read imperatively.
     property int _presetRev: 0
+
     Connections {
         target: root.appSettings ? root.appSettings.animationPresets : null
         function onPresetsChanged() {
@@ -64,80 +45,65 @@ ColumnLayout {
             ++root._presetRev;
         }
     }
-    /// Tree visualization constants, kept in lockstep with
-    /// MatchExpressionView's equivalents so the WHEN and THEN trees
-    /// look like one consistent tree visualization.
-    readonly property real _indentStep: Kirigami.Units.gridUnit * 1.5
-    readonly property color _guideColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-    // 1 device-independent px. It matches MatchExpressionView's guide
-    // thickness. See the rationale comment there.
-    readonly property int _guideThickness: 1
+
+    /// Tree visualization constants, kept in lockstep with MatchExpressionView.
+    readonly property real _indentStep: Metrics.space24
+    readonly property color _guideColor: Theme.tint(Theme.muted, 0.4)
+    readonly property int _guideThickness: 2
 
     /// Look up the `{ value, label, params }` entry for a wire type
     /// string, or null when the type isn't in the registry.
-    function _typeEntry(typeWire) {
-        for (var i = 0; i < root.actionTypeOptions.length; ++i) {
+    function _typeEntry(typeWire: string): var {
+        for (let i = 0; i < root.actionTypeOptions.length; ++i) {
             if (root.actionTypeOptions[i].value === typeWire)
                 return root.actionTypeOptions[i];
         }
         return null;
     }
 
-    /// Wire → label resolver for an action type. Falls back to the
-    /// wire string when unknown (forward-compat with rules referencing
-    /// action types this build doesn't ship).
-    function _typeLabel(typeWire) {
-        var e = root._typeEntry(typeWire);
+    /// Wire → label resolver for an action type.
+    function _typeLabel(typeWire: string): string {
+        const e = root._typeEntry(typeWire);
         return e ? e.label : typeWire;
     }
 
-    /// The param descriptor list for an action type (empty when
-    /// unknown).
-    function _paramsFor(typeWire) {
-        var e = root._typeEntry(typeWire);
+    /// The param descriptor list for an action type (empty when unknown).
+    function _paramsFor(typeWire: string): var {
+        const e = root._typeEntry(typeWire);
         return e ? e.params : [];
     }
 
-    /// The advisory `max` a param descriptor publishes, or no cap when it
-    /// carries none (never a second copy of the constant). SnapToZone's two
-    /// params publish the ordinal cap and the per-name character cap this way,
-    /// RouteToDesktop its desktop cap and RouteToWorkspace its name cap, so
-    /// the read-only view filters on the same bounds the validator and the
-    /// C++ summary apply.
-    function _paramBound(param) {
+    /// The advisory `max` a param descriptor publishes, or no cap when absent.
+    function _paramBound(param: var): real {
         return param && param.max !== undefined ? param.max : Number.POSITIVE_INFINITY;
     }
 
+    /// True when `raw` is a JS Array or a Qt QVariantList sequence.
+    function _isListLike(raw: var): bool {
+        return Array.isArray(raw) || (raw !== null && typeof raw === "object" && typeof raw.length === "number");
+    }
+
     /// The SnapToZone target entries of `action` under `param` that the
-    /// validator accepts (ordinals as integers in 1..max, names non-blank and
-    /// at most max characters after trimming), deduplicated (ordinals by value,
-    /// names case-insensitively, first spelling kept) so the pill never claims
-    /// a target the runtime discards nor counts one twice, the same bounds and
-    /// dedupe the C++ summary in rulemodel_labels.cpp applies. Empty for any
-    /// other kind.
-    function _validZoneTargets(param, action) {
-        var raw = action ? action[param.key] : undefined;
-        if (!Array.isArray(raw))
+    /// validator accepts, deduplicated.
+    function _validZoneTargets(param: var, action: var): var {
+        const raw = action ? action[param.key] : undefined;
+        if (!root._isListLike(raw))
             return [];
-        var out = [];
-        // A prototype-less object: a zone literally named "constructor" must
-        // not read as already seen.
-        var seen = Object.create(null);
-        var max = root._paramBound(param);
-        for (var i = 0; i < raw.length; ++i) {
+        const out = [];
+        const seen = Object.create(null);
+        const max = root._paramBound(param);
+        for (let i = 0; i < raw.length; ++i) {
             if (param.kind === "zoneOrdinals") {
-                // A JSON number only: the C++ summary and the validator both
-                // refuse a string or bool ordinal rather than coercing it.
                 if (typeof raw[i] !== "number")
                     continue;
-                var n = raw[i];
+                const n = raw[i];
                 if (Number.isInteger(n) && n >= 1 && n <= max && !seen[n]) {
                     seen[n] = true;
                     out.push(n);
                 }
             } else if (param.kind === "zoneNames") {
-                var name = typeof raw[i] === "string" ? raw[i].trim() : "";
-                var key = name.toLowerCase();
+                const name = typeof raw[i] === "string" ? raw[i].trim() : "";
+                const key = name.toLowerCase();
                 if (name.length > 0 && name.length <= max && !seen[key]) {
                     seen[key] = true;
                     out.push(name);
@@ -147,85 +113,44 @@ ColumnLayout {
         return out;
     }
 
-    /// Whether a param row renders at all. SnapToZone carries two target
-    /// lists (numbers and names) and a rule usually fills only one; an empty
-    /// or all-invalid list would otherwise render as a labeled blank pill.
-    /// Other kinds keep their pill even when empty so an unset picker is
-    /// still visible as such. ONE predicate for both the row's `visible` and
-    /// the first-visible-index scan below; two copies would drift and a drift
-    /// here silently misaligns the THEN column against the WHEN tree.
-    function _paramVisible(param, action) {
+    /// Whether a param row renders at all.
+    function _paramVisible(param: var, action: var): bool {
         if (param.kind !== "zoneOrdinals" && param.kind !== "zoneNames")
             return true;
         return root._validZoneTargets(param, action).length > 0;
     }
 
-    /// Resolve a single param value to the user-facing string the rule
-    /// editor would show. The mapping per `kind` mirrors the editor's
-    /// pickers: see `ActionParamEditors.qml` and `ActionParamPickers.qml`
-    /// for the source of truth.
-    function _resolveParamValue(param, action) {
-        var raw = action[param.key];
+    /// Resolve a single param value to the user-facing string the rule editor
+    /// would show.
+    function _resolveParamValue(param: var, action: var): string {
+        const raw = action[param.key];
         if (raw === undefined || raw === null)
             return "";
 
-        var kind = param.kind;
-        var rawStr = String(raw);
-        // A few params treat an explicit empty value as a real choice. The tab
-        // label font's empty family selects the system font. The descriptor
-        // publishes the word for that state, so the pill names it rather than
-        // rendering blank. Gated on the descriptor and NOT on the kind: every
-        // other string param's empty value means unset, and a `kind ===
-        // "string"` branch here would put this label on all of them, now and in
-        // future.
+        const kind = param.kind;
+        const rawStr = String(raw);
         if (rawStr === "" && param.emptyLabel)
             return param.emptyLabel;
         if (kind === "enum") {
-            var opts = param.options || [];
-            for (var i = 0; i < opts.length; ++i) {
+            const opts = param.options || [];
+            for (let i = 0; i < opts.length; ++i) {
                 if (opts[i].value === raw)
                     return opts[i].label;
             }
             return rawStr;
         }
         if ((kind === "scrollingTemplate" || kind === "snappingLayout" || kind === "tilingAlgorithm") && (rawStr === "none" || (kind === "tilingAlgorithm" && rawStr === "autotile:none"))) {
-            // The reserved "explicitly none" token (NoScrollingTemplate /
-            // NoSnappingLayout / NoTilingAlgorithm in AssignmentEntry.h,
-            // one spelling for all three) is the value every None pick
-            // writes, not an id; the rules-list summary and the editors'
-            // pickers all show it as None.
             return PlacementI18n.i18nc("@item rule action layout value, explicitly none at all", "None");
         }
         if (kind === "snappingLayout" || kind === "tilingAlgorithm" || kind === "scrollingTemplate" || kind === "overlayLayout") {
-            // Layouts are serialized via `toVariantMap(LayoutPreview)` which
-            // stamps the friendly title under `displayName`. The previous
-            // `.name` read returned undefined, leaving the read-only rule
-            // row's value pill blank even when the layout existed in
-            // `appSettings.layouts`. Fall back to the raw id when no
-            // matching layout is found (hand-edited UUID typo, deleted
-            // layout, etc.) so the user can SEE what the rule contains
-            // rather than an empty pill.
-            var layouts = root.appSettings && root.appSettings.layouts ? root.appSettings.layouts : [];
-            // Snapping layouts, scrolling templates and the overlay shader
-            // tree's layout nodes are all stored by raw braced UUID, which
-            // keys the layouts list directly (template rows ride the same
-            // list flagged isScrollingTemplate). The overlay node's EMPTY
-            // value never reaches here: it is the tree's global default, and
-            // the descriptor's emptyLabel named it above.
-            // Tiling-algorithm actions store the BARE registry token
-            // ("bsp"), while the layouts list keys autotile entries as
-            // "autotile:<token>", so prefix before matching, mirroring the C++
-            // summary resolver (RuleController::setTilingAlgorithmLookup)
-            // and the editor's `_tilingAlgorithmEditor`. Try the prefixed form
-            // first, then the bare token (covering already-prefixed / bare-keyed
-            // data) before falling back to the raw id.
-            var candidates = [raw];
+            const layouts = root.appSettings && root.appSettings.layouts ? root.appSettings.layouts : [];
+            let candidates = [raw];
             if (kind === "tilingAlgorithm" && rawStr.indexOf("autotile:") !== 0)
                 candidates = ["autotile:" + rawStr, rawStr];
-            for (var c = 0; c < candidates.length; ++c) {
-                for (var j = 0; j < layouts.length; ++j) {
+            for (let c = 0; c < candidates.length; ++c) {
+                for (let j = 0; j < layouts.length; ++j) {
                     if (layouts[j].id === candidates[c]) {
-                        var name = layouts[j].displayName;
+                        const name = layouts[j].displayName;
                         return name ? name : rawStr;
                     }
                 }
@@ -233,54 +158,42 @@ ColumnLayout {
             return rawStr;
         }
         if (kind === "animationEvent") {
-            var controller = root.appSettings ? root.appSettings.animationsController : null;
+            const controller = root.appSettings ? root.appSettings.animationsController : null;
             if (!controller)
                 return rawStr;
 
-            var sections = controller.eventSections() || [];
-            for (var s = 0; s < sections.length; ++s) {
-                var paths = sections[s].paths || [];
-                for (var p = 0; p < paths.length; ++p) {
+            const sections = controller.eventSections() || [];
+            for (let s = 0; s < sections.length; ++s) {
+                const paths = sections[s].paths || [];
+                for (let p = 0; p < paths.length; ++p) {
                     if (paths[p].path === raw && !paths[p].isCategory)
-                        // Composed inside one i18nc so translators control the
-                        // order and the separator, rather than a hardcoded
-                        // join around two translated halves.
                         return PlacementI18n.i18nc("animation section, then the event inside it", "%1 · %2", sections[s].label, paths[p].label);
                 }
             }
             return rawStr;
         }
         if (kind === "shaderEffect") {
-            var animCtl = root.appSettings ? root.appSettings.animationsController : null;
+            const animCtl = root.appSettings ? root.appSettings.animationsController : null;
             if (!animCtl)
                 return rawStr;
 
-            var effects = animCtl.availableShaderEffects() || [];
-            for (var k = 0; k < effects.length; ++k) {
+            const effects = animCtl.availableShaderEffects() || [];
+            for (let k = 0; k < effects.length; ++k) {
                 if (effects[k].id === raw)
                     return effects[k].name;
             }
             return rawStr;
         }
         if (kind === "decorationChain") {
-            // Surface-pack ids resolve through the decoration pack catalog
-            // (mirrors ActionParamEditors' _decorationChainEditor source); unknown ids
-            // render verbatim. An empty chain clears the CUSTOM packs and
-            // falls back to the config-backed layers. This is the same wording as the
-            // rules-list summary; turning decorations off entirely is
-            // ExcludeDecorations' job.
-            var chainIds = raw || [];
-            // A bare "None": the label column already says "Decoration packs",
-            // unlike the rules-list summary, which has no separate label and
-            // spells the whole phrase.
+            const chainIds = raw || [];
             if (!chainIds.length)
                 return PlacementI18n.i18nc("@item no decoration packs in the chain", "None");
-            var decoCtl = root.appSettings ? root.appSettings.decorationPage : null;
-            var packs = decoCtl ? (decoCtl.availableShaderEffects() || []) : [];
-            var names = [];
-            for (var ci = 0; ci < chainIds.length; ++ci) {
-                var packName = chainIds[ci];
-                for (var pj = 0; pj < packs.length; ++pj) {
+            const decoCtl = root.appSettings ? root.appSettings.decorationPage : null;
+            const packs = decoCtl ? (decoCtl.availableShaderEffects() || []) : [];
+            const names = [];
+            for (let ci = 0; ci < chainIds.length; ++ci) {
+                let packName = chainIds[ci];
+                for (let pj = 0; pj < packs.length; ++pj) {
                     if (packs[pj].id === chainIds[ci]) {
                         packName = packs[pj].name;
                         break;
@@ -291,54 +204,29 @@ ColumnLayout {
             return names.join(", ");
         }
         if (kind === "overlayShader") {
-            // Overlay shaders come from the overlay shader registry, not the
-            // animation one (mirrors ActionParamEditors' _overlayShaderEditor
-            // source).
-            var ssCtl = root.appSettings ? root.appSettings.overlaysPage : null;
+            const ssCtl = root.appSettings ? root.appSettings.overlaysPage : null;
             if (!ssCtl)
                 return rawStr;
 
-            var overlayEffects = ssCtl.availableShaderEffects() || [];
-            for (var oe = 0; oe < overlayEffects.length; ++oe) {
+            const overlayEffects = ssCtl.availableShaderEffects() || [];
+            for (let oe = 0; oe < overlayEffects.length; ++oe) {
                 if (overlayEffects[oe].id === raw)
                     return overlayEffects[oe].name;
             }
             return rawStr;
         }
         if (kind === "shaderPreset") {
-            // Read the revision so the text binding below re-runs when a preset is
-            // renamed or deleted. The bridge lookups in this arm are imperative calls
-            // and register no dependency of their own.
             void root._presetRev;
-            // Without this arm the value fell through to the raw string and the
-            // summary showed a machine id (a bare UUID for a user preset) in a
-            // view whose contract is that values resolve to the same labels the
-            // editor shows. Every sibling id-valued kind has an arm.
-            //
-            // The decoration chain's form is an OBJECT (`{packId: presetId}`), so
-            // it is reported as a count rather than a name: naming one layer's
-            // preset out of several would be arbitrary.
             if (raw && typeof raw === "object") {
                 const packIds = Object.keys(raw);
                 if (packIds.length === 0)
                     return "";
-                // %n, never %1: PhosphorLocalizedContext's numerus path substitutes
-                // only %n, and an extra arg is silently dropped by QML. So %1
-                // renders as the literal placeholder. Same bug PR #801 fixed across
-                // five call sites; every other plural string in this app uses %n.
                 return PlacementI18n.i18ncp("@info:status number of decoration layers with a preset", "%n layer with a preset", "%n layers with a preset", packIds.length);
             }
             if (rawStr.length === 0)
                 return "";
-            // A scalar id belongs to one of the two shader actions, whose pack id
-            // lives beside it in the same payload.
             const presetBridge = root.appSettings ? (action.type === "overrideOverlayShader" ? root.appSettings.overlayPresets : root.appSettings.animationPresets) : null;
             const packForPreset = action.effectId || "";
-            // Nothing to say until a bridge has actually answered. While appSettings
-            // is still unresolved the bridge is null, and falling through to the
-            // "Missing preset" line below reported a perfectly valid rule's preset as
-            // gone for the length of that transient. ActionPresetEditor handles the
-            // same null explicitly.
             if (!presetBridge || packForPreset.length === 0)
                 return "";
             const rows = presetBridge.presetsFor(packForPreset) || [];
@@ -346,90 +234,57 @@ ColumnLayout {
                 if (rows[pr].id === rawStr)
                     return rows[pr].name;
             }
-            // A preset an assignment outlived: say so rather than showing its id.
             return PlacementI18n.i18nc("@info:status preset that no longer exists", "Missing preset");
         }
         if (kind === "curveEditor") {
-            // CurvePresets.curveLabel is the single source of truth for the
-            // spring (`spring:omega,zeta`) + easing display name, shared with
-            // the editor's curve button (ActionRow) and the C++ list resolver,
-            // so this summary can't drift from them on the same wire value.
             return CurvePresets.curveLabel(rawStr);
         }
         if (kind === "percent") {
-            var f = parseFloat(raw);
+            const f = parseFloat(raw);
             if (isFinite(f)) {
-                var scale = param.scale || 1;
-                var display = f / scale;
-                // The descriptor's display-unit bounds are what the validator
-                // enforces on the wire; a hand-edited value outside them is
-                // one the runtime discards, so say so rather than print
-                // "300%" as if it applied (the rules-list summary renders the
-                // same value as invalid).
+                const scale = param.scale || 1;
+                const display = f / scale;
                 if ((param.min !== undefined && display < param.min) || (param.max !== undefined && display > param.max))
                     return PlacementI18n.i18nc("@item an action value the rule runtime rejects", "(invalid)");
-                // Through i18nc rather than a JS append: locales differ on
-                // where the sign sits and whether a space precedes it.
                 return PlacementI18n.i18nc("a whole-number percentage", "%1%", Math.round(display));
             }
             return rawStr;
         }
         if (kind === "zoneOrdinals") {
-            // `raw` is a JS array of 1-based zone ordinals; render the valid
-            // ones as "1, 2" (the row hides when none survive).
-            if (Array.isArray(raw))
+            if (root._isListLike(raw))
                 return root._validZoneTargets(param, action).join(", ");
             return rawStr;
         }
         if (kind === "zoneNames") {
-            // `raw` is a JS array of zone-name strings; quote each valid one so
-            // a name made of digits cannot read as an ordinal.
-            if (Array.isArray(raw))
+            if (root._isListLike(raw))
                 return root._validZoneTargets(param, action).map(function (n) {
                     return PlacementI18n.i18nc("a quoted zone name", "“%1”", n);
                 }).join(", ");
             return rawStr;
         }
         if (kind === "screenId") {
-            // Show the friendly monitor label for the stored canonical id; fall
-            // back to the raw id when the monitor isn't currently connected so the
-            // user still sees what the rule pins to.
-            var screens = root.appSettings && root.appSettings.screens ? root.appSettings.screens : [];
-            // Trimmed before the compare, as the daemon reads the id: a
-            // hand-edited payload can carry stray whitespace, which would
-            // otherwise miss every screen and fall through to the raw form.
-            var screenId = rawStr.trim();
-            for (var s = 0; s < screens.length; ++s) {
+            const screens = root.appSettings && root.appSettings.screens ? root.appSettings.screens : [];
+            const screenId = rawStr.trim();
+            for (let s = 0; s < screens.length; ++s) {
                 if (screens[s].name === screenId)
                     return screens[s].displayLabel || screens[s].name || rawStr;
             }
             return rawStr;
         }
         if (kind === "workspaceName") {
-            // The name shown follows the C++ twin in rulemodel_labels.cpp: the
-            // live name of the declaration carrying the stored entry id
-            // (PhosphorEngineRules::ActionParam::TargetWorkspaceId), else the stored
-            // name, trimmed and bounded by the descriptor. A stored name past
-            // the bound or blank is one the validator rejects, so the pill
-            // stays empty, as the C++ summary drops to its bare label.
-            //
-            // Quoted like zoneNames so a digit-only workspace name cannot read
-            // as a desktop ordinal. Unlike the one-line summary, this view
-            // also marks a target that no declaration matches by id or name:
-            // the rule is dormant, not broken, and not live either.
-            var fields = (root.appSettings && root.appSettings.namedEntryFields) || ({
+            const fields = (root.appSettings && root.appSettings.namedEntryFields) || ({
                     "id": "id",
                     "name": "name"
                 });
-            var declared = (root.appSettings && root.appSettings.namedWorkspaces) || [];
-            var normId = function (id) {
+            const declared = (root.appSettings && root.appSettings.namedWorkspaces) || [];
+            const normId = function (id) {
                 return ("" + (id || "")).trim().replace(/^\{|\}$/g, "").toLowerCase();
             };
-            var wantId = normId(action.targetWorkspaceId);
-            var wsName = rawStr.trim();
-            var live = "";
+            const wantId = normId(action.targetWorkspaceId);
+            const wsName = rawStr.trim();
+            let live = "";
             if (wantId !== "") {
-                for (var w = 0; w < declared.length; ++w) {
+                for (let w = 0; w < declared.length; ++w) {
                     if (normId(declared[w][fields.id]) === wantId) {
                         live = declared[w][fields.name];
                         break;
@@ -437,7 +292,7 @@ ColumnLayout {
                 }
             }
             if (live === "" && wsName && wsName.length <= root._paramBound(param)) {
-                for (var x = 0; x < declared.length; ++x) {
+                for (let x = 0; x < declared.length; ++x) {
                     if (declared[x][fields.name] === wsName) {
                         live = wsName;
                         break;
@@ -451,81 +306,47 @@ ColumnLayout {
             return PlacementI18n.i18nc("a quoted workspace name that is no longer declared", "“%1” (not declared)", wsName);
         }
         if (kind === "virtualDesktop") {
-            // Render "N: <name>" when KWin reports a name for the 1-based desktop,
-            // else just the number.
-            var names = root.appSettings && root.appSettings.virtualDesktopNames ? root.appSettings.virtualDesktopNames : [];
-            var num = parseInt(raw, 10);
-            // Bounded on both ends like the C++ summary: the descriptor
-            // publishes the ordinal cap as `max`, and a hand-edited ordinal
-            // outside 1..max is one the loader rejects, so it echoes raw rather
-            // than printing as a real target.
+            const names = root.appSettings && root.appSettings.virtualDesktopNames ? root.appSettings.virtualDesktopNames : [];
+            const num = parseInt(raw, 10);
             if (!(num >= 1) || num > root._paramBound(param))
                 return rawStr;
             if (names.length >= num && names[num - 1])
-                // Same one-i18nc composition as the desktop pickers in
-                // MatchLeafEditor and ActionParamPickers, so the summary and
-                // the editors render a desktop identically.
                 return PlacementI18n.i18nc("virtual desktop number, then its name", "%1: %2", num, names[num - 1]);
             return String(num);
         }
         if (kind === "color") {
-            // "accent" is the follow-the-system-accent sentinel; otherwise a
-            // #AARRGGBB hex string. Show a readable word / upper-cased hex (the
-            // actual swatch is rendered alongside this pill).
             return rawStr === "accent" ? PlacementI18n.i18n("Accent") : rawStr.toUpperCase();
         }
         if (kind === "bool") {
-            // Render the JSON bool as On / Off for the value pill. Without this
-            // branch it fell through to the raw lowercase "true" / "false". The
-            // collapsed rule list and the action editor's toggle caption use the
-            // action's polarity phrase ("Hide border") instead; this terser On /
-            // Off is the tabular pill form, matching the WHEN-side value pills.
             return (raw === true || raw === "true") ? PlacementI18n.i18n("On") : PlacementI18n.i18n("Off");
         }
         return rawStr;
     }
 
-    // Spacing 0, because each delegate carries its own internal vertical
-    // padding, and zero spacing between delegates lets the col-0 tree
-    // verticals join up across rows without gaps.
     spacing: 0
 
     Repeater {
-        model: root.actionsJson || []
+        model: root.actionsJson ? root.actionsJson.length : 0
 
         delegate: Item {
             id: actionDelegate
 
-            required property var modelData
             required property int index
-            // Snapshot of the action JSON. It keeps the `modelData` name
-            // free for the inner param Repeater's delegates.
-            readonly property var _action: actionDelegate.modelData
+
+            readonly property var _action: root.actionsJson[actionDelegate.index]
             readonly property var _params: root._paramsFor(_action.type)
-            // Index of the first param row that renders, so the 8-gridUnit
-            // label floor (which keeps the first value pill in the WHEN value
-            // column) follows the first VISIBLE param rather than index 0,
-            // because a names-only SnapToZone hides index 0.
             readonly property int _firstVisibleParamIndex: {
-                for (var i = 0; i < _params.length; ++i) {
+                for (let i = 0; i < _params.length; ++i) {
                     if (root._paramVisible(_params[i], _action))
                         return i;
                 }
                 return -1;
             }
-            // True for the bottom-most action. Its tree-line vertical
-            // stops at row-mid instead of running to the row bottom,
-            // matching the "last child" terminator in WHEN.
             readonly property bool isLastAction: actionDelegate.index === (root.actionsJson ? root.actionsJson.length - 1 : 0)
 
             Layout.fillWidth: true
-            implicitHeight: contentRow.implicitHeight + Kirigami.Units.gridUnit
+            implicitHeight: contentRow.implicitHeight + Metrics.space16
 
-            // Tree connector. Actions are flat (no nested composites),
-            // so the geometry is always the depth-1 case: one column
-            // vertical at x = indentStep/2 with an L-stub to the
-            // bullet at content_left. Repaints when isLast or size
-            // changes.
             Canvas {
                 id: treeCanvas
 
@@ -533,20 +354,18 @@ ColumnLayout {
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
                 onPaint: {
-                    var ctx = getContext("2d");
+                    const ctx = getContext("2d");
                     ctx.reset();
                     ctx.strokeStyle = root._guideColor;
                     ctx.lineWidth = root._guideThickness;
                     ctx.lineCap = "butt";
-                    var x = Math.round(root._indentStep / 2) + 0.5;
-                    var rowMid = Math.round(height / 2) + 0.5;
-                    var contentLeft = root._indentStep + Kirigami.Units.smallSpacing;
-                    // Vertical.
+                    const x = Math.round(root._indentStep / 2) + 0.5;
+                    const rowMid = Math.round(height / 2) + 0.5;
+                    const contentLeft = root._indentStep + Metrics.space4;
                     ctx.beginPath();
                     ctx.moveTo(x, 0);
                     ctx.lineTo(x, actionDelegate.isLastAction ? rowMid : height);
                     ctx.stroke();
-                    // L-stub to the bullet.
                     ctx.beginPath();
                     ctx.moveTo(x, rowMid);
                     ctx.lineTo(contentLeft, rowMid);
@@ -561,16 +380,12 @@ ColumnLayout {
                     target: actionDelegate
                 }
 
-                // onPaint samples the theme-derived guide color. Every
-                // PlatformTheme color shares the one `colorsChanged` notify
-                // signal, so this one handler repaints on any palette change
-                // (same pattern as CurveThumbnail).
                 Connections {
-                    function onColorsChanged() {
+                    function on_GuideColorChanged() {
                         treeCanvas.requestPaint();
                     }
 
-                    target: Kirigami.Theme
+                    target: root
                 }
             }
 
@@ -578,42 +393,31 @@ ColumnLayout {
                 id: contentRow
 
                 anchors.left: parent.left
-                anchors.leftMargin: root._indentStep + Kirigami.Units.smallSpacing
+                anchors.leftMargin: root._indentStep + Metrics.space4
                 anchors.right: parent.right
-                anchors.rightMargin: Kirigami.Units.largeSpacing
+                anchors.rightMargin: Metrics.space8
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Kirigami.Units.largeSpacing
+                spacing: Metrics.space12
 
-                // Bullet: accent blue, same as WHEN leaf bullets.
                 Rectangle {
                     Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: Math.round(Kirigami.Units.gridUnit / 2.5)
-                    implicitHeight: implicitWidth
+                    implicitWidth: 7
+                    implicitHeight: 7
                     radius: width / 2
-                    color: Kirigami.Theme.highlightColor
+                    color: Theme.accent
                 }
 
-                // Action type label. minWidth uses the same K=13gu
-                // base column as WHEN's field column, minus one
-                // indentStep so the type's right edge aligns with the
-                // WHEN field's right edge at depth 1 (which is also
-                // where every WHEN field column lands thanks to the
-                // depth-compensating formula).
-                Label {
+                Text {
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.minimumWidth: Math.max(Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 13 - root._indentStep)
+                    Layout.minimumWidth: Math.max(72, 216 - root._indentStep)
                     text: root._typeLabel(actionDelegate._action.type)
-                    font.weight: Font.DemiBold
+                    textFormat: Text.PlainText
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textBody
+                    font.weight: Metrics.weightStrong
+                    color: Theme.text
                 }
 
-                // Per-parameter LABEL + value pill pairs. First param's
-                // label sits at the same absolute x as WHEN's operator
-                // column (because the type-label minWidth above
-                // matches WHEN's depth-1 field width). Subsequent params
-                // (`index > 0`) drop the 8 gridUnit floor and flow at
-                // their text width so a short label like "SHADER EFFECT"
-                // doesn't push its value pill into dead space (see the
-                // index-gated `Layout.minimumWidth` on the inner Label).
                 Repeater {
                     model: actionDelegate._params
 
@@ -623,68 +427,40 @@ ColumnLayout {
                         required property var modelData
                         required property int index
 
-                        spacing: Kirigami.Units.largeSpacing
-                        // See root._paramVisible: SnapToZone hides a target
-                        // list with no valid entry, every other kind always
-                        // renders.
+                        spacing: Metrics.space12
                         visible: root._paramVisible(paramRow.modelData, actionDelegate._action)
 
-                        Label {
+                        Text {
                             Layout.alignment: Qt.AlignVCenter
-                            // The first VISIBLE param keeps the 8-gridUnit
-                            // floor so its value pill lands in the same column
-                            // as WHEN's value pills (visual alignment with the
-                            // operator column above). Subsequent params shrink
-                            // to their text width. Leaving the 8 gu floor on
-                            // every param turned the gap between a short
-                            // label like "SHADER EFFECT" and its value pill
-                            // into dead space because the label box itself
-                            // padded out to 8 gu before the largeSpacing to
-                            // the pill kicked in.
-                            Layout.minimumWidth: paramRow.index === actionDelegate._firstVisibleParamIndex ? Kirigami.Units.gridUnit * 8 : 0
-                            // Cap and elide: the bool params carry the longest
-                            // labels in the table ("Focus the window when it
-                            // opens (off = keep the current focus)") and render
-                            // all-caps in an anchored row, so an uncapped label
-                            // pushes its value pill off the row.
-                            Layout.maximumWidth: Kirigami.Units.gridUnit * 16
+                            Layout.minimumWidth: paramRow.index === actionDelegate._firstVisibleParamIndex ? 132 : 0
+                            Layout.maximumWidth: 260
                             elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: paramRow.modelData.label
-                            font.pointSize: SmallText.pointSize
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textCaption
+                            font.weight: Metrics.weightBody
                             font.capitalization: Font.AllUppercase
-                            opacity: 0.55
+                            color: Theme.muted
                         }
 
                         Rectangle {
                             Layout.alignment: Qt.AlignVCenter
-                            implicitWidth: pillContent.implicitWidth + Kirigami.Units.largeSpacing * 2
-                            implicitHeight: pillContent.implicitHeight + Kirigami.Units.smallSpacing
-                            // Cap matching the WHEN-side value pill so a long
-                            // decoration-pack list or a raw id elides inside the
-                            // pill rather than running past the row edge.
-                            Layout.maximumWidth: Kirigami.Units.gridUnit * 20
-                            radius: Kirigami.Units.smallSpacing
-                            Kirigami.Theme.colorSet: Kirigami.Theme.View
-                            Kirigami.Theme.inherit: false
-                            color: Kirigami.Theme.alternateBackgroundColor
-                            border.width: 1
-                            border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
+                            implicitWidth: Math.ceil(pillContent.implicitWidth) + Metrics.space16
+                            implicitHeight: pillContent.implicitHeight + Metrics.space6
+                            Layout.maximumWidth: 340
+                            radius: Metrics.radiusInner
+                            color: Theme.field
+                            border.width: Metrics.lineWidth
+                            border.color: Theme.line
 
                             RowLayout {
                                 id: pillContent
 
                                 anchors.centerIn: parent
-                                // Fit inside the (possibly capped) pill so the
-                                // value label below has something to elide
-                                // against. Not a loop: the pill sizes from this
-                                // row's implicitWidth, which eliding does not
-                                // change.
-                                width: Math.min(implicitWidth, parent.width - Kirigami.Units.largeSpacing * 2)
-                                spacing: Kirigami.Units.smallSpacing
+                                width: Math.min(implicitWidth, Math.max(0, parent.width - Metrics.space16))
+                                spacing: Metrics.space6
 
-                                // Color swatch for `color`-kind params. The raw
-                                // value is a #AARRGGBB hex or the "accent" sentinel
-                                // (resolved to the live accent color for display).
                                 Rectangle {
                                     readonly property string _rawColor: String(actionDelegate._action[paramRow.modelData.key] || "")
 
@@ -692,25 +468,33 @@ ColumnLayout {
                                     Layout.alignment: Qt.AlignVCenter
                                     implicitWidth: valueLabel.implicitHeight
                                     implicitHeight: valueLabel.implicitHeight
-                                    radius: Math.round(Kirigami.Units.smallSpacing / 2)
-                                    color: paramRow.modelData.kind !== "color" ? "transparent" : (_rawColor === "accent" ? Kirigami.Theme.highlightColor : (_rawColor === "" ? Kirigami.Theme.backgroundColor : _rawColor))
-                                    border.width: 1
-                                    border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
+                                    radius: Metrics.space2
+                                    color: paramRow.modelData.kind !== "color" ? "transparent" : (_rawColor === "accent" ? Theme.accent : (_rawColor === "" ? Theme.surface : _rawColor))
+                                    border.width: Metrics.lineWidth
+                                    border.color: Theme.line
                                 }
 
-                                Label {
+                                Text {
                                     id: valueLabel
 
                                     Layout.alignment: Qt.AlignVCenter
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: root._resolveParamValue(paramRow.modelData, actionDelegate._action)
-                                    ToolTip.text: valueLabel.text
-                                    ToolTip.visible: valueHover.hovered && valueLabel.truncated
-                                    ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    font.family: Metrics.fontUi
+                                    font.pixelSize: Metrics.textBody
+                                    font.weight: Metrics.weightBody
+                                    color: Theme.text
 
                                     HoverHandler {
                                         id: valueHover
+                                    }
+
+                                    Style.ToolTip {
+                                        text: valueLabel.text
+                                        visible: valueLabel.visible && valueHover.hovered && valueLabel.truncated
+                                        delay: 500
                                     }
                                 }
                             }
@@ -718,17 +502,11 @@ ColumnLayout {
                     }
                 }
 
-                // Stock-animation conflict chip. It is the same shared component (and
-                // therefore the same predicate and tree-suppression hide
-                // condition) as the rule editor's action row, so the saved-rule
-                // summary flags the conflict too, not just the editor.
                 StockAnimationConflictChip {
                     action: actionDelegate._action
                     animationsController: root.appSettings ? root.appSettings.animationsController : null
                 }
 
-                // Same shared component as the editor's action row, so a saved
-                // rule naming a windowless event is flagged in the summary too.
                 InertAnimationEventChip {
                     action: actionDelegate._action
                     animationsController: root.appSettings ? root.appSettings.animationsController : null
