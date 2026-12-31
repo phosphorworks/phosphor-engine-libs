@@ -265,10 +265,10 @@ private Q_SLOTS:
         QVERIFY(slider);
         QCOMPARE(slider->property("decimals").toInt(), 2);
         QQuickItem* editor = scene.item("editor");
-        const auto decimals = [editor](double step, double value) {
+        const auto decimals = [editor](double step, double value, double from = 0) {
             int out = -1;
             QMetaObject::invokeMethod(editor, "_sliderDecimals", Q_RETURN_ARG(int, out), Q_ARG(double, step),
-                                      Q_ARG(double, value));
+                                      Q_ARG(double, from), Q_ARG(double, value));
             return out;
         };
         QCOMPARE(decimals(1, 4), 0);
@@ -277,6 +277,10 @@ private Q_SLOTS:
         QCOMPARE(decimals(0.1, 3 * 0.1), 1);
         QCOMPARE(decimals(0.05, 0.5), 2);
         QCOMPARE(decimals(0.001, 0.5), 3);
+        // The steps start at the minimum.
+        QCOMPARE(decimals(1, 3, 0.5), 1);
+        QCOMPARE(decimals(0.01, 0.015, 0.005), 3);
+        QCOMPARE(decimals(0.01, 0.006), 3);
     }
 
     /// The width of the track depends on the decimals, so a drag keeps them.
@@ -286,14 +290,18 @@ private Q_SLOTS:
         QVERIFY(scene.ready());
         QQuickItem* slider = scene.item("paramSlider_speed");
         QVERIFY(slider);
-        QCOMPARE(slider->property("decimals").toInt(), 2);
+        // A value between two steps, so only the value asks for a decimal.
+        slider->setProperty("stepSize", 1);
+        scene.item("editor")->setProperty("currentValues", QVariantMap{{QStringLiteral("speed"), 1.5}});
+        QCOMPARE(slider->property("value").toDouble(), 1.5);
+        QCOMPARE(slider->property("decimals").toInt(), 1);
         const auto at = [slider](double part) {
             return slider->mapToScene(QPointF(slider->width() * part, slider->height() / 2)).toPoint();
         };
         QTest::mousePress(scene.window, Qt::LeftButton, {}, at(0.3));
         QTRY_VERIFY(slider->property("pressed").toBool());
         slider->setProperty("value", slider->property("from"));
-        QCOMPARE(slider->property("decimals").toInt(), 2);
+        QCOMPARE(slider->property("decimals").toInt(), 1);
         QTest::mouseRelease(scene.window, Qt::LeftButton, {}, at(0.3));
         QTRY_VERIFY(!slider->property("pressed").toBool());
     }
@@ -392,6 +400,14 @@ private Q_SLOTS:
         QVERIFY(tip);
         QCOMPARE(tip->property("text").toString(), QStringLiteral("Remove the 50% preset"));
         scene.hover(button);
+        QTRY_VERIFY(tip->property("visible").toBool());
+        QTest::mouseMove(scene.window, QPoint(1, scene.window->height() - 1));
+        QTRY_VERIFY(!tip->property("visible").toBool());
+
+        // The keyboard focus shows it too.
+        scene.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(scene.window));
+        button->forceActiveFocus(Qt::TabFocusReason);
         QTRY_VERIFY(tip->property("visible").toBool());
     }
 

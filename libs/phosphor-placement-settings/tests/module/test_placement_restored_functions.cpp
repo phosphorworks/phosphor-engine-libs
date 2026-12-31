@@ -396,6 +396,51 @@ private Q_SLOTS:
         }
     }
 
+    /// A page that is not in view does not take Ctrl+F from the page in view.
+    void ctrlFIgnoresAHiddenPage()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QQmlEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(R"(
+            import QtQuick
+            import Phosphor.Design
+            import org.phosphor.placementsettings
+            Window {
+                id: win
+                width: 400
+                height: 300
+                visible: true
+                property bool second: false
+                property alias firstField: a
+                property alias secondField: b
+                Item {
+                    visible: !win.second
+                    SearchField { id: a; width: 200 }
+                    FindShortcut { field: a }
+                }
+                Item {
+                    visible: win.second
+                    SearchField { id: b; width: 200 }
+                    FindShortcut { field: b }
+                }
+            }
+        )"),
+                     QUrl(QStringLiteral("qrc:/test/FindShortcut.qml")));
+        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
+        std::unique_ptr<QObject> root(comp.create());
+        auto* window = qobject_cast<QQuickWindow*>(root.get());
+        QVERIFY(window != nullptr);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(root->property("firstField").value<QQuickItem*>()->hasActiveFocus());
+        root->setProperty("second", true);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(root->property("secondField").value<QQuickItem*>()->hasActiveFocus());
+    }
+
     /// The list of the screens names the primary monitor. The virtual screens
     /// of one monitor share an entry, and any of them can be the primary one.
     void theScreensNameThePrimaryMonitor()
@@ -423,6 +468,9 @@ private Q_SLOTS:
                 readonly property string names: ScreenItems.fromScope(scope, PlacementI18n, true).map(s => s.id + "=" + s.label).join(", ")
                 readonly property int none: ScreenItems.fromScope(null, PlacementI18n).length
                 property alias barText: bar._displayText
+                function moveThePrimary() {
+                    scope.screens = scope.screens.map(s => Object.assign({}, s, { "isPrimary": s.name === "HDMI-1" }));
+                }
                 ScreenBar {
                     id: bar
                     screens: ScreenItems.fromScope(root.scope, PlacementI18n)
@@ -438,6 +486,11 @@ private Q_SLOTS:
         QCOMPARE(root->property("names").toString(), QStringLiteral("DP-1=Dell · Primary, HDMI-1=LG"));
         QCOMPARE(root->property("none").toInt(), 0);
         QCOMPARE(root->property("barText").toString(), QStringLiteral("DP-1 · Primary"));
+
+        // The names follow a change of the primary monitor.
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "moveThePrimary"));
+        QCOMPARE(root->property("connectors").toString(), QStringLiteral("DP-1=DP-1, HDMI-1=HDMI-1 · Primary"));
+        QCOMPARE(root->property("barText").toString(), QStringLiteral("DP-1"));
     }
 };
 
