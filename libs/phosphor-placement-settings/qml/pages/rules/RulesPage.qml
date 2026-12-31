@@ -442,6 +442,7 @@ SettingsFlickable {
     WindowPickerDialog {
         id: windowPickerDialog
 
+        overlayParent: page.Overlay.overlay ?? page
         runningWindows: page.controller.parts.runningWindows
     }
 

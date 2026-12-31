@@ -43,6 +43,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTest>
 #include <QUrl>
 #include <QVariantList>
@@ -157,6 +158,64 @@ private Q_SLOTS:
     {
         QTest::failOnWarning(
             QRegularExpression(QStringLiteral("(\\.(qml|js)|<Unknown File>):\\d+|should be coerced|Binding loop")));
+    }
+
+    /// A host creates the Rules page first and puts it into a window after
+    /// that. The window picker of the page then moves to the overlay of the
+    /// window and centers there, with no binding loop.
+    void rulesPage_windowPickerFollowsTheWindowOfThePage()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QObject* controller = h.controller(QStringLiteral("rules"));
+        QVERIFY(controller != nullptr);
+
+        QQmlEngine engine;
+        QQmlComponent comp(&engine, h.qmlSource(QStringLiteral("rules")));
+        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
+        std::unique_ptr<QObject> pageObj(comp.createWithInitialProperties({
+            {QStringLiteral("controller"), QVariant::fromValue(controller)},
+            {QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&h.app)},
+        }));
+        QVERIFY2(pageObj != nullptr, qPrintable(comp.errorString()));
+        auto* page = qobject_cast<QQuickItem*>(pageObj.get());
+        QVERIFY(page != nullptr);
+
+        const QByteArray qml = QByteArrayLiteral(R"(
+            import QtQuick
+            import QtQuick.Templates as T
+            import Phosphor.Style as Style
+            Style.ApplicationWindow {
+                readonly property Item overlayItem: T.Overlay.overlay
+                width: 1000
+                height: 700
+                visible: true
+            }
+        )");
+        auto winObj = createQmlObject(engine, qml, QStringLiteral("qrc:/test/RulesPageHost.qml"));
+        QVERIFY(winObj != nullptr);
+        auto* window = qobject_cast<QQuickWindow*>(winObj.get());
+        QVERIFY(window != nullptr);
+        // The page goes away before its window.
+        const auto detachPage = qScopeGuard([&pageObj] {
+            pageObj.reset();
+        });
+        page->setParentItem(window->contentItem());
+        page->setSize(QSizeF(800, 600));
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto* overlay = winObj->property("overlayItem").value<QQuickItem*>();
+        QVERIFY(overlay != nullptr);
+        QObject* picker = page->findChild<QObject*>(QStringLiteral("windowPickerDialog"));
+        QVERIFY(picker != nullptr);
+        QTRY_COMPARE(picker->property("parent").value<QQuickItem*>(), overlay);
+
+        QVERIFY(QMetaObject::invokeMethod(picker, "openForApps"));
+        QTRY_VERIFY(picker->property("opened").toBool());
+        QCOMPARE(picker->property("width").toReal(), 480.0);
+        QCOMPARE(picker->property("x").toReal(), (overlay->width() - 480.0) / 2);
+        QVERIFY(QMetaObject::invokeMethod(picker, "close"));
+        QTRY_VERIFY(!picker->property("visible").toBool());
     }
 
     void qmlSources_allTwelveFilesArePure()

@@ -41,7 +41,9 @@ T.Popup {
     // successful reply. Drives the pinned error banner and empty state.
     property bool requestTimedOut: false
 
-    /// Optional overlay parent and host item supplied by the caller.
+    /// Optional overlay parent and host item supplied by the caller. The
+    /// dialog does not read the overlay itself: its overlay depends on its
+    /// parent, so a parent that comes from it is a binding loop.
     property Item overlayParent: null
     property Item hostItem: null
     property Item focusReturnItem: null
@@ -49,8 +51,7 @@ T.Popup {
 
     property Item _capturedFocusReturn: null
 
-    readonly property Item _overlay: T.Overlay.overlay
-    readonly property Item _host: dialog.overlayParent ?? dialog._overlay ?? dialog.parent
+    readonly property Item _host: dialog.overlayParent ?? dialog.parent
     readonly property real _hostWidth: {
         if (dialog._host && dialog._host.width > 0)
             return dialog._host.width;
@@ -252,8 +253,8 @@ T.Popup {
     Binding {
         target: dialog
         property: "parent"
-        value: dialog.overlayParent ?? dialog._overlay
-        when: (dialog.overlayParent ?? dialog._overlay) !== null
+        value: dialog.overlayParent
+        when: dialog.overlayParent !== null
         restoreMode: Binding.RestoreNone
     }
 
