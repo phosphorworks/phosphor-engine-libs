@@ -271,7 +271,7 @@ Column {
                 }
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "revertPresetButton"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root._modified
@@ -280,16 +280,17 @@ Column {
                 onClicked: root.revertRequested()
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "revertInheritedPresetButton"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root._inheritedModified
                 iconName: "undo"
                 text: PlacementI18n.i18nc("@action:button %1 is the name of an animation event", "Revert the edits on %1", root.inheritedFrom)
+                tip: PlacementI18n.i18nc("@info:tooltip %1 is the name of an animation event", "Remove the edits on %1. Then %1 and every event that inherits from it use the values of the preset.", root.inheritedFrom)
                 onClicked: root.inheritedRevertRequested()
             }
 
-            IconButton {
+            TipIconButton {
                 id: duplicatePresetBtn
 
                 objectName: "duplicatePresetButton"
@@ -305,19 +306,20 @@ Column {
                 }
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "updatePresetButton"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root._modified && !root._currentIsReadOnly && !root._presetMissing
                 iconName: "save"
                 text: PlacementI18n.i18nc("@action:button", "Update preset")
+                tip: PlacementI18n.i18nc("@info:tooltip", "Save these values into the preset, for everything using it")
                 onClicked: {
                     if (root.presetBridge && root.presetBridge.updatePreset(root.presetId, root._savePayload))
                         root.revertRequested();
                 }
             }
 
-            IconButton {
+            TipIconButton {
                 id: savePresetBtn
 
                 objectName: "savePresetButton"
@@ -327,7 +329,7 @@ Column {
                 onClicked: root._openPresetDialog("", "saveAs", savePresetBtn)
             }
 
-            IconButton {
+            TipIconButton {
                 id: renamePresetBtn
 
                 objectName: "renamePresetButton"
@@ -341,7 +343,7 @@ Column {
                 }
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "deletePresetButton"
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root._hasPreset && !root._currentIsReadOnly && !root._presetMissing

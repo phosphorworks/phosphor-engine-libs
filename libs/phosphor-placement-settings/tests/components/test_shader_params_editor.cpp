@@ -1,0 +1,401 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+/**
+ * @file test_shader_params_editor.cpp
+ * @brief The editor of the shader parameters: the text of the pack for each
+ *        parameter, the image field, the locks and the number fields. Also the
+ *        tooltips of the preset buttons and of the curve preview.
+ */
+
+#include <QGuiApplication>
+#include <QHash>
+#include <QStyleHints>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QTest>
+
+#include <memory>
+
+namespace {
+
+const QByteArray kWindow = R"(
+import QtQuick
+import Phosphor.Design
+import org.phosphor.placementsettings
+Window {
+    id: window
+    width: 720
+    height: 900
+    visible: true
+    property int returns: 0
+    Item {
+        id: host
+        anchors.fill: parent
+        Keys.onReturnPressed: window.returns += 1
+        %1
+    }
+}
+)";
+
+const QByteArray kEditor = R"(
+PlacementShaderParamsEditor {
+    objectName: "editor"
+    property var randomized: null
+    property var defaults: null
+    property string changedId: ""
+    property var changedValue: null
+    enableImage: true
+    effectId: "pack"
+    parameters: [
+        { "id": "speed", "name": "Speed", "type": "float", "min": 0, "max": 2, "step": 0.25, "default": 1, "description": "How fast the wave moves" },
+        { "id": "count", "name": "Count", "type": "int", "min": 0, "max": 9, "default": 3 },
+        { "id": "mode", "name": "Mode", "type": "enum", "enumOptions": ["soft", "hard"], "default": "soft" },
+        { "id": "mask", "name": "Mask", "type": "image", "default": "" }
+    ]
+    currentValues: ({ "speed": 0.75, "count": 7, "mode": "gone", "mask": "/packs/shapes/star.svg", "mask_svgSize": 512 })
+    onRandomizeRequested: rolled => randomized = rolled
+    onResetRequested: values => defaults = values
+    onValueChanged: (effect, id, value) => { changedId = id; changedValue = value; }
+}
+)";
+
+QQuickItem* findItem(QQuickItem* node, const QString& objectName)
+{
+    if (node->objectName() == objectName) {
+        return node;
+    }
+    const auto children = node->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = findItem(child, objectName)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+struct Scene
+{
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root;
+    QQuickWindow* window = nullptr;
+
+    explicit Scene(const QByteArray& body)
+    {
+        QQmlComponent component(&engine);
+        QByteArray source = kWindow;
+        source.replace("%1", body);
+        component.setData(source, QUrl(QStringLiteral("qrc:/test_shader_params_editor.qml")));
+        root.reset(component.create());
+        window = qobject_cast<QQuickWindow*>(root.get());
+        if (window == nullptr) {
+            qWarning().noquote() << component.errorString();
+        }
+    }
+
+    bool ready() const
+    {
+        return window != nullptr && QTest::qWaitForWindowExposed(window);
+    }
+
+    QQuickItem* item(const char* objectName) const
+    {
+        return findItem(window->contentItem(), QLatin1String(objectName));
+    }
+
+    /// The tooltip @p tipName of the row @p rowName.
+    QObject* tip(const char* rowName, const char* tipName) const
+    {
+        QQuickItem* row = item(rowName);
+        const auto items = row != nullptr ? row->childItems() : QList<QQuickItem*>();
+        for (QQuickItem* child : items) {
+            if (QObject* found = child->findChild<QObject*>(QLatin1String(tipName))) {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Put the pointer above @p target, first from outside.
+    void hover(QQuickItem* target, QPointF at = {}) const
+    {
+        QTest::mouseMove(window, QPoint(1, window->height() - 1));
+        // The layout of the scene is complete after a frame.
+        QTest::qWait(50);
+        const QPointF local = at.isNull() ? QPointF(target->width() / 2, target->height() / 2) : at;
+        QTest::mouseMove(window, target->mapToScene(local).toPoint());
+    }
+};
+
+} // namespace
+
+class TestShaderParamsEditor : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QQuickStyle::setStyle(QStringLiteral("Phosphor.Style"));
+        // The offscreen platform has no hover, and a real desktop has it.
+        QGuiApplication::styleHints()->setUseHoverEffects(true);
+    }
+
+    void init()
+    {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("\\.qml:\\d+|<Unknown File>|Binding loop")));
+    }
+
+    void theDescriptionOfTheParameterIsInATooltip()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* row = scene.item("paramRow_speed");
+        QVERIFY(row);
+        QObject* tip = scene.tip("paramRow_speed", "paramTip_speed");
+        QVERIFY(tip);
+        QCOMPARE(tip->property("text").toString(), QStringLiteral("How fast the wave moves"));
+        QVERIFY(!tip->property("visible").toBool());
+        scene.hover(row, QPointF(20, row->height() / 2));
+        QTRY_VERIFY(tip->property("visible").toBool());
+
+        // A parameter with no description has no tooltip.
+        QObject* emptyTip = scene.tip("paramRow_count", "paramTip_count");
+        QVERIFY(emptyTip);
+        QQuickItem* countRow = scene.item("paramRow_count");
+        scene.hover(countRow, QPointF(20, countRow->height() / 2));
+        QTRY_VERIFY(!tip->property("visible").toBool());
+        QTest::qWait(700);
+        QVERIFY(!emptyTip->property("visible").toBool());
+    }
+
+    void aChangeOnTopOfAPresetIsInTheTooltip()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* editor = scene.item("editor");
+        editor->setProperty("overriddenParams", QVariantMap{{QStringLiteral("count"), true}});
+        QObject* tip = scene.tip("paramRow_count", "paramTip_count");
+        QVERIFY(tip);
+        QCOMPARE(tip->property("text").toString(), QString());
+        editor->setProperty("hasPreset", true);
+        QCOMPARE(tip->property("text").toString(), QStringLiteral("Changed here, on top of the selected preset."));
+        // The row then has a reset button, which already shows the change.
+        editor->setProperty("supportsSingleParamClear", true);
+        QCOMPARE(tip->property("text").toString(), QString());
+    }
+
+    void aValueThatThePackLostStaysVisible()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* combo = scene.item("paramCombo_mode");
+        QVERIFY(combo);
+        QCOMPARE(combo->property("displayText").toString(), QStringLiteral("gone"));
+    }
+
+    void theImageHasItsNameAClearButtonAndASize()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* editor = scene.item("editor");
+        QQuickItem* button = scene.item("paramImage_mask");
+        QQuickItem* clear = scene.item("paramImageClear_mask");
+        QQuickItem* size = scene.item("paramImageSize_mask");
+        QVERIFY(button);
+        QVERIFY(clear);
+        QVERIFY(size);
+        QCOMPARE(button->property("text").toString(), QStringLiteral("star.svg"));
+        QVERIFY(clear->isVisible());
+        QVERIFY(size->isVisible());
+        QCOMPARE(size->property("value").toInt(), 512);
+
+        size->setProperty("value", 640);
+        QVERIFY(QMetaObject::invokeMethod(size, "valueModified"));
+        QCOMPARE(editor->property("changedId").toString(), QStringLiteral("mask_svgSize"));
+        QCOMPARE(editor->property("changedValue").toInt(), 640);
+
+        QTest::mouseClick(scene.window, Qt::LeftButton, {},
+                          clear->mapToScene(QPointF(clear->width() / 2, clear->height() / 2)).toPoint());
+        QCOMPARE(editor->property("changedId").toString(), QStringLiteral("mask"));
+        QCOMPARE(editor->property("changedValue").toString(), QString());
+
+        editor->setProperty("currentValues", QVariantMap{{QStringLiteral("mask"), QStringLiteral("/a/photo.png")}});
+        QCOMPARE(button->property("text").toString(), QStringLiteral("photo.png"));
+        QVERIFY(!size->isVisible());
+        editor->setProperty("currentValues", QVariantMap{});
+        QCOMPARE(button->property("text").toString(), QStringLiteral("Choose image…"));
+        QVERIFY(!clear->isVisible());
+    }
+
+    void resetKeepsALockedValue()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* editor = scene.item("editor");
+        editor->setProperty("lockedParams", QVariantMap{{QStringLiteral("count"), true}});
+        QVERIFY(QMetaObject::invokeMethod(scene.item("resetParamsButton"), "clicked"));
+        const QVariantMap defaults = editor->property("defaults").toMap();
+        QCOMPARE(defaults.value(QStringLiteral("count")).toInt(), 7);
+        QCOMPARE(defaults.value(QStringLiteral("speed")).toDouble(), 1.0);
+        // The default of the image is no image, so its size goes too.
+        QVERIFY(!defaults.contains(QStringLiteral("mask_svgSize")));
+    }
+
+    void randomizeKeepsTheSizeOfTheImage()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* editor = scene.item("editor");
+        QVERIFY(QMetaObject::invokeMethod(scene.item("randomizeParamsButton"), "clicked"));
+        const QVariantMap rolled = editor->property("randomized").toMap();
+        QCOMPARE(rolled.value(QStringLiteral("mask")).toString(), QStringLiteral("/packs/shapes/star.svg"));
+        QCOMPARE(rolled.value(QStringLiteral("mask_svgSize")).toInt(), 512);
+    }
+
+    void theSliderShowsTheValueInFull()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* slider = scene.item("paramSlider_speed");
+        QVERIFY(slider);
+        QCOMPARE(slider->property("decimals").toInt(), 2);
+        QQuickItem* editor = scene.item("editor");
+        const auto decimals = [editor](double step, double value) {
+            int out = -1;
+            QMetaObject::invokeMethod(editor, "_sliderDecimals", Q_RETURN_ARG(int, out), Q_ARG(double, step),
+                                      Q_ARG(double, value));
+            return out;
+        };
+        QCOMPARE(decimals(1, 4), 0);
+        QCOMPARE(decimals(1, 1.5), 1);
+        QCOMPARE(decimals(0.1, 0.3), 1);
+        QCOMPARE(decimals(0.1, 3 * 0.1), 1);
+        QCOMPARE(decimals(0.05, 0.5), 2);
+        QCOMPARE(decimals(0.001, 0.5), 3);
+    }
+
+    void returnInANumberFieldStaysInTheField()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        scene.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(scene.window));
+        QQuickItem* spin = scene.item("paramSpin_count");
+        QVERIFY(spin);
+        auto* input = spin->property("contentItem").value<QQuickItem*>();
+        QVERIFY(input);
+        input->forceActiveFocus();
+        QVERIFY(QMetaObject::invokeMethod(input, "selectAll"));
+        QTest::keyClick(scene.window, Qt::Key_5);
+        QTest::keyClick(scene.window, Qt::Key_Return);
+        QQuickItem* editor = scene.item("editor");
+        QCOMPARE(editor->property("changedId").toString(), QStringLiteral("count"));
+        QCOMPARE(editor->property("changedValue").toInt(), 5);
+        QCOMPARE(scene.root->property("returns").toInt(), 0);
+    }
+
+    void thePresetButtonsSayWhatTheyChange()
+    {
+        Scene scene(R"(
+            PresetRow {
+                objectName: "presets"
+                width: 700
+                packId: "pack"
+                presetId: "calm"
+                presetBridge: QtObject {
+                    signal presetsChanged(string packId)
+                    signal presetWriteFailed(string reason)
+                    function presetsFor(pack: string): var { return [{ "id": "calm", "name": "Calm", "readOnly": false }]; }
+                    function presetParams(pack: string, id: string): var { return { "speed": 1 }; }
+                    function canUsePresetName(name: string): bool { return true; }
+                }
+                currentValues: ({ "speed": 2 })
+                deltas: ({ "speed": 2 })
+            }
+        )");
+        QVERIFY(scene.ready());
+        const QHash<QString, QString> expected{
+            {QStringLiteral("updatePresetButton"),
+             QStringLiteral("Save these values into the preset, for everything using it")},
+            {QStringLiteral("renamePresetButton"), QString()},
+            {QStringLiteral("deletePresetButton"), QString()},
+            {QStringLiteral("savePresetButton"), QString()},
+            {QStringLiteral("revertPresetButton"), QString()},
+        };
+        for (auto it = expected.cbegin(); it != expected.cend(); ++it) {
+            QQuickItem* button = findItem(scene.window->contentItem(), it.key());
+            QVERIFY2(button, qPrintable(it.key()));
+            QTRY_VERIFY2(button->isVisible(), qPrintable(it.key()));
+            QObject* tip = button->findChild<QObject*>(QStringLiteral("hoverTip"));
+            QVERIFY2(tip, qPrintable(it.key()));
+            const QString text = tip->property("text").toString();
+            QVERIFY2(!text.isEmpty(), qPrintable(it.key()));
+            QCOMPARE(text, it.value().isEmpty() ? button->property("text").toString() : it.value());
+            scene.hover(button);
+            QTRY_VERIFY2(tip->property("visible").toBool(), qPrintable(it.key()));
+        }
+
+        QQuickItem* row = scene.item("presets");
+        row->setProperty("deltas", QVariantMap{});
+        row->setProperty("inheritedDeltas", QVariantMap{{QStringLiteral("speed"), 2}});
+        row->setProperty("inheritedFrom", QStringLiteral("Window open"));
+        QQuickItem* revert = scene.item("revertInheritedPresetButton");
+        QVERIFY(revert);
+        QTRY_VERIFY(revert->isVisible());
+        QCOMPARE(revert->property("tip").toString(),
+                 QStringLiteral("Remove the edits on Window open. Then Window open and every event that inherits from "
+                                "it use the values of the preset."));
+    }
+
+    void theRemoveButtonOfAPresetHasATooltip()
+    {
+        Scene scene(R"(
+            PresetListEditor {
+                width: 600
+                presets: "0.5,0.7"
+                commit: list => {}
+                cardName: "%1% preset"
+                removeName: "Remove the %1% preset"
+                addValueName: "New preset"
+                addName: "Add the preset"
+                maxEntries: 16
+            }
+        )");
+        QVERIFY(scene.ready());
+        QQuickItem* button = scene.item("removePresetButton_0");
+        QVERIFY(button);
+        QObject* tip = button->findChild<QObject*>(QStringLiteral("hoverTip"));
+        QVERIFY(tip);
+        QCOMPARE(tip->property("text").toString(), QStringLiteral("Remove the 50% preset"));
+        scene.hover(button);
+        QTRY_VERIFY(tip->property("visible").toBool());
+    }
+
+    void theCurvePreviewSaysThatItReplays()
+    {
+        Scene scene(R"(EasingPreview { objectName: "preview"; width: 400; curve: "0.25,0.10,0.25,1.00" })");
+        QVERIFY(scene.ready());
+        QObject* tip = scene.root->findChild<QObject*>(QStringLiteral("easingPreviewTip"));
+        QQuickItem* area = scene.item("easingDragArea");
+        QVERIFY(tip);
+        QVERIFY(area);
+        QCOMPARE(tip->property("text").toString(),
+                 QStringLiteral("Drag control points to customize the animation curve. Click to replay."));
+        scene.hover(area);
+        QTRY_VERIFY(tip->property("visible").toBool());
+        const QPoint at = area->mapToScene(QPointF(area->width() / 2, area->height() / 2)).toPoint();
+        QTest::mousePress(scene.window, Qt::LeftButton, {}, at);
+        QTRY_VERIFY(!tip->property("visible").toBool());
+        QTest::mouseRelease(scene.window, Qt::LeftButton, {}, at);
+        scene.item("preview")->setProperty("curve", QStringLiteral("bounce-out"));
+        QTRY_COMPARE(tip->property("text").toString(), QStringLiteral("Click to replay the animation preview."));
+    }
+};
+
+QTEST_MAIN(TestShaderParamsEditor)
+#include "test_shader_params_editor.moc"

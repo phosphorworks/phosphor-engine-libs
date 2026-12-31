@@ -109,16 +109,20 @@ Column {
         return isFinite(n) ? n : fallback;
     }
 
-    function _decimalsForStep(step: real): int {
-        if (!isFinite(step) || step <= 0)
-            return 2;
-        if (step >= 1)
-            return 0;
-        if (step >= 0.1)
-            return 1;
-        if (step >= 0.01)
-            return 2;
-        return 3;
+    // The number of decimals that shows a number in full, up to a limit.
+    function _decimalsOf(number: real, limit: int): int {
+        for (let decimals = 0; decimals < limit; ++decimals) {
+            const scaled = number * Math.pow(10, decimals);
+            if (Math.abs(scaled - Math.round(scaled)) < 1e-6 * Math.max(1, Math.abs(scaled)))
+                return decimals;
+        }
+        return limit;
+    }
+
+    // The value counts too, because the user can have a value between two steps.
+    function _sliderDecimals(step: real, value: real): int {
+        const forStep = isFinite(step) && step > 0 ? root._decimalsOf(step, 3) : 2;
+        return Math.max(forStep, root._decimalsOf(value, 2));
     }
 
     function _paramValue(param: var): var {
@@ -139,7 +143,10 @@ Column {
         if (!param || !param.id || !root.overriddenParams)
             return "";
         const mark = root.overriddenParams[param.id];
-        return typeof mark === "string" ? mark : "";
+        if (typeof mark === "string")
+            return mark;
+        // A row with a reset button already shows the change.
+        return mark === true && root.hasPreset && !root.supportsSingleParamClear ? PlacementI18n.i18nc("@info:tooltip", "Changed here, on top of the selected preset.") : "";
     }
 
     function _differsFromDefault(param: var): bool {
@@ -326,6 +333,13 @@ Column {
         }
     }
 
+    // The size of a vector image is in a key that the schema does not have. It stays with its image.
+    function _keepImageSize(next: var, paramId: string): void {
+        const key = paramId + "_svgSize";
+        if (root.currentValues && root.currentValues[key] !== undefined)
+            next[key] = root.currentValues[key];
+    }
+
     function _computeRandomized(): var {
         const next = {};
         const list = root.parameters || [];
@@ -337,6 +351,8 @@ Column {
                 const preserved = root._paramValue(p);
                 if (preserved !== undefined)
                     next[p.id] = preserved;
+                if (p.type === "image")
+                    root._keepImageSize(next, p.id);
                 continue;
             }
             const rolled = root._rollParam(p);
@@ -353,8 +369,12 @@ Column {
             const p = list[i];
             if (!p || p.id === undefined)
                 continue;
-            if (p.default !== undefined)
-                next[p.id] = p.default;
+            const locked = Boolean(root.lockedParams && root.lockedParams[p.id] === true);
+            const target = locked ? root._paramValue(p) : p.default;
+            if (target !== undefined)
+                next[p.id] = target;
+            if (locked && p.type === "image")
+                root._keepImageSize(next, p.id);
         }
         return next;
     }
@@ -377,6 +397,27 @@ Column {
     width: parent ? parent.width : 0
     spacing: 0
 
+    // The description of a parameter, from the author of the pack, and the source of a value that the
+    // assignment inherits. A row has no text for them. The item covers the row and takes no press.
+    component ParamTip: Item {
+        id: paramTip
+
+        required property var row
+
+        parent: row
+        anchors.fill: parent
+
+        HoverHandler {
+            id: rowHover
+        }
+
+        HoverTip {
+            objectName: "paramTip_" + paramTip.row._pId
+            text: [String(paramTip.row.modelData?.description ?? ""), root._inheritedHint(paramTip.row.modelData)].filter(part => part !== "").join("\n")
+            shown: rowHover.hovered
+        }
+    }
+
     // Toolbar row
     SettingRow {
         objectName: "shaderParamsToolbarRow"
@@ -387,7 +428,7 @@ Column {
         Row {
             spacing: Metrics.space6
 
-            IconButton {
+            TipIconButton {
                 objectName: "resetParamsButton"
                 visible: root.enableReset
                 iconName: "restart"
@@ -399,7 +440,7 @@ Column {
                 }
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "lockAllParamsButton"
                 visible: root.enableLocking
                 iconName: root._hasAnyLocked ? "lock" : "unlock"
@@ -408,7 +449,7 @@ Column {
                 onClicked: root._toggleAllLocks()
             }
 
-            IconButton {
+            TipIconButton {
                 objectName: "randomizeParamsButton"
                 visible: root.enableRandomize
                 iconName: "sync"
@@ -445,9 +486,13 @@ Column {
             text: flatRow._pName
             lockable: root.enableLocking && flatRow._pType !== "image"
             modified: root._isRowModified(flatRow.modelData)
-            Accessible.description: root._inheritedHint(flatRow.modelData)
+            Accessible.description: [String(flatRow.modelData?.description ?? ""), root._inheritedHint(flatRow.modelData)].filter(part => part !== "").join(" ")
             onLockToggled: root._toggleLock(flatRow._pId)
             onReset: root._resetSingleParam(flatRow.modelData)
+
+            ParamTip {
+                row: flatRow
+            }
 
             Binding {
                 target: flatRow
@@ -535,9 +580,13 @@ Column {
                     text: groupedRow._pName
                     lockable: root.enableLocking && groupedRow._pType !== "image"
                     modified: root._isRowModified(groupedRow.modelData)
-                    Accessible.description: root._inheritedHint(groupedRow.modelData)
+                    Accessible.description: [String(groupedRow.modelData?.description ?? ""), root._inheritedHint(groupedRow.modelData)].filter(part => part !== "").join(" ")
                     onLockToggled: root._toggleLock(groupedRow._pId)
                     onReset: root._resetSingleParam(groupedRow.modelData)
+
+                    ParamTip {
+                        row: groupedRow
+                    }
 
                     Binding {
                         target: groupedRow
@@ -589,7 +638,7 @@ Column {
             from: root._numberOr(paramData ? paramData.min : 0, 0)
             to: root._numberOr(paramData ? paramData.max : 1, 1)
             stepSize: root._numberOr(paramData ? paramData.step : 0.01, 0.01)
-            decimals: root._decimalsForStep(stepSize)
+            decimals: root._sliderDecimals(stepSize, value)
             Accessible.name: paramName
             onMoved: root.valueChanged(root.effectId, paramId, value)
 
@@ -625,6 +674,9 @@ Column {
             stepSize: Math.max(1, Math.round(root._numberOr(paramData ? paramData.step : 1, 1)))
             editable: true
             validator: null
+            // Return applies the number. The dialog around the editor must not take it as its answer.
+            Keys.onReturnPressed: event => event.accepted = true
+            Keys.onEnterPressed: event => event.accepted = true
             valueFromText: (text, locale) => root._parseIntSpin(text, locale, paramIntSpin.value, paramIntSpin.minVal, paramIntSpin.maxVal)
             Accessible.name: paramName
             onValueModified: {
@@ -688,6 +740,8 @@ Column {
             objectName: "paramCombo_" + paramId
             width: 180
             model: enumOpts
+            // The pack can lose an option that an assignment still has. The combo box then shows the stored value.
+            displayText: currentIndex >= 0 ? currentText : String(root._paramValue(paramData) ?? "")
             Accessible.name: paramName
             onModelChanged: {
                 if (!popup.visible && count > 0)
@@ -764,14 +818,67 @@ Column {
     Component {
         id: imageParamComp
 
-        PushButton {
+        Column {
+            id: imageField
+
+            readonly property var paramData: parent ? parent.paramData : null
             readonly property string paramId: parent ? parent.paramId : ""
             readonly property string paramName: parent ? parent.paramName : ""
+            readonly property string path: String(root._paramValue(paramData) || "")
+            // The renderer reads the size of a vector image from the key next to the path.
+            readonly property string sizeKey: paramId + "_svgSize"
+            readonly property bool vector: /\.svgz?$/i.test(path)
 
-            objectName: "paramImage_" + paramId
-            text: PlacementI18n.i18nc("@action:button", "Choose image…")
-            Accessible.name: paramName
-            onClicked: root.requestImagePicker(paramId)
+            spacing: Metrics.space6
+
+            Row {
+                anchors.right: parent.right
+                spacing: Metrics.space6
+
+                PushButton {
+                    objectName: "paramImage_" + imageField.paramId
+                    width: Math.min(implicitWidth, 200)
+                    text: imageField.path === "" ? PlacementI18n.i18nc("@action:button", "Choose image…") : imageField.path.substring(imageField.path.lastIndexOf("/") + 1)
+                    Accessible.name: PlacementI18n.i18nc("@action:button %1 is a shader parameter", "Choose image for %1", imageField.paramName)
+                    Accessible.description: imageField.path
+                    onClicked: root.requestImagePicker(imageField.paramId)
+                }
+
+                TipIconButton {
+                    objectName: "paramImageClear_" + imageField.paramId
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: imageField.path !== ""
+                    iconName: "close"
+                    text: PlacementI18n.i18nc("@action:button", "Clear image")
+                    onClicked: root.valueChanged(root.effectId, imageField.paramId, "")
+                }
+            }
+
+            Style.SpinBox {
+                id: imageSizeSpin
+
+                objectName: "paramImageSize_" + imageField.paramId
+                anchors.right: parent.right
+                visible: imageField.vector
+                width: 132
+                from: 64
+                to: 4096
+                stepSize: 128
+                suffix: "px"
+                editable: true
+                Keys.onReturnPressed: event => event.accepted = true
+                Keys.onEnterPressed: event => event.accepted = true
+                Accessible.name: PlacementI18n.i18nc("@label:spinbox %1 is a shader parameter", "Longest side of %1", imageField.paramName)
+                onValueModified: root.valueChanged(root.effectId, imageField.sizeKey, value)
+
+                Binding {
+                    target: imageSizeSpin
+                    property: "value"
+                    value: Math.round(root._numberOr(root.currentValues ? root.currentValues[imageField.sizeKey] : undefined, 1024))
+                    when: !imageSizeSpin.activeFocus
+                    restoreMode: Binding.RestoreNone
+                }
+            }
         }
     }
 }

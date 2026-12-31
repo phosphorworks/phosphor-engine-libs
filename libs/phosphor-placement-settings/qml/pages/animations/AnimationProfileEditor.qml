@@ -677,7 +677,7 @@ Column {
                 onClicked: root.shaderRevertRequested()
             }
 
-            IconButton {
+            TipIconButton {
                 id: shaderRemoveButton
 
                 readonly property string actionLabel: {

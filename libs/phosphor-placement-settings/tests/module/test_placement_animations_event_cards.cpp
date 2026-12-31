@@ -795,6 +795,13 @@ private Q_SLOTS:
         QCOMPARE(card->property("_timingEditorOpen").toBool(), true);
 
         // Pick a shader from the combo -> stores shader override and expands shader body.
+        QQuickItem* removeShader = findVisualChild(card, QStringLiteral("shaderRemoveButton"));
+        QVERIFY(removeShader != nullptr);
+        QObject* removeTip = removeShader->findChild<QObject*>(QStringLiteral("hoverTip"));
+        QVERIFY(removeTip != nullptr);
+        QVERIFY(!removeTip->property("text").toString().isEmpty());
+        QCOMPARE(removeTip->property("text").toString(), removeShader->property("text").toString());
+
         QQuickItem* shaderCombo = findVisualChild(card, QStringLiteral("shaderPickerCombo"));
         QVERIFY(shaderCombo != nullptr);
         QVERIFY(QMetaObject::invokeMethod(shaderCombo, "activated", Q_ARG(int, 1)));
