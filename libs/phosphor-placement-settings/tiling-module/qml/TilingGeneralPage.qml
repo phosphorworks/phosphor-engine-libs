@@ -88,7 +88,7 @@ Item {
             root.controller.setScopedValue(anchor, value);
     }
 
-    function _customParamValue(paramName: string) {
+    function _customParamValue(paramName: string): var {
         void root._rev;
         return root.controller ? root.controller.customParamValue(paramName) : undefined;
     }
