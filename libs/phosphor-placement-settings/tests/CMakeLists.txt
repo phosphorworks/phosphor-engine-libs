@@ -150,6 +150,12 @@ target_link_libraries(test_preset_percent
         PhosphorDesignQmlplugin
         PhosphorStyleQmlplugin
 )
+phosphor_placement_settings_add_test(components/test_preset_row.cpp QML)
+target_link_libraries(test_preset_row
+    PRIVATE
+        PhosphorDesignQmlplugin
+        PhosphorStyleQmlplugin
+)
 phosphor_placement_settings_add_test(components/test_revert_link_focus.cpp QML)
 phosphor_placement_settings_add_test(components/test_rule_row_live_switch.cpp QML)
 target_link_libraries(test_rule_row_live_switch
