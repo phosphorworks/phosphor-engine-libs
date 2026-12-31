@@ -17,6 +17,6 @@ IconButton {
 
     HoverTip {
         text: control.tip
-        shown: control.hovered
+        shown: control.hovered || control.visualFocus
     }
 }

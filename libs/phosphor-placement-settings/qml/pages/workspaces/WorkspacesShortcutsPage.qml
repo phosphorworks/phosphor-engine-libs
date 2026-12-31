@@ -450,7 +450,7 @@ Item {
                                         }
                                     }
 
-                                    IconButton {
+                                    TipIconButton {
                                         objectName: "quickSlotClearButton_" + slotRow.slotNumber
                                         anchors.verticalCenter: parent.verticalCenter
                                         iconName: "close"

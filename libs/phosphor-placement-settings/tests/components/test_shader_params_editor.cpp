@@ -279,6 +279,25 @@ private Q_SLOTS:
         QCOMPARE(decimals(0.001, 0.5), 3);
     }
 
+    /// The width of the track depends on the decimals, so a drag keeps them.
+    void aDragKeepsTheNumberOfDecimals()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* slider = scene.item("paramSlider_speed");
+        QVERIFY(slider);
+        QCOMPARE(slider->property("decimals").toInt(), 2);
+        const auto at = [slider](double part) {
+            return slider->mapToScene(QPointF(slider->width() * part, slider->height() / 2)).toPoint();
+        };
+        QTest::mousePress(scene.window, Qt::LeftButton, {}, at(0.3));
+        QTRY_VERIFY(slider->property("pressed").toBool());
+        slider->setProperty("value", slider->property("from"));
+        QCOMPARE(slider->property("decimals").toInt(), 2);
+        QTest::mouseRelease(scene.window, Qt::LeftButton, {}, at(0.3));
+        QTRY_VERIFY(!slider->property("pressed").toBool());
+    }
+
     void returnInANumberFieldStaysInTheField()
     {
         Scene scene(kEditor);
