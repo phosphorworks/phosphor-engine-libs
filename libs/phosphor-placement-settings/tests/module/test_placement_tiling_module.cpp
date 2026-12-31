@@ -43,6 +43,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
@@ -779,6 +780,7 @@ private Q_SLOTS:
                                           Q_ARG(QString, QStringLiteral("blank"))));
         QVERIFY(!customId.isEmpty());
 
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("coerced to void")));
         QQmlEngine engine;
         const QString shotDir = qEnvironmentVariable("PHASE5B_SHOT_DIR");
         if (!shotDir.isEmpty()) {
@@ -952,6 +954,7 @@ private Q_SLOTS:
         const QUrl algorithmsUrl =
             app.registry()->entry(QStringLiteral("placement-tiling:tiling-algorithms")).qmlSource;
 
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("coerced to void")));
         QQmlEngine engine;
         QQmlComponent wrapper(&engine);
         wrapper.setData(QByteArrayLiteral(R"(
