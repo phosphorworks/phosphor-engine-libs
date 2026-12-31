@@ -2,673 +2,1349 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Dialogs
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
-// "Appearance → Decorations → General" page. The window border, title-bar, and
-// gap values are plain config settings (Windows.* and Gaps.*), bound by the
-// anchors of the page data; per-window overrides remain ordinary
-// higher-priority rules edited on the Rules page.
-SettingsFlickable {
+// Appearance → Decorations → General: window borders, opacity and tint,
+// title bars, focus fade, window filtering, blur quality, per-monitor gaps,
+// and decoration performance controls.
+Item {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's
-    // registry entry passes context (PageRegistry::Entry::passesContext).
-    // `controller` is this page's ConfigPage, with the data
-    // windowAppearancePageEntries() in pagedata.cpp, and the parts `scope` and
-    // `overrides` (the autotile overrides) of the per-monitor Gaps card.
-    // settingsApp is declared even though this page does not read it:
-    // PageHost passes it to every such page, and assigning it to a page that
-    // lacks the property logs an error on every build.
     required property QtObject controller
-    required property ApplicationController settingsApp
-    // The `view` slice: advanced mode, for the advancedOnly cards and rows.
-    readonly property QtObject view: root.controller.parts.view
+    property QtObject settingsApp: null
 
-    // False where the host draws its own borders, title bars, opacity and tint
-    // (PlacementSettingsHost::appliesWindowAppearance). The cards that set them
-    // would do nothing there, so they do not show.
-    readonly property bool appliesWindowAppearance: root.controller.parts.appliesWindowAppearance
+    readonly property QtObject _values: root.controller ? root.controller.values : null
+    readonly property QtObject view: root.controller && root.controller.parts ? root.controller.parts.view : null
+    readonly property QtObject scope: root.controller && root.controller.parts ? root.controller.parts.scope : null
+    readonly property QtObject overrides: root.controller && root.controller.parts ? root.controller.parts.overrides : null
+    readonly property bool appliesWindowAppearance: root.controller && root.controller.parts ? Boolean(root.controller.parts.appliesWindowAppearance) : true
+    readonly property bool advancedMode: root.view !== null && Boolean(root.view.advancedMode)
 
-    // The Borders and Opacity cards hide their detail rows while their master
-    // toggle is off through the card's own body gate: the toggle disables the
-    // body, and a disabled SettingsRow or SettingsSeparator hides itself.
-    // The title-bar scope row is only meaningful while title bars are hidden.
-    readonly property bool hideTitleBarsOn: root.controller.values.hideTitleBars
+    property int _rev: 0
+    property bool _syncingSpinBoxes: false
 
-    // Simple/advanced split on this page: simple mode keeps the everyday
-    // decoration controls (border on/off + width/radius/color, hide title
-    // bars, gaps); the power surfaces (the per-window "Apply to" scope pickers
-    // for border, title bar and opacity+tint, focus-fade timing, window
-    // filtering, the performance card) declare `advancedOnly: true` on their
-    // card or row. Note the opacity+tint card itself stays in simple mode; only
-    // its scope picker and the separator beside it are advanced.
+    // Per-monitor gap override state
+    readonly property string _scopeScreenName: root.scope ? String(root.scope.scopeScreenName || "") : ""
+    readonly property bool _isPerScreen: root._scopeScreenName !== ""
+    property var _perScreenOverrides: ({})
+    property bool _hasGapOverrides: false
 
-    // Blur-quality tiers for the Blur card: a multiplier on the buffer-pass
-    // resolution each decoration pack declares. Fixed tiers rather than a free
-    // slider, because the useful values cluster at halve / keep / double and
-    // the effect clamps the product into its allocator band anyway. The
-    // schema's legal band is deliberately wider than these tiers (down to
-    // 0.25, hand-edit headroom); blurQualityIndex() highlights the nearest
-    // tier for an off-tier stored value. i18nc contexts because the single
-    // app-wide translation catalog would otherwise share these bare
-    // adjectives with any future "Low"/"High" elsewhere.
+    readonly property var _borderScopeOptions: root.controller ? root.controller.options("borderScope") : []
+    readonly property var _opacityTintScopeOptions: root.controller ? root.controller.options("opacityTintScope") : []
+    readonly property var _hideTitleBarsScopeOptions: root.controller ? root.controller.options("hideTitleBarsScope") : []
+
     readonly property var blurQualityOptions: [
         {
-            text: PlacementI18n.i18nc("@item:inlistbox decoration blur quality", "Low"),
-            value: 0.5
+            "text": PlacementI18n.i18nc("@item:inlistbox decoration blur quality", "Low"),
+            "value": 0.5
         },
         {
-            text: PlacementI18n.i18nc("@item:inlistbox decoration blur quality", "Balanced"),
-            value: 1.0
+            "text": PlacementI18n.i18nc("@item:inlistbox decoration blur quality", "Balanced"),
+            "value": 1.0
         },
         {
-            text: PlacementI18n.i18nc("@item:inlistbox decoration blur quality", "High"),
-            value: 2.0
+            "text": PlacementI18n.i18nc("@item:inlistbox decoration blur quality", "High"),
+            "value": 2.0
         }
     ]
 
-    // Nearest tier for the stored multiplier, so a hand-edited config value
-    // still highlights the closest option instead of a blank combo. A
-    // non-finite value (nothing produces one today) falls back to the
-    // Balanced tier, the shipped default, rather than accidentally reading
-    // as "Low" out of the comparison seeding.
-    function blurQualityIndex(value) {
+    readonly property var _screenBarItems: {
+        if (!root.scope || !root.scope.screens)
+            return [];
+        const raw = root.scope.screens;
+        const seen = {};
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const entry = raw[i];
+            if (!entry)
+                continue;
+            const nm = String(entry.name || "");
+            const phys = root.scope.physicalScreenId ? String(root.scope.physicalScreenId(nm) || nm) : nm;
+            if (phys === "" || seen[phys])
+                continue;
+            seen[phys] = true;
+            const label = String(entry.connectorName || phys || nm);
+            out.push({
+                "id": phys,
+                "label": label
+            });
+        }
+        return out;
+    }
+
+    readonly property bool _bordersOn: root._boolValue("borders")
+    readonly property bool _opacityTintOn: root._boolValue("opacityTint")
+    readonly property bool _hideTitleBarsOn: root._boolValue("hideTitleBars")
+    readonly property bool _pauseWhenIdleOn: root._boolValue("decorationPauseWhenIdle")
+    readonly property bool _perSideOuterGaps: Boolean(root._gapValue("perSideOuterGaps", "UsePerSideOuterGap"))
+
+    function revealAnchor(anchor: string): void {
+        scroller.revealAnchor(anchor);
+    }
+
+    function _meta(anchor: string): var {
+        return root.controller ? root.controller.meta(anchor) : ({});
+    }
+
+    function _boolValue(anchor: string): bool {
+        void root._rev;
+        return root._values ? Boolean(root._values[anchor]) : false;
+    }
+
+    function _intValue(anchor: string, fallback: int): int {
+        void root._rev;
+        if (!root._values || root._values[anchor] === undefined)
+            return fallback !== undefined ? fallback : 0;
+        const n = Number(root._values[anchor]);
+        return isFinite(n) ? Math.round(n) : (fallback !== undefined ? fallback : 0);
+    }
+
+    function _doubleValue(anchor: string, fallback: real): real {
+        void root._rev;
+        if (!root._values || root._values[anchor] === undefined)
+            return fallback;
+        const n = Number(root._values[anchor]);
+        return isFinite(n) ? n : fallback;
+    }
+
+    function _stringValue(anchor: string): string {
+        void root._rev;
+        return root._values ? String(root._values[anchor] ?? "") : "";
+    }
+
+    function _percentValue(anchor: string): int {
+        void root._rev;
+        if (!root._values)
+            return 0;
+        const n = Number(root._values[anchor] ?? 0);
+        return isFinite(n) ? Math.round(n * 100) : 0;
+    }
+
+    function _isModified(anchor: string): bool {
+        void root._rev;
+        if (!root.controller || !root._values)
+            return false;
+        const meta = root.controller.meta(anchor);
+        if (!meta || meta.defaultValue === undefined)
+            return false;
+        const current = root._values[anchor];
+        const def = meta.defaultValue;
+        if (typeof def === "boolean")
+            return Boolean(current) !== def;
+        if (typeof def === "number")
+            return Math.abs(Number(current) - def) > 0.0001;
+        return String(current ?? "") !== String(def ?? "");
+    }
+
+    function _setValue(anchor: string, value: var): void {
+        if (root._values)
+            root._values[anchor] = value;
+    }
+
+    function _reset(anchor: string): void {
+        if (root.controller)
+            root.controller.resetAnchors([anchor]);
+    }
+
+    function _optionIndex(options: var, value: var): int {
+        if (!options || options.length === 0)
+            return 0;
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].value === value)
+                return i;
+        }
+        return 0;
+    }
+
+    function blurQualityIndex(value: real): int {
         if (!isFinite(value))
             return 1;
-        var best = 0;
-        for (var i = 1; i < root.blurQualityOptions.length; ++i) {
-            if (Math.abs(root.blurQualityOptions[i].value - value) < Math.abs(root.blurQualityOptions[best].value - value)) {
+        let best = 0;
+        for (let i = 1; i < root.blurQualityOptions.length; ++i) {
+            if (Math.abs(root.blurQualityOptions[i].value - value) < Math.abs(root.blurQualityOptions[best].value - value))
                 best = i;
-            }
         }
         return best;
     }
 
-    // The tint color is always stored opaque. The opacity-tint shader ignores
-    // the color's own alpha and uses the tint strength slider as the sole
-    // control, so storing a translucent color would silently discard
-    // information the user thought they set. Scaling the wash by both was the
-    // double-apply the shader was changed to avoid, so do not reintroduce it
-    // here by storing alpha. Takes the row's 8-digit #AARRGGBB string.
-    function hexToOpaqueHex(hex) {
-        return "#FF" + hex.slice(3);
+    function _toHexArgb(c: color, opaque: bool): string {
+        function pad(v: real): string {
+            return Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, "0");
+        }
+        const a = opaque ? "FF" : pad(c.a);
+        return ("#" + a + pad(c.r) + pad(c.g) + pad(c.b)).toUpperCase();
     }
 
-    // Reads and writes the gaps of the screen in scope, for the Gaps card.
-    PerScreenOverrideHelper {
-        id: psHelper
-
-        controller: root.controller
-        // Shared app-wide scope. A monitor picked on any per-monitor page
-        // stays picked here.
-        scope: root.controller.parts.scope
-        overrides: root.controller.parts.overrides
+    function _parseIntSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "")
+            return fallback;
+        const unit = PlacementI18n.i18nc("pixel unit", "px").toLowerCase();
+        const cleaned = trimmed.toLowerCase().endsWith(unit) ? trimmed.slice(0, trimmed.length - unit.length).trim() : trimmed;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
     }
 
-    contentHeight: content.implicitHeight
-    clip: true
+    function _parseThresholdSpin(text: string, locale: var, fallback: int, minVal: int, maxVal: int): int {
+        const trimmed = text.trim();
+        if (trimmed === "" || trimmed.toLowerCase() === PlacementI18n.i18n("Off").toLowerCase())
+            return 0;
+        const unit = PlacementI18n.i18nc("pixel unit", "px").toLowerCase();
+        const cleaned = trimmed.toLowerCase().endsWith(unit) ? trimmed.slice(0, trimmed.length - unit.length).trim() : trimmed;
+        try {
+            const parsed = Number.fromLocaleString(locale, cleaned);
+            if (isFinite(parsed))
+                return Math.max(minVal, Math.min(maxVal, Math.round(parsed)));
+        } catch (e) {}
+        return fallback;
+    }
 
-    ColumnLayout {
-        id: content
+    function _syncSpinEditor(spin: var, targetValue: int): void {
+        if (!spin)
+            return;
+        try {
+            root._syncingSpinBoxes = true;
+            spin.focus = false;
+            spin.value = targetValue;
+            if (spin.contentItem && spin.contentItem.text !== undefined) {
+                spin.contentItem.text = spin.textFromValue(targetValue, spin.locale);
+                spin.contentItem.text = Qt.binding(() => spin.displayText);
+            }
+        } finally {
+            root._syncingSpinBoxes = false;
+        }
+    }
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+    function _reloadPerScreenGaps(): void {
+        // Gate on _scopeScreenName directly rather than derived _isPerScreen so
+        // the "" -> screen transition reads the freshly-scoped overrides.
+        if (root._scopeScreenName === "" || !root.overrides) {
+            root._perScreenOverrides = ({});
+            root._hasGapOverrides = false;
+        } else {
+            root._perScreenOverrides = root.overrides.overrides(root._scopeScreenName);
+            root._hasGapOverrides = root.overrides.hasOverrides(root._scopeScreenName, "gap") === true;
+        }
+        root._syncSpinEditor(primaryGapRow.spinControl, root._gapIntValue("primaryGap", "InnerGap"));
+        root._syncSpinEditor(outerGapRow.spinControl, root._gapIntValue("outerGap", "OuterGap"));
+        root._syncSpinEditor(outerGapTopRow.spinControl, root._gapIntValue("outerGapTop", "OuterGapTop"));
+        root._syncSpinEditor(outerGapBottomRow.spinControl, root._gapIntValue("outerGapBottom", "OuterGapBottom"));
+        root._syncSpinEditor(outerGapLeftRow.spinControl, root._gapIntValue("outerGapLeft", "OuterGapLeft"));
+        root._syncSpinEditor(outerGapRightRow.spinControl, root._gapIntValue("outerGapRight", "OuterGapRight"));
+    }
 
-        // =================================================================
-        // Borders Card: the master "show border" toggle plus width/radius.
-        // =================================================================
-        SettingsCard {
-            Layout.fillWidth: true
-            visible: root.appliesWindowAppearance
-            headerText: PlacementI18n.i18n("Borders")
-            searchAnchor: "borders"
-            showToggle: true
-            toggleChecked: root.controller.values.borders
-            onToggleClicked: checked => root.controller.values.borders = checked
-            collapsible: true
+    function _gapValue(anchor: string, overrideKey: string): var {
+        void root._rev;
+        if (root._scopeScreenName !== "" && root._perScreenOverrides && root._perScreenOverrides.hasOwnProperty(overrideKey))
+            return root._perScreenOverrides[overrideKey];
+        return root._values ? root._values[anchor] : 0;
+    }
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+    function _gapIntValue(anchor: string, overrideKey: string): int {
+        const n = Number(root._gapValue(anchor, overrideKey) ?? 0);
+        return isFinite(n) ? Math.round(n) : 0;
+    }
 
-                // Easy/custom mode split: any decoration shader pack on a
-                // window replaces this plain border outright (see the effect's
-                // updateWindowDecoration), so say so where the border is edited.
-                // Follows the body gate like the rows below.
-                Label {
-                    Layout.fillWidth: true
-                    // The inset of the rows below, so the note starts where their titles do.
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    visible: enabled
+    function _writeGap(anchor: string, overrideKey: string, value: var): void {
+        if (root._scopeScreenName !== "" && root.overrides)
+            root.overrides.setOverride(root._scopeScreenName, overrideKey, value);
+        else
+            root._setValue(anchor, value);
+    }
+
+    on_ScopeScreenNameChanged: root._reloadPerScreenGaps()
+    Component.onCompleted: root._reloadPerScreenGaps()
+
+    Connections {
+        target: root.controller
+
+        function onChanged() {
+            root._rev = root._rev + 1;
+        }
+    }
+
+    Connections {
+        target: root.overrides
+
+        function onChanged() {
+            root._reloadPerScreenGaps();
+        }
+    }
+
+    component ThemeColorRow: SettingRow {
+        id: colorRow
+
+        required property string anchor
+        required property color themeColor
+        property bool stripAlpha: false
+        property string swatchAccessibleName: ""
+
+        readonly property string searchAnchor: colorRow.anchor
+        readonly property string _stored: root._stringValue(colorRow.anchor)
+        readonly property bool _followsTheme: colorRow._stored === ""
+
+        objectName: "row_" + colorRow.anchor
+        modified: !colorRow._followsTheme
+        onReset: {
+            root._reset(colorRow.anchor);
+            swatchButton.forceActiveFocus();
+        }
+
+        Component.onCompleted: scroller.registerSearchAnchor(colorRow.searchAnchor, colorRow)
+        Component.onDestruction: scroller.unregisterSearchAnchor(colorRow.searchAnchor, colorRow)
+
+        Row {
+            spacing: Metrics.space8
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: colorRow._followsTheme
+                text: PlacementI18n.i18n("Color scheme")
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
+            }
+
+            ColorButton {
+                id: swatchButton
+
+                objectName: colorRow.anchor + "Button"
+                anchors.verticalCenter: parent.verticalCenter
+                text: colorRow.swatchAccessibleName !== "" ? colorRow.swatchAccessibleName : colorRow.text
+                alpha: !colorRow.stripAlpha
+                showValue: !colorRow._followsTheme
+                onEdited: root._setValue(colorRow.anchor, root._toHexArgb(color, colorRow.stripAlpha))
+
+                Binding {
+                    target: swatchButton
+                    property: "color"
+                    value: colorRow._followsTheme ? colorRow.themeColor : colorRow._stored
+                    when: !swatchButton.open
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+        }
+    }
+
+    component ScopeComboRow: SettingRow {
+        id: scopeRow
+
+        required property string anchor
+        required property var optionsModel
+        property string accessibleName: ""
+
+        readonly property string searchAnchor: scopeRow.anchor
+
+        objectName: "row_" + scopeRow.anchor
+        modified: root._isModified(scopeRow.anchor)
+        onReset: root._reset(scopeRow.anchor)
+
+        Component.onCompleted: scroller.registerSearchAnchor(scopeRow.searchAnchor, scopeRow)
+        Component.onDestruction: scroller.unregisterSearchAnchor(scopeRow.searchAnchor, scopeRow)
+
+        Style.ComboBox {
+            id: scopeCombo
+
+            objectName: scopeRow.anchor + "Combo"
+            width: 256
+            model: scopeRow.optionsModel.map(o => o.text)
+            Accessible.name: scopeRow.accessibleName !== "" ? scopeRow.accessibleName : scopeRow.text
+            onModelChanged: {
+                if (!popup.visible && count > 0)
+                    currentIndex = root._optionIndex(scopeRow.optionsModel, root._stringValue(scopeRow.anchor));
+            }
+            onActivated: idx => {
+                if (idx >= 0 && idx < scopeRow.optionsModel.length)
+                    root._setValue(scopeRow.anchor, scopeRow.optionsModel[idx].value);
+            }
+
+            Binding {
+                target: scopeCombo
+                property: "currentIndex"
+                value: root._optionIndex(scopeRow.optionsModel, root._stringValue(scopeRow.anchor))
+                when: !scopeCombo.popup.visible
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: scopeCombo.popup
+                property: "width"
+                value: Math.max(scopeCombo.width, 280)
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: scopeCombo.popup
+                property: "x"
+                value: scopeCombo.width - scopeCombo.popup.width
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: scopeCombo.popup
+                property: "leftMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+
+            Binding {
+                target: scopeCombo.popup
+                property: "rightMargin"
+                value: Metrics.space8
+                restoreMode: Binding.RestoreNone
+            }
+        }
+    }
+
+    component PixelSpinRow: SettingRow {
+        id: spinRow
+
+        required property string anchor
+        property string accessibleName: ""
+
+        readonly property string searchAnchor: spinRow.anchor
+        readonly property var meta: root._meta(spinRow.anchor)
+        readonly property int minVal: Math.round(Number(spinRow.meta.minimum ?? 0))
+        readonly property int maxVal: Math.round(Number(spinRow.meta.maximum ?? 100))
+
+        objectName: "row_" + spinRow.anchor
+        modified: root._isModified(spinRow.anchor)
+        onReset: {
+            try {
+                root._syncingSpinBoxes = true;
+                pixelSpin.focus = false;
+            } finally {
+                root._syncingSpinBoxes = false;
+            }
+            root._reset(spinRow.anchor);
+            root._syncSpinEditor(pixelSpin, root._intValue(spinRow.anchor, spinRow.minVal));
+        }
+
+        Component.onCompleted: scroller.registerSearchAnchor(spinRow.searchAnchor, spinRow)
+        Component.onDestruction: scroller.unregisterSearchAnchor(spinRow.searchAnchor, spinRow)
+
+        Style.SpinBox {
+            id: pixelSpin
+
+            objectName: spinRow.anchor + "Spin"
+            width: 140
+            from: spinRow.minVal
+            to: spinRow.maxVal
+            editable: true
+            validator: null
+            suffix: PlacementI18n.i18nc("pixel unit", "px")
+            valueFromText: (text, locale) => root._parseIntSpin(text, locale, pixelSpin.value, spinRow.minVal, spinRow.maxVal)
+            Accessible.name: spinRow.accessibleName !== "" ? spinRow.accessibleName : spinRow.text
+            onValueModified: {
+                if (root._syncingSpinBoxes)
+                    return;
+                root._setValue(spinRow.anchor, value);
+            }
+
+            Binding {
+                target: pixelSpin
+                property: "value"
+                value: root._intValue(spinRow.anchor, spinRow.minVal)
+                when: !pixelSpin.activeFocus
+                restoreMode: Binding.RestoreNone
+            }
+        }
+    }
+
+    component PercentRow: SettingRow {
+        id: percentRow
+
+        required property string anchor
+        property string accessibleName: ""
+
+        readonly property string searchAnchor: percentRow.anchor
+        readonly property var meta: root._meta(percentRow.anchor)
+
+        objectName: "row_" + percentRow.anchor
+        modified: root._isModified(percentRow.anchor)
+        onReset: root._reset(percentRow.anchor)
+
+        Component.onCompleted: scroller.registerSearchAnchor(percentRow.searchAnchor, percentRow)
+        Component.onDestruction: scroller.unregisterSearchAnchor(percentRow.searchAnchor, percentRow)
+
+        Style.Slider {
+            id: percentSlider
+
+            objectName: percentRow.anchor + "Slider"
+            from: Math.round(Number(percentRow.meta.minimum ?? 0) * 100)
+            to: Math.round(Number(percentRow.meta.maximum ?? 1) * 100)
+            stepSize: 1
+            decimals: 0
+            suffix: PlacementI18n.i18nc("percent unit", "%")
+            Accessible.name: percentRow.accessibleName !== "" ? percentRow.accessibleName : percentRow.text
+            onMoved: root._setValue(percentRow.anchor, Math.round(value) / 100)
+
+            Binding {
+                target: percentSlider
+                property: "value"
+                value: root._percentValue(percentRow.anchor)
+                when: !percentSlider.pressed
+                restoreMode: Binding.RestoreNone
+            }
+        }
+    }
+
+    component GapSpinRow: SettingRow {
+        id: gapRow
+
+        required property string anchor
+        required property string overrideKey
+        property bool registerAnchor: true
+        property string accessibleName: ""
+
+        readonly property string searchAnchor: gapRow.anchor
+        readonly property var meta: root._meta(gapRow.anchor)
+        readonly property int minVal: Math.round(Number(gapRow.meta.minimum ?? 0))
+        readonly property int maxVal: Math.round(Number(gapRow.meta.maximum ?? 100))
+        readonly property alias spinControl: gapSpin
+
+        objectName: "row_" + gapRow.anchor
+        modified: !root._isPerScreen && root._isModified(gapRow.anchor)
+        onReset: {
+            try {
+                root._syncingSpinBoxes = true;
+                gapSpin.focus = false;
+            } finally {
+                root._syncingSpinBoxes = false;
+            }
+            root._reset(gapRow.anchor);
+            root._syncSpinEditor(gapSpin, root._gapIntValue(gapRow.anchor, gapRow.overrideKey));
+        }
+
+        Component.onCompleted: {
+            if (gapRow.registerAnchor)
+                scroller.registerSearchAnchor(gapRow.searchAnchor, gapRow);
+        }
+        Component.onDestruction: {
+            if (gapRow.registerAnchor)
+                scroller.unregisterSearchAnchor(gapRow.searchAnchor, gapRow);
+        }
+
+        Style.SpinBox {
+            id: gapSpin
+
+            objectName: gapRow.anchor + "Spin"
+            width: 140
+            from: gapRow.minVal
+            to: gapRow.maxVal
+            editable: true
+            validator: null
+            suffix: PlacementI18n.i18nc("pixel unit", "px")
+            valueFromText: (text, locale) => root._parseIntSpin(text, locale, gapSpin.value, gapRow.minVal, gapRow.maxVal)
+            Accessible.name: gapRow.accessibleName !== "" ? gapRow.accessibleName : gapRow.text
+            onValueModified: {
+                if (root._syncingSpinBoxes)
+                    return;
+                root._writeGap(gapRow.anchor, gapRow.overrideKey, value);
+            }
+
+            Binding {
+                target: gapSpin
+                property: "value"
+                value: root._gapIntValue(gapRow.anchor, gapRow.overrideKey)
+                when: !gapSpin.activeFocus
+                restoreMode: Binding.RestoreNone
+            }
+        }
+    }
+
+    SettingsFlickable {
+        id: scroller
+
+        anchors.fill: parent
+        contentWidth: width
+        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+
+        Column {
+            id: pageColumn
+
+            x: scroller.centeredContentX
+            y: Metrics.space8
+            width: scroller.centeredContentWidth
+            spacing: Metrics.gapSection
+
+            // ── Borders ──────────────────────────────────────────────────
+            SettingSection {
+                id: bordersSection
+
+                visible: root.appliesWindowAppearance
+                readonly property string searchAnchor: "borders"
+
+                objectName: "sectionBorders"
+                text: PlacementI18n.i18n("Borders")
+                active: root._bordersOn
+
+                trailing: Style.Switch {
+                    id: bordersSwitch
+
+                    objectName: "bordersSwitch"
+                    Accessible.name: PlacementI18n.i18n("Borders")
+                    onToggled: root._setValue("borders", checked)
+
+                    Binding {
+                        target: bordersSwitch
+                        property: "checked"
+                        value: root._bordersOn
+                        restoreMode: Binding.RestoreNone
+                    }
+                }
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, bordersSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, bordersSection)
+
+                Text {
+                    width: parent.width
                     text: PlacementI18n.i18n("Windows that use custom decoration shaders show those instead of this border.")
-                    font.italic: true
-                    color: Kirigami.Theme.disabledTextColor
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightBody
                 }
 
-                SettingsRow {
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                    title: PlacementI18n.i18n("Apply to")
-                    searchAnchor: "borderScope"
-                    description: PlacementI18n.i18n("Which windows get a border")
+                SettingGroup {
+                    width: parent.width
 
-                    ConfigComboBox {
-                        Accessible.name: PlacementI18n.i18n("Apply borders to")
-                        controller: root.controller
-                        anchor: "borderScope"
-                    }
-                }
-
-                SettingsSeparator {
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                }
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Border width")
-                    searchAnchor: "borderWidth"
-                    description: PlacementI18n.i18n("Thickness of the colored border around windows")
-
-                    ConfigSpinBox {
-                        accessibleName: PlacementI18n.i18n("Border width")
-                        controller: root.controller
+                    PixelSpinRow {
                         anchor: "borderWidth"
+                        text: PlacementI18n.i18n("Border width")
+                        accessibleName: PlacementI18n.i18n("Border width")
                     }
-                }
 
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Corner radius")
-                    searchAnchor: "cornerRadius"
-                    description: PlacementI18n.i18n("Roundness of the border corners (0 for square)")
-
-                    ConfigSpinBox {
-                        accessibleName: PlacementI18n.i18n("Corner radius")
-                        controller: root.controller
+                    PixelSpinRow {
                         anchor: "cornerRadius"
+                        text: PlacementI18n.i18n("Corner radius")
+                        accessibleName: PlacementI18n.i18n("Corner radius")
                     }
-                }
 
-                SettingsSeparator {}
-
-                // ── Border colors. They are a border concern, so they live in this
-                // card. Theme-fallback keys with the standard EMPTY sentinel;
-                // the DAEMON resolves the sentinel before the value crosses
-                // D-Bus, so the effect only ever sees concrete colors. (The
-                // rules vocabulary still spells its sentinel "accent", because
-                // a rule param's empty slot already means "unset".)
-                ThemeFallbackColorRow {
-                    title: PlacementI18n.i18n("Active border color")
-                    // Overridden because the title already says "color".
-                    swatchAccessibleName: PlacementI18n.i18nc("@action:button", "Active border color")
-                    searchAnchor: "activeBorderColor"
-                    description: PlacementI18n.i18n("Border color for the focused window. Follows the color scheme unless you pick one.")
-
-                    storedColor: root.controller.values.activeBorderColor
-                    // The color the focused border actually draws while it
-                    // follows the scheme: the live zone highlight, alpha
-                    // included. That is the scheme accent unless the user
-                    // pinned the zone color. The "Color scheme" fallback
-                    // label stays deliberately loose; the swatch preview is
-                    // the truthful part.
-                    themeColor: PlacementContext.settings.highlightColor
-                    picker: borderColorDialog
-                    onColorChosen: function (hex) {
-                        root.controller.values.activeBorderColor = hex;
+                    ThemeColorRow {
+                        anchor: "activeBorderColor"
+                        text: PlacementI18n.i18n("Active border color")
+                        swatchAccessibleName: PlacementI18n.i18nc("@action:button", "Active border color")
+                        stripAlpha: false
+                        themeColor: PlacementContext.settings ? PlacementContext.settings.highlightColor : Theme.accent
                     }
-                }
 
-                SettingsSeparator {}
+                    ThemeColorRow {
+                        anchor: "inactiveBorderColor"
+                        text: PlacementI18n.i18n("Inactive border color")
+                        swatchAccessibleName: PlacementI18n.i18nc("@action:button", "Inactive border color")
+                        stripAlpha: false
+                        themeColor: PlacementContext.settings ? PlacementContext.settings.inactiveColor : Theme.muted
+                    }
 
-                ThemeFallbackColorRow {
-                    title: PlacementI18n.i18n("Inactive border color")
-                    // See the active row above.
-                    swatchAccessibleName: PlacementI18n.i18nc("@action:button", "Inactive border color")
-                    searchAnchor: "inactiveBorderColor"
-                    description: PlacementI18n.i18n("Border color for unfocused windows. Follows the color scheme unless you pick one.")
-
-                    storedColor: root.controller.values.inactiveBorderColor
-                    // The unfocused border follows the system INACTIVE color
-                    // (alpha included), not the accent, matching what the
-                    // border actually draws.
-                    themeColor: PlacementContext.settings.inactiveColor
-                    picker: borderColorDialog
-                    onColorChosen: function (hex) {
-                        root.controller.values.inactiveBorderColor = hex;
+                    ScopeComboRow {
+                        visible: root.advancedMode
+                        anchor: "borderScope"
+                        text: PlacementI18n.i18n("Apply to")
+                        accessibleName: PlacementI18n.i18n("Apply borders to")
+                        optionsModel: root._borderScopeOptions
                     }
                 }
             }
-        }
 
-        // =================================================================
-        // Opacity Card: the plain opacity+tint layer. It fades matched windows
-        // and can wash them with a color, rendered by the reserved
-        // opacity-tint decoration shader. Custom decoration shaders replace
-        // it wholesale, mirroring the Borders card above.
-        // =================================================================
-        SettingsCard {
-            Layout.fillWidth: true
-            visible: root.appliesWindowAppearance
-            headerText: PlacementI18n.i18n("Opacity and tint")
-            searchAnchor: "opacityTint"
-            showToggle: true
-            toggleChecked: root.controller.values.opacityTint
-            onToggleClicked: checked => root.controller.values.opacityTint = checked
-            collapsible: true
+            // ── Opacity and tint ─────────────────────────────────────────
+            SettingSection {
+                id: opacityTintSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                visible: root.appliesWindowAppearance
+                readonly property string searchAnchor: "opacityTint"
 
-                // Follows the body gate like the rows below.
-                Label {
-                    Layout.fillWidth: true
-                    // The inset of the rows below, so the note starts where their titles do.
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    visible: enabled
+                objectName: "sectionOpacityTint"
+                text: PlacementI18n.i18n("Opacity and tint")
+                active: root._opacityTintOn
+
+                trailing: Style.Switch {
+                    id: opacityTintSwitch
+
+                    objectName: "opacityTintSwitch"
+                    Accessible.name: PlacementI18n.i18n("Opacity and tint")
+                    onToggled: root._setValue("opacityTint", checked)
+
+                    Binding {
+                        target: opacityTintSwitch
+                        property: "checked"
+                        value: root._opacityTintOn
+                        restoreMode: Binding.RestoreNone
+                    }
+                }
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, opacityTintSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, opacityTintSection)
+
+                Text {
+                    width: parent.width
                     text: PlacementI18n.i18n("Windows that use custom decoration shaders show those instead of this opacity and tint.")
-                    font.italic: true
-                    color: Kirigami.Theme.disabledTextColor
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightBody
                 }
 
-                SettingsRow {
-                    // Same treatment as the border / title-bar scope rows:
-                    // the per-window "Apply to" picker is advanced depth.
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                    title: PlacementI18n.i18n("Apply to")
-                    searchAnchor: "opacityTintScope"
-                    description: PlacementI18n.i18n("Which windows are faded and tinted")
+                SettingGroup {
+                    width: parent.width
 
-                    ConfigComboBox {
-                        Accessible.name: PlacementI18n.i18n("Apply opacity and tint to")
-                        controller: root.controller
-                        anchor: "opacityTintScope"
-                    }
-                }
-
-                SettingsSeparator {
-                    // Pairs with the advanced "Apply to" row above: in simple
-                    // mode the card leads straight with the Opacity slider.
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                }
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Opacity")
-                    searchAnchor: "windowOpacity"
-                    description: PlacementI18n.i18n("How visible matched windows stay, where 100% is fully opaque")
-
-                    ConfigPercentSlider {
-                        accessibleName: PlacementI18n.i18n("Opacity")
-                        controller: root.controller
+                    PercentRow {
                         anchor: "windowOpacity"
+                        text: PlacementI18n.i18n("Opacity")
+                        accessibleName: PlacementI18n.i18n("Opacity")
                     }
-                }
 
-                SettingsSeparator {}
-
-                SettingsRow {
-                    title: PlacementI18n.i18n("Tint strength")
-                    searchAnchor: "tintStrength"
-                    description: PlacementI18n.i18n("How strongly the tint color blends over the window, where 0% keeps it untinted")
-
-                    ConfigPercentSlider {
-                        accessibleName: PlacementI18n.i18n("Tint strength")
-                        controller: root.controller
+                    PercentRow {
                         anchor: "tintStrength"
+                        text: PlacementI18n.i18n("Tint strength")
+                        accessibleName: PlacementI18n.i18n("Tint strength")
                     }
-                }
 
-                SettingsSeparator {}
+                    ThemeColorRow {
+                        anchor: "tintColor"
+                        text: PlacementI18n.i18n("Tint color")
+                        swatchAccessibleName: PlacementI18n.i18nc("@action:button", "Tint color")
+                        stripAlpha: true
+                        themeColor: PlacementContext.settings ? Qt.rgba(PlacementContext.settings.highlightColor.r, PlacementContext.settings.highlightColor.g, PlacementContext.settings.highlightColor.b, 1) : Theme.accent
+                    }
 
-                ThemeFallbackColorRow {
-                    id: tintColorRow
-
-                    title: PlacementI18n.i18n("Tint color")
-                    // Overridden because the title already says "color".
-                    swatchAccessibleName: PlacementI18n.i18nc("@action:button", "Tint color")
-                    searchAnchor: "tintColor"
-                    description: PlacementI18n.i18n("Color the window is washed with when the tint strength is above zero. Follows the color scheme unless you pick one.")
-
-                    storedColor: root.controller.values.tintColor
-                    // Preview the live highlight the tint follows, with its
-                    // alpha stripped, because the tint contract on this page
-                    // is "stored opaque, strength is the sole alpha" and the
-                    // shader ignores the color's own alpha. Showing the
-                    // highlight's zone alpha would make the swatch jump from
-                    // half-transparent to solid the moment a color is picked.
-                    themeColor: Qt.rgba(PlacementContext.settings.highlightColor.r, PlacementContext.settings.highlightColor.g, PlacementContext.settings.highlightColor.b, 1)
-                    picker: tintColorDialog
-                    onColorChosen: function (hex) {
-                        // Stored opaque unless it is the row's own sentinel;
-                        // the tint strength slider is the sole alpha (see
-                        // hexToOpaqueHex).
-                        root.controller.values.tintColor = hex === tintColorRow.sentinel ? hex : root.hexToOpaqueHex(hex);
+                    ScopeComboRow {
+                        visible: root.advancedMode
+                        anchor: "opacityTintScope"
+                        text: PlacementI18n.i18n("Apply to")
+                        accessibleName: PlacementI18n.i18n("Apply opacity and tint to")
+                        optionsModel: root._opacityTintScopeOptions
                     }
                 }
             }
-        }
 
-        // =================================================================
-        // Decorations Card: hide title bars.
-        // =================================================================
-        SettingsCard {
-            Layout.fillWidth: true
-            visible: root.appliesWindowAppearance
-            headerText: PlacementI18n.i18n("Decorations")
-            searchAnchor: "decorations"
-            collapsible: true
+            // ── Decorations ──────────────────────────────────────────────
+            SettingSection {
+                id: decorationsSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                visible: root.appliesWindowAppearance
+                readonly property string searchAnchor: "decorations"
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Hide title bars")
-                    searchAnchor: "hideTitleBars"
-                    description: PlacementI18n.i18n("Remove window title bars, restored when a window floats")
+                objectName: "sectionDecorations"
+                text: PlacementI18n.i18n("Decorations")
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Hide title bars")
-                        controller: root.controller
-                        anchor: "hideTitleBars"
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, decorationsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, decorationsSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: hideTitleBarsRow
+
+                        readonly property string searchAnchor: "hideTitleBars"
+
+                        objectName: "row_hideTitleBars"
+                        text: PlacementI18n.i18n("Hide title bars")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, hideTitleBarsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, hideTitleBarsRow)
+
+                        Style.Switch {
+                            id: hideTitleBarsSwitch
+
+                            objectName: "hideTitleBarsSwitch"
+                            Accessible.name: PlacementI18n.i18n("Hide title bars")
+                            onToggled: root._setValue("hideTitleBars", checked)
+
+                            Binding {
+                                target: hideTitleBarsSwitch
+                                property: "checked"
+                                value: root._hideTitleBarsOn
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
-                }
 
-                SettingsSeparator {
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                    enabled: root.hideTitleBarsOn
-                }
-
-                SettingsRow {
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                    enabled: root.hideTitleBarsOn
-                    title: PlacementI18n.i18n("Apply to")
-                    searchAnchor: "hideTitleBarsScope"
-                    description: PlacementI18n.i18n("Which windows lose their title bar")
-
-                    ConfigComboBox {
-                        Accessible.name: PlacementI18n.i18n("Hide title bars on")
-                        controller: root.controller
+                    ScopeComboRow {
+                        visible: root.advancedMode
+                        enabled: root._hideTitleBarsOn
                         anchor: "hideTitleBarsScope"
+                        text: PlacementI18n.i18n("Apply to")
+                        accessibleName: PlacementI18n.i18n("Hide title bars on")
+                        optionsModel: root._hideTitleBarsScopeOptions
                     }
-                }
 
-                SettingsSeparator {
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                }
+                    SettingRow {
+                        id: focusFadeRow
 
-                SettingsRow {
-                    advancedOnly: true
-                    advancedMode: root.view.advancedMode
-                    title: PlacementI18n.i18n("Focus fade duration")
-                    searchAnchor: "focusFadeDuration"
-                    description: PlacementI18n.i18n("How long decorations take to fade between focused and unfocused. Zero switches instantly.")
+                        readonly property string searchAnchor: "focusFadeDuration"
+                        readonly property var meta: root._meta(searchAnchor)
 
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Focus fade duration")
-                        from: root.controller.meta("focusFadeDuration").minimum
-                        to: root.controller.meta("focusFadeDuration").maximum
-                        stepSize: 10
-                        tickMarkStepSize: 100
-                        value: root.controller.values.focusFadeDuration
-                        valueSuffix: " " + PlacementI18n.i18nc("milliseconds, unit appended to a slider value", "ms")
-                        // The width of the value of "Idle after" below, so the two sliders end in one column.
-                        labelWidth: Kirigami.Units.gridUnit * 5
-                        onMoved: value => {
-                            root.controller.values.focusFadeDuration = Math.round(value);
+                        objectName: "row_focusFadeDuration"
+                        visible: root.advancedMode
+                        text: PlacementI18n.i18n("Focus fade duration")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, focusFadeRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, focusFadeRow)
+
+                        Style.Slider {
+                            id: focusFadeSlider
+
+                            objectName: "focusFadeDurationSlider"
+                            from: Math.round(Number(focusFadeRow.meta.minimum ?? 0))
+                            to: Math.round(Number(focusFadeRow.meta.maximum ?? 1000))
+                            stepSize: 10
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("milliseconds, unit appended to a slider value", "ms")
+                            Accessible.name: PlacementI18n.i18n("Focus fade duration")
+                            onMoved: root._setValue("focusFadeDuration", Math.round(value))
+
+                            Binding {
+                                target: focusFadeSlider
+                                property: "value"
+                                value: root._intValue("focusFadeDuration", 0)
+                                when: !focusFadeSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // =================================================================
-        // Window Filtering Card: which windows get a border at all. Shared
-        // component (also on the General page and, through
-        // AnimationWindowFilterCard, the Animations pages), bound here to the
-        // independent Decorations.WindowFiltering group. The transient toggle
-        // is real here: turning it off draws borders onto dialogs / popups.
-        // Defaults preserve prior behavior (transients skipped, no size
-        // threshold).
-        // =================================================================
-        WindowFilterCard {
-            Layout.fillWidth: true
-            // Advanced-only: which windows get decorated is a power filter.
-            advancedOnly: true
-            advancedMode: root.view.advancedMode
-            // A binding here replaces the one of the card, so it repeats the
-            // advanced rule.
-            visible: root.appliesWindowAppearance && advancedMode
+            // ── Window filtering (advanced) ──────────────────────────────
+            SettingSection {
+                id: windowFilteringSection
 
-            excludeTransient: root.controller.values.excludeTransient
-            transientDescription: PlacementI18n.i18n("Skip borders for dialogs, popups, and menus")
-            transientAccessibleName: PlacementI18n.i18n("Exclude transient windows from decorations")
-            onExcludeTransientToggled: value => {
-                root.controller.values.excludeTransient = value;
+                visible: root.appliesWindowAppearance && advancedMode
+                readonly property string searchAnchor: "windowFiltering"
+
+                objectName: "sectionWindowFiltering"
+                text: PlacementI18n.i18n("Window filtering")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, windowFilteringSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, windowFilteringSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: excludeTransientRow
+
+                        readonly property string searchAnchor: "excludeTransient"
+
+                        objectName: "row_excludeTransient"
+                        text: PlacementI18n.i18n("Exclude transient windows")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, excludeTransientRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, excludeTransientRow)
+
+                        Style.Switch {
+                            id: excludeTransientSwitch
+
+                            objectName: "excludeTransientSwitch"
+                            Accessible.name: PlacementI18n.i18n("Exclude transient windows from decorations")
+                            onToggled: root._setValue("excludeTransient", checked)
+
+                            Binding {
+                                target: excludeTransientSwitch
+                                property: "checked"
+                                value: root._boolValue("excludeTransient")
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: minWidthRow
+
+                        readonly property string searchAnchor: "minimumWindowWidth"
+                        readonly property var meta: root._meta(searchAnchor)
+                        readonly property int minVal: Math.round(Number(meta.minimum ?? 0))
+                        readonly property int maxVal: Math.round(Number(meta.maximum ?? 2000))
+
+                        objectName: "row_minimumWindowWidth"
+                        text: PlacementI18n.i18n("Minimum window width")
+                        modified: root._isModified(searchAnchor)
+                        onReset: {
+                            try {
+                                root._syncingSpinBoxes = true;
+                                minWidthSpin.focus = false;
+                            } finally {
+                                root._syncingSpinBoxes = false;
+                            }
+                            root._reset(searchAnchor);
+                            root._syncSpinEditor(minWidthSpin, root._intValue(searchAnchor, 0));
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, minWidthRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, minWidthRow)
+
+                        Style.SpinBox {
+                            id: minWidthSpin
+
+                            objectName: "minimumWindowWidthSpin"
+                            width: 148
+                            from: minWidthRow.minVal
+                            to: minWidthRow.maxVal
+                            stepSize: 10
+                            editable: true
+                            validator: null
+                            suffix: value > 0 ? PlacementI18n.i18nc("pixel unit", "px") : ""
+                            textFromValue: (value, locale) => value <= 0 ? PlacementI18n.i18n("Off") : Number(value).toLocaleString(locale, "f", 0)
+                            valueFromText: (text, locale) => root._parseThresholdSpin(text, locale, minWidthSpin.value, minWidthRow.minVal, minWidthRow.maxVal)
+                            Accessible.name: PlacementI18n.i18n("Minimum window width for decorations")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._setValue("minimumWindowWidth", value);
+                            }
+
+                            Binding {
+                                target: minWidthSpin
+                                property: "value"
+                                value: root._intValue("minimumWindowWidth", 0)
+                                when: !minWidthSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: minHeightRow
+
+                        readonly property string searchAnchor: "minimumWindowHeight"
+                        readonly property var meta: root._meta(searchAnchor)
+                        readonly property int minVal: Math.round(Number(meta.minimum ?? 0))
+                        readonly property int maxVal: Math.round(Number(meta.maximum ?? 2000))
+
+                        objectName: "row_minimumWindowHeight"
+                        text: PlacementI18n.i18n("Minimum window height")
+                        modified: root._isModified(searchAnchor)
+                        onReset: {
+                            try {
+                                root._syncingSpinBoxes = true;
+                                minHeightSpin.focus = false;
+                            } finally {
+                                root._syncingSpinBoxes = false;
+                            }
+                            root._reset(searchAnchor);
+                            root._syncSpinEditor(minHeightSpin, root._intValue(searchAnchor, 0));
+                        }
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, minHeightRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, minHeightRow)
+
+                        Style.SpinBox {
+                            id: minHeightSpin
+
+                            objectName: "minimumWindowHeightSpin"
+                            width: 148
+                            from: minHeightRow.minVal
+                            to: minHeightRow.maxVal
+                            stepSize: 10
+                            editable: true
+                            validator: null
+                            suffix: value > 0 ? PlacementI18n.i18nc("pixel unit", "px") : ""
+                            textFromValue: (value, locale) => value <= 0 ? PlacementI18n.i18n("Off") : Number(value).toLocaleString(locale, "f", 0)
+                            valueFromText: (text, locale) => root._parseThresholdSpin(text, locale, minHeightSpin.value, minHeightRow.minVal, minHeightRow.maxVal)
+                            Accessible.name: PlacementI18n.i18n("Minimum window height for decorations")
+                            onValueModified: {
+                                if (root._syncingSpinBoxes)
+                                    return;
+                                root._setValue("minimumWindowHeight", value);
+                            }
+
+                            Binding {
+                                target: minHeightSpin
+                                property: "value"
+                                value: root._intValue("minimumWindowHeight", 0)
+                                when: !minHeightSpin.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+                }
             }
 
-            minWidth: root.controller.values.minimumWindowWidth
-            minWidthFrom: root.controller.meta("minimumWindowWidth").minimum
-            minWidthTo: root.controller.meta("minimumWindowWidth").maximum
-            minWidthDescription: PlacementI18n.i18n("Windows narrower than this get no border")
-            minWidthDisabledDescription: PlacementI18n.i18n("Disabled (no width threshold)")
-            minWidthAccessibleName: PlacementI18n.i18n("Minimum window width for decorations")
-            onMinWidthModified: value => {
-                root.controller.values.minimumWindowWidth = value;
-            }
+            // ── Blur ─────────────────────────────────────────────────────
+            SettingSection {
+                id: blurSection
 
-            minHeight: root.controller.values.minimumWindowHeight
-            minHeightFrom: root.controller.meta("minimumWindowHeight").minimum
-            minHeightTo: root.controller.meta("minimumWindowHeight").maximum
-            minHeightDescription: PlacementI18n.i18n("Windows shorter than this get no border")
-            minHeightDisabledDescription: PlacementI18n.i18n("Disabled (no height threshold)")
-            minHeightAccessibleName: PlacementI18n.i18n("Minimum window height for decorations")
-            onMinHeightModified: value => {
-                root.controller.values.minimumWindowHeight = value;
-            }
-        }
+                readonly property string searchAnchor: "decorationBlur"
 
-        // =====================================================================
-        // BLUR CARD
-        // =====================================================================
-        // The base blur every glass-family decoration pack builds on renders at
-        // the pack's declared buffer resolution. This card scales that
-        // resolution globally, which is the per-frame cost lever (the
-        // Performance card below gates WHEN the chain animates instead). Stays
-        // in simple mode: on an integrated GPU this single knob is the
-        // difference between affordable and expensive blur, and it changes
-        // what the user sees. Placed with the decoration cards rather than
-        // after Gaps, since it only affects decoration shader packs.
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Blur")
-            searchAnchor: "decorationBlur"
-            collapsible: true
+                objectName: "sectionDecorationBlur"
+                text: PlacementI18n.i18n("Blur")
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, blurSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, blurSection)
 
-                // Same caveat pattern as the border card's shader note above:
-                // this knob only does anything for windows wearing a
-                // decoration shader pack.
-                Label {
-                    Layout.fillWidth: true
-                    // The inset of the rows below, so the note starts where their titles do.
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                Text {
+                    width: parent.width
                     text: PlacementI18n.i18n("This applies to windows that use decoration shader packs with blur.")
-                    font.italic: true
-                    color: Kirigami.Theme.disabledTextColor
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
+                    color: Theme.muted
+                    font.family: Metrics.fontUi
+                    font.pixelSize: Metrics.textLabel
+                    font.weight: Metrics.weightBody
                 }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Blur quality")
-                    searchAnchor: "decorationBlurQuality"
-                    description: PlacementI18n.i18n("How sharply decoration shaders compute their blur, relative to what each shader pack chooses for itself. Lower is cheaper on the graphics card and looks a little softer in motion. Higher is sharper and costs more.")
+                SettingGroup {
+                    width: parent.width
 
-                    WideComboBox {
-                        Accessible.name: PlacementI18n.i18n("Blur quality")
-                        textRole: "text"
-                        model: root.blurQualityOptions
-                        currentIndex: root.blurQualityIndex(root.controller.values.decorationBlurQuality)
-                        onActivated: index => root.controller.values.decorationBlurQuality = root.blurQualityOptions[index].value
+                    SettingRow {
+                        id: blurQualityRow
+
+                        readonly property string searchAnchor: "decorationBlurQuality"
+
+                        objectName: "row_decorationBlurQuality"
+                        text: PlacementI18n.i18n("Blur quality")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, blurQualityRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, blurQualityRow)
+
+                        Style.ComboBox {
+                            id: blurQualityCombo
+
+                            objectName: "decorationBlurQualityCombo"
+                            width: 180
+                            model: root.blurQualityOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Blur quality")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = root.blurQualityIndex(root._doubleValue("decorationBlurQuality", 1.0));
+                            }
+                            onActivated: idx => {
+                                if (idx >= 0 && idx < root.blurQualityOptions.length)
+                                    root._setValue("decorationBlurQuality", root.blurQualityOptions[idx].value);
+                            }
+
+                            Binding {
+                                target: blurQualityCombo
+                                property: "currentIndex"
+                                value: root.blurQualityIndex(root._doubleValue("decorationBlurQuality", 1.0))
+                                when: !blurQualityCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: blurQualityCombo.popup
+                                property: "width"
+                                value: Math.max(blurQualityCombo.width, 200)
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: blurQualityCombo.popup
+                                property: "x"
+                                value: blurQualityCombo.width - blurQualityCombo.popup.width
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: blurQualityCombo.popup
+                                property: "leftMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+
+                            Binding {
+                                target: blurQualityCombo.popup
+                                property: "rightMargin"
+                                value: Metrics.space8
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // =================================================================
-        // Gaps Card: the unified inner/outer gap model, config-backed. Smart
-        // gaps is tiling-only and lives on the Tiling → Window page, so it is
-        // hidden here.
-        // =================================================================
-        GapsSettingsCard {
-            Layout.fillWidth: true
-            searchAnchor: "gaps"
-            controller: root.controller
-            scopeHelper: psHelper
-            primaryGapLabel: PlacementI18n.i18n("Inner gap")
-            primaryGapDescription: PlacementI18n.i18n("Space between windows")
-            outerGapLabel: PlacementI18n.i18n("Outer gap")
-            outerGapDescription: PlacementI18n.i18n("Space from the screen edges to windows")
-            // Per-monitor scope chip. "All Monitors" edits the global gap
-            // config; a specific monitor edits its per-screen override. The
-            // chip reports and clears the "gap" section of the autotile
-            // overrides.
-            scope: root.controller.parts.scope
-            scopeOverrides: root.controller.parts.overrides
-            scopeSection: "gap"
-        }
+            // ── Gaps ─────────────────────────────────────────────────────
+            SettingSection {
+                id: gapsSection
 
-        // =====================================================================
-        // PERFORMANCE CARD
-        // =====================================================================
-        // An animated decoration pack redraws every window wearing it on every
-        // frame, and that alone keeps the graphics card in its highest power
-        // state for as long as the packs are on screen. What costs is not how
-        // much each frame draws. It is that there is a frame to draw at all,
-        // so these bound WHEN decorations animate rather than how much they do.
-        // Lives here, next to the decoration settings themselves, because this is
-        // where someone looks when their fans spin up after engaging a pack.
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Performance")
-            searchAnchor: "decorationPerformance"
-            // Advanced-only: decoration animation power tuning.
-            advancedOnly: true
-            advancedMode: root.view.advancedMode
-            collapsible: true
+                readonly property string searchAnchor: "gaps"
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+                objectName: "sectionGaps"
+                text: PlacementI18n.i18n("Gaps")
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Animate only the active window")
-                    searchAnchor: "decorationAnimateFocusedOnly"
-                    description: PlacementI18n.i18n("Other windows keep their decoration but stop moving. Saves graphics card use roughly in proportion to how many windows you have open. Panels and applet popups keep animating, because a panel is never the active window.")
+                trailing: ScreenBar {
+                    id: gapsScreenBar
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Animate only the active window")
-                        controller: root.controller
-                        anchor: "decorationAnimateFocusedOnly"
+                    objectName: "gapsScreenBar"
+                    visible: root.scope !== null
+                    screens: root._screenBarItems
+                    currentScreen: root._scopeScreenName
+                    currentScreenModified: root._hasGapOverrides
+                    label: PlacementI18n.i18n("Monitor scope")
+                    onScreenPicked: screenId => {
+                        if (root.scope)
+                            root.scope.scopeScreenName = screenId;
+                    }
+                    onResetScreenRequested: screenId => {
+                        if (root.overrides)
+                            root.overrides.clearOverrides(screenId, "gap");
                     }
                 }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Stop while a window is fullscreen")
-                    searchAnchor: "decorationSuppressWhileFullscreen"
-                    description: PlacementI18n.i18n("Drop every decoration on a monitor while a window on it is fullscreen, the mouse pointer included. Other monitors keep theirs. A fullscreen game or video has no frame to decorate, and it is the last place you want to spend graphics work.")
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, gapsSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, gapsSection)
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Stop while a window is fullscreen")
-                        controller: root.controller
-                        anchor: "decorationSuppressWhileFullscreen"
+                SettingGroup {
+                    width: parent.width
+
+                    GapSpinRow {
+                        id: primaryGapRow
+
+                        anchor: "primaryGap"
+                        overrideKey: "InnerGap"
+                        text: PlacementI18n.i18n("Inner gap")
+                        accessibleName: PlacementI18n.i18n("Inner gap")
+                    }
+
+                    GapSpinRow {
+                        id: outerGapRow
+
+                        visible: !root._perSideOuterGaps
+                        anchor: "outerGap"
+                        overrideKey: "OuterGap"
+                        text: PlacementI18n.i18n("Outer gap")
+                        accessibleName: PlacementI18n.i18n("Outer gap")
+                    }
+
+                    SettingRow {
+                        id: perSideOuterGapsRow
+
+                        readonly property string searchAnchor: "perSideOuterGaps"
+
+                        objectName: "row_perSideOuterGaps"
+                        text: PlacementI18n.i18n("Per-side outer gaps")
+                        modified: !root._isPerScreen && root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, perSideOuterGapsRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, perSideOuterGapsRow)
+
+                        Style.Switch {
+                            id: perSideOuterGapsSwitch
+
+                            objectName: "perSideOuterGapsSwitch"
+                            Accessible.name: PlacementI18n.i18n("Set gaps per side")
+                            onToggled: root._writeGap("perSideOuterGaps", "UsePerSideOuterGap", checked)
+
+                            Binding {
+                                target: perSideOuterGapsSwitch
+                                property: "checked"
+                                value: root._perSideOuterGaps
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    GapSpinRow {
+                        id: outerGapTopRow
+
+                        visible: root._perSideOuterGaps
+                        registerAnchor: false
+                        anchor: "outerGapTop"
+                        overrideKey: "OuterGapTop"
+                        text: PlacementI18n.i18n("Top")
+                        accessibleName: PlacementI18n.i18nc("@label", "Top gap")
+                    }
+
+                    GapSpinRow {
+                        id: outerGapBottomRow
+
+                        visible: root._perSideOuterGaps
+                        registerAnchor: false
+                        anchor: "outerGapBottom"
+                        overrideKey: "OuterGapBottom"
+                        text: PlacementI18n.i18n("Bottom")
+                        accessibleName: PlacementI18n.i18nc("@label", "Bottom gap")
+                    }
+
+                    GapSpinRow {
+                        id: outerGapLeftRow
+
+                        visible: root._perSideOuterGaps
+                        registerAnchor: false
+                        anchor: "outerGapLeft"
+                        overrideKey: "OuterGapLeft"
+                        text: PlacementI18n.i18n("Left")
+                        accessibleName: PlacementI18n.i18nc("@label", "Left gap")
+                    }
+
+                    GapSpinRow {
+                        id: outerGapRightRow
+
+                        visible: root._perSideOuterGaps
+                        registerAnchor: false
+                        anchor: "outerGapRight"
+                        overrideKey: "OuterGapRight"
+                        text: PlacementI18n.i18n("Right")
+                        accessibleName: PlacementI18n.i18nc("@label", "Right gap")
                     }
                 }
+            }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Pause while you are away")
-                    searchAnchor: "decorationPauseWhenIdle"
-                    description: PlacementI18n.i18n("Stop animating decorations once you have been idle, and start again on the first key press or mouse movement.")
+            // ── Performance (advanced) ───────────────────────────────────
+            SettingSection {
+                id: performanceSection
 
-                    ConfigSwitch {
-                        accessibleName: PlacementI18n.i18n("Pause while you are away")
-                        controller: root.controller
-                        anchor: "decorationPauseWhenIdle"
+                visible: root.advancedMode
+                readonly property string searchAnchor: "decorationPerformance"
+
+                objectName: "sectionDecorationPerformance"
+                text: PlacementI18n.i18n("Performance")
+
+                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, performanceSection)
+                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, performanceSection)
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        id: animateFocusedOnlyRow
+
+                        readonly property string searchAnchor: "decorationAnimateFocusedOnly"
+
+                        objectName: "row_decorationAnimateFocusedOnly"
+                        text: PlacementI18n.i18n("Animate only the active window")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, animateFocusedOnlyRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, animateFocusedOnlyRow)
+
+                        Style.Switch {
+                            id: animateFocusedOnlySwitch
+
+                            objectName: "decorationAnimateFocusedOnlySwitch"
+                            Accessible.name: PlacementI18n.i18n("Animate only the active window")
+                            onToggled: root._setValue("decorationAnimateFocusedOnly", checked)
+
+                            Binding {
+                                target: animateFocusedOnlySwitch
+                                property: "checked"
+                                value: root._boolValue("decorationAnimateFocusedOnly")
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
-                }
 
-                SettingsRow {
-                    title: PlacementI18n.i18n("Idle after")
-                    searchAnchor: "decorationIdleTimeout"
-                    description: PlacementI18n.i18n("How long to wait with no input before decorations stop animating.")
-                    enabled: root.controller.values.decorationPauseWhenIdle
+                    SettingRow {
+                        id: suppressFullscreenRow
 
-                    SettingsSlider {
-                        accessibleName: PlacementI18n.i18n("Idle after")
-                        from: root.controller.meta("decorationIdleTimeout").minimum
-                        to: root.controller.meta("decorationIdleTimeout").maximum
-                        // The range runs to an hour, so a 1s step would put the
-                        // useful half-minute band inside a few pixels of track.
-                        stepSize: 5
-                        tickMarkStepSize: 300
-                        value: root.controller.values.decorationIdleTimeout
-                        valueSuffix: " " + PlacementI18n.i18nc("seconds, unit appended to a slider value", "s")
-                        labelWidth: Kirigami.Units.gridUnit * 5
-                        onMoved: value => {
-                            root.controller.values.decorationIdleTimeout = Math.round(value);
+                        readonly property string searchAnchor: "decorationSuppressWhileFullscreen"
+
+                        objectName: "row_decorationSuppressWhileFullscreen"
+                        text: PlacementI18n.i18n("Stop while a window is fullscreen")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, suppressFullscreenRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, suppressFullscreenRow)
+
+                        Style.Switch {
+                            id: suppressFullscreenSwitch
+
+                            objectName: "decorationSuppressWhileFullscreenSwitch"
+                            Accessible.name: PlacementI18n.i18n("Stop while a window is fullscreen")
+                            onToggled: root._setValue("decorationSuppressWhileFullscreen", checked)
+
+                            Binding {
+                                target: suppressFullscreenSwitch
+                                property: "checked"
+                                value: root._boolValue("decorationSuppressWhileFullscreen")
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: pauseWhenIdleRow
+
+                        readonly property string searchAnchor: "decorationPauseWhenIdle"
+
+                        objectName: "row_decorationPauseWhenIdle"
+                        text: PlacementI18n.i18n("Pause while you are away")
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, pauseWhenIdleRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, pauseWhenIdleRow)
+
+                        Style.Switch {
+                            id: pauseWhenIdleSwitch
+
+                            objectName: "decorationPauseWhenIdleSwitch"
+                            Accessible.name: PlacementI18n.i18n("Pause while you are away")
+                            onToggled: root._setValue("decorationPauseWhenIdle", checked)
+
+                            Binding {
+                                target: pauseWhenIdleSwitch
+                                property: "checked"
+                                value: root._pauseWhenIdleOn
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        id: idleTimeoutRow
+
+                        readonly property string searchAnchor: "decorationIdleTimeout"
+                        readonly property var meta: root._meta(searchAnchor)
+
+                        objectName: "row_decorationIdleTimeout"
+                        text: PlacementI18n.i18n("Idle after")
+                        enabled: root._pauseWhenIdleOn
+                        modified: root._isModified(searchAnchor)
+                        onReset: root._reset(searchAnchor)
+
+                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, idleTimeoutRow)
+                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, idleTimeoutRow)
+
+                        Style.Slider {
+                            id: idleTimeoutSlider
+
+                            objectName: "decorationIdleTimeoutSlider"
+                            from: Math.round(Number(idleTimeoutRow.meta.minimum ?? 5))
+                            to: Math.round(Number(idleTimeoutRow.meta.maximum ?? 3600))
+                            stepSize: 5
+                            decimals: 0
+                            suffix: PlacementI18n.i18nc("seconds, unit appended to a slider value", "s")
+                            Accessible.name: PlacementI18n.i18n("Idle after")
+                            onMoved: root._setValue("decorationIdleTimeout", Math.round(value))
+
+                            Binding {
+                                target: idleTimeoutSlider
+                                property: "value"
+                                value: root._intValue("decorationIdleTimeout", 60)
+                                when: !idleTimeoutSlider.pressed
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
                 }
             }
         }
-    }
-
-    // =====================================================================
-    // Color Dialogs: page-level and shared, like the scrolling pages. A page
-    // rebuild while a row-scoped dialog is open would tear the popup down
-    // under the user. The rows connect transiently and write on accept, so no
-    // onAccepted lives here.
-    // =====================================================================
-    ColorDialog {
-        id: borderColorDialog
-
-        options: ColorDialog.ShowAlphaChannel
-        title: PlacementI18n.i18n("Choose Border Color")
-    }
-
-    ColorDialog {
-        id: tintColorDialog
-
-        // No alpha channel here. Tint strength already controls how strongly
-        // the wash lands, and the shader ignores the color's own alpha.
-        title: PlacementI18n.i18n("Choose Tint Color")
-    }
-
-    // Hold the back and forward input of the window while a dialog of the
-    // page is open, so page stepping cannot swap the page out from under it.
-    // The same pattern as RulesPage.
-    readonly property bool anyModalOpen: borderColorDialog.visible || tintColorDialog.visible
-    onAnyModalOpenChanged: {
-        PlacementWindow.holdHistoryInput(root, root, anyModalOpen);
-    }
-    // Release the hold when the page goes (RulesPage's own teardown pattern).
-    // A page destroyed with its dialog up would otherwise leave the input of
-    // the window held for the session.
-    Component.onDestruction: {
-        PlacementWindow.holdHistoryInput(root, root, false);
     }
 }

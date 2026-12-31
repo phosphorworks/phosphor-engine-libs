@@ -6,12 +6,12 @@
  * @brief Appearance > Decorations > General, a ConfigPage over Settings with a
  *        per-monitor Gaps card.
  *
- * These cases pin what WindowAppearancePage.qml and GapsSettingsCard.qml rely
- * on: the page owns the same keys as before it became data, the ranges that
- * the controls read from meta() are the ranges of the old controller, the
- * three "Apply to" pickers get the schema's choices, the values read and
- * write Settings, a gap override of a screen leaves the global gap alone, and
- * every anchor of the data is an anchor of the page QML or of a card it hosts.
+ * These cases pin what WindowAppearancePage.qml relies on: the page owns the
+ * same keys as before it became data, the ranges that the controls read from
+ * meta() are the ranges of the old controller, the three "Apply to" pickers
+ * get the schema's choices, the values read and write Settings, a gap override
+ * of a screen leaves the global gap alone, and every anchor of the data is an
+ * anchor of the page QML.
  */
 
 #include "placementsettingsnamespace.h"
@@ -213,12 +213,13 @@ private Q_SLOTS:
         QVERIFY(PhosphorEngineRuntime::PlacementSettingsHost{}.appliesWindowAppearance);
         const QString gate = QStringLiteral("visible: root.appliesWindowAppearance");
         QVERIFY(text.contains(gate + QStringLiteral(" && advancedMode")));
-        const QStringList cards = text.split(QStringLiteral("SettingsCard {"));
+        const QStringList sections = text.split(QStringLiteral("SettingSection {"));
         QStringList gated;
-        for (const QString& card : cards) {
-            const qsizetype anchor = card.indexOf(QStringLiteral("searchAnchor: \""));
-            if (anchor >= 0 && card.left(anchor).contains(gate)) {
-                gated << card.mid(anchor + 15).section(QLatin1Char('"'), 0, 0);
+        for (const QString& section : sections) {
+            const qsizetype anchor = section.indexOf(QStringLiteral("searchAnchor: \""));
+            if (anchor >= 0 && section.left(anchor).contains(gate)
+                && !section.left(anchor).contains(gate + QStringLiteral(" && advancedMode"))) {
+                gated << section.mid(anchor + 15).section(QLatin1Char('"'), 0, 0);
             }
         }
         QCOMPARE(
@@ -226,17 +227,12 @@ private Q_SLOTS:
             (QStringList{QStringLiteral("borders"), QStringLiteral("opacityTint"), QStringLiteral("decorations")}));
     }
 
-    /// Every anchor of the data is bound in the page QML or in a card that the
-    /// page hosts, and every section of the data is a card there.
+    /// Every anchor of the data is bound in WindowAppearancePage.qml, and every
+    /// section of the data is a section there.
     void data_anchorsAreThePageAnchors()
     {
-        QString text;
-        for (const char* file : {"pages/decoration/WindowAppearancePage.qml", "pages/layouts/GapsSettingsCard.qml",
-                                 "components/WindowFilterCard.qml"}) {
-            const QString source = readSource(QLatin1String(file));
-            QVERIFY2(!source.isEmpty(), file);
-            text += source;
-        }
+        const QString text = readSource(QStringLiteral("pages/decoration/WindowAppearancePage.qml"));
+        QVERIFY(!text.isEmpty());
         int checked = 0;
         for (const PhosphorControl::ConfigEntry& entry : windowAppearancePageEntries()) {
             QVERIFY2(PlacementTest::bindsAnchor(text, entry.anchor), qPrintable(entry.anchor));
