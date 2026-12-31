@@ -72,6 +72,8 @@ private Q_SLOTS:
     void discardOfACleanPageSucceedsWithoutThePlacementService();
     void stageUserRulesEnforcesTheAddRuleBoundary();
     void stageUserRulesRaisesTheCommitGate();
+    void stageUserRulesMatchingSavedLeavesClean();
+    void defaultPriorityForRuleMatchesAddRuleFromJson();
     void promotedLeafRootRoundTrips();
     void zoneListProvidersPublishOnlyOnChange();
     void draftRuleFollowsItsDesktopThroughARenumber();
@@ -2194,6 +2196,160 @@ void TestRuleController::ipcBacked_listsReactsToChangesAndReconnects()
     QVERIFY(server.start());
     QTRY_VERIFY(controller.daemonReachable());
     QTRY_COMPARE(controller.model()->rowCount(), 1);
+}
+
+void TestRuleController::stageUserRulesMatchingSavedLeavesClean()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+
+    // Staging an empty user-rule set when saved rules are empty keeps the page
+    // clean and emits no dirtyChanged signal.
+    QSignalSpy dirtySpy(&controller, &RuleController::dirtyChanged);
+    controller.stageUserRules({});
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+    QCOMPARE(dirtySpy.count(), 0);
+
+    // Staging a real rule dirties the controller; staging empty again returns
+    // to the saved empty set and clears the dirty gate.
+    Rule good;
+    good.id = QUuid::createUuid();
+    good.name = QStringLiteral("profile rule");
+    good.match = MatchExpression::makeLeaf(Field::AppId, Operator::Equals, QStringLiteral("z"));
+    RuleAction floatAction;
+    floatAction.type = QString(ActionType::Float);
+    good.actions = {floatAction};
+    QVERIFY(good.isValid());
+
+    controller.stageUserRules({good});
+    QVERIFY(controller.isDirty());
+    QVERIFY(controller.userRulesDirty());
+    QCOMPARE(dirtySpy.count(), 1);
+
+    controller.stageUserRules({});
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+    QCOMPARE(dirtySpy.count(), 2);
+
+    // Non-empty saved snapshot with a non-normalized priority (42): staging
+    // the exact same user subset leaves the controller clean AND preserves 42
+    // without renormalizing to 16.
+    Rule savedCustom = good;
+    savedCustom.priority = 42;
+    controller.model()->setRules({savedCustom});
+    controller.captureSavedSnapshot();
+    QVERIFY(!controller.isDirty());
+
+    dirtySpy.clear();
+    controller.stageUserRules({savedCustom});
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+    QCOMPARE(dirtySpy.count(), 0);
+    QCOMPARE(controller.model()->rules().size(), 1);
+    QCOMPARE(controller.model()->rules().at(0).priority, 42);
+
+    // If a daemon/store change arrives while dirty (raising
+    // daemonChangedWhileDirty), staging rules matching the pre-conflict
+    // snapshot must preserve m_dirty so Save anyway and Discard keep working.
+    QTemporaryDir storeDir;
+    QVERIFY(storeDir.isValid());
+    const QString rulesPath = storeDir.filePath(QStringLiteral("rules.json"));
+    {
+        RuleStore seed(rulesPath);
+        QVERIFY(seed.setAllRules({savedCustom}));
+    }
+    RuleStore ruleStore(rulesPath);
+    ruleStore.load();
+    RuleController conflictCtrl(scopedPageId(QStringLiteral("rules")), &ruleStore);
+    QVERIFY(!conflictCtrl.isDirty());
+    QVERIFY(!conflictCtrl.daemonChangedWhileDirty());
+
+    Rule localEdit = savedCustom;
+    localEdit.name = QStringLiteral("local edit");
+    conflictCtrl.stageUserRules({localEdit});
+    QVERIFY(conflictCtrl.isDirty());
+
+    Rule externalRule = savedCustom;
+    externalRule.name = QStringLiteral("external edit");
+    QVERIFY(ruleStore.setAllRules({externalRule}));
+    QVERIFY(conflictCtrl.daemonChangedWhileDirty());
+    QVERIFY(conflictCtrl.isDirty());
+
+    conflictCtrl.stageUserRules({savedCustom});
+    QVERIFY(conflictCtrl.daemonChangedWhileDirty());
+    QVERIFY(conflictCtrl.isDirty());
+    conflictCtrl.discard();
+    QVERIFY(!conflictCtrl.isDirty());
+    QVERIFY(!conflictCtrl.daemonChangedWhileDirty());
+    QCOMPARE(conflictCtrl.model()->rules().at(0).name, QStringLiteral("external edit"));
+}
+
+void TestRuleController::defaultPriorityForRuleMatchesAddRuleFromJson()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+
+    // Empty list: any new rule receives priority 16.
+    QVariantMap appRule = controller.newRuleFromTemplate(QStringLiteral("floatApp"));
+    QVariantMap appMatch = appRule.value(QStringLiteral("match")).toMap();
+    appMatch[QStringLiteral("value")] = QStringLiteral("firefox");
+    appRule[QStringLiteral("match")] = appMatch;
+    const int expectedAppPrio = controller.defaultPriorityForRule(appRule);
+    QCOMPARE(expectedAppPrio, 16);
+    const QString appId = controller.addRuleFromJson(appRule);
+    QVERIFY(!appId.isEmpty());
+    QCOMPARE(controller.ruleJson(appId).value(QStringLiteral("priority")).toInt(), expectedAppPrio);
+
+    // Adding a monitor rule inserts above the application rule (rank 2 -> 32).
+    QVariantMap monRule = controller.newEmptyRule(QStringLiteral("monitor"));
+    QVariantMap monMatch = monRule.value(QStringLiteral("match")).toMap();
+    monMatch[QStringLiteral("value")] = QStringLiteral("DP-1");
+    monRule[QStringLiteral("match")] = monMatch;
+    monRule[QStringLiteral("actions")] = QVariantList{
+        QVariantMap{{QStringLiteral("type"), QStringLiteral("lockContext")}, {QStringLiteral("value"), true}}};
+    const int expectedMonPrio = controller.defaultPriorityForRule(monRule);
+    QCOMPARE(expectedMonPrio, 32);
+    const QString monId = controller.addRuleFromJson(monRule);
+    QVERIFY(!monId.isEmpty());
+    QCOMPARE(controller.ruleJson(monId).value(QStringLiteral("priority")).toInt(), expectedMonPrio);
+
+    // With [monRule(32), appRule(16)], an incomplete monitor template carrying a
+    // context action (layoutOnMonitor with empty screenId) lands at the bottom
+    // of Monitor band (between monRule and appRule -> 32), NOT above monRule as
+    // Advanced (which would be 48).
+    QCOMPARE(controller.defaultPriorityForRule(controller.newRuleFromTemplate(QStringLiteral("layoutOnMonitor"))), 32);
+
+    // Explicit user-chosen priorities are preserved verbatim and inserted at
+    // top (42), middle (24), and bottom (8) without renormalizing neighbors.
+    auto addCustom = [&](const QString& appName, int prio) -> QString {
+        QVariantMap rule = controller.newRuleFromTemplate(QStringLiteral("floatApp"));
+        QVariantMap match = rule.value(QStringLiteral("match")).toMap();
+        match[QStringLiteral("value")] = appName;
+        rule[QStringLiteral("match")] = match;
+        rule[QStringLiteral("priority")] = prio;
+        return controller.addRuleFromJson(rule, /*preservePriority=*/true);
+    };
+
+    const QString topId = addCustom(QStringLiteral("top-app"), 42);
+    const QString midId = addCustom(QStringLiteral("mid-app"), 24);
+    const QString botId = addCustom(QStringLiteral("bot-app"), 8);
+    QVERIFY(!topId.isEmpty());
+    QVERIFY(!midId.isEmpty());
+    QVERIFY(!botId.isEmpty());
+
+    const QList<Rule>& ordered = controller.model()->rules();
+    QCOMPARE(ordered.size(), 5);
+    QCOMPARE(ordered.at(0).id.toString(), topId);
+    QCOMPARE(ordered.at(0).priority, 42);
+    QCOMPARE(ordered.at(1).id.toString(), monId);
+    QCOMPARE(ordered.at(1).priority, 32);
+    QCOMPARE(ordered.at(2).id.toString(), midId);
+    QCOMPARE(ordered.at(2).priority, 24);
+    QCOMPARE(ordered.at(3).id.toString(), appId);
+    QCOMPARE(ordered.at(3).priority, 16);
+    QCOMPARE(ordered.at(4).id.toString(), botId);
+    QCOMPARE(ordered.at(4).priority, 8);
 }
 
 QTEST_MAIN(TestRuleController)

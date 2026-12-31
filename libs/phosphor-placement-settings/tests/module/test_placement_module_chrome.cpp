@@ -194,8 +194,8 @@ private Q_SLOTS:
         QVERIFY(notices.at(1)->text().isEmpty());
     }
 
-    /// A staged profile switch makes the footer say which profile a Save
-    /// applies.
+    /// A staged profile switch makes the footer say which profile Apply
+    /// activates.
     void footer_namesTheStagedProfile()
     {
         ModuleHarness h;
@@ -223,7 +223,7 @@ private Q_SLOTS:
         QVERIFY(
             QMetaObject::invokeMethod(store, "activateProfile", Q_RETURN_ARG(bool, activated), Q_ARG(QString, work)));
         QVERIFY(activated);
-        QTRY_COMPARE(message->text(), QStringLiteral("Unsaved changes. Saving applies the profile “Work”."));
+        QTRY_COMPARE(message->text(), QStringLiteral("Unsaved changes. Apply activates the profile “Work”."));
         QCOMPARE(h.app.unsavedChangesMessage(), message->text());
 
         h.app.discardAll();

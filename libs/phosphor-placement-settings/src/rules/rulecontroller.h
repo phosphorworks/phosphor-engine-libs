@@ -340,11 +340,12 @@ public:
     void resetManagedDefaults();
 
     /// Stage a resolved USER rule subset (non-managed) into the live model,
-    /// preserving any managed rules, applying the given order, and
-    /// renormalizing priorities. Leaves the committed snapshot untouched so the
-    /// Rules page reports dirty and the normal Save commits it. Used by the
-    /// settings-profiles feature when a profile is activated. The whole-set
-    /// replacement matches the whole-set rule persistence contract.
+    /// preserving any managed rules and applying the given order. Leaves the
+    /// committed snapshot untouched; renormalizes priorities and marks the
+    /// Rules page dirty only when the staged user rules diverge from the
+    /// committed snapshot (or keeps dirty while a daemon conflict is active).
+    /// Used by the settings-profiles feature when a profile is activated. The
+    /// whole-set replacement matches the whole-set rule persistence contract.
     void stageUserRules(const QList<PhosphorRules::Rule>& userRules);
 
     /// Moves the desktops that the staged rules and the saved snapshot name
@@ -387,9 +388,19 @@ public:
     /// app for a Float template).
     Q_INVOKABLE QVariantMap newRuleFromTemplate(const QString& templateId) const;
 
+    /// The priority `addRuleFromJson` assigns to @p ruleJson when inserted at
+    /// its default band-seeded position and renormalized into the current list.
+    /// The create wizard uses this so the displayed priority matches what the
+    /// controller assigns on commit.
+    Q_INVOKABLE int defaultPriorityForRule(const QVariantMap& ruleJson) const;
+
     /// Add a rule from its JSON map (the editor sheet's output). Returns the
-    /// rule's UUID string on success, or an empty string on failure.
-    Q_INVOKABLE QString addRuleFromJson(const QVariantMap& ruleJson);
+    /// rule's UUID string on success, or an empty string on failure. When
+    /// @p preservePriority is false (the default), the rule inserts at its
+    /// band-seeded slot and `renormalizePriorities()` re-stamps global list
+    /// order. When true (the user explicitly set a priority in the create
+    /// wizard), the rule inserts by its priority and keeps that value verbatim.
+    Q_INVOKABLE QString addRuleFromJson(const QVariantMap& ruleJson, bool preservePriority = false);
 
     /// Replace the rule with the matching id from its JSON map. Returns false
     /// on a malformed map or an unknown id. An in-place edit leaves the rule's
@@ -699,6 +710,11 @@ private:
     /// stepped over, so the new rule lands at the bottom of its own tier. The
     /// user can then freely drag it anywhere; this only seeds the default.
     int bandSeededInsertIndex(const PhosphorRules::Rule& rule) const;
+
+    /// Row index at which a rule with an explicit user-chosen @p priority
+    /// belongs in descending priority order (above the first non-managed rule
+    /// with a strictly lower priority, and above the managed block).
+    int priorityInsertIndex(int priority) const;
 
     RuleModel m_model;
     /// The rule set as last synced with the daemon. Backs the value-based

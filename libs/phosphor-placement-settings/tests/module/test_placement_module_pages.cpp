@@ -187,13 +187,12 @@ private Q_SLOTS:
             QMetaObject::invokeMethod(store, "activateProfile", Q_RETURN_ARG(bool, activated), Q_ARG(QString, work)));
         QVERIFY(activated);
         QTRY_VERIFY(h.app.dirtyPageIds().contains(ModuleHarness::scoped(QStringLiteral("profiles"))));
+        QVERIFY(!h.app.dirtyPageIds().contains(ModuleHarness::scoped(QStringLiteral("rules"))));
         QTRY_VERIFY(h.app.unsavedChangesMessage().contains(QLatin1String("Work")));
 
-        // The switch also stages the rules of the profile. Their Discard
-        // reloads them from the placement service, which is absent here, so
-        // only the Profiles page is checked.
         h.app.discardAll();
         QTRY_VERIFY(!h.app.dirtyPageIds().contains(ModuleHarness::scoped(QStringLiteral("profiles"))));
+        QVERIFY(!h.app.isDirty());
         QTRY_VERIFY(h.app.unsavedChangesMessage().isEmpty());
     }
 

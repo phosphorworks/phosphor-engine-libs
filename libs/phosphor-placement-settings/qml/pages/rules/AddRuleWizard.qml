@@ -24,12 +24,21 @@ RuleDialog {
     property string _initialSnapshot: ""
     readonly property bool _isClean: root.currentStep === 0 || JSON.stringify(root._workingRule) === root._initialSnapshot
     property bool _discardStepsBack: false
+    /// True once the user explicitly edits the Priority spinbox in step 2.
+    /// Until then, priority tracks `controller.defaultPriorityForRule(...)`
+    /// so the shown value matches what `addRuleFromJson` assigns.
+    property bool _priorityEditedByUser: false
+    readonly property bool priorityEditedByUser: root._priorityEditedByUser
 
     signal ruleSaved(var ruleJson)
 
     function _onChosen(ruleJson: var): void {
-        root._workingRule = ruleJson;
-        root._initialSnapshot = JSON.stringify(ruleJson);
+        const seeded = Object.assign({}, ruleJson);
+        seeded.priority = root.controller.defaultPriorityForRule(seeded);
+        root._priorityEditedByUser = false;
+        root._workingRule = seeded;
+        root._initialSnapshot = JSON.stringify(seeded);
+        editorBody.revalidateNow();
         root.currentStep = 1;
         root.scrollToTop();
         root.takeKeyboard();
@@ -37,6 +46,7 @@ RuleDialog {
 
     function _goBack(): void {
         root.currentStep = 0;
+        root._priorityEditedByUser = false;
         root._workingRule = ({});
         root._initialSnapshot = "";
         root.scrollToTop();
@@ -69,9 +79,14 @@ RuleDialog {
     rejectText: PlacementI18n.i18n("Cancel")
     extraText: root.currentStep === 0 ? "" : PlacementI18n.i18n("Back")
     escapeEnabled: !discardQuestion.visible
+    beforeAccept: function () {
+        if (root.currentStep === 1)
+            editorBody.revalidateNow();
+    }
 
     onAboutToShow: {
         root.currentStep = 0;
+        root._priorityEditedByUser = false;
         root._workingRule = ({});
         root._initialSnapshot = "";
         picker.clear();
@@ -81,6 +96,8 @@ RuleDialog {
             root._onChosen(picker.newRule());
             return;
         }
+        if (!editorBody.revalidateNow())
+            return;
         root.ruleSaved(root._workingRule);
         root.close();
     }
@@ -107,6 +124,15 @@ RuleDialog {
         // The body clones the rule for each edit. The comparison stops an
         // edit that changes nothing.
         onWorkingRuleEdited: next => {
+            if (next.priority !== root._workingRule.priority) {
+                root._priorityEditedByUser = true;
+            } else if (!root._priorityEditedByUser) {
+                const expected = root.controller.defaultPriorityForRule(next);
+                if (next.priority !== expected) {
+                    next = Object.assign({}, next);
+                    next.priority = expected;
+                }
+            }
             if (JSON.stringify(root._workingRule) !== JSON.stringify(next))
                 root._workingRule = next;
         }

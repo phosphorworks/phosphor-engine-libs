@@ -12,7 +12,9 @@
 #include <PhosphorEngineRuntime/DesktopRuleRemap.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/MatchTypes.h>
+#include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleSet.h>
 #include <PhosphorRules/RuleStore.h>
 
@@ -44,6 +46,29 @@ using RuleTemplates::kAdvancedBandBase;
 using RuleTemplates::kAnimationBandBase;
 using RuleTemplates::kApplicationBandBase;
 using RuleTemplates::kContextBandBase;
+
+constexpr int kPriorityStep = 16;
+
+/// Parse a match object for priority-band probing. Incomplete wizard leaves
+/// such as ScreenId == "" or Activity == "" fail strict parse(), so fall back
+/// to a non-empty placeholder value on leaf objects to classify their band.
+std::optional<PhosphorRules::MatchExpression> parseProbeMatch(const QJsonObject& matchObj)
+{
+    if (auto parsed = PhosphorRules::MatchExpression::parse(matchObj)) {
+        return *std::move(parsed);
+    }
+    if (!matchObj.contains(QLatin1String("all")) && !matchObj.contains(QLatin1String("any"))
+        && !matchObj.contains(QLatin1String("none")) && matchObj.value(QLatin1String("field")).isString()
+        && matchObj.value(QLatin1String("value")).isString()
+        && matchObj.value(QLatin1String("value")).toString().isEmpty()) {
+        QJsonObject probeObj = matchObj;
+        probeObj.insert(QLatin1String("value"), QStringLiteral("_"));
+        if (auto retry = PhosphorRules::MatchExpression::parse(probeObj)) {
+            return *std::move(retry);
+        }
+    }
+    return std::nullopt;
+}
 
 /// Convert a JSON map (QML's QVariantMap) into a Rule. Returns a
 /// null-id rule on a malformed map.
@@ -867,10 +892,9 @@ void RuleController::renormalizePriorities()
     const int n = rules.size();
     QList<int> priorities;
     priorities.resize(n);
-    // Spaced by kStep so a manual Advanced-editor priority edit has room to land
-    // between two neighbors before the next reorder renumbers. Start from the
-    // top (highest priority = first row) and step down.
-    constexpr int kStep = 16;
+    // Spaced by kPriorityStep so a manual Advanced-editor priority edit has
+    // room to land between two neighbors before the next reorder renumbers.
+    // Start from the top (highest priority = first row) and step down.
     int userCount = 0;
     for (int i = 0; i < n; ++i) {
         if (!rules.at(i).managed)
@@ -886,7 +910,7 @@ void RuleController::renormalizePriorities()
             priorities[i] = rules.at(i).priority;
             continue;
         }
-        priorities[i] = rank * kStep;
+        priorities[i] = rank * kPriorityStep;
         --rank;
     }
     m_model.setPriorities(priorities);
@@ -926,6 +950,55 @@ int RuleController::bandSeededInsertIndex(const Rule& rule) const
     return firstManaged >= 0 ? firstManaged : rules.size();
 }
 
+int RuleController::priorityInsertIndex(int priority) const
+{
+    const QList<Rule>& rules = m_model.rules();
+    int lastUser = -1;
+    for (int i = 0; i < rules.size(); ++i) {
+        const Rule& r = rules.at(i);
+        if (r.managed)
+            continue;
+        if (r.priority < priority)
+            return i;
+        lastUser = i;
+    }
+    return lastUser + 1;
+}
+
+int RuleController::defaultPriorityForRule(const QVariantMap& ruleJson) const
+{
+    // Reconstruct only match + actions so incomplete wizard rules (no actions
+    // yet) classify cleanly without requiring a full Rule::fromJson pass.
+    const QJsonObject obj = QJsonObject::fromVariantMap(ruleJson);
+    Rule probe;
+    const QJsonValue matchValue = obj.value(QLatin1String("match"));
+    if (matchValue.isObject()) {
+        if (const auto match = parseProbeMatch(matchValue.toObject())) {
+            probe.match = *match;
+        }
+    }
+    const QJsonArray actionsArr = obj.value(QLatin1String("actions")).toArray();
+    for (const QJsonValue& val : actionsArr) {
+        if (val.isObject()) {
+            if (const auto action = PhosphorRules::RuleAction::parse(val.toObject())) {
+                probe.actions.append(*action);
+            }
+        }
+    }
+    const int insertIndex = bandSeededInsertIndex(probe);
+    const QList<Rule>& rules = m_model.rules();
+    int userCount = 0;
+    int userBefore = 0;
+    for (int i = 0; i < rules.size(); ++i) {
+        if (rules.at(i).managed)
+            continue;
+        if (i < insertIndex)
+            ++userBefore;
+        ++userCount;
+    }
+    return (userCount + 1 - userBefore) * kPriorityStep;
+}
+
 QVariantMap RuleController::newEmptyRule(const QString& subject) const
 {
     return RuleTemplates::newEmptyRule(subject);
@@ -941,7 +1014,7 @@ QVariantMap RuleController::newRuleFromTemplate(const QString& templateId) const
     return RuleTemplates::newRuleFromTemplate(templateId);
 }
 
-QString RuleController::addRuleFromJson(const QVariantMap& ruleJson)
+QString RuleController::addRuleFromJson(const QVariantMap& ruleJson, bool preservePriority)
 {
     // The editor sheet may hand back a map with no id (a never-stored rule).
     // Inject a fresh UUID into the JSON *before* Rule::fromJson runs.
@@ -957,17 +1030,17 @@ QString RuleController::addRuleFromJson(const QVariantMap& ruleJson)
         qCWarning(lcConfig) << "RuleController::addRuleFromJson: rejecting malformed rule payload";
         return QString();
     }
-    // Insert at the band-seeded position so a new rule's DEFAULT precedence
-    // reflects its section (Advanced high, Animation low) rather than always
-    // landing at the bottom of the flat list. The user can drag it afterwards.
-    if (!m_model.addRuleAt(*parsed, bandSeededInsertIndex(*parsed))) {
+    const int insertIndex = preservePriority ? priorityInsertIndex(parsed->priority) : bandSeededInsertIndex(*parsed);
+    if (!m_model.addRuleAt(*parsed, insertIndex)) {
         qCWarning(lcConfig) << "RuleController::addRuleFromJson: model rejected rule" << parsed->id.toString()
                             << "(id collision or invalid)";
         return QString();
     }
-    // Re-stamp priorities so list order maps onto evaluation order exactly as it
-    // does after a drag-reorder.
-    renormalizePriorities();
+    if (!preservePriority) {
+        // Re-stamp priorities so list order maps onto evaluation order exactly
+        // as it does after a drag-reorder.
+        renormalizePriorities();
+    }
     setDirty(true);
     return parsed->id.toString();
 }
