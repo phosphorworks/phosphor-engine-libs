@@ -2,250 +2,259 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Dialogs
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
-import org.phosphor.control
+import QtQuick.Templates as T
+import Phosphor.Design
+import Phosphor.Settings
+import Phosphor.Style as Style
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
 /**
  * @brief Domain-agnostic "Sets" page, shared by the Sets pages under
- *        Animations, Decorations and Overlays (the ShaderBrowserPage pattern,
- *        one component + thin wrappers).
+ *        Animations, Decorations and Overlays.
  *
- * A set bundles the user's pack chains into one shareable JSON file.
- * Applying a set MERGES: paths it covers are replaced, paths it does not
- * cover are left alone.
- *
- * The host supplies a `bridge` (a ShaderSetStore). The parts of
- * its contract this page and its ShaderSetCards use:
- *
- *   QVariantList availableSets()      // rows: name, description,
- *                                     //   coverage[], coverageCount,
- *                                     //   active, modified
- *   QString      existingSetName(name)
- *   bool         applySet(name)
- *   bool         saveCurrentAsSet(name, description, overwrite)
- *   bool         removeSet(name)
- *   bool         canUseSetName(newName, currentName)
- *   bool         updateSet(oldName, newName, description)
- *   bool         exportSet(name, localPath)
- *   bool         importSet(pathOrUrl)
- *   void         openSetsDirectory()
- *
- *   signal setsChanged()
- *   signal toastRequested(text)
- *
- * (The store also carries a `slug` row field and a pendingChangesChanged
- * signal. Both are for the C++ staging path, not for QML.)
- *
- * plus the domain-worded copy below.
+ * A set bundles pack chains or assignments into one shareable JSON file.
+ * Applying a set merges covered paths and leaves uncovered paths unchanged.
  */
 SettingsFlickable {
     id: root
 
-    // PageHost sets both before the page's bindings run, because this page's registry entry passes
-    // context. `controller` is this page's ConfigPage, with the set store of its domain as the
-    // `sets` part. settingsApp is declared even though this page does not read it: PageHost passes
-    // it to every such page.
+    readonly property Item _overlay: T.Overlay.overlay
+
     required property QtObject controller
-    required property ApplicationController settingsApp
+    required property PhosphorControl.ApplicationController settingsApp
 
     /// The set store of the domain (ShaderSetStore).
     readonly property var bridge: root.controller.parts.sets
+    readonly property bool _needsSave: Boolean(root.controller && root.controller.parts && root.controller.parts.dirty && root.controller.parts.dirty.needsSave)
 
-    // ── Page copy. The banner and save description are domain-worded, so
-    //    every wrapper sets them. The rest reads the same on all three pages
-    //    and is served from these defaults.
+    // ── Page copy ───────────────────────────────────────────────────────
     property string infoBannerText: ""
     property string saveDescription: ""
     property string importDescription: PlacementI18n.i18n("Sets are single JSON files under your data directory. Drop a set file here to import it, or use the buttons below.")
     property string emptyStateText: PlacementI18n.i18n("No sets saved yet.")
     property string nameFieldAccessibleName: PlacementI18n.i18n("Set name")
     property string descriptionFieldAccessibleName: PlacementI18n.i18n("Set description")
-    /// token (e.g. "window") → translated coverage-chip label.
+    /// token (e.g. "window") -> translated coverage-chip label.
     required property var coverageLabel
-    /// count → translated "%n Surfaces" / "%n Overrides" / "%n Assignments"
-    /// badge label.
+    /// count -> translated coverage count badge label.
     required property var coverageCountLabel
-    /// name → translated apply-confirmation subtitle.
+    /// name -> translated apply-confirmation subtitle.
     required property var applySubtitleFor
-    /// Search deep-link anchors (listed in the module metadata, settings/modules/).
+    /// Search deep-link anchors (listed in the module metadata).
     property string saveAnchor: ""
     property string importAnchor: ""
     property string savedAnchor: ""
 
-    // Loaded from a Q_INVOKABLE and refreshed manually on setsChanged, because
-    // Q_INVOKABLE results are not reactive across the QML binding boundary.
-    // The store re-fires setsChanged on live-state edits too, so the `active`
-    // badges stay honest while the user edits chains on other pages. The
-    // bridge is null-guarded: `required` guarantees the property is assigned,
-    // not that the assignment is non-null (same guard as ShaderBrowserPage).
     property var setsList: bridge ? bridge.availableSets() : []
 
-    contentHeight: content.implicitHeight
-    clip: true
-
-    /// Commit the save form. @p overwrite carries the user's consent to
-    /// replace a set that already holds this name (see the Save button).
-    /// Every failure toasts its own reason from the store, so there is nothing
-    /// for the caller to infer from a bare false.
-    function _save(overwrite) {
+    function _save(overwrite: bool): void {
         if (!root.bridge)
             return;
-
         if (root.bridge.saveCurrentAsSet(nameField.text.trim(), descField.text.trim(), overwrite)) {
             nameField.text = "";
             descField.text = "";
         }
     }
 
+    function _requestSave(): void {
+        if (!saveButton.enabled)
+            return;
+        const taken = root.bridge ? root.bridge.existingSetName(nameField.text.trim()) : "";
+        if (taken.length > 0) {
+            replaceConfirm.takenName = taken;
+            replaceConfirm.open();
+            return;
+        }
+        root._save(false);
+    }
+
+    objectName: "shaderSetsPage"
+    contentWidth: width
+    naturalContentHeight: content.implicitHeight + 2 * Metrics.pageMargin
+    clip: true
+
+    onSetsListChanged: root.holdContentHeight()
+
     Connections {
+        target: root.bridge
+
         function onSetsChanged() {
             root.setsList = root.bridge ? root.bridge.availableSets() : [];
         }
 
-        // Surface controller-side diagnostics (a refused import, an
-        // unwritable folder) through the shell toast. Without this the
-        // reason vanishes and the user sees an unexplained no-op.
         function onToastRequested(text) {
             PlacementWindow.showToast(root, text);
         }
-
-        target: root.bridge
     }
 
-    ColumnLayout {
+    Column {
         id: content
 
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
+        x: root.centeredContentX
+        y: Metrics.space8
+        width: root.centeredContentWidth
+        spacing: Metrics.gapSection
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            visible: text.length > 0
+        InlineMessage {
+            objectName: "shaderSetsInfoBanner"
+            width: parent.width
+            kind: "info"
+            visible: root.infoBannerText.length > 0
             text: root.infoBannerText
         }
 
-        // ── Save current state. Starts collapsed when the user already has
-        //    sets, so the list (the thing they came for) is what greets them.
-        //    `initiallyCollapsed` is read once at construction: binding
-        //    `collapsed` instead would slam the card shut under the cursor the
-        //    moment the user's first save landed.
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Save current state")
-            searchAnchor: root.saveAnchor
-            collapsible: true
-            initiallyCollapsed: root.setsList.length > 0
+        // ── Save current state ──────────────────────────────────────────
+        SettingSection {
+            id: saveSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+            property bool expanded: false
 
-                Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    text: root.saveDescription
-                    color: Kirigami.Theme.disabledTextColor
-                    wrapMode: Text.WordWrap
-                }
+            objectName: "saveSetSection"
+            width: parent.width
+            text: PlacementI18n.i18n("Save current state")
 
-                // A set captures what is on screen, including edits that have
-                // not been saved yet. That is what a user tuning values and
-                // then naming them expects, but it also means Discard can leave
-                // the set file holding the only copy of values the user just
-                // threw away. Say so while it is true.
-                Label {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    visible: root.controller.parts.dirty.needsSave
-                    text: PlacementI18n.i18n("This captures your current values, including the changes you have not saved yet.")
-                    color: Kirigami.Theme.disabledTextColor
-                    wrapMode: Text.WordWrap
-                }
+            Component.onCompleted: {
+                expanded = root.setsList.length === 0;
+                if (root.saveAnchor.length > 0)
+                    root.registerSearchAnchor(root.saveAnchor, saveSection);
+            }
+            Component.onDestruction: {
+                if (root.saveAnchor.length > 0)
+                    root.unregisterSearchAnchor(root.saveAnchor, saveSection);
+            }
 
-                // Stacked, not side-by-side: a 50/50 row made the description
-                // column unreadably narrow at the typical settings width. The
-                // Save button sits bottom-right so focus order matches
-                // typeflow (name → description → save).
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    spacing: Kirigami.Units.smallSpacing
+            trailing: IconButton {
+                objectName: "saveSectionToggleButton"
+                iconName: saveSection.expanded ? "chevronDown" : "chevronRight"
+                text: saveSection.expanded ? PlacementI18n.i18n("Collapse") : PlacementI18n.i18n("Expand")
+                onClicked: saveSection.expanded = !saveSection.expanded
+            }
 
-                    TextField {
-                        id: nameField
+            SettingGroup {
+                width: parent.width
+                visible: saveSection.expanded
 
-                        Layout.fillWidth: true
-                        placeholderText: PlacementI18n.i18n("Set name…")
-                        Accessible.name: root.nameFieldAccessibleName
-                        // Through the BUTTON, not _save(): the overwrite prompt
-                        // lives in saveButton.onClicked, and Enter must not step
-                        // around it.
-                        onAccepted: if (saveButton.enabled)
-                            saveButton.clicked()
-                    }
+                Item {
+                    width: parent.width
+                    implicitHeight: saveFormColumn.implicitHeight + 2 * Metrics.space16
 
-                    TextField {
-                        id: descField
+                    Column {
+                        id: saveFormColumn
 
-                        Layout.fillWidth: true
-                        placeholderText: PlacementI18n.i18n("Description (optional)…")
-                        Accessible.name: root.descriptionFieldAccessibleName
-                        onAccepted: if (saveButton.enabled)
-                            saveButton.clicked()
-                    }
+                        x: 0
+                        y: Metrics.space16
+                        width: parent.width
+                        spacing: Metrics.space12
 
-                    Button {
-                        id: saveButton
+                        Text {
+                            width: parent.width
+                            visible: root.saveDescription.length > 0
+                            text: root.saveDescription
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Theme.muted
+                            font.family: Metrics.fontUi
+                            font.pixelSize: Metrics.textBody
+                            font.weight: Metrics.weightBody
+                            lineHeight: Metrics.lineBody
+                            lineHeightMode: Text.FixedHeight
+                        }
 
-                        Layout.alignment: Qt.AlignRight
-                        text: PlacementI18n.i18n("Save")
-                        icon.name: "document-save"
-                        Accessible.name: PlacementI18n.i18n("Save set")
-                        // Deliberately NOT bridge.canUseSetName: that refuses a
-                        // colliding name, and a collision on the save path is the
-                        // replace-an-existing-set flow, which replaceConfirm below
-                        // asks about. An unslugifiable name is refused by the
-                        // store with a toast, and no dialog is dismissed by it.
-                        enabled: nameField.text.trim().length > 0
-                        onClicked: {
-                            // Re-saving over a set is how the user updates one
-                            // after tweaking their look, but it destroys the
-                            // stored payload. Confirm first, then save with
-                            // consent; the store refuses an unconfirmed
-                            // overwrite outright. Names collide by slug, so the
-                            // prompt names the STORED set, not what was typed.
-                            const taken = root.bridge ? root.bridge.existingSetName(nameField.text.trim()) : "";
-                            if (taken.length > 0) {
-                                replaceConfirm.takenName = taken;
-                                replaceConfirm.open();
-                                return;
+                        InlineMessage {
+                            objectName: "unsavedChangesCaptureNotice"
+                            width: parent.width
+                            kind: "info"
+                            visible: root._needsSave
+                            text: PlacementI18n.i18n("This captures your current values, including the changes you have not saved yet.")
+                        }
+
+                        Style.TextField {
+                            id: nameField
+
+                            objectName: "saveSetNameField"
+                            width: parent.width
+                            placeholderText: PlacementI18n.i18n("Set name…")
+                            Accessible.name: root.nameFieldAccessibleName
+                            Keys.onReturnPressed: event => {
+                                if (event.isAutoRepeat) {
+                                    event.accepted = true;
+                                    return;
+                                }
+                                event.accepted = true;
+                                root._requestSave();
                             }
-                            root._save(false);
+                            Keys.onEnterPressed: event => {
+                                if (event.isAutoRepeat) {
+                                    event.accepted = true;
+                                    return;
+                                }
+                                event.accepted = true;
+                                root._requestSave();
+                            }
+                        }
+
+                        Style.TextField {
+                            id: descField
+
+                            objectName: "saveSetDescField"
+                            width: parent.width
+                            placeholderText: PlacementI18n.i18n("Description (optional)…")
+                            Accessible.name: root.descriptionFieldAccessibleName
+                            Keys.onReturnPressed: event => {
+                                if (event.isAutoRepeat) {
+                                    event.accepted = true;
+                                    return;
+                                }
+                                event.accepted = true;
+                                root._requestSave();
+                            }
+                            Keys.onEnterPressed: event => {
+                                if (event.isAutoRepeat) {
+                                    event.accepted = true;
+                                    return;
+                                }
+                                event.accepted = true;
+                                root._requestSave();
+                            }
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: saveButton.implicitHeight
+
+                            PushButton {
+                                id: saveButton
+
+                                objectName: "saveSetButton"
+                                anchors.right: parent.right
+                                highlighted: true
+                                icon.name: "save"
+                                text: PlacementI18n.i18n("Save")
+                                Accessible.name: PlacementI18n.i18n("Save set")
+                                enabled: nameField.text.trim().length > 0
+                                onClicked: root._requestSave()
+                            }
                         }
                     }
                 }
             }
         }
 
-        // ── Import card, the User shaders card's twin: description, drop
-        //    zone, result banner, then the explicit sources right-aligned.
+        // ── Import card ─────────────────────────────────────────────────
         ImportDropCard {
             id: importCard
 
+            objectName: "importSetCard"
+            width: parent.width
             headerText: PlacementI18n.i18n("User sets")
             searchAnchor: root.importAnchor
             description: root.importDescription
             idleText: PlacementI18n.i18nc("@info drop-zone idle label", "Drop a set file here to import it")
             hoverText: PlacementI18n.i18nc("@info drop-zone hover label", "Release to import the set")
-            // The store validates the payload against this domain's taxonomy and
-            // toasts the concrete refusal reason.
+            idleIcon: "file"
+            hoverIcon: "download"
             importFn: url => root.bridge ? root.bridge.importSet(url) : false
             openImportDialogFn: () => importDialog.open()
             openFolderFn: root.bridge ? () => root.bridge.openSetsDirectory() : null
@@ -253,36 +262,61 @@ SettingsFlickable {
             openFolderAccessibleName: PlacementI18n.i18n("Open the sets folder")
             successTextFn: name => PlacementI18n.i18nc("@info set import success", "Imported set “%1”.", name)
             failureTextFn: name => PlacementI18n.i18nc("@info set import failure", "Could not import “%1”. The file must be a set saved from this page.", name)
+
+            Component.onCompleted: {
+                if (root.importAnchor.length > 0)
+                    root.registerSearchAnchor(root.importAnchor, importCard);
+            }
+            Component.onDestruction: {
+                if (root.importAnchor.length > 0)
+                    root.unregisterSearchAnchor(root.importAnchor, importCard);
+            }
         }
 
-        SettingsCard {
-            Layout.fillWidth: true
-            headerText: PlacementI18n.i18n("Saved sets")
-            headerTrailingText: PlacementI18n.i18np("%n set", "%n sets", root.setsList.length)
-            searchAnchor: root.savedAnchor
+        // ── Saved sets list ─────────────────────────────────────────────
+        SettingSection {
+            id: savedSection
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+            objectName: "savedSetsSection"
+            width: parent.width
+            text: PlacementI18n.i18n("Saved sets")
 
-                Label {
-                    visible: root.setsList.length === 0
-                    text: root.emptyStateText
-                    color: Kirigami.Theme.disabledTextColor
-                    font.italic: true
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                }
+            Component.onCompleted: {
+                if (root.savedAnchor.length > 0)
+                    root.registerSearchAnchor(root.savedAnchor, savedSection);
+            }
+            Component.onDestruction: {
+                if (root.savedAnchor.length > 0)
+                    root.unregisterSearchAnchor(root.savedAnchor, savedSection);
+            }
+
+            trailing: Text {
+                objectName: "savedSetsCountLabel"
+                text: root.setsList.length === 1 ? PlacementI18n.i18n("1 set") : PlacementI18n.i18n("%1 sets", root.setsList.length)
+                textFormat: Text.PlainText
+                color: Theme.muted
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textLabel
+                font.weight: Metrics.weightBody
+            }
+
+            EmptyState {
+                objectName: "emptySetsState"
+                width: parent.width
+                visible: root.setsList.length === 0
+                iconName: "layers"
+                text: root.emptyStateText
+            }
+
+            SettingGroup {
+                width: parent.width
+                visible: root.setsList.length > 0
 
                 Repeater {
                     model: root.setsList
 
-                    // `modelData` is a required property on ShaderSetCard, so
-                    // the Repeater injects each row into it.
                     delegate: ShaderSetCard {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Kirigami.Units.largeSpacing
-                        Layout.rightMargin: Kirigami.Units.largeSpacing
+                        width: parent ? parent.width : content.width
                         bridge: root.bridge
                         coverageLabel: root.coverageLabel
                         coverageCountLabel: root.coverageCountLabel
@@ -293,20 +327,62 @@ SettingsFlickable {
         }
     }
 
-    // Saving over an existing set destroys its stored payload, and on the
-    // decoration side no Discard can bring it back. Confirm before the write.
-    Kirigami.PromptDialog {
+    // ── Replace confirmation modal ──────────────────────────────────────
+    T.Popup {
         id: replaceConfirm
 
-        /// The STORED name of the set about to be replaced.
         property string takenName: ""
 
-        title: PlacementI18n.i18n("Replace set?")
-        subtitle: PlacementI18n.i18n("“%1” already exists. Saving replaces what it currently holds.", replaceConfirm.takenName)
-        standardButtons: Kirigami.Dialog.Apply | Kirigami.Dialog.Cancel
-        onApplied: {
+        function _confirmReplace(): void {
+            if (!replaceConfirm.opened)
+                return;
             root._save(true);
             replaceConfirm.close();
+        }
+
+        objectName: "replaceSetConfirmPopup"
+        modal: true
+        dim: true
+        focus: true
+        padding: 0
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        parent: root._overlay ?? root
+        anchors.centerIn: parent
+        width: {
+            const host = root._overlay ?? parent;
+            return Math.min(440, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : 440);
+        }
+        height: {
+            const host = root._overlay ?? parent;
+            return Math.min(replaceConfirmCard.implicitHeight, host && host.height > 0 ? Math.max(180, host.height - 2 * Metrics.pageMargin) : replaceConfirmCard.implicitHeight);
+        }
+
+        onOpened: replaceConfirmCard.forceActiveFocus()
+        onClosed: {
+            if (saveButton.visible && saveButton.enabled)
+                saveButton.forceActiveFocus(Qt.OtherFocusReason);
+        }
+        onVisibleChanged: PlacementWindow.holdHistoryInput(root, replaceConfirm, visible)
+        Component.onDestruction: PlacementWindow.holdHistoryInput(root, replaceConfirm, false)
+
+        background: Item {}
+
+        T.Overlay.modal: Rectangle {
+            color: Theme.shade
+        }
+
+        contentItem: DialogCard {
+            id: replaceConfirmCard
+
+            objectName: "replaceSetConfirmCard"
+            width: replaceConfirm.width
+            title: PlacementI18n.i18n("Replace set?")
+            text: PlacementI18n.i18n("“%1” already exists. Saving replaces what it currently holds.", replaceConfirm.takenName)
+            acceptText: PlacementI18n.i18n("Replace")
+            rejectText: PlacementI18n.i18n("Cancel")
+            defaultAnswer: "reject"
+            onAccepted: replaceConfirm._confirmReplace()
+            onRejected: replaceConfirm.close()
         }
     }
 
@@ -319,10 +395,7 @@ SettingsFlickable {
         onAccepted: {
             if (!root.bridge)
                 return;
-
             const path = FileUrl.toLocalFile(selectedFile);
-            // Import BY PATH, report BY URL: showResult percent-decodes its
-            // argument, and a dialog path is already decoded.
             importCard.showResult(root.bridge.importSet(path), selectedFile);
         }
     }
