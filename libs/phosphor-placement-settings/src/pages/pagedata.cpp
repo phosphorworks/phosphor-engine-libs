@@ -155,8 +155,8 @@ Entries scrollingFocusCardEntries()
     };
 }
 
-// The shared cards of the two drag selector pages
-// (ZoneSelectorPositionCard.qml and ZoneSelectorPreviewSizeCard.qml), over the
+// The shared entries of the two drag selector pages
+// (SnappingZoneSelectorPage.qml and ScrollingZoneSelectorPage.qml), over the
 // selector group of each page. Both groups use the same keys.
 
 Entries zoneSelectorCardEntries(const QString& group)

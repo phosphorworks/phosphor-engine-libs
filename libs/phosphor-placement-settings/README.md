@@ -80,15 +80,15 @@ pages take no context property from a host:
 | Need | How the page gets it |
 | --- | --- |
 | The settings of the session | `PlacementContext.settings`. The composition installs the `Settings` object with `PlacementContext::setSettings()`. Settings that are destroyed leave null. |
-| The zone colors of the user | `ZoneColorDefaults` of `Phosphor.Components`. The `PlacementContext` singleton of each engine sets `ZoneColorDefaults.settingsSource` to the installed `Settings`. The host does not set it. The engine makes the singleton on its first read. A host whose first page can show a zone preview reads it when the engine starts (`QQmlEngine::singletonInstance()`). |
+| The zone colors of the user | When a host supplies `Phosphor.Components`, `PlacementContext` sets `ZoneColorDefaults.settingsSource` to the installed `Settings`. The pages do not import `Phosphor.Components` directly. |
 | A translated string | `PlacementI18n.i18n()`, `i18nc()`, `i18np()` and `i18ncp()`. `%1` to `%5` take the arguments, and `%n` takes the count of a plural. The host installs the catalog of the context `PhosphorPlacementSettings`. |
 | A notification, or a hold of page stepping | `PlacementWindow.showToast()` and `PlacementWindow.holdHistoryInput()`, which call `showPassiveNotification()`, `holdHistoryInput()` and `releaseHistoryInput()` of the window of the page (`SettingsAppWindow` of phosphor-control). A window without them ignores the call. |
 | The layout context menu | `LayoutMenus.contextMenu()`: one menu for each window, which the layout pages of that window share. Each layout page reads the parts `catalog`, `library`, `algorithms`, `order`, `scope` and `edits` of its page object. The open menu holds page stepping. |
-| A section of the host on a page | An `ExtensionSlot` of phosphor-control. The General page has `after:onScreenDisplay`, and the Behavior page of the workspaces has `before:workspacesBehavior` and `after:workspacesBehavior`. The Focused card of the Windows animations page has the extension point `focused-event`. |
+| A section of the host on a page | An `ExtensionSlot` of `Phosphor.Settings`. The General page has `after:onScreenDisplay`, and the Behavior page of the workspaces has `before:workspacesBehavior` and `after:workspacesBehavior`. The Focused card of the Windows animations page has the extension point `focused-event`. |
 
 The pages also import `org.phosphor.control`, `org.phosphor.animation`, `org.phosphor.surface`,
-`org.phosphor.zonerendering`, `Phosphor.Components`, `Phosphor.Design` and Kirigami at run time, from the plugins that
-the host process links.
+`org.phosphor.zonerendering`, `Phosphor.Design`, `Phosphor.Settings` and `Phosphor.Style` at run time, from the
+plugins that the host process links.
 
 ## Host contract
 
@@ -194,8 +194,8 @@ the XDG data folders. So a test that loads the module isolates the XDG folders t
 
 ## Dependencies
 
-- `QtCore`, `QtGui`, `QtQml`, `QtQuick`, and at run time `QtQuick.Controls`, `QtQuick.Dialogs`, Kirigami, and
-  `Phosphor.Components` and `Phosphor.Design` of [phosphor-components](https://github.com/phosphorworks/phosphor-components)
+- `QtCore`, `QtGui`, `QtQml`, `QtQuick`, and at run time `QtQuick.Dialogs`, `QtQuick.Layouts`,
+  `QtQuick.Templates`, and `Phosphor.Design`, `Phosphor.Settings` and `Phosphor.Style` of [phosphor-components](https://github.com/phosphorworks/phosphor-components)
 - [`phosphor-workspaces`](../phosphor-workspaces/README.md), for the module plugin
 - [`phosphor-engine`](../phosphor-engine/README.md), [`phosphor-engine-runtime`](../phosphor-engine-runtime/README.md), [`phosphor-engine-rules`](../phosphor-engine-rules/README.md), [`phosphor-placement-control-core`](../phosphor-placement-control-core/README.md), [`phosphor-placement-ipc`](../phosphor-placement-ipc/README.md), [`phosphor-zone-rendering`](../phosphor-zone-rendering/README.md), [`phosphor-tiles`](../phosphor-tiles/README.md), [`phosphor-zones`](../phosphor-zones/README.md)
 - [`phosphor-animation`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-animation/README.md), [`phosphor-audio`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-audio/README.md), [`phosphor-fs-loader`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-fs-loader/README.md), [`phosphor-ipc`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-ipc/README.md), [`phosphor-shaders`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shaders/README.md), [`phosphor-protocol`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-protocol/README.md), [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md), [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md), [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md), [`phosphor-config`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-config/README.md), [`phosphor-control`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-control/README.md), [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md), [`phosphor-pointer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-pointer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-shortcuts`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shortcuts/README.md), [`phosphor-surface`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-surface/README.md)

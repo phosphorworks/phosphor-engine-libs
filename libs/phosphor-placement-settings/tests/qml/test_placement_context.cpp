@@ -8,7 +8,6 @@
 #include "qml/placementcontext.h"
 
 #include "helpers/IsolatedConfigGuard.h"
-#include "helpers/KirigamiGuard.h"
 
 #include <PhosphorConfig/HostDirectory.h>
 #include <PhosphorConfig/IBackend.h>
@@ -97,7 +96,6 @@ private Q_SLOTS:
         IsolatedConfigGuard guard;
         Settings settings;
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         PlacementContext::setSettings(&settings);
         QQmlComponent first(&engine);
         first.setData(QByteArrayLiteral("import QtQuick\n"
@@ -177,7 +175,6 @@ private Q_SLOTS:
         IsolatedConfigGuard guard;
         auto settings = std::make_unique<Settings>();
         QQmlEngine engine;
-        REQUIRE_KIRIGAMI(engine);
         PlacementContext::setSettings(settings.get());
         const std::unique_ptr<QObject> reader = createZoneColorReader(engine);
         QVERIFY(reader);

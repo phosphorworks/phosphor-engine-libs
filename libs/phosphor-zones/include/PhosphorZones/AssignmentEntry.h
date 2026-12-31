@@ -165,7 +165,7 @@ inline constexpr QLatin1String NoScrollingTemplate{"none"};
 ///   - ActionListView               (that action's read-only pill)
 ///   - LayoutComboBox               (the shared selector's None wording)
 ///   - LayoutContextMenu            (Clear Default — these WRITE the word)
-///   - ProfileRow                   (the profile-diff cell)
+///   - ProfilesPage                 (the profile-diff cell)
 ///   - TilingAlgorithmPage          (the cleared-default guard and caption)
 ///   - TilingSimplePage             (the same guard on the simple page)
 ///   - AlgorithmPreviewCard         (the cleared-default combo caption)

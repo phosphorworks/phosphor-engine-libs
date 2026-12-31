@@ -8,7 +8,7 @@
 
 namespace PhosphorPlacementSettings {
 
-/// The font database queries of FontPickerDialog: the styles of a family, and
+/// The font database queries of the font pickers: the styles of a family, and
 /// the weight and the slant of a style. A page with a font setting gives it
 /// to the dialog as its `fonts` part (ConfigPage::parts).
 class FontStyles : public QObject

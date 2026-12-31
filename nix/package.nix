@@ -117,8 +117,8 @@ stdenv.mkDerivation {
     kdePackages.extra-cmake-modules
     wayland-scanner
     # Its environment hook collects every Qt input's plugin and QML directories
-    # (QtQuick, Controls, Kirigami, each in its own store path) into
-    # qtWrapperArgs, which preCheck turns into the test environment.
+    # (QtQuick and Controls, each in its own store path) into qtWrapperArgs,
+    # which preCheck turns into the test environment.
     qt6.wrapQtAppsHook
   ];
 
@@ -138,10 +138,6 @@ stdenv.mkDerivation {
     # Optional lookups, so the package builds the code they switch on:
     # PlasmaActivities (phosphor-workspaces).
     kdePackages.plasma-activities
-    # The QML of the placement settings pages imports Kirigami, and its combo
-    # box test runs under the org.kde.desktop style.
-    kdePackages.kirigami
-    kdePackages.qqc2-desktop-style
   ];
 
   # The CMake packages of the engine libraries find those of phosphor-libs.
@@ -169,7 +165,7 @@ stdenv.mkDerivation {
   # nixpkgs' Qt finds QML modules through NIXPKGS_QT6_QML_IMPORT_PATH and
   # plugins through QT_PLUGIN_PATH, and wrapQtAppsHook puts both only into the
   # wrapper arguments of installed programs. Export the same entries here, so
-  # the tests that load QtQuick, Controls or Kirigami find them. Then the
+  # the tests that load QtQuick or Controls find them. Then the
   # offscreen platform for the GUI tests, and a writable HOME for the ones the
   # XDG sandbox does not cover.
   preCheck = ''

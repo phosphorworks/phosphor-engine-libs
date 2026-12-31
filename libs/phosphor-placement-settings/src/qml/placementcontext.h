@@ -31,14 +31,11 @@ namespace PhosphorPlacementSettings {
  *
  * The singleton of an engine also gives the installed settings to the zone
  * colors of Phosphor.Components in that engine (the `settingsSource` of its
- * ZoneColorDefaults singleton), so that the zone previews of the pages show
- * the colors of the user. The host must not set `settingsSource` itself,
- * because the singleton writes it on each change of the settings. The engine
- * makes the singleton on its first read. A host whose first page can show a
- * zone preview reads it when the engine starts
- * (QQmlEngine::singletonInstance()). The pages import Phosphor.Components,
- * so the host supplies it. An engine without it gets a warning from QML and
- * no zone colors.
+ * ZoneColorDefaults singleton) when the host supplies Phosphor.Components, so
+ * legacy overlays or previews in that engine show the user's colors. The host
+ * must not set `settingsSource` itself, because the singleton writes it on each
+ * change of the settings. The pages under qml/ use Phosphor.Design tokens and
+ * do not import Phosphor.Components.
  */
 class PlacementContext : public QObject
 {

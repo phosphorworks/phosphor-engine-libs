@@ -154,7 +154,7 @@ public:
     /// move packs an old-window snapshot (slot 3). Call AFTER
     /// configurePreviewItem, because setShaderParams re-parses texture slots.
     /// The images are composed once and cached per wallpaper.
-    /// Hand over the Kirigami theme colors the live DecorationPreviewCard
+    /// Hand over the theme colors the live preview card
     /// paints with (title bar, its text, card body, text rules, the accent
     /// block), so the composed scene textures use the SAME colors in the
     /// user's actual theme instead of QPalette approximations. The accent

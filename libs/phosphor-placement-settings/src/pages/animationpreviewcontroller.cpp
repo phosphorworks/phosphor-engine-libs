@@ -57,7 +57,7 @@ void paintFauxWindow(QPainter& p, const QRectF& r, const QString& title,
     // aspect keeps the card's element scale.
     const qreal base = qMin(r.height(), r.width() * 14.0 / 22.0);
     const qreal rad = qMax(2.0, base * 0.03);
-    // Colors come from the live card's own Kirigami roles (handed over by
+    // Colors come from the live card's own theme roles (handed over by
     // the pane via setSceneColors); the QPalette forms below are only the
     // degraded fallback for a host that never called it, and the accent's
     // fallback is Breeze's positive green since QPalette has no such role.

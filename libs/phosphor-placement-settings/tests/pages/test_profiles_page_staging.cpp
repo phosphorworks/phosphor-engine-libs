@@ -216,21 +216,20 @@ private Q_SLOTS:
         QVERIFY(!f.app.isDirty());
     }
 
-    /// The page reads its store and the row reads its catalogs from the
-    /// parts, and neither reads them from settingsController.
+    /// The page reads its store and its catalogs from the parts, and never
+    /// reads them from settingsController.
     void page_readsItsParts()
     {
         const QString page = readSource("qml/pages/profiles/ProfilesPage.qml");
         QVERIFY(page.contains(QStringLiteral("root.controller.parts.profiles")));
         QVERIFY(page.contains(QStringLiteral("controller: root.controller")));
         QVERIFY(!page.contains(QStringLiteral("controller.bridge")));
-        const QString row = readSource("qml/pages/profiles/ProfileRow.qml");
-        QVERIFY(row.contains(QStringLiteral("required property QtObject controller")));
+        QVERIFY(page.contains(QStringLiteral("required property QtObject controller")));
         for (const char* read : {"parts.catalog.layouts", "parts.catalog.virtualDesktopNames", "parts.scope.screens",
                                  "parts.animations", "parts.decorations", "parts.overlays"}) {
-            QVERIFY2(row.contains(QStringLiteral("row.controller.") + QLatin1String(read)), read);
+            QVERIFY2(page.contains(QLatin1String(read)), read);
         }
-        QVERIFY(!row.contains(QStringLiteral("settingsController")));
+        QVERIFY(!page.contains(QStringLiteral("settingsController")));
     }
 
     /// A host can open the config file in a folder other than the default

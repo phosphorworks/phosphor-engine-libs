@@ -32,8 +32,8 @@ import "../../js/MatchWireValue.js" as MatchWireValue
  * drag. Browsing is served by narrowing instead: the search field, the section
  * filter button, and the read-only monitor overview strip (clicking a tile
  * filters the list). Category stays legible via a per-row section badge. (The
- * reusable GroupSortBar / GroupSortLogic components live on for the library
- * pages and any future use.)
+ * reusable GroupSortLogic helper lives on for the library pages and any future
+ * use.)
  */
 Settings.SettingsFlickable {
     id: page
@@ -159,9 +159,8 @@ Settings.SettingsFlickable {
         readonly property var algorithmTuning: page.controller.parts.tuning
         // Reference to the page-level WindowPickerDialog, exposed via the
         // bridge so MatchLeafEditor can open the picker without having to
-        // own its own instance. Hosting the picker inside the OverlaySheet
-        // collapsed its content area (Kirigami.Dialog-in-OverlaySheet
-        // doesn't get the full vertical envelope), so the page-level
+        // own its own instance. Hosting the picker inside the editor sheet
+        // constrains its content area to the sheet bounds, so the page-level
         // instance is the supported pattern here.
         readonly property var windowPicker: windowPickerDialog
         // Page-level color picker (see colorParamDialog above), exposed so

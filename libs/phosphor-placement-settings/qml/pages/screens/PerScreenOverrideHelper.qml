@@ -32,7 +32,7 @@ import org.phosphor.placementsettings
  * psHelper.settingValue(overrideKey, globalValue) and
  * psHelper.writeSetting(overrideKey, value, globalSetter).
  *
- * Resetting a monitor's overrides is owned by the card's MonitorScopeChip,
+ * Resetting a monitor's overrides is owned by the page's monitor scope bar,
  * not this helper. The helper reloads reactively when the overrides change
  * (see the Connections below).
  */
@@ -102,7 +102,7 @@ QtObject {
     onSelectedScreenNameChanged: reload()
 
     // Reload when overrides change anywhere for this domain (e.g. a
-    // MonitorScopeChip "Reset this monitor" clears the current monitor) so
+    // "Reset this monitor" action clears the current monitor) so
     // bound card values refresh even though the selected screen didn't change.
     property Connections _overrideWatch: Connections {
         target: helper.overrides
