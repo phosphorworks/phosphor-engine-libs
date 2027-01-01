@@ -167,7 +167,7 @@ QString paramLabel(const QString& type, const QString& key)
         return PlacementI18n::tr("Position");
     }
     if (type == ActionType::SetTabIndicatorHideWhenSingleTab && key == ActionParam::Value) {
-        return PlacementI18n::tr("Hide it when the column holds one window");
+        return PlacementI18n::tr("Show it when the column holds one window");
     }
     if (type == ActionType::SetTabIndicatorPlaceWithinColumn && key == ActionParam::Value) {
         return PlacementI18n::tr("Make room for it inside the column");
@@ -272,10 +272,11 @@ QString paramLabel(const QString& type, const QString& key)
     }
     // Border / title-bar overrides (all single-value, keyed ActionParam::Value).
     // SetHideTitleBar is tri-state at the effect: rule absent = mode decides,
-    // ON = hide, OFF = force the title bar visible even where the mode hides
-    // it. The label spells that out so the off position doesn't read as inert.
+    // wire true (UI OFF) = hide, wire false (UI ON) = force the title bar
+    // visible even where the mode hides it. The label uses UI polarity to match
+    // the positive "Title bar" action label and SetBorderVisible below.
     if (type == ActionType::SetHideTitleBar && key == ActionParam::Value) {
-        return PlacementI18n::tr("Hide title bars (off = force visible)");
+        return PlacementI18n::tr("Show title bars (off = hide)");
     }
     if (type == ActionType::SetBorderVisible && key == ActionParam::Value) {
         return PlacementI18n::tr("Show border (off = hide)");
@@ -378,10 +379,10 @@ QString paramLabel(const QString& type, const QString& key)
         return PlacementI18n::tr("Show zone numbers (off = hide)");
     }
     if (type == ActionType::RouteToScreen && key == ActionParam::TargetScreenId) {
-        return PlacementI18n::tr("Monitor");
+        return PlacementI18n::tr("Screen");
     }
     if (type == ActionType::RouteToDesktop && key == ActionParam::TargetDesktop) {
-        return PlacementI18n::tr("Desktop");
+        return PlacementI18n::tr("Workspace");
     }
     if (type == ActionType::RouteToWorkspace && key == ActionParam::TargetWorkspaceName) {
         return PlacementI18n::tr("Workspace");
@@ -439,6 +440,18 @@ QString paramHint(const QString& type, const QString& key)
             "Pick a layout to change only that layout, and only while it is the active one there.");
     }
     return {};
+}
+
+/// Whether @p typeWire's bool param presents inverted switch polarity in the
+/// UI: wire `true` hides the element while the user-facing action label is
+/// phrased positively ("Title bar", "Include single-window columns"), so UI ON
+/// writes wire `false` and UI OFF writes wire `true`. Published to QML as
+/// `invertBool` alongside swapped `onLabel`/`offLabel` so editor switches,
+/// read-only pills, and wire payloads stay aligned without changing wire
+/// semantics.
+bool actionInvertsBool(const QString& typeWire)
+{
+    return typeWire == ActionType::SetHideTitleBar || typeWire == ActionType::SetTabIndicatorHideWhenSingleTab;
 }
 
 /// Whether @p typeWire's color param accepts the "accent" sentinel
@@ -510,11 +523,16 @@ QVariantList paramsForActionType(const QString& type)
         // "Hide border") so the editor toggle reads out its current effect rather
         // than a bare On/Off. Shared with the rule-list summary through
         // boolActionStateLabel, so the editor and the summary never diverge.
+        // Inverted bool actions flip switch display polarity relative to the wire
+        // value, so `onLabel` takes the wire-false phrase and `offLabel` takes
+        // the wire-true phrase.
         if (schema.kind == QLatin1String("bool")) {
-            if (const QString onLabel = boolActionStateLabel(type, true); !onLabel.isEmpty()) {
+            const bool invert = actionInvertsBool(type);
+            p[QStringLiteral("invertBool")] = invert;
+            if (const QString onLabel = boolActionStateLabel(type, !invert); !onLabel.isEmpty()) {
                 p[QStringLiteral("onLabel")] = onLabel;
             }
-            if (const QString offLabel = boolActionStateLabel(type, false); !offLabel.isEmpty()) {
+            if (const QString offLabel = boolActionStateLabel(type, invert); !offLabel.isEmpty()) {
                 p[QStringLiteral("offLabel")] = offLabel;
             }
         }

@@ -56,7 +56,7 @@ QtObject {
 
             objectName: "actionScreenIdCombo"
             model: _entries
-            displayText: _matchedIdx >= 0 && _matchedIdx < _entries.length ? _entries[_matchedIdx].label : (row.action[_param.key] || PlacementI18n.i18n("Choose a monitor…"))
+            displayText: _matchedIdx >= 0 && _matchedIdx < _entries.length ? _entries[_matchedIdx].label : (row.action[_param.key] || PlacementI18n.i18n("Choose a screen…"))
             Accessible.name: _param.label
             onModelChanged: {
                 if (!popup.visible)
@@ -144,7 +144,7 @@ QtObject {
                 return items;
             }
             readonly property bool _numbersShift: Boolean(row.appSettings && row.appSettings.workspacesActive === true)
-            readonly property string _shiftHint: PlacementI18n.i18n("Dynamic workspaces are on, so desktop numbers change as workspaces are added and removed. To send a window to a particular workspace, use the Open on workspace action.")
+            readonly property string _shiftHint: PlacementI18n.i18n("Dynamic workspaces are on, so workspace numbers change as workspaces are added and removed. To send a window to a particular workspace, use the Open on named workspace action.")
 
             function _matchedIndex(): int {
                 const target = Number(row.action[_param.key]);
@@ -159,7 +159,7 @@ QtObject {
 
             objectName: "actionVirtualDesktopCombo"
             model: _entries
-            displayText: _matchedIdx >= 0 && _matchedIdx < _entries.length ? _entries[_matchedIdx].label : (row.action[_param.key] ? ("" + row.action[_param.key]) : PlacementI18n.i18n("Choose a desktop…"))
+            displayText: _matchedIdx >= 0 && _matchedIdx < _entries.length ? _entries[_matchedIdx].label : (row.action[_param.key] ? ("" + row.action[_param.key]) : PlacementI18n.i18n("Choose a workspace…"))
             Accessible.name: _param.label
             Accessible.description: desktopCombo._numbersShift ? desktopCombo._shiftHint : ""
             onModelChanged: {

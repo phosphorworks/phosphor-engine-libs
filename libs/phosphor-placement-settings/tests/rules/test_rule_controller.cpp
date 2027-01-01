@@ -498,13 +498,12 @@ void TestRuleController::authoringMetadata()
     QVERIFY(sawColorSchemeKind);
     QVERIFY(sawAspectRatioKind);
 
-    // Picker categories drive the fly-out submenu grouping. Every field carries
-    // a non-empty category label + a categoryOrder int. The Field enum
+    // Picker categories drive the grouped vocabulary picker. Every field
+    // carries a non-empty category label + a categoryOrder int. The Field enum
     // interleaves state/context, so assert grouping is by CATEGORY (via the
-    // language-independent order), not by enum position. The formerly single
-    // State bucket is split into fine-grained categories:
-    // Alphabetical by label: Context=0, Identity=1, Placement=2, Size=3,
-    // State=4, Taskbar & switcher=5, Type=6.
+    // language-independent order), not by enum position. The categories are:
+    // Location=0, App=1, Placement=2, Size=3, State=4,
+    // Taskbar and switcher=5, Type=6.
     QHash<QString, int> fieldCategoryOrder;
     QHash<QString, QString> fieldCategoryLabel;
     for (const QVariant& v : fields) {
@@ -521,34 +520,37 @@ void TestRuleController::authoringMetadata()
         fieldCategoryLabel.insert(f.value(QStringLiteral("wire")).toString(),
                                   f.value(QStringLiteral("category")).toString());
     }
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("appId"), -1), 1); // Identity
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("appId"), -1), 1); // App
+    QCOMPARE(fieldCategoryLabel.value(QStringLiteral("appId")), QStringLiteral("App"));
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("windowType"), -1), 6); // Type
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("isTransient"), -1), 6); // Type
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("isFullscreen"), -1), 4); // State
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("isMaximized"), -1), 4); // State
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("skipTaskbar"), -1), 5); // Taskbar & switcher
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("skipSwitcher"), -1), 5); // Taskbar & switcher
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("skipTaskbar"), -1), 5); // Taskbar and switcher
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("skipSwitcher"), -1), 5); // Taskbar and switcher
+    QCOMPARE(fieldCategoryLabel.value(QStringLiteral("skipTaskbar")), QStringLiteral("Taskbar and switcher"));
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("isFloating"), -1), 2); // Placement
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("isSnapped"), -1), 2); // Placement
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("isTiled"), -1), 2); // Placement
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("zone"), -1), 2); // Placement
-    // Snapped and Zone are snapping-mode fields: the heading names all three
+    // In a zone and Zone are snapping-mode fields: the heading names all three
     // modes' placement state, not the tiling engine alone.
     QCOMPARE(fieldCategoryLabel.value(QStringLiteral("zone")), QStringLiteral("Placement"));
     QCOMPARE(fieldCategoryLabel.value(QStringLiteral("isSnapped")), QStringLiteral("Placement"));
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("width"), -1), 3); // Size
     QCOMPARE(fieldCategoryOrder.value(QStringLiteral("height"), -1), 3); // Size
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenId"), -1), 0); // Context
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenId"), -1), 0); // Location
+    QCOMPARE(fieldCategoryLabel.value(QStringLiteral("screenId")), QStringLiteral("Location"));
     // ColorScheme is a context field, not a window-state one: it resolves per
-    // screen/desktop/activity like screenId, so it belongs in the Context
+    // screen/desktop/activity like screenId, so it belongs in the Location
     // bucket. A descriptor that dropped it into State would bury it under the
-    // window properties in the fly-out.
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("colorScheme"), -1), 0); // Context
-    // The screen-shape fields describe the monitor, so they sit with the
-    // other Context fields rather than with the window Size fields.
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenWidth"), -1), 0); // Context
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenHeight"), -1), 0); // Context
-    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenAspectRatio"), -1), 0); // Context
+    // window properties.
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("colorScheme"), -1), 0); // Location
+    // The screen-shape fields describe the screen, so they sit with the
+    // other Location fields rather than with the window Size fields.
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenWidth"), -1), 0); // Location
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenHeight"), -1), 0); // Location
+    QCOMPARE(fieldCategoryOrder.value(QStringLiteral("screenAspectRatio"), -1), 0); // Location
 
     // The four match conditions (IsTransient/IsNotification/Width/Height) must be
     // authorable: present in the picker with the correct value kind, and with
@@ -655,15 +657,11 @@ void TestRuleController::actionMetadata()
     bool sawFloat = false;
     // Every action carries a picker category; collect the order per wire so the
     // grouping can be spot-checked. Context-domain categories come first
-    // (Gaps=0, Engine=1, Snapping=2, Tiling/Algorithm and Tiling/Behavior both
-    // =3, Scrolling=4, Overlay=5), then the ONE window-domain bucket, whose
-    // numbers order its submenus: Window/Placement=6, Window/Scrolling=7,
-    // Window/Appearance=8, Window/Animation=9, Window/Behavior=10,
-    // Window/Tab indicator=11, Window/Drop indicator=12. CategoryMenuButton
-    // takes a bucket's position from the SMALLEST order in it, so 6 is what
-    // puts Window last. An unregistered or uncategorized action falls to
-    // Other=99. The old flat "Layout & engine" category was split into
-    // Engine / Snapping / Tiling / Scrolling.
+    // (Mode and layout=0, Tiling=1, Scrolling=2, Tab indicator=3,
+    // Drop indicator=4, Zones=5, Gaps=6), followed by the six window-domain
+    // groups: Window, place=7; Window, new column=8; Window, look=9;
+    // Window, tab color=10; Window, animation=11; Window, behavior=12.
+    // An unregistered or uncategorized action falls to Other=99.
     QHash<QString, int> actionCategoryOrder;
     QHash<QString, QString> actionCategoryLabel;
     for (const QVariant& v : actions) {
@@ -688,101 +686,74 @@ void TestRuleController::actionMetadata()
         // covering every registered type: an action added without a
         // description entry fails here by name).
         QVERIFY2(!a.value(QStringLiteral("description")).toString().isEmpty(), qPrintable(wire));
-        // The structural invariant behind the picker's context/window divider:
-        // a top-level bucket takes its side from ONE of its items, so a bucket
-        // may never hold both domains. Every window-domain action therefore
-        // lives in a `Window/<sub>` submenu and no context-domain action may,
-        // which collapses the whole window half into a single bucket the
-        // divider can describe honestly. This also pins the shape: bare
-        // "Window" would be a direct item sitting above the submenus, the
-        // mixed flat-list-plus-submenus layout this organization replaced.
-        //
-        // The comparison is against the TRANSLATED label, which holds because
-        // a headless unit run loads no catalog so tr() returns its source
-        // string. That is the same coupling the strip-axis label rows below
-        // rely on, and the file-level convention here. Loading translations in
-        // this target would break both at once, so they move together.
+        // Structural domain invariant: every window-domain action lives in a
+        // `Window, <subject>` group and no context-domain action does.
         const QString category = a.value(QStringLiteral("category")).toString();
         const bool windowDomain = a.value(QStringLiteral("domain")).toString() == QLatin1String("window");
         const QString whereFailed = wire + QLatin1String(" -> ") + category;
         QVERIFY2(category != QLatin1String("Window"), qPrintable(whereFailed));
-        QVERIFY2(windowDomain == category.startsWith(QLatin1String("Window/")), qPrintable(whereFailed));
+        QVERIFY2(windowDomain == category.startsWith(QLatin1String("Window, ")), qPrintable(whereFailed));
         actionCategoryOrder.insert(wire, a.value(QStringLiteral("categoryOrder")).toInt());
         actionCategoryLabel.insert(wire, category);
     }
     QVERIFY(sawFloat);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setInnerGap"), -1), 0); // Gaps (context)
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setEngineMode"), -1), 1); // Engine (context)
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setSnappingLayout"), -1), 2); // Snapping (context)
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setTilingAlgorithm"), -1), 3); // Tiling (context)
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setAlgorithmParam"), -1), 3); // Tiling (context)
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setCenterFocusedColumn"), -1), 4); // Scrolling (context)
-    // Each Window submenu carries its own number, which is what orders the
-    // submenus inside the bucket. Pin the label too: the order alone cannot
-    // tell Window/Scrolling apart from a stray top-level bucket that happens
-    // to sort at 7.
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openTabbed"), -1), 7);
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("openTabbed")), QStringLiteral("Window/Scrolling"));
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("overrideOverlayShader"), -1), 5); // Overlay (context)
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("excludeAnimations"), -1), 9);
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("excludeAnimations")), QStringLiteral("Window/Animation"));
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setOpacity"), -1), 8);
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setOpacity")), QStringLiteral("Window/Appearance"));
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("exclude"), -1), 6);
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("exclude")), QStringLiteral("Window/Placement"));
-    // The scoped exclusion siblings: placement rides Window/Placement with the
-    // blanket Exclude; decorations rides Window/Appearance with the border
-    // family. A descriptor category typo on either would land it in the wrong
-    // picker bucket (or Other=99) with no other test noticing.
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("excludePlacement")), QStringLiteral("Window/Placement"));
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("excludeDecorations")), QStringLiteral("Window/Appearance"));
-    // The two behavior overrides are the reason Window/Behavior exists: the
-    // stacking layer and the pointer scroll multiplier are neither placement
-    // nor looks, and the scroll multiplier in particular must NOT drift into
-    // Window/Scrolling, which is the scrolling engine's per-window arm.
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setWindowLayer")), QStringLiteral("Window/Behavior"));
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("scrollFactor")), QStringLiteral("Window/Behavior"));
-    // The placement lock keeps a window where its engine placed it, in every
-    // mode, so it sits with the placement actions, not under Window/Scrolling.
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("keepPlacement")), QStringLiteral("Window/Placement"));
-    // The per-window indicator colors: window-domain, so they sit in the
-    // Window bucket, one hop from the context-domain half of each family under
-    // Scrolling. Keeping a family whole would put window actions above the
-    // divider (see actionCategory()'s tabIndicator branch).
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("tabColorActive")), QStringLiteral("Window/Tab indicator"));
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setTabIndicatorActiveColor")),
-             QStringLiteral("Scrolling/Tab indicator"));
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("dropIndicatorColor")), QStringLiteral("Window/Drop indicator"));
-    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setDropIndicatorColor")),
-             QStringLiteral("Scrolling/Drop indicator"));
-    // The per-context scrolling behavior toggles and enums ride the Scrolling bucket
-    // with the sizing knobs they sit beside. Every one of them shares the
-    // `layoutEngine` descriptor category with the engine controls, so the
-    // bucket is decided by a hand-written per-type dispatch: an action left
-    // out of that list falls through to Engine=1 and lands in the wrong
-    // submenu with nothing else noticing. Pin the whole set rather than a
-    // sample, because the omission is per type.
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollAlwaysCenterSingleColumn"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollCenterShortColumns"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollRespectMinimumSize"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollCropStraddlers"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollFocusNewWindows"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollSmartGaps"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollFocusFollowsMouse"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollFocusFollowsMouseMaxScroll"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollStickyWindowHandling"), -1), 4);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollStripAxis"), -1), 4);
-    // The per-window Open* actions are window-domain and ride the
-    // Window/Scrolling submenu, the same way openTabbed above does. A miss
-    // here drops them into the context-domain Scrolling bucket, above the
-    // picker's divider.
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openMaximized"), -1), 7);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openFocused"), -1), 7);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openTabGroup"), -1), 7);
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openFullscreen"), -1), 7);
-    // The unfloat fallback is a windowManagement action, riding
-    // Window/Placement with the blanket Exclude.
-    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setUnfloatFallbackToZone"), -1), 6);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setEngineMode"), -1), 0); // Mode and layout
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setEngineMode")), QStringLiteral("Mode and layout"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setSnappingLayout"), -1), 0); // Mode and layout
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setTilingAlgorithm"), -1), 0); // Mode and layout
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setAlgorithmParam"), -1), 0); // Mode and layout
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollingTemplate"), -1), 0); // Mode and layout
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setOsdEnabled"), -1), 0); // Mode and layout
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setDragSelectorEnabled"), -1), 0); // Mode and layout
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setMaxWindows"), -1), 1); // Tiling
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setMaxWindows")), QStringLiteral("Tiling"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setCenterFocusedColumn"), -1), 2); // Scrolling
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setCenterFocusedColumn")), QStringLiteral("Scrolling"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setTabIndicatorActiveColor"), -1), 3); // Tab indicator
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setTabIndicatorActiveColor")), QStringLiteral("Tab indicator"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setDropIndicatorColor"), -1), 4); // Drop indicator
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setDropIndicatorColor")), QStringLiteral("Drop indicator"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("overrideOverlayShader"), -1), 5); // Zones
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("overrideOverlayShader")), QStringLiteral("Zones"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setInnerGap"), -1), 6); // Gaps
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setInnerGap")), QStringLiteral("Gaps"));
+    // Each Window group carries its own order and "Window, <subject>" label.
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("exclude"), -1), 7);
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("exclude")), QStringLiteral("Window, place"));
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("excludePlacement")), QStringLiteral("Window, place"));
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("keepPlacement")), QStringLiteral("Window, place"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setUnfloatFallbackToZone"), -1), 7);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openTabbed"), -1), 8);
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("openTabbed")), QStringLiteral("Window, new column"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openMaximized"), -1), 8);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openFocused"), -1), 8);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openTabGroup"), -1), 8);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("openFullscreen"), -1), 8);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setOpacity"), -1), 9);
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setOpacity")), QStringLiteral("Window, look"));
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("excludeDecorations")), QStringLiteral("Window, look"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("tabColorActive"), -1), 10);
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("tabColorActive")), QStringLiteral("Window, tab color"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("dropIndicatorColor"), -1), 10);
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("dropIndicatorColor")), QStringLiteral("Window, tab color"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("excludeAnimations"), -1), 11);
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("excludeAnimations")), QStringLiteral("Window, animation"));
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setWindowLayer"), -1), 12);
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("setWindowLayer")), QStringLiteral("Window, behavior"));
+    QCOMPARE(actionCategoryLabel.value(QStringLiteral("scrollFactor")), QStringLiteral("Window, behavior"));
+    // The per-context scrolling behavior toggles and enums ride the Scrolling
+    // group with the sizing knobs they sit beside. Pin the whole set so an
+    // omitted type does not fall through to Mode and layout.
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollAlwaysCenterSingleColumn"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollCenterShortColumns"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollRespectMinimumSize"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollCropStraddlers"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollFocusNewWindows"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollSmartGaps"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollFocusFollowsMouse"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollFocusFollowsMouseMaxScroll"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollStickyWindowHandling"), -1), 2);
+    QCOMPARE(actionCategoryOrder.value(QStringLiteral("setScrollStripAxis"), -1), 2);
 
     // The strip-axis option labels: the exact summary strings the editor
     // combo and the rule row render, matching the Strip direction card's own

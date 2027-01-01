@@ -37,22 +37,22 @@ using PhosphorRules::Operator;
 /// groups by THIS classification, never by enum / emit order. The categories
 /// are deliberately fine-grained: a single flat "State" bucket is hard to
 /// scan, so the window-kind, taskbar/switcher-hint, and
-/// placement concepts each get their own top-level fly-out. Items
-/// within a category are sorted alphabetically by CategoryMenuButton; only the
-/// returned order int controls the relative position of the categories. The
-/// order ints below are assigned so the category labels sort alphabetically
-/// (Context, Identity, Placement, Size, State, Taskbar & switcher, Type).
+/// placement concepts each get their own subject group. Items
+/// within a category are sorted alphabetically by RuleVocabularyPicker; only
+/// the returned order int controls the relative position of the categories
+/// (Location=0, App=1, Placement=2, Size=3, State=4, Taskbar and switcher=5,
+/// Type=6).
 PickerCategory fieldCategory(Field f)
 {
     // The placement fields are registered ids, not enumerators, so they
     // cannot be switch labels. Placement state of the engines. Named for all three modes, not one:
-    // Snapped and Zone are snapping-mode fields, so a "Tiling" heading hid them.
+    // In a zone and Zone are snapping-mode fields, so a "Tiling" heading hid them.
     if (f == MatchField::IsFloating || f == MatchField::IsSnapped || f == MatchField::IsTiled
         || f == MatchField::Zone) {
         return {PlacementI18n::tr("Placement"), 2};
     }
     if (f == MatchField::Mode || f == MatchField::TiledWindowCount || f == MatchField::ActiveLayout) {
-        return {PlacementI18n::tr("Context"), 0};
+        return {PlacementI18n::tr("Location"), 0};
     }
     switch (f) {
     // Who the window is: identifiers a rule matches against.
@@ -64,7 +64,7 @@ PickerCategory fieldCategory(Field f)
     case Field::Title:
     case Field::CaptionNormal:
     case Field::WindowTag:
-        return {PlacementI18n::tr("Identity"), 1};
+        return {PlacementI18n::tr("App"), 1};
     // What kind of window it is (its role/type), not a toggled runtime state.
     case Field::WindowType:
     case Field::IsTransient:
@@ -89,7 +89,7 @@ PickerCategory fieldCategory(Field f)
     case Field::SkipTaskbar:
     case Field::SkipPager:
     case Field::SkipSwitcher:
-        return {PlacementI18n::tr("Taskbar & switcher"), 5};
+        return {PlacementI18n::tr("Taskbar and switcher"), 5};
     case Field::Width:
     case Field::Height:
     case Field::PositionX:
@@ -103,7 +103,7 @@ PickerCategory fieldCategory(Field f)
     case Field::ScreenHeight:
     case Field::ScreenAspectRatio:
     case Field::ColorScheme:
-        return {PlacementI18n::tr("Context"), 0};
+        return {PlacementI18n::tr("Location"), 0};
     }
     return {PlacementI18n::tr("Other"), 99};
 }

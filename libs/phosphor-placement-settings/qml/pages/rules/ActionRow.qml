@@ -212,11 +212,16 @@ ColumnLayout {
         const newParams = newEntry ? (newEntry.params || []) : [];
         const oldParams = root._params || [];
         const oldKindByKey = ({});
-        for (let i = 0; i < oldParams.length; ++i)
+        const oldInvertByKey = ({});
+        for (let i = 0; i < oldParams.length; ++i) {
             oldKindByKey[oldParams[i].key] = oldParams[i].kind;
+            oldInvertByKey[oldParams[i].key] = oldParams[i].invertBool === true;
+        }
         for (let j = 0; j < newParams.length; ++j) {
             const newParam = newParams[j];
             if (oldKindByKey[newParam.key] !== newParam.kind || root.action[newParam.key] === undefined)
+                continue;
+            if (newParam.kind === "bool" && oldInvertByKey[newParam.key] !== (newParam.invertBool === true))
                 continue;
             if (newParam.kind === "color" && newParam.acceptsAccent !== true && root.action[newParam.key] === "accent")
                 continue;

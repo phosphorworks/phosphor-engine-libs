@@ -31,66 +31,37 @@ namespace {
 namespace ActionType = PhosphorEngineRules::ActionType;
 using PhosphorRules::RuleAction;
 
-// Picker order for every top-level bucket and every Window submenu.
+// Picker order for every subject group in the action picker.
 //
-// The context-domain buckets come first (0-5), then the ONE window-domain
-// bucket. CategoryMenuButton orders a bucket by the smallest order any of its
-// items carries, so kWindowPlacement (the smallest of the window numbers) is
-// what puts Window last; the rest of the window numbers order the submenus
-// *inside* it. Ties fall back to alphabetical, which is what holds Tiling's
-// Algorithm/Behavior pair and Scrolling's two indicator submenus in the order
-// they have always had.
-//
-// Keep these in lockstep with each category's action domains in
-// RuleAction.cpp: an order that puts a Context action in the window band (or
-// the reverse) lands it on the wrong side of the picker's divider.
-constexpr int kOrderGaps = 0;
-constexpr int kOrderEngine = 1;
-constexpr int kOrderSnapping = 2;
-constexpr int kOrderTiling = 3;
-constexpr int kOrderScrolling = 4;
-constexpr int kOrderOverlay = 5;
-constexpr int kOrderWindowPlacement = 6;
-constexpr int kOrderWindowScrolling = 7;
-constexpr int kOrderWindowAppearance = 8;
-constexpr int kOrderWindowAnimation = 9;
-constexpr int kOrderWindowBehavior = 10;
-constexpr int kOrderWindowTabIndicator = 11;
-constexpr int kOrderWindowDropIndicator = 12;
+// The context-domain groups come first (0-6), followed by the window-domain
+// groups (7-12). Keep these in lockstep with each action's domain in
+// phosphor-engine-rules: no group may mix context and window actions.
+constexpr int kOrderModeAndLayout = 0;
+constexpr int kOrderTiling = 1;
+constexpr int kOrderScrolling = 2;
+constexpr int kOrderTabIndicator = 3;
+constexpr int kOrderDropIndicator = 4;
+constexpr int kOrderZones = 5;
+constexpr int kOrderGaps = 6;
+constexpr int kOrderWindowPlace = 7;
+constexpr int kOrderWindowNewColumn = 8;
+constexpr int kOrderWindowLook = 9;
+constexpr int kOrderWindowTabColor = 10;
+constexpr int kOrderWindowAnimation = 11;
+constexpr int kOrderWindowBehavior = 12;
 constexpr int kOrderOther = 99;
 
-/// Build a `Window/<sub>` category path. EVERY window-domain action goes
-/// through here: the Window bucket holds submenus only, never a flat list with
-/// a few submenus hanging off the end, so the picker's second level means the
-/// same thing everywhere in it.
+/// Group an action type into a picker subject group.
 ///
-/// The path joins TRANSLATED text with a literal `/`, and CategoryMenuButton
-/// splits on the first one to build its tree. A translation containing a slash
-/// would therefore restructure the picker rather than just rename a bucket, so
-/// `/` is effectively reserved in every category string this file produces. No
-/// in-tree locale uses one today.
-QString windowSubcategory(const QString& sub)
-{
-    return PlacementI18n::tr("Window") + QStringLiteral("/") + sub;
-}
-
-/// Group an action type into a picker category.
+/// The context side groups by subject: Mode and layout, Tiling, Scrolling,
+/// Tab indicator, Drop indicator, Zones, and Gaps. The window side groups into
+/// six "Window, <subject>" groups: Window, place; Window, new column;
+/// Window, look; Window, tab color; Window, animation; and Window, behavior.
 ///
-/// The context side derives mostly from the descriptor's `category` field, so
-/// a new gap/overlay action needs no change here. `layoutEngine` is the one
-/// context category with hand-written per-type dispatch: it splits into
-/// Engine, Snapping, Tiling (with Algorithm and Behavior submenus via a `/` in
-/// the label) and Scrolling, and a new layoutEngine action falls through to
-/// Engine unless it is added to a list below.
-///
-/// The window side is a single `Window` bucket subdivided by what the action
-/// drives: Placement, Scrolling, Appearance, Animation, Behavior, and the two
-/// indicator color families. Three descriptor categories straddle the two
-/// sides and carry per-type dispatch for it: `layoutEngine` (the per-app Open*
-/// actions are window-domain), `tabIndicator` and `dropIndicator` (their
-/// per-window colors are window-domain while the rest of each family is
-/// context-domain). A bucket takes its divider side from a single item, so a
-/// bucket may never mix domains.
+/// Three descriptor categories straddle the two domains and carry per-type
+/// dispatch for it: `layoutEngine` (the per-window Open* actions are
+/// window-domain), `tabIndicator` and `dropIndicator` (their per-window colors
+/// are window-domain while the rest of each family is context-domain).
 ///
 /// Takes the descriptor's @p cat rather than re-fetching it: `ActionRegistry::
 /// descriptor` returns by value and an ActionDescriptor carries three
@@ -102,350 +73,278 @@ PickerCategory actionCategory(const QString& type, const QString& cat)
         return {PlacementI18n::tr("Gaps"), kOrderGaps};
     }
     if (cat == QLatin1String("layoutEngine")) {
-        // The old flat "Layout & engine" list is split by what each action
-        // drives. The engine controls stand alone; the two arrangement engines
-        // (snapping and tiling) each get their own category, and tiling is
-        // further split into Algorithm and Behavior submenus (a `/` in the
-        // label, which CategoryMenuButton renders as a nested submenu).
-        if (type == ActionType::SetSnappingLayout) {
-            return {PlacementI18n::tr("Snapping"), kOrderSnapping};
-        }
-        if (type == ActionType::SetTilingAlgorithm || type == ActionType::SetAlgorithmParam) {
-            return {PlacementI18n::tr("Tiling") + QStringLiteral("/") + PlacementI18n::tr("Algorithm"), kOrderTiling};
-        }
         if (type == ActionType::SetMaxWindows || type == ActionType::SetSplitRatio || type == ActionType::SetMasterCount
             || type == ActionType::SetInsertPosition || type == ActionType::SetOverflowBehavior
             || type == ActionType::SetDragBehavior) {
-            return {PlacementI18n::tr("Tiling") + QStringLiteral("/") + PlacementI18n::tr("Behavior"), kOrderTiling};
+            return {PlacementI18n::tr("Tiling"), kOrderTiling};
         }
         if (type == ActionType::SetScrollDefaultColumnWidth || type == ActionType::SetCenterFocusedColumn
             || type == ActionType::SetScrollDefaultColumnDisplay || type == ActionType::SetScrollInsertPosition
-            || type == ActionType::SetScrollDefaultWindowHeight || type == ActionType::SetScrollingTemplate
-            || type == ActionType::SetScrollAlwaysCenterSingleColumn || type == ActionType::SetScrollCenterShortColumns
-            || type == ActionType::SetScrollRespectMinimumSize || type == ActionType::SetScrollCropStraddlers
-            || type == ActionType::SetScrollFocusNewWindows || type == ActionType::SetScrollSmartGaps
-            || type == ActionType::SetScrollFocusFollowsMouse || type == ActionType::SetScrollFocusFollowsMouseMaxScroll
+            || type == ActionType::SetScrollDefaultWindowHeight || type == ActionType::SetScrollAlwaysCenterSingleColumn
+            || type == ActionType::SetScrollCenterShortColumns || type == ActionType::SetScrollRespectMinimumSize
+            || type == ActionType::SetScrollCropStraddlers || type == ActionType::SetScrollFocusNewWindows
+            || type == ActionType::SetScrollSmartGaps || type == ActionType::SetScrollFocusFollowsMouse
+            || type == ActionType::SetScrollFocusFollowsMouseMaxScroll
             || type == ActionType::SetScrollStickyWindowHandling || type == ActionType::SetScrollStripAxis
             || type == ActionType::SetScrollDropSideLinks) {
             return {PlacementI18n::tr("Scrolling", "tiling mode name"), kOrderScrolling};
         }
-        // The per-app open actions are WINDOW-domain, so they belong to the
-        // Window bucket rather than the context-domain Scrolling one. They
-        // keep the Scrolling name as a Window submenu: they are the scrolling
-        // engine's per-window arm, and the name is what makes them findable.
+        // Per-window open actions belong to the window-domain "Window, new column" group.
         if (type == ActionType::OpenColumnWidth || type == ActionType::OpenTabbed
             || type == ActionType::OpenColumnPlacement || type == ActionType::OpenWindowHeight
             || type == ActionType::OpenMaximized || type == ActionType::OpenFocused || type == ActionType::OpenTabGroup
             || type == ActionType::OpenFullscreen) {
-            return {windowSubcategory(PlacementI18n::tr("Scrolling", "tiling mode name")), kOrderWindowScrolling};
+            return {PlacementI18n::tr("Window, new column"), kOrderWindowNewColumn};
         }
-        // Cross-cutting engine controls: SetEngineMode / DisableEngine /
-        // LockContext / DefaultLayoutAssignment. The last two are
-        // mode-agnostic (they act on whichever engine owns the context), so
-        // they belong here rather than in one engine's bucket.
-        return {PlacementI18n::tr("Engine"), kOrderEngine};
+        // Mode, layout, algorithm, template, lock and disable controls.
+        return {PlacementI18n::tr("Mode and layout"), kOrderModeAndLayout};
     }
     if (cat == QLatin1String("tabIndicator")) {
-        // The three per-window tab colors go to the WINDOW bucket, not the
-        // context-domain Scrolling one: CategoryMenuButton takes a top-level
-        // bucket's context/window group from the first item to create it in
-        // sorted order, and draws the divider from that single group. A
-        // mixed-domain bucket therefore renders some of its actions on the
-        // wrong side of the divider, and because the sort is over TRANSLATED
-        // labels, which side breaks is locale-dependent.
-        //
-        // Co-locating the whole tab-indicator family under Scrolling reads
-        // better as one idea, but it is not worth silently corrupting the
-        // divider for the context scroll knobs that share the bucket. The
-        // family is still one hop from its twin: Scrolling/Tab indicator holds
-        // the context properties, Window/Tab indicator the per-window colors.
         if (type == ActionType::TabColorActive || type == ActionType::TabColorInactive
             || type == ActionType::TabColorUrgent) {
-            return {windowSubcategory(PlacementI18n::tr("Tab indicator")), kOrderWindowTabIndicator};
+            return {PlacementI18n::tr("Window, tab color"), kOrderWindowTabColor};
         }
-        // Nested under Scrolling, sharing its order so the whole Scrolling
-        // bucket stays put (CategoryMenuButton buckets by the top-level
-        // segment and orders buckets by the smallest order in the bucket).
-        return {PlacementI18n::tr("Scrolling", "tiling mode name") + QStringLiteral("/")
-                    + PlacementI18n::tr("Tab indicator"),
-                kOrderScrolling};
+        return {PlacementI18n::tr("Tab indicator"), kOrderTabIndicator};
     }
     if (cat == QLatin1String("dropIndicator")) {
-        // Same domain split as tabIndicator directly above, and for the same
-        // divider reason: the two per-window colors go to the Window bucket,
-        // the context properties nest under Scrolling.
         if (type == ActionType::DropIndicatorColor || type == ActionType::DropIndicatorBorderColor) {
-            return {windowSubcategory(PlacementI18n::tr("Drop indicator")), kOrderWindowDropIndicator};
+            return {PlacementI18n::tr("Window, tab color"), kOrderWindowTabColor};
         }
-        return {PlacementI18n::tr("Scrolling", "tiling mode name") + QStringLiteral("/")
-                    + PlacementI18n::tr("Drop indicator"),
-                kOrderScrolling};
+        return {PlacementI18n::tr("Drop indicator"), kOrderDropIndicator};
     }
     if (cat == QLatin1String("overlay")) {
-        return {PlacementI18n::tr("Overlay"), kOrderOverlay};
+        if (type == ActionType::SetOsdEnabled || type == ActionType::SetDragSelectorEnabled) {
+            return {PlacementI18n::tr("Mode and layout"), kOrderModeAndLayout};
+        }
+        return {PlacementI18n::tr("Zones"), kOrderZones};
     }
     if (cat == QLatin1String("animation")) {
-        return {windowSubcategory(PlacementI18n::tr("Animation")), kOrderWindowAnimation};
+        return {PlacementI18n::tr("Window, animation"), kOrderWindowAnimation};
     }
-    // The border/title-bar family joins the opacity and tint knobs: both are
-    // per-window looks, and splitting them left the user guessing which of two
-    // adjacent top-level buckets held a given color.
     if (cat == QLatin1String("appearance") || cat == QLatin1String("borderAppearance")) {
-        return {windowSubcategory(PlacementI18n::tr("Appearance")), kOrderWindowAppearance};
+        return {PlacementI18n::tr("Window, look"), kOrderWindowLook};
     }
     if (cat == QLatin1String("windowManagement")) {
-        // Two knobs that override how a window BEHAVES rather than where it
-        // goes or how it looks: its stacking layer, and the pointer
-        // scroll-speed multiplier applied while it is hovered. Neither reads
-        // as placement, and the scroll multiplier has nothing to do with the
-        // scrolling engine, so it must not land in Window/Scrolling.
         if (type == ActionType::SetWindowLayer || type == ActionType::ScrollFactor) {
-            return {windowSubcategory(PlacementI18n::tr("Behavior")), kOrderWindowBehavior};
+            return {PlacementI18n::tr("Window, behavior"), kOrderWindowBehavior};
         }
-        // Everything else in the category decides where a window opens, stays,
-        // or returns to: snap/float, the screen, desktop and workspace
-        // routing, the restore and unfloat policies, and the exclusions that
-        // opt a window out of placement entirely.
-        return {windowSubcategory(PlacementI18n::tr("Placement")), kOrderWindowPlacement};
+        return {PlacementI18n::tr("Window, place"), kOrderWindowPlace};
     }
-    // Reachable only for a descriptor category that does not exist yet. Every
-    // one the registry currently ships has a branch above. Kept as the
-    // extension point so a new category surfaces somewhere rather than nowhere.
+    // Reachable only for a descriptor category that does not exist yet.
     return {PlacementI18n::tr("Other"), kOrderOther};
 }
 
 QString actionTypeLabelImpl(const QString& type)
 {
     if (type == ActionType::SetEngineMode) {
-        return PlacementI18n::tr("Set engine mode");
+        return PlacementI18n::tr("Mode");
     }
     if (type == ActionType::SetSnappingLayout) {
-        return PlacementI18n::tr("Set snapping layout");
+        return PlacementI18n::tr("Layout");
     }
     if (type == ActionType::SetTilingAlgorithm) {
-        return PlacementI18n::tr("Set tiling algorithm");
+        return PlacementI18n::tr("Algorithm");
     }
     if (type == ActionType::SetScrollingTemplate) {
-        return PlacementI18n::tr("Set scrolling template");
+        return PlacementI18n::tr("Template");
     }
     if (type == ActionType::SetMaxWindows) {
-        return PlacementI18n::tr("Set maximum tiled windows");
+        return PlacementI18n::tr("Maximum windows");
     }
     if (type == ActionType::SetSplitRatio) {
-        return PlacementI18n::tr("Set split ratio");
+        return PlacementI18n::tr("Main area size");
     }
     if (type == ActionType::SetMasterCount) {
-        return PlacementI18n::tr("Set master count");
+        return PlacementI18n::tr("Windows in main area");
     }
     if (type == ActionType::SetInsertPosition) {
-        return PlacementI18n::tr("Set insert position");
+        return PlacementI18n::tr("New window placement");
     }
     if (type == ActionType::SetOverflowBehavior) {
-        return PlacementI18n::tr("Set overflow behavior");
+        return PlacementI18n::tr("When there is no room");
     }
     if (type == ActionType::SetDragBehavior) {
-        return PlacementI18n::tr("Set drag behavior");
+        return PlacementI18n::tr("Drag without key");
     }
     if (type == ActionType::SetAlgorithmParam) {
-        return PlacementI18n::tr("Set algorithm parameter");
+        return PlacementI18n::tr("Algorithm parameter");
     }
     if (type == ActionType::SetScrollDefaultColumnWidth) {
-        return PlacementI18n::tr("Set default column width");
+        return PlacementI18n::tr("Default column width");
     }
     if (type == ActionType::SetCenterFocusedColumn) {
-        return PlacementI18n::tr("Set focused column centering");
+        return PlacementI18n::tr("Center focused column");
     }
     if (type == ActionType::SetScrollDefaultColumnDisplay) {
-        return PlacementI18n::tr("Set default column display");
+        return PlacementI18n::tr("Open new columns as");
     }
     if (type == ActionType::SetScrollInsertPosition) {
-        return PlacementI18n::tr("Set new column position");
+        return PlacementI18n::tr("New column position");
     }
     if (type == ActionType::SetScrollDefaultWindowHeight) {
-        return PlacementI18n::tr("Set default window height");
+        return PlacementI18n::tr("Default window height");
     }
     if (type == ActionType::OpenColumnWidth) {
-        return PlacementI18n::tr("Open at column width");
+        return PlacementI18n::tr("Column width");
     }
     if (type == ActionType::OpenWindowHeight) {
-        return PlacementI18n::tr("Open at window height");
+        return PlacementI18n::tr("Window height");
     }
     if (type == ActionType::OpenTabbed) {
-        return PlacementI18n::tr("Open in a tabbed column");
+        return PlacementI18n::tr("Open as tab");
     }
     if (type == ActionType::OpenColumnPlacement) {
-        return PlacementI18n::tr("Open into column");
+        return PlacementI18n::tr("Strip position");
     }
     if (type == ActionType::SetScrollAlwaysCenterSingleColumn) {
-        return PlacementI18n::tr("Center a lone column");
+        return PlacementI18n::tr("Center single column");
     }
     if (type == ActionType::SetScrollCenterShortColumns) {
         return PlacementI18n::tr("Center short columns");
     }
     if (type == ActionType::SetScrollRespectMinimumSize) {
-        return PlacementI18n::tr("Respect minimum window sizes");
+        return PlacementI18n::tr("Respect minimum window size");
     }
     if (type == ActionType::SetScrollCropStraddlers) {
-        return PlacementI18n::tr("Crop columns at the screen edge");
+        return PlacementI18n::tr("Crop columns at screen edge");
     }
     if (type == ActionType::SetScrollDropSideLinks) {
-        return PlacementI18n::tr("Link columns on side drop");
+        return PlacementI18n::tr("Link columns when dropped side by side");
     }
     if (type == ActionType::SetScrollFocusNewWindows) {
         return PlacementI18n::tr("Focus new windows");
     }
     if (type == ActionType::SetScrollSmartGaps) {
-        return PlacementI18n::tr("Drop the outer gaps for a lone column");
+        return PlacementI18n::tr("Smart gaps");
     }
     if (type == ActionType::SetScrollFocusFollowsMouse) {
-        return PlacementI18n::tr("Focus follows the mouse");
+        return PlacementI18n::tr("Focus follows mouse");
     }
     if (type == ActionType::SetScrollFocusFollowsMouseMaxScroll) {
-        return PlacementI18n::tr("Limit how far the strip scrolls");
+        return PlacementI18n::tr("Maximum scroll when focus follows mouse");
     }
     if (type == ActionType::SetScrollStickyWindowHandling) {
-        return PlacementI18n::tr("Set sticky window handling");
+        return PlacementI18n::tr("Windows on all workspaces");
     }
     if (type == ActionType::SetScrollStripAxis) {
-        return PlacementI18n::tr("Set strip direction");
+        return PlacementI18n::tr("Strip direction");
     }
     if (type == ActionType::OpenMaximized) {
         return PlacementI18n::tr("Open maximized");
     }
     if (type == ActionType::OpenFocused) {
-        return PlacementI18n::tr("Focus when opened");
+        return PlacementI18n::tr("Focus window");
     }
     if (type == ActionType::OpenTabGroup) {
-        return PlacementI18n::tr("Open in a tab group");
+        return PlacementI18n::tr("Open in tab group");
     }
     if (type == ActionType::OpenFullscreen) {
-        return PlacementI18n::tr("Open in fullscreen");
+        return PlacementI18n::tr("Open fullscreen");
     }
-    // Tab indicator. The labels that could be confused with the tabbed-column
-    // actions above say "tab indicator" in full; the ones with no ambiguous
-    // counterpart (gap between tabs, corner radius, the three tab colors) say
-    // just "tab". The tabbed-column actions change how a column BEHAVES rather
-    // than how its indicator is drawn.
     if (type == ActionType::SetTabIndicatorEnabled) {
-        return PlacementI18n::tr("Show the tab indicator");
+        return PlacementI18n::tr("Tab indicator");
     }
     if (type == ActionType::SetTabIndicatorStyle) {
-        return PlacementI18n::tr("Set tab indicator style");
+        return PlacementI18n::tr("Style");
     }
     if (type == ActionType::SetTabIndicatorPosition) {
-        return PlacementI18n::tr("Set tab indicator position");
+        return PlacementI18n::tr("Position");
     }
     if (type == ActionType::SetTabIndicatorHideWhenSingleTab) {
-        return PlacementI18n::tr("Hide the tab indicator for a single tab");
+        return PlacementI18n::tr("Include single-window columns");
     }
     if (type == ActionType::SetTabIndicatorPlaceWithinColumn) {
-        return PlacementI18n::tr("Place the tab indicator inside the column");
+        return PlacementI18n::tr("Reserve space inside column");
     }
     if (type == ActionType::SetTabIndicatorGap) {
-        return PlacementI18n::tr("Set the gap around the tab indicator");
+        return PlacementI18n::tr("Gap to window");
     }
     if (type == ActionType::SetTabIndicatorWidth) {
-        return PlacementI18n::tr("Set tab indicator thickness");
+        return PlacementI18n::tr("Thickness");
     }
     if (type == ActionType::SetTabIndicatorLength) {
-        return PlacementI18n::tr("Set tab indicator length");
+        return PlacementI18n::tr("Length");
     }
     if (type == ActionType::SetTabIndicatorGapsBetweenTabs) {
-        return PlacementI18n::tr("Set the gap between tabs");
+        return PlacementI18n::tr("Gap between tabs");
     }
     if (type == ActionType::SetTabIndicatorCornerRadius) {
-        return PlacementI18n::tr("Set tab corner radius");
+        return PlacementI18n::tr("Tab corner radius");
     }
     if (type == ActionType::SetTabIndicatorActiveColor) {
-        return PlacementI18n::tr("Set the active tab color");
+        return PlacementI18n::tr("Active tab");
     }
     if (type == ActionType::SetTabIndicatorInactiveColor) {
-        return PlacementI18n::tr("Set the inactive tab color");
+        return PlacementI18n::tr("Inactive tab");
     }
     if (type == ActionType::SetTabIndicatorUrgentColor) {
-        return PlacementI18n::tr("Set the urgent tab color");
+        return PlacementI18n::tr("Urgent tab");
     }
-    // Tab label font. "Tab label" rather than "tab indicator" so these read as
-    // the TEXT properties they are, next to the geometry and color actions
-    // above that shape the pill itself. There is no size action: the label is
-    // auto-fitted to the pill's thickness.
     if (type == ActionType::SetTabIndicatorFontFamily) {
-        return PlacementI18n::tr("Set the tab label font");
+        return PlacementI18n::tr("Tab font");
     }
     if (type == ActionType::SetTabIndicatorFontWeight) {
-        return PlacementI18n::tr("Set the tab label weight");
+        return PlacementI18n::tr("Tab font weight");
     }
     if (type == ActionType::SetTabIndicatorFontItalic) {
-        return PlacementI18n::tr("Make tab labels italic");
+        return PlacementI18n::tr("Italic tab names");
     }
     if (type == ActionType::SetTabIndicatorFontUnderline) {
-        return PlacementI18n::tr("Underline tab labels");
+        return PlacementI18n::tr("Underlined tab names");
     }
     if (type == ActionType::SetTabIndicatorFontStrikeout) {
-        return PlacementI18n::tr("Strike through tab labels");
+        return PlacementI18n::tr("Struck-through tab names");
     }
     if (type == ActionType::TabColorActive) {
-        return PlacementI18n::tr("Set this window's active tab color");
+        return PlacementI18n::tr("Active tab color");
     }
     if (type == ActionType::TabColorInactive) {
-        return PlacementI18n::tr("Set this window's inactive tab color");
+        return PlacementI18n::tr("Inactive tab color");
     }
     if (type == ActionType::TabColorUrgent) {
-        return PlacementI18n::tr("Set this window's urgent tab color");
+        return PlacementI18n::tr("Urgent tab color");
     }
-    // Drop indicator. "Drop indicator" rather than "drag indicator" so the
-    // labels match the settings card the same properties live on.
     if (type == ActionType::SetDropIndicatorEnabled) {
-        return PlacementI18n::tr("Show the drop indicator");
+        return PlacementI18n::tr("Drop indicator");
     }
     if (type == ActionType::SetDropIndicatorColor) {
-        return PlacementI18n::tr("Set the drop indicator fill color");
+        return PlacementI18n::tr("Indicator fill");
     }
     if (type == ActionType::SetDropIndicatorBorderColor) {
-        return PlacementI18n::tr("Set the drop indicator border color");
+        return PlacementI18n::tr("Indicator border");
     }
     if (type == ActionType::SetDropIndicatorOpacity) {
-        return PlacementI18n::tr("Set the drop indicator fill opacity");
+        return PlacementI18n::tr("Indicator opacity");
     }
     if (type == ActionType::SetDropIndicatorBorderWidth) {
-        return PlacementI18n::tr("Set the drop indicator border width");
+        return PlacementI18n::tr("Indicator border width");
     }
     if (type == ActionType::SetDropIndicatorBorderRadius) {
-        return PlacementI18n::tr("Set the drop indicator corner radius");
+        return PlacementI18n::tr("Indicator corner radius");
     }
-    // The two per-window colors say "when dragging this window" rather than
-    // "this window's", unlike the tab colors: a tab color paints ON the
-    // matched window, while these paint a slot elsewhere on screen BECAUSE
-    // that window is the one being dragged.
     if (type == ActionType::DropIndicatorColor) {
-        return PlacementI18n::tr("Set the drop indicator fill color when dragging this window");
+        return PlacementI18n::tr("Drop indicator fill");
     }
     if (type == ActionType::DropIndicatorBorderColor) {
-        return PlacementI18n::tr("Set the drop indicator border color when dragging this window");
+        return PlacementI18n::tr("Drop indicator border");
     }
     if (type == ActionType::DisableEngine) {
-        return PlacementI18n::tr("Disable engine");
+        return PlacementI18n::tr("Disable placement");
     }
     if (type == ActionType::LockContext) {
         return PlacementI18n::tr("Lock layout");
     }
     if (type == ActionType::DefaultLayoutAssignment) {
-        return PlacementI18n::tr("Assign default layout");
+        return PlacementI18n::tr("Default layout");
     }
     if (type == ActionType::Exclude) {
-        // The exclusion family shares one shape ("Exclude from <scope>") built
-        // on the app's own umbrella terms: "placement" covers the tiling,
-        // snapping, and scrolling engines (the excludeApp template description
-        // spells that out), "decorations" covers borders and decoration packs.
-        // The blanket form names both scopes so it reads distinctly beside the
-        // placement-only sibling in the same picker bucket.
-        return PlacementI18n::tr("Exclude from placement and decorations");
+        return PlacementI18n::tr("Exclude window");
     }
     if (type == ActionType::ExcludePlacement) {
         return PlacementI18n::tr("Exclude from placement");
     }
     if (type == ActionType::ExcludeOwnWorkspace) {
-        return PlacementI18n::tr("Exclude from own workspaces");
+        return PlacementI18n::tr("No dedicated workspace");
     }
     if (type == ActionType::Float) {
         return PlacementI18n::tr("Float window");
@@ -454,160 +353,139 @@ QString actionTypeLabelImpl(const QString& type)
         return PlacementI18n::tr("Snap to zones");
     }
     if (type == ActionType::RestorePosition) {
-        return PlacementI18n::tr("Restore previous position");
+        return PlacementI18n::tr("Restore floating windows");
     }
     if (type == ActionType::SetRestoreToZoneOnLogin) {
-        // Named after the setting it overrides ("Restore windows to their
-        // previous zone"), not the wire id: the gate fires on every reopen,
-        // during the session and after a logout, so "on login" undersold it
-        // and hid the rule from anyone searching by the setting's name
-        // (discussion #889 asked for exactly this control, not knowing it
-        // shipped under the old label).
-        return PlacementI18n::tr("Restore to previous zone");
+        return PlacementI18n::tr("Restore placed windows");
     }
     if (type == ActionType::SetRestoreSizeOnUnsnap) {
-        return PlacementI18n::tr("Restore size on unsnap");
+        return PlacementI18n::tr("Restore size when leaving a zone");
     }
     if (type == ActionType::SetUnfloatFallbackToZone) {
-        return PlacementI18n::tr("Fall back to a zone on unfloat");
+        return PlacementI18n::tr("Return to zone after floating");
     }
     if (type == ActionType::SetWindowLayer) {
-        return PlacementI18n::tr("Set window layer");
+        return PlacementI18n::tr("Above or below other windows");
     }
     if (type == ActionType::ScrollFactor) {
-        return PlacementI18n::tr("Set scroll speed");
+        return PlacementI18n::tr("Scroll speed");
     }
     if (type == ActionType::KeepPlacement) {
         return PlacementI18n::tr("Keep window in place");
     }
     if (type == ActionType::SetOsdEnabled) {
-        return PlacementI18n::tr("Show on-screen displays");
+        return PlacementI18n::tr("On-screen displays");
     }
     if (type == ActionType::SetDragSelectorEnabled) {
-        // "Drag selector" deliberately matches NEITHER settings card label
-        // ("Zone selector popup" / "Strip selector popup"): one action
-        // governs both variants, so unlike the drop-indicator family (whose
-        // label matches its single settings card, see the note there) there
-        // is no one card to echo, and the umbrella term is the honest name.
-        return PlacementI18n::tr("Show the drag selector");
+        return PlacementI18n::tr("Drag selector");
     }
     if (type == ActionType::OverrideAnimationShader) {
-        return PlacementI18n::tr("Override animation shader");
+        return PlacementI18n::tr("Effect");
     }
     if (type == ActionType::OverrideDecorationChain) {
-        return PlacementI18n::tr("Override decoration packs");
+        return PlacementI18n::tr("Decorations");
     }
     if (type == ActionType::OverrideAnimationTiming) {
-        return PlacementI18n::tr("Override animation duration");
+        return PlacementI18n::tr("Duration");
     }
     if (type == ActionType::OverrideAnimationCurve) {
-        return PlacementI18n::tr("Override animation curve");
+        return PlacementI18n::tr("Curve");
     }
     if (type == ActionType::SetOpacity) {
-        return PlacementI18n::tr("Set opacity");
+        return PlacementI18n::tr("Opacity");
     }
     if (type == ActionType::OverrideOverlayShader) {
-        return PlacementI18n::tr("Override overlay shader");
+        return PlacementI18n::tr("Zone shader");
     }
     if (type == ActionType::OverrideOverlayStyle) {
-        return PlacementI18n::tr("Override overlay style");
+        return PlacementI18n::tr("Zone style");
     }
     if (type == ActionType::SetOverlayHighlightColor) {
-        return PlacementI18n::tr("Set overlay highlight color");
+        return PlacementI18n::tr("Color under pointer");
     }
     if (type == ActionType::SetOverlayInactiveColor) {
-        return PlacementI18n::tr("Set overlay inactive color");
+        return PlacementI18n::tr("Color of other zones");
     }
     if (type == ActionType::SetOverlayBorderColor) {
-        return PlacementI18n::tr("Set overlay border color");
+        return PlacementI18n::tr("Zone border color");
     }
     if (type == ActionType::SetOverlayActiveOpacity) {
-        return PlacementI18n::tr("Set overlay active opacity");
+        return PlacementI18n::tr("Opacity under pointer");
     }
     if (type == ActionType::SetOverlayInactiveOpacity) {
-        return PlacementI18n::tr("Set overlay inactive opacity");
+        return PlacementI18n::tr("Opacity of other zones");
     }
     if (type == ActionType::SetOverlayBorderWidth) {
-        return PlacementI18n::tr("Set overlay border width");
+        return PlacementI18n::tr("Zone border width");
     }
     if (type == ActionType::SetOverlayBorderRadius) {
-        return PlacementI18n::tr("Set overlay corner radius");
+        return PlacementI18n::tr("Zone corner radius");
     }
     if (type == ActionType::SetOverlayShowZoneNumbers) {
-        return PlacementI18n::tr("Show zone numbers");
+        return PlacementI18n::tr("Zone numbers");
     }
     if (type == ActionType::ExcludeAnimations) {
-        return PlacementI18n::tr("Exclude from animations");
+        return PlacementI18n::tr("No animations");
     }
     if (type == ActionType::ExcludeDecorations) {
-        // "Decorations" here means the app's own decorations (borders and
-        // decoration packs), matching the blanket Exclude label. It does NOT
-        // touch the title bar, which a compositor's vocabulary also calls the window
-        // decoration; SetHideTitleBar owns that. The action's own hover help
-        // in ruleauthoring_actiondescriptions.cpp spells out the real scope.
-        return PlacementI18n::tr("Exclude from decorations");
+        return PlacementI18n::tr("No decorations");
     }
     if (type == ActionType::SetHideTitleBar) {
-        // Affirmative verb phrase like the other boolean action labels (e.g.
-        // SetBorderVisible's "Show border"); the on-state is "hide". The
-        // parameter toggle's "(off = force visible)" wording carries the
-        // tri-state detail (off forces the title bar visible even where the
-        // mode would otherwise hide it).
-        return PlacementI18n::tr("Hide title bars");
+        return PlacementI18n::tr("Title bar");
     }
     if (type == ActionType::SetBorderVisible) {
-        return PlacementI18n::tr("Show border");
+        return PlacementI18n::tr("Border");
     }
     if (type == ActionType::SetBorderWidth) {
-        return PlacementI18n::tr("Set border width");
+        return PlacementI18n::tr("Border width");
     }
     if (type == ActionType::SetBorderRadius) {
-        return PlacementI18n::tr("Set corner radius");
+        return PlacementI18n::tr("Corner radius");
     }
     if (type == ActionType::SetBorderColorActive) {
-        return PlacementI18n::tr("Set focused border color");
+        return PlacementI18n::tr("Focused border color");
     }
     if (type == ActionType::SetBorderColorInactive) {
-        return PlacementI18n::tr("Set unfocused border color");
+        return PlacementI18n::tr("Unfocused border color");
     }
     if (type == ActionType::SetOpacityTintVisible) {
-        return PlacementI18n::tr("Show opacity and tint");
+        return PlacementI18n::tr("Opacity and tint");
     }
     if (type == ActionType::SetTintStrength) {
-        return PlacementI18n::tr("Set tint strength");
+        return PlacementI18n::tr("Tint strength");
     }
     if (type == ActionType::SetTintColor) {
-        return PlacementI18n::tr("Set tint color");
+        return PlacementI18n::tr("Tint color");
     }
     if (type == ActionType::SetInnerGap) {
-        return PlacementI18n::tr("Set inner gap");
+        return PlacementI18n::tr("Gap between windows");
     }
     if (type == ActionType::SetOuterGap) {
-        return PlacementI18n::tr("Set outer gap");
+        return PlacementI18n::tr("Gap at screen edges");
     }
     if (type == ActionType::SetUsePerSideOuterGap) {
-        return PlacementI18n::tr("Use per-side outer gaps");
+        return PlacementI18n::tr("Custom gap for each edge");
     }
     if (type == ActionType::SetOuterGapTop) {
-        return PlacementI18n::tr("Set top gap");
+        return PlacementI18n::tr("Top gap");
     }
     if (type == ActionType::SetOuterGapBottom) {
-        return PlacementI18n::tr("Set bottom gap");
+        return PlacementI18n::tr("Bottom gap");
     }
     if (type == ActionType::SetOuterGapLeft) {
-        return PlacementI18n::tr("Set left gap");
+        return PlacementI18n::tr("Left gap");
     }
     if (type == ActionType::SetOuterGapRight) {
-        return PlacementI18n::tr("Set right gap");
+        return PlacementI18n::tr("Right gap");
     }
     if (type == ActionType::RouteToScreen) {
-        return PlacementI18n::tr("Open on monitor");
+        return PlacementI18n::tr("Open on screen");
     }
     if (type == ActionType::RouteToDesktop) {
-        return PlacementI18n::tr("Open on desktop");
+        return PlacementI18n::tr("Open on workspace");
     }
     if (type == ActionType::RouteToWorkspace) {
-        return PlacementI18n::tr("Open on workspace");
+        return PlacementI18n::tr("Open on named workspace");
     }
     return RuleModel::actionTypeFallbackLabel(type);
 }
@@ -793,12 +671,9 @@ QVariantList actionTypes()
         entries.append({type, acat.label, acat.order, domainStr});
     }
     // Sorted only to make this list deterministic across registry iteration
-    // orders. The sole consumer, CategoryMenuButton, re-sorts every item
-    // alphabetically by label and derives its bucket order from the smallest
-    // categoryOrder in each bucket, so nothing downstream can observe a
-    // within-category order chosen here. ActionDescriptor::displayOrder is
-    // deliberately not consulted: honoring it would take a change in the
-    // picker, not another comparator leg here.
+    // orders. RuleVocabularyPicker groups by categoryOrder and sorts rows
+    // alphabetically by label. ActionDescriptor::displayOrder is deliberately
+    // not consulted here.
     std::sort(entries.begin(), entries.end(), [](const TypeEntry& a, const TypeEntry& b) {
         if (a.categoryOrder != b.categoryOrder) {
             return a.categoryOrder < b.categoryOrder;
@@ -816,8 +691,8 @@ QVariantList actionTypes()
         entry[QStringLiteral("category")] = e.categoryLabel;
         entry[QStringLiteral("categoryOrder")] = e.categoryOrder;
         entry[QStringLiteral("domain")] = e.domain;
-        // The picker draws a divider between top-level categories whose group
-        // differs: context-domain categories above, window-domain below.
+        // Domain metadata retained for callers that group or separate
+        // context-domain and window-domain categories.
         entry[QStringLiteral("categoryGroup")] = e.domain;
         out.append(entry);
     }
