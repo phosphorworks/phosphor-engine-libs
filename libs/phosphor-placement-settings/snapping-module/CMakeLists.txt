@@ -92,6 +92,7 @@ if(PHOSPHOR_PLACEMENT_SNAPPING_MODULE_TS_UNFINISHED)
 endif()
 phosphor_add_control_module_metadata(PhosphorPlacementSnappingModule
     METADATA ${CMAKE_CURRENT_SOURCE_DIR}/placement-snapping-module.json
+    VERSION ${PROJECT_VERSION}
     TS_FILES ${PHOSPHOR_PLACEMENT_SNAPPING_MODULE_TS_FILES}
     ${_snapping_module_metadata_flags})
 

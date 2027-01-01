@@ -61,6 +61,7 @@ if(PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_UNFINISHED)
 endif()
 phosphor_add_control_module_metadata(PhosphorPlacementSettingsModule
     METADATA ${CMAKE_CURRENT_SOURCE_DIR}/placement-module.json
+    VERSION ${PROJECT_VERSION}
     TS_FILES ${PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES}
     ${_placement_module_metadata_flags})
 

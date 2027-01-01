@@ -351,6 +351,8 @@ private Q_SLOTS:
         const auto meta = host.metadata(QStringLiteral("placement-tiling"));
         QVERIFY(meta.has_value());
         QCOMPARE(meta->id, QStringLiteral("placement-tiling"));
+        QVERIFY(!meta->version.isEmpty());
+        QCOMPARE(meta->version, QStringLiteral(P_PROJECT_VERSION));
 
         auto* general = qobject_cast<PhosphorControl::ConfigPageController*>(
             app.registry()->controller(QStringLiteral("placement-tiling:tiling-general")));

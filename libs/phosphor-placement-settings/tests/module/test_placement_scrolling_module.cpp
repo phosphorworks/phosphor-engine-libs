@@ -388,6 +388,8 @@ private Q_SLOTS:
         const auto meta = host.metadata(QStringLiteral("placement-scrolling"));
         QVERIFY(meta.has_value());
         QCOMPARE(meta->id, QStringLiteral("placement-scrolling"));
+        QVERIFY(!meta->version.isEmpty());
+        QCOMPARE(meta->version, QStringLiteral(P_PROJECT_VERSION));
         QCOMPARE(meta->icon, QStringLiteral("scrolling"));
 
         const auto* generalPageMeta = meta->page(QStringLiteral("scrolling-general"));
