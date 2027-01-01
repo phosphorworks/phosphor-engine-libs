@@ -14,11 +14,13 @@
 
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ConfigPageController.h>
+#include <PhosphorControl/ISearchProvider.h>
 #include <PhosphorControl/ModuleHost.h>
 #include <PhosphorControl/ModuleMetadata.h>
 #include <PhosphorControl/PageController.h>
 #include <PhosphorControl/PageRegistry.h>
 #include <PhosphorControl/PageToggle.h>
+#include <PhosphorControl/SearchController.h>
 #include <PhosphorControl/SearchEntry.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -548,6 +550,383 @@ private Q_SLOTS:
         QCOMPARE(windowBehavior->values()->value(flippedAnchor).toBool(), origBool);
         app.discardAll();
         QTRY_VERIFY(!app.isDirty());
+    }
+
+    void coexistence_legacySnappingPagesHideDuplicatesAndFallbackShowsThem()
+    {
+        auto findItem = [](QQuickItem* root, const QString& objectName) -> QQuickItem* {
+            QQuickItem* found = nullptr;
+            auto walk = [&](auto& self, QQuickItem* node) -> void {
+                if (node == nullptr || found != nullptr) {
+                    return;
+                }
+                if (node->objectName() == objectName) {
+                    found = node;
+                    return;
+                }
+                for (QQuickItem* child : node->childItems()) {
+                    self(self, child);
+                }
+            };
+            walk(walk, root);
+            return found;
+        };
+
+        auto loadPageInWindow = [](QQmlEngine& engine, const QUrl& pageUrl, QObject* controller,
+                                   PhosphorControl::ApplicationController* app, QQuickWindow& window) -> QQuickItem* {
+            QQmlComponent wrapper(&engine);
+            wrapper.setData(QByteArrayLiteral(R"(
+                import QtQuick
+                import Phosphor.Design
+                Item {
+                    id: host
+                    required property url pageSource
+                    required property QtObject pageController
+                    required property QtObject settingsApp
+                    property alias loadedItem: loader.item
+                    width: 1000
+                    height: 820
+                    Component.onCompleted: {
+                        Motion.reduced = true;
+                        Theme.followDesktop = false;
+                        Theme.scheme = "dark";
+                    }
+                    Loader {
+                        id: loader
+                        anchors.fill: parent
+                        Component.onCompleted: {
+                            setSource(host.pageSource, {
+                                "controller": host.pageController,
+                                "settingsApp": host.settingsApp
+                            });
+                        }
+                    }
+                }
+            )"),
+                            QUrl(QStringLiteral("qrc:/test/SnappingDedupHost.qml")));
+            if (!wrapper.isReady()) {
+                qWarning().noquote() << wrapper.errorString();
+                return nullptr;
+            }
+            QVariantMap initProps{
+                {QStringLiteral("pageSource"), pageUrl},
+                {QStringLiteral("pageController"), QVariant::fromValue(controller)},
+                {QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(app)},
+            };
+            std::unique_ptr<QObject> obj(wrapper.createWithInitialProperties(initProps));
+            auto* item = qobject_cast<QQuickItem*>(obj.get());
+            if (item == nullptr) {
+                return nullptr;
+            }
+            item->setParent(&window);
+            obj.release();
+            window.resize(1000, 820);
+            item->setParentItem(window.contentItem());
+            window.show();
+            if (!QTest::qWaitForWindowExposed(&window)) {
+                return nullptr;
+            }
+            QTest::qWait(80);
+            return item->property("loadedItem").value<QQuickItem*>();
+        };
+
+        // 1. Coexistence: placement.so + placement-snapping.so (no tiling/scrolling).
+        {
+            const QString modulesDir = stagedCoexistenceDir();
+            QVERIFY(!modulesDir.isEmpty());
+            QTemporaryDir root(stagingTemplate(QStringLiteral("snapping-dedup-on")));
+            QVERIFY(root.isValid());
+
+            PhosphorControl::ApplicationController app;
+            PhosphorControl::SearchController search(&app);
+            search.setLimit(-1);
+            PhosphorControl::ModuleHost host(&app);
+            host.setSearchController(&search);
+            host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+            host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+            host.setConfigRedirect(root.filePath(QStringLiteral("config")));
+            host.setLiveReload(false);
+            host.setLocale(QLocale::c());
+            host.setPrimaryModule(QStringLiteral("placement"));
+            host.start();
+
+            QString error;
+            QVERIFY2(host.loadModule(QStringLiteral("placement"), &error), qPrintable(error));
+            QVERIFY2(host.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+
+            auto* overlayCtrl = app.registry()->controller(QStringLiteral("placement:snapping-overlay-behavior"));
+            auto* windowCtrl = app.registry()->controller(QStringLiteral("placement:snapping-window-behavior"));
+            auto* scrollingCtrl = app.registry()->controller(QStringLiteral("placement:scrolling-window"));
+            auto* snappingGeneral = qobject_cast<PhosphorControl::ConfigPageController*>(
+                app.registry()->controller(QStringLiteral("placement-snapping:snapping-general")));
+            QVERIFY(overlayCtrl != nullptr);
+            QVERIFY(windowCtrl != nullptr);
+            QVERIFY(scrollingCtrl != nullptr);
+            QVERIFY(snappingGeneral != nullptr);
+
+            // Module presence flags are independent per mode.
+            QCOMPARE(overlayCtrl->property("hasStandaloneSnappingModule").toBool(), true);
+            QCOMPARE(overlayCtrl->property("hasStandaloneTilingModule").toBool(), false);
+            QCOMPARE(overlayCtrl->property("hasStandaloneScrollingModule").toBool(), false);
+            QCOMPARE(windowCtrl->property("hasStandaloneSnappingModule").toBool(), true);
+            QCOMPARE(scrollingCtrl->property("hasStandaloneSnappingModule").toBool(), true);
+            QCOMPARE(scrollingCtrl->property("hasStandaloneScrollingModule").toBool(), false);
+
+            // Search providers omit snapping fallback entries when placement-snapping is present,
+            // while keeping scrolling fallback entries (since placement-scrolling is absent).
+            int scrollingFallbackCount = 0;
+            for (const PhosphorControl::ISearchProvider* provider : host.searchProviders(QStringLiteral("placement"))) {
+                for (const PhosphorControl::SearchEntry& entry : provider->searchEntries()) {
+                    QVERIFY2(entry.pageId != QLatin1String("placement:snapping-overlay-behavior")
+                                 && entry.pageId != QLatin1String("placement:snapping-window-behavior"),
+                             qPrintable(QStringLiteral("Unexpected duplicate snapping search entry: ") + entry.title));
+                    if (entry.pageId == QLatin1String("placement:scrolling-window")) {
+                        ++scrollingFallbackCount;
+                    }
+                }
+            }
+            QCOMPARE(scrollingFallbackCount, 20);
+
+            // Combined static + dynamic SearchController index yields zero duplicate
+            // hits for snapping fallback entries while keeping unique legacy rows and
+            // standalone placement-snapping entries searchable.
+            auto searchHitsFor = [&](const QString& query, const QString& pageId, const QString& anchor) {
+                search.setQuery(query);
+                int hits = 0;
+                for (const QVariant& v : search.results()) {
+                    const QVariantMap m = v.toMap();
+                    if (m.value(QStringLiteral("pageId")).toString() == pageId
+                        && m.value(QStringLiteral("anchor")).toString() == anchor) {
+                        ++hits;
+                    }
+                }
+                return hits;
+            };
+            QCOMPARE(searchHitsFor(QStringLiteral("Span modifier"),
+                                   QStringLiteral("placement:snapping-overlay-behavior"),
+                                   QStringLiteral("spanModifier")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Edge threshold"),
+                                   QStringLiteral("placement:snapping-overlay-behavior"),
+                                   QStringLiteral("edgeThreshold")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Show zones on all monitors"),
+                                   QStringLiteral("placement:snapping-overlay-behavior"),
+                                   QStringLiteral("showZonesOnAllMonitors")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Always show after snapping"),
+                                   QStringLiteral("placement:snapping-window-behavior"),
+                                   QStringLiteral("alwaysShowAfterSnapping")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Hold to enable"),
+                                   QStringLiteral("placement:snapping-window-behavior"),
+                                   QStringLiteral("holdToEnable")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Release grace period"),
+                                   QStringLiteral("placement:snapping-overlay-behavior"),
+                                   QStringLiteral("zoneSpanReleaseGracePeriod")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Release grace period"),
+                                   QStringLiteral("placement:snapping-window-behavior"),
+                                   QStringLiteral("snapAssistReleaseGracePeriod")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Window picker"),
+                                   QStringLiteral("placement-snapping:snapping-general"),
+                                   QStringLiteral("snapAssistEnabled")),
+                     1);
+
+            // SnappingOverlayBehaviorPage: hides Zone span duplicates + Display section;
+            // keeps Triggers + zoneSpanReleaseGracePeriod visible with no top divider.
+            QQmlEngine engine;
+            QQuickWindow overlayWin;
+            QQuickItem* overlayPage = loadPageInWindow(
+                engine, app.registry()->entry(QStringLiteral("placement:snapping-overlay-behavior")).qmlSource,
+                overlayCtrl, &app, overlayWin);
+            QVERIFY(overlayPage != nullptr);
+
+            for (const QString& hidden : {QStringLiteral("zoneSpanSwitch"), QStringLiteral("row_spanModifier"),
+                                          QStringLiteral("row_zoneSpanToggleMode"), QStringLiteral("row_edgeThreshold"),
+                                          QStringLiteral("sectionDisplay")}) {
+                QQuickItem* item = findItem(overlayPage, hidden);
+                QVERIFY2(item != nullptr, qPrintable(hidden));
+                QVERIFY2(!item->isVisible(), qPrintable(QStringLiteral("Expected hidden: ") + hidden));
+            }
+            for (const QString& shown : {QStringLiteral("sectionTriggers"), QStringLiteral("row_activateOnEveryDrag"),
+                                         QStringLiteral("row_holdToActivate"), QStringLiteral("row_triggersToggleMode"),
+                                         QStringLiteral("row_releaseGracePeriod"), QStringLiteral("sectionZoneSpan"),
+                                         QStringLiteral("row_zoneSpanReleaseGracePeriod")}) {
+                QQuickItem* item = findItem(overlayPage, shown);
+                QVERIFY2(item != nullptr, qPrintable(shown));
+                QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("Expected visible: ") + shown));
+                QVERIFY2(item->height() > 0.0, qPrintable(QStringLiteral("Expected non-empty height: ") + shown));
+            }
+            QQuickItem* zoneSpanSwitch = findItem(overlayPage, QStringLiteral("zoneSpanSwitch"));
+            QVERIFY(zoneSpanSwitch != nullptr);
+            QVERIFY(zoneSpanSwitch->parentItem() != nullptr);
+            QCOMPARE(zoneSpanSwitch->parentItem()->width(), 0.0);
+
+            QQuickItem* spanGraceRow = findItem(overlayPage, QStringLiteral("row_zoneSpanReleaseGracePeriod"));
+            QVERIFY(spanGraceRow != nullptr);
+            QCOMPARE(spanGraceRow->y(), 0.0);
+
+            // Toggling zoneSpan and zoneSpanToggleMode through SnappingGeneralController
+            // live-updates enabled state on row_zoneSpanReleaseGracePeriod.
+            snappingGeneral->values()->setProperty("zoneSpan", true);
+            snappingGeneral->values()->setProperty("zoneSpanToggleMode", false);
+            QTRY_VERIFY(spanGraceRow->isEnabled());
+            snappingGeneral->values()->setProperty("zoneSpanToggleMode", true);
+            QTRY_VERIFY(!spanGraceRow->isEnabled());
+            snappingGeneral->values()->setProperty("zoneSpanToggleMode", false);
+            QTRY_VERIFY(spanGraceRow->isEnabled());
+            snappingGeneral->values()->setProperty("zoneSpan", false);
+            QTRY_VERIFY(!spanGraceRow->isEnabled());
+            overlayWin.hide();
+
+            // SnappingWindowBehaviorPage: hides Snap Assist duplicates; keeps
+            // snapAssistReleaseGracePeriod (at y==0), Window handling, and Focus visible.
+            QQuickWindow windowWin;
+            QQuickItem* windowPage = loadPageInWindow(
+                engine, app.registry()->entry(QStringLiteral("placement:snapping-window-behavior")).qmlSource,
+                windowCtrl, &app, windowWin);
+            QVERIFY(windowPage != nullptr);
+
+            for (const QString& hidden :
+                 {QStringLiteral("snapAssistSwitch"), QStringLiteral("row_alwaysShowAfterSnapping"),
+                  QStringLiteral("row_holdToEnable")}) {
+                QQuickItem* item = findItem(windowPage, hidden);
+                QVERIFY2(item != nullptr, qPrintable(hidden));
+                QVERIFY2(!item->isVisible(), qPrintable(QStringLiteral("Expected hidden: ") + hidden));
+            }
+            for (const QString& shown :
+                 {QStringLiteral("sectionSnapAssist"), QStringLiteral("row_snapAssistReleaseGracePeriod"),
+                  QStringLiteral("sectionWindowHandling"), QStringLiteral("sectionFocus")}) {
+                QQuickItem* item = findItem(windowPage, shown);
+                QVERIFY2(item != nullptr, qPrintable(shown));
+                QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("Expected visible: ") + shown));
+                QVERIFY2(item->height() > 0.0, qPrintable(QStringLiteral("Expected non-empty height: ") + shown));
+            }
+            QQuickItem* snapAssistSwitch = findItem(windowPage, QStringLiteral("snapAssistSwitch"));
+            QVERIFY(snapAssistSwitch != nullptr);
+            QVERIFY(snapAssistSwitch->parentItem() != nullptr);
+            QCOMPARE(snapAssistSwitch->parentItem()->width(), 0.0);
+
+            QQuickItem* snapAssistGraceRow = findItem(windowPage, QStringLiteral("row_snapAssistReleaseGracePeriod"));
+            QVERIFY(snapAssistGraceRow != nullptr);
+            QCOMPARE(snapAssistGraceRow->y(), 0.0);
+
+            // Toggling snapAssist and snapAssistEnabled through SnappingGeneralController
+            // live-updates enabled state on row_snapAssistReleaseGracePeriod.
+            snappingGeneral->values()->setProperty("snapAssist", true);
+            snappingGeneral->values()->setProperty("snapAssistEnabled", false);
+            QTRY_VERIFY(snapAssistGraceRow->isEnabled());
+            snappingGeneral->values()->setProperty("snapAssistEnabled", true);
+            QTRY_VERIFY(!snapAssistGraceRow->isEnabled());
+            snappingGeneral->values()->setProperty("snapAssistEnabled", false);
+            QTRY_VERIFY(snapAssistGraceRow->isEnabled());
+            snappingGeneral->values()->setProperty("snapAssist", false);
+            QTRY_VERIFY(!snapAssistGraceRow->isEnabled());
+            app.discardAll();
+            windowWin.hide();
+        }
+
+        // 2. Fallback: placement.so alone (no placement-snapping.so).
+        {
+            QTemporaryDir stagingDir(stagingTemplate(QStringLiteral("snapping-dedup-off-mod")));
+            QVERIFY(stagingDir.isValid());
+            const QString controlDir = stagingDir.filePath(QStringLiteral("control"));
+            QVERIFY(QDir().mkpath(controlDir));
+            QVERIFY(stagePlugin(QStringLiteral(P_MODULE_PLUGIN), controlDir + QStringLiteral("/placement.so")));
+
+            QTemporaryDir root(stagingTemplate(QStringLiteral("snapping-dedup-off")));
+            QVERIFY(root.isValid());
+
+            PhosphorControl::ApplicationController app;
+            PhosphorControl::SearchController search(&app);
+            search.setLimit(-1);
+            PhosphorControl::ModuleHost host(&app);
+            host.setSearchController(&search);
+            host.setSearchPaths({{controlDir, PhosphorRegistry::PluginOrigin::Development}});
+            host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+            host.setConfigRedirect(root.filePath(QStringLiteral("config")));
+            host.setLiveReload(false);
+            host.setLocale(QLocale::c());
+            host.setPrimaryModule(QStringLiteral("placement"));
+            host.start();
+
+            QString error;
+            QVERIFY2(host.loadModule(QStringLiteral("placement"), &error), qPrintable(error));
+
+            auto* overlayCtrl = app.registry()->controller(QStringLiteral("placement:snapping-overlay-behavior"));
+            auto* windowCtrl = app.registry()->controller(QStringLiteral("placement:snapping-window-behavior"));
+            QVERIFY(overlayCtrl != nullptr);
+            QVERIFY(windowCtrl != nullptr);
+            QCOMPARE(overlayCtrl->property("hasStandaloneSnappingModule").toBool(), false);
+            QCOMPARE(windowCtrl->property("hasStandaloneSnappingModule").toBool(), false);
+
+            auto searchHitsFor = [&](const QString& query, const QString& pageId, const QString& anchor) {
+                search.setQuery(query);
+                int hits = 0;
+                for (const QVariant& v : search.results()) {
+                    const QVariantMap m = v.toMap();
+                    if (m.value(QStringLiteral("pageId")).toString() == pageId
+                        && m.value(QStringLiteral("anchor")).toString() == anchor) {
+                        ++hits;
+                    }
+                }
+                return hits;
+            };
+            QCOMPARE(searchHitsFor(QStringLiteral("Span modifier"),
+                                   QStringLiteral("placement:snapping-overlay-behavior"),
+                                   QStringLiteral("spanModifier")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Edge threshold"),
+                                   QStringLiteral("placement:snapping-overlay-behavior"),
+                                   QStringLiteral("edgeThreshold")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Show zones on all monitors"),
+                                   QStringLiteral("placement:snapping-overlay-behavior"),
+                                   QStringLiteral("showZonesOnAllMonitors")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Always show after snapping"),
+                                   QStringLiteral("placement:snapping-window-behavior"),
+                                   QStringLiteral("alwaysShowAfterSnapping")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Hold to enable"),
+                                   QStringLiteral("placement:snapping-window-behavior"),
+                                   QStringLiteral("holdToEnable")),
+                     1);
+
+            QQmlEngine engine;
+            QQuickWindow overlayWin;
+            QQuickItem* overlayPage = loadPageInWindow(
+                engine, app.registry()->entry(QStringLiteral("placement:snapping-overlay-behavior")).qmlSource,
+                overlayCtrl, &app, overlayWin);
+            QVERIFY(overlayPage != nullptr);
+            for (const QString& shown :
+                 {QStringLiteral("zoneSpanSwitch"), QStringLiteral("row_spanModifier"),
+                  QStringLiteral("row_zoneSpanToggleMode"), QStringLiteral("row_zoneSpanReleaseGracePeriod"),
+                  QStringLiteral("row_edgeThreshold"), QStringLiteral("sectionDisplay"),
+                  QStringLiteral("row_showZonesOnAllMonitors"), QStringLiteral("row_filterByAspectRatio")}) {
+                QQuickItem* item = findItem(overlayPage, shown);
+                QVERIFY2(item != nullptr, qPrintable(shown));
+                QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("Expected fallback visible: ") + shown));
+            }
+            overlayWin.hide();
+
+            QQuickWindow windowWin;
+            QQuickItem* windowPage = loadPageInWindow(
+                engine, app.registry()->entry(QStringLiteral("placement:snapping-window-behavior")).qmlSource,
+                windowCtrl, &app, windowWin);
+            QVERIFY(windowPage != nullptr);
+            for (const QString& shown :
+                 {QStringLiteral("snapAssistSwitch"), QStringLiteral("row_alwaysShowAfterSnapping"),
+                  QStringLiteral("row_holdToEnable"), QStringLiteral("row_snapAssistReleaseGracePeriod")}) {
+                QQuickItem* item = findItem(windowPage, shown);
+                QVERIFY2(item != nullptr, qPrintable(shown));
+                QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("Expected fallback visible: ") + shown));
+            }
+            windowWin.hide();
+        }
     }
 
     void coexistence_snappingLoadedBeforePlacementAndSimultaneousControllers()

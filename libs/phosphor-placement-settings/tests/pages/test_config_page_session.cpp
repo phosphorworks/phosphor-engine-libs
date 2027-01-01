@@ -554,6 +554,53 @@ private Q_SLOTS:
         QCOMPARE(discarded.count(), 1);
         QVERIFY(discarded.at(0).at(0).toBool());
     }
+
+    /// Standalone module presence flags default to false, emit once on change,
+    /// and do not emit on no-op repeat calls.
+    void standaloneModules_defaultsAndEmitsOnChangeOnly()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        SettingsValueSource values{settings};
+        ConfigPage page(scopedPageId(QStringLiteral("snapping-overlay-behavior")), values, {});
+        QSignalSpy spy(&page, &ConfigPage::standaloneModulesChanged);
+
+        QCOMPARE(page.hasStandaloneSnappingModule(), false);
+        QCOMPARE(page.hasStandaloneTilingModule(), false);
+        QCOMPARE(page.hasStandaloneScrollingModule(), false);
+        QCOMPARE(page.property("hasStandaloneSnappingModule").toBool(), false);
+        QCOMPARE(page.property("hasStandaloneTilingModule").toBool(), false);
+        QCOMPARE(page.property("hasStandaloneScrollingModule").toBool(), false);
+
+        page.setStandaloneModules(false, false, false);
+        QCOMPARE(spy.count(), 0);
+
+        page.setStandaloneModules(true, false, false);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(page.hasStandaloneSnappingModule(), true);
+        QCOMPARE(page.hasStandaloneTilingModule(), false);
+        QCOMPARE(page.hasStandaloneScrollingModule(), false);
+
+        page.setStandaloneModules(true, false, false);
+        QCOMPARE(spy.count(), 1);
+
+        page.setStandaloneModules(true, true, false);
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(page.hasStandaloneTilingModule(), true);
+
+        page.setStandaloneModules(true, true, true);
+        QCOMPARE(spy.count(), 3);
+        QCOMPARE(page.hasStandaloneScrollingModule(), true);
+
+        page.setStandaloneModules(true, true, true);
+        QCOMPARE(spy.count(), 3);
+
+        page.setStandaloneModules(false, false, false);
+        QCOMPARE(spy.count(), 4);
+        QCOMPARE(page.hasStandaloneSnappingModule(), false);
+        QCOMPARE(page.hasStandaloneTilingModule(), false);
+        QCOMPARE(page.hasStandaloneScrollingModule(), false);
+    }
 };
 
 QTEST_MAIN(TestConfigPageSession)

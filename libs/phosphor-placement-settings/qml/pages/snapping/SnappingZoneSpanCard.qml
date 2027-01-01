@@ -19,6 +19,7 @@ SettingSection {
     readonly property Item _overlay: T.Overlay.overlay
     readonly property QtObject _values: card.controller ? card.controller.values : null
     readonly property QtObject _triggersPart: card.controller && card.controller.parts ? card.controller.parts.triggers : null
+    readonly property bool _hasStandaloneSnappingModule: Boolean(card.controller && card.controller.hasStandaloneSnappingModule)
     readonly property int _modifierFilter: Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier
 
     property int _rev: 0
@@ -50,6 +51,9 @@ SettingSection {
         id: zoneSpanSwitch
 
         objectName: "zoneSpanSwitch"
+        visible: !card._hasStandaloneSnappingModule
+        width: visible ? implicitWidth : 0
+        height: visible ? implicitHeight : 0
         Accessible.name: PlacementI18n.i18n("Zone span")
         onToggled: card._setValue("zoneSpan", checked)
 
@@ -72,6 +76,10 @@ SettingSection {
 
     on_ZoneSpanOnChanged: {
         if (!card._zoneSpanOn && card._capturingIndex >= 0)
+            card._cancelCapture();
+    }
+    on_HasStandaloneSnappingModuleChanged: {
+        if (card._hasStandaloneSnappingModule && card._capturingIndex >= 0)
             card._cancelCapture();
     }
     onVisibleChanged: {
@@ -230,7 +238,7 @@ SettingSection {
         card._capturingIndex = -1;
         if (spanCapturePopup.opened)
             spanCapturePopup.close();
-        if (restoreTarget && card.visible && card._zoneSpanOn)
+        if (restoreTarget && card.visible && card._zoneSpanOn && !card._hasStandaloneSnappingModule && restoreTarget.visible)
             restoreTarget.forceActiveFocus();
     }
 
@@ -302,6 +310,7 @@ SettingSection {
             readonly property string searchAnchor: "spanModifier"
 
             objectName: "row_spanModifier"
+            visible: !card._hasStandaloneSnappingModule
             text: PlacementI18n.i18n("Span modifier")
             modified: !card._triggersEqual(card._spanTriggers, card._defaultSpanTriggers)
             onReset: {
@@ -361,6 +370,7 @@ SettingSection {
             readonly property string searchAnchor: "zoneSpanToggleMode"
 
             objectName: "row_zoneSpanToggleMode"
+            visible: !card._hasStandaloneSnappingModule
             text: PlacementI18n.i18n("Toggle mode")
             modified: card._isModified(searchAnchor)
             onReset: card._reset(searchAnchor)
@@ -456,6 +466,7 @@ SettingSection {
             readonly property string unitPx: PlacementI18n.i18nc("pixel unit", "px")
 
             objectName: "row_edgeThreshold"
+            visible: !card._hasStandaloneSnappingModule
             text: PlacementI18n.i18n("Edge threshold")
             modified: card._isModified(searchAnchor)
             onReset: {

@@ -46,6 +46,13 @@ class ConfigPage : public PhosphorControl::ConfigPageController
 
     /// The page logic that is not config, by name. Set at construction.
     Q_PROPERTY(QVariantMap parts READ parts CONSTANT)
+    /// Whether the sibling standalone mode modules are installed in the host.
+    /// Legacy pages hide fallback rows and cards that an installed standalone
+    /// mode module already shows, and keep them visible when it is absent.
+    Q_PROPERTY(bool hasStandaloneSnappingModule READ hasStandaloneSnappingModule NOTIFY standaloneModulesChanged FINAL)
+    Q_PROPERTY(bool hasStandaloneTilingModule READ hasStandaloneTilingModule NOTIFY standaloneModulesChanged FINAL)
+    Q_PROPERTY(
+        bool hasStandaloneScrollingModule READ hasStandaloneScrollingModule NOTIFY standaloneModulesChanged FINAL)
 
 public:
     ConfigPage(const QString& id, PhosphorControl::ConfigValueSource& source,
@@ -54,6 +61,11 @@ public:
                const QList<PhosphorControl::ConfigEntry>& entries, const QVariantMap& parts, QObject* parent = nullptr);
 
     QVariantMap parts() const;
+
+    bool hasStandaloneSnappingModule() const;
+    bool hasStandaloneTilingModule() const;
+    bool hasStandaloneScrollingModule() const;
+    void setStandaloneModules(bool snapping, bool tiling, bool scrolling);
 
     /// The local id of the page: the id without the scope of the module.
     /// Empty when the id is not a scoped id of this module.
@@ -102,6 +114,9 @@ public:
     /// dirty mark, the Reset and the Discard of this page. Empty otherwise.
     QStringList coveredPageIds() const override;
 
+Q_SIGNALS:
+    void standaloneModulesChanged();
+
 private:
     /// The session, or null when the page follows none or the session is
     /// gone.
@@ -114,6 +129,9 @@ private:
     /// that the page never calls a session that is gone.
     QPointer<const QObject> m_sessionLifetime;
     QPointer<const PageRegistry> m_pages;
+    bool m_hasStandaloneSnappingModule = false;
+    bool m_hasStandaloneTilingModule = false;
+    bool m_hasStandaloneScrollingModule = false;
 };
 
 } // namespace PhosphorPlacementSettings

@@ -18,6 +18,7 @@ SettingSection {
     readonly property string searchAnchor: "scrollingFocus"
     readonly property QtObject _values: card.controller ? card.controller.values : null
     readonly property QtObject _triggersPart: card.controller && card.controller.parts ? card.controller.parts.triggers : null
+    readonly property bool _hasStandaloneScrollingModule: Boolean(card.controller && card.controller.hasStandaloneScrollingModule)
     readonly property Item _overlay: T.Overlay.overlay
     readonly property var _centerColumnOptions: card.controller ? card.controller.options("centerFocusedColumn") : []
     readonly property int _modifierFilter: Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier
@@ -29,7 +30,7 @@ SettingSection {
     readonly property bool _wheelTriggersCollide: card._triggersPart ? Boolean(card._triggersPart.wheelTriggersCollide) : false
 
     objectName: "sectionScrollingFocus"
-    text: PlacementI18n.i18n("Focus and view")
+    text: card._hasStandaloneScrollingModule ? PlacementI18n.i18n("Focus") : PlacementI18n.i18n("Focus and view")
 
     Component.onCompleted: {
         if (card.scroller)
@@ -528,6 +529,7 @@ SettingSection {
             readonly property string searchAnchor: "centerFocusedColumn"
 
             objectName: "row_centerFocusedColumn"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Center the focused column")
             modified: card._isModified(searchAnchor)
             Accessible.description: PlacementI18n.i18nc("the words Never, Always, and On overflow must match the option labels shown in the picker beside this text", "With Never, the strip stays still until the focused column or its linked group would leave the screen. With Always, the focused column or its fitting linked group parks in the middle. With On overflow, it centers only once the strip runs past the edge of the screen.")
@@ -598,12 +600,14 @@ SettingSection {
 
         SwitchRow {
             anchor: "alwaysCenterSingleColumn"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Center a lone column")
             accessibleName: PlacementI18n.i18n("Center a lone column")
         }
 
         SwitchRow {
             anchor: "cropStraddlers"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Crop columns at the screen edge")
             accessibleName: PlacementI18n.i18n("Crop columns at the screen edge")
         }
@@ -667,6 +671,7 @@ SettingSection {
 
         SwitchRow {
             anchor: "wheelFocusEnabled"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Scroll the strip with the mouse wheel")
             accessibleName: PlacementI18n.i18n("Scroll the strip with the mouse wheel")
         }
@@ -675,12 +680,13 @@ SettingSection {
             objectName: "wheelCollisionMessage"
             width: parent.width
             kind: "warning"
-            visible: card._wheelTriggersCollide && card._wheelEnabled
+            visible: !card._hasStandaloneScrollingModule && card._wheelTriggersCollide && card._wheelEnabled
             text: PlacementI18n.i18n("Both scroll keys use the same chord, so the view scroll key never runs. Give them different chords to use both.")
         }
 
         WheelTriggerRow {
             anchor: "wheelFocusTriggers"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Scroll key for column focus")
             enabled: card._wheelEnabled
             triggers: card._triggersPart ? card._triggersPart.scrollingWheelFocusTriggers : []
@@ -693,6 +699,7 @@ SettingSection {
 
         WheelTriggerRow {
             anchor: "wheelViewTriggers"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Scroll key for the view")
             enabled: card._wheelEnabled
             triggers: card._triggersPart ? card._triggersPart.scrollingWheelViewTriggers : []
@@ -705,6 +712,7 @@ SettingSection {
 
         SwitchRow {
             anchor: "wheelFocusInverted"
+            visible: !card._hasStandaloneScrollingModule
             enabled: card._wheelEnabled
             text: PlacementI18n.i18n("Invert wheel direction")
             accessibleName: PlacementI18n.i18n("Invert wheel direction")

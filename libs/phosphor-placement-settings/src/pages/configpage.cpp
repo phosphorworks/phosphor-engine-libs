@@ -36,6 +36,33 @@ QVariantMap ConfigPage::parts() const
     return m_parts;
 }
 
+bool ConfigPage::hasStandaloneSnappingModule() const
+{
+    return m_hasStandaloneSnappingModule;
+}
+
+bool ConfigPage::hasStandaloneTilingModule() const
+{
+    return m_hasStandaloneTilingModule;
+}
+
+bool ConfigPage::hasStandaloneScrollingModule() const
+{
+    return m_hasStandaloneScrollingModule;
+}
+
+void ConfigPage::setStandaloneModules(bool snapping, bool tiling, bool scrolling)
+{
+    if (m_hasStandaloneSnappingModule == snapping && m_hasStandaloneTilingModule == tiling
+        && m_hasStandaloneScrollingModule == scrolling) {
+        return;
+    }
+    m_hasStandaloneSnappingModule = snapping;
+    m_hasStandaloneTilingModule = tiling;
+    m_hasStandaloneScrollingModule = scrolling;
+    Q_EMIT standaloneModulesChanged();
+}
+
 QString ConfigPage::localId() const
 {
     return m_localId;

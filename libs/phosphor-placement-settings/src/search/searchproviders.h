@@ -104,4 +104,36 @@ private:
     const ProfilePageController* m_source = nullptr;
 };
 
+/**
+ * @brief ISearchProvider feeding mode-dependent search entries for legacy
+ *        snapping and scrolling cards.
+ *
+ * When `placement-snapping` or `placement-scrolling` is installed, those
+ * standalone modules own the corresponding sections and rows, so legacy
+ * `placement` pages hide their duplicate copies and this provider omits their
+ * search entries (and emits `"Focus"` instead of `"Focus and view"` for
+ * `scrolling-window#scrollingFocus`). When a standalone mode module is absent,
+ * this provider emits the fallback entries so every visible row stays
+ * searchable.
+ */
+class FallbackModeSearchProvider : public QObject, public PhosphorControl::ISearchProvider
+{
+    Q_OBJECT
+
+public:
+    explicit FallbackModeSearchProvider(bool includeSnappingFallback, bool includeScrollingFallback,
+                                        QObject* parent = nullptr)
+        : QObject(parent)
+        , m_includeSnappingFallback(includeSnappingFallback)
+        , m_includeScrollingFallback(includeScrollingFallback)
+    {
+    }
+
+    QVector<PhosphorControl::SearchEntry> searchEntries() const override;
+
+private:
+    bool m_includeSnappingFallback = true;
+    bool m_includeScrollingFallback = true;
+};
+
 } // namespace PhosphorPlacementSettings

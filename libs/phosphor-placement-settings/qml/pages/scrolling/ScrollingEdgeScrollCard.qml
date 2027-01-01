@@ -15,12 +15,14 @@ SettingSection {
 
     readonly property string searchAnchor: "scrollingDragScroll"
     readonly property QtObject _values: card.controller ? card.controller.values : null
+    readonly property bool _hasStandaloneScrollingModule: Boolean(card.controller && card.controller.hasStandaloneScrollingModule)
     property int _rev: 0
     property bool _syncingSpinBoxes: false
 
     readonly property bool _enabled: card._boolValue("scrollingDragScroll")
 
     objectName: "sectionScrollingDragScroll"
+    visible: !card._hasStandaloneScrollingModule
     text: PlacementI18n.i18n("Edge auto-scroll")
     active: card._enabled
 

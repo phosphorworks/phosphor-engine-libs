@@ -660,6 +660,10 @@ private Q_SLOTS:
         auto* tilingBehaviorA = qobject_cast<PhosphorControl::ConfigPageController*>(
             appA.registry()->controller(QStringLiteral("placement:tiling-behavior")));
         QVERIFY(tilingBehaviorA != nullptr);
+        // Independent standalone mode flags: snapping + tiling loaded, scrolling absent.
+        QCOMPARE(tilingBehaviorA->property("hasStandaloneSnappingModule").toBool(), true);
+        QCOMPARE(tilingBehaviorA->property("hasStandaloneTilingModule").toBool(), true);
+        QCOMPARE(tilingBehaviorA->property("hasStandaloneScrollingModule").toBool(), false);
         QVERIFY(appA.registry()->controller(QStringLiteral("placement:tiling-ordering")) != nullptr);
         QVERIFY(appA.registry()->controller(QStringLiteral("placement:tiling-shortcuts")) != nullptr);
 
