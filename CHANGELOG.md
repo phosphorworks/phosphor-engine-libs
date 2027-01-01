@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-scroll-engine`: `ScrollStripPlacedTile::overflows` is true for a tile that the stack of its column pushes
+  past the screen. The engine shows no part of such a tile, also when its column is in view. A host that draws the whole
+  strip can leave it out. The new field changes the size of the struct. Programs that use the library need a rebuild.
 - `phosphor-placement-ipc`, `phosphor-engine-runtime`: a window on a monitor that is off has the new state `waiting` in
   `placement.windows()`, with the ID of that monitor as `screen`. Before, a window without a zone was on another monitor
   in the list, and the windows of tiling and scrolling were not in it. A host gives the monitor with

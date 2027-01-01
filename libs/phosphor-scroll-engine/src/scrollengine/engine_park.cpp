@@ -79,6 +79,16 @@ void parkRect(QRect& rect, const QRect& screenRect, int parkTop, ParkAlign align
     rect.moveTop(parkTop);
 }
 
+bool overflowsStack(const QRect& rect, const QRect& screenRect, const QSize& tileMin, const StripAxis& axis)
+{
+    const int screenHigh = axis.crossHigh(screenRect);
+    if (axis.crossHigh(rect) <= screenHigh) {
+        return false;
+    }
+    const int peekFloor = qMin(axis.crossSize(screenRect), qMax(kMinVisiblePeekPx, axis.crossSize(tileMin)));
+    return screenHigh + 1 - axis.crossPos(rect) < peekFloor;
+}
+
 ParkResult resolveTilePlacement(const ParkInputs& in, const QString& remembered)
 {
     ParkResult out;
@@ -274,38 +284,26 @@ ParkResult resolveTilePlacement(const ParkInputs& in, const QString& remembered)
     // main-axis departure edge already consumed this pass is put back and NOT
     // emitted: this park has no side to animate from, and the memory must
     // survive for the eventual main-axis arrival.
-    if (!out.parked && axis.crossPos(rect) > axis.crossHigh(in.screenRect)) {
+    //
+    // Both tests of out.parked are LOAD-BEARING, not defensive: a tile the
+    // off-viewport or main-axis arms already parked sits at parkTop, which is
+    // below every output's bottom (engine_apply's unionBottom + 1 +
+    // kParkMargin), so on a horizontal strip (cross == y) a parked rect
+    // satisfies both cross-overflow predicates too. Without the tests this
+    // would clear the emitted edge (the memory already holds it, set at the
+    // off-viewport and straddle parks above), dropping the scrollEdge that
+    // engine_apply puts on the wire and the visualX/visualY paint hint gated on
+    // it: a main-axis-parked column would lose its slide-out and stop traveling
+    // with the strip.
+    if (!out.parked && overflowsStack(rect, in.screenRect, in.tileMin, axis)) {
         if (!out.emittedEdge.isEmpty()) {
             out.rememberedEdge = out.emittedEdge;
             out.emittedEdge.clear();
         }
         parkRect(rect, in.screenRect, in.parkTop, alignFor(out.emittedEdge));
         out.parked = true;
-        // The !out.parked below is LOAD-BEARING, not defensive: a tile the
-        // off-viewport or main-axis arms already parked sits at parkTop,
-        // which is below every output's bottom (engine_apply's
-        // unionBottom + 1 + kParkMargin), so on a horizontal strip
-        // (cross == y) a parked rect satisfies this cross-overflow predicate
-        // too. The first arm's own !out.parked skips it for such a tile,
-        // which lands evaluation at the else-if below — and without this
-        // term its body would clear the emitted edge (the memory already holds it, set at
-        // the off-viewport and straddle parks above), dropping the scrollEdge
-        // that engine_apply puts on the wire and the visualX/visualY paint
-        // hint gated on it: a main-axis-parked column would lose its
-        // slide-out and stop traveling with the strip.
     } else if (!out.parked && axis.crossHigh(rect) > axis.crossHigh(in.screenRect)) {
-        const int peekFloor = qMin(axis.crossSize(in.screenRect), qMax(kMinVisiblePeekPx, axis.crossSize(in.tileMin)));
-        const int visible = axis.crossHigh(in.screenRect) + 1 - axis.crossPos(rect);
-        if (visible >= peekFloor) {
-            axis.setCrossHigh(rect, axis.crossHigh(in.screenRect));
-        } else {
-            if (!out.emittedEdge.isEmpty()) {
-                out.rememberedEdge = out.emittedEdge;
-                out.emittedEdge.clear();
-            }
-            parkRect(rect, in.screenRect, in.parkTop, alignFor(out.emittedEdge));
-            out.parked = true;
-        }
+        axis.setCrossHigh(rect, axis.crossHigh(in.screenRect));
     }
 
     return out;
