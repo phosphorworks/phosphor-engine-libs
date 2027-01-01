@@ -102,6 +102,15 @@ private Q_SLOTS:
     void storeBacked_repairedFileWithOtherRulesWarns();
     void storeBacked_repairedFileWithKnownRulesIsOverwritten();
     void ipcBacked_listsReactsToChangesAndReconnects();
+    void invalidDraft_emitOnChangeAndSignalOrdering();
+    void invalidDraft_asyncCommitErrorReporting();
+    void invalidDraft_discardAndRevertClearAndFailedRevertPreserves();
+    void invalidDraft_externalReloadRaisesDaemonChangedWhileDirty();
+    void invalidDraft_removeRuleNormalizedUuidAndNonMatching();
+    void invalidDraft_stageUserRulesClearsInvalidDraft();
+    void invalidDraft_midFlightOnPushReplyPreservesDirtyAndInvalidDraft();
+    void invalidDraft_updateRuleFromJsonClearsWithoutDirtyDip();
+    void invalidDraft_updateRuleFromJsonRestoresCleanWhenRevertedToSaved();
 };
 
 void TestRuleController::newEmptyRuleShapesBySubject()
@@ -2350,6 +2359,508 @@ void TestRuleController::defaultPriorityForRuleMatchesAddRuleFromJson()
     QCOMPARE(ordered.at(3).priority, 16);
     QCOMPARE(ordered.at(4).id.toString(), botId);
     QCOMPARE(ordered.at(4).priority, 8);
+}
+
+void TestRuleController::invalidDraft_emitOnChangeAndSignalOrdering()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+
+    QSignalSpy invalidSpy(&controller, &RuleController::hasInvalidDraftChanged);
+    QSignalSpy dirtySpy(&controller, &RuleController::dirtyChanged);
+
+    bool observedInvalidOnSignal = false;
+    bool observedDirtyOnSignal = false;
+    bool observedUserDirtyOnSignal = false;
+    connect(&controller, &RuleController::hasInvalidDraftChanged, &controller, [&] {
+        observedInvalidOnSignal = controller.hasInvalidDraft();
+        observedDirtyOnSignal = controller.isDirty();
+        observedUserDirtyOnSignal = controller.userRulesDirty();
+    });
+
+    // Clearing when already clean emits nothing.
+    controller.clearInvalidDraft();
+    QCOMPARE(invalidSpy.count(), 0);
+    QCOMPARE(dirtySpy.count(), 0);
+
+    // Setting with empty ruleId when clean is a no-op.
+    controller.setInvalidDraft(QString(), QStringLiteral("ignored"));
+    QCOMPARE(invalidSpy.count(), 0);
+    QCOMPARE(dirtySpy.count(), 0);
+    QVERIFY(!controller.hasInvalidDraft());
+
+    // First setInvalidDraft emits once and settles sibling state BEFORE emitting.
+    const QString id1 = QUuid::createUuid().toString();
+    controller.setInvalidDraft(id1, QStringLiteral("First error"));
+    QCOMPARE(invalidSpy.count(), 1);
+    QCOMPARE(dirtySpy.count(), 1);
+    QVERIFY(observedInvalidOnSignal);
+    QVERIFY(observedDirtyOnSignal);
+    QVERIFY(observedUserDirtyOnSignal);
+
+    // Second setInvalidDraft while already invalid emits neither signal again.
+    const QString id2 = QUuid::createUuid().toString();
+    controller.setInvalidDraft(id2, QStringLiteral("Second error"));
+    QCOMPARE(invalidSpy.count(), 1);
+    QCOMPARE(dirtySpy.count(), 1);
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    // setInvalidDraft("", ...) clears the active invalid draft and settles dirty BEFORE emitting.
+    controller.setInvalidDraft(QString(), QStringLiteral("clear via empty id"));
+    QCOMPARE(invalidSpy.count(), 2);
+    QCOMPARE(dirtySpy.count(), 2);
+    QVERIFY(!observedInvalidOnSignal);
+    QVERIFY(!observedDirtyOnSignal);
+    QVERIFY(!observedUserDirtyOnSignal);
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+
+    // Repeated clearInvalidDraft when clean emits nothing.
+    controller.clearInvalidDraft();
+    QCOMPARE(invalidSpy.count(), 2);
+    QCOMPARE(dirtySpy.count(), 2);
+}
+
+void TestRuleController::invalidDraft_asyncCommitErrorReporting()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule r1 = floatApp(QStringLiteral("alpha"));
+    {
+        RuleStore seed(path);
+        QVERIFY(seed.setAllRules({r1}));
+    }
+    RuleStore store(path);
+    store.load();
+    RuleController controller(scopedPageId(QStringLiteral("rules")), &store);
+    QVERIFY(!controller.isDirty());
+
+    QSignalSpy applySpy(&controller, &RuleController::applyResult);
+
+    // Custom message on both force=false and force=true.
+    controller.setInvalidDraft(r1.id.toString(), QStringLiteral("Complete the condition value."));
+    controller.asyncCommit(false);
+    QCOMPARE(applySpy.count(), 1);
+    QCOMPARE(applySpy.at(0).at(0).toBool(), false);
+    QCOMPARE(applySpy.at(0).at(1).toString(), QStringLiteral("Complete the condition value."));
+
+    controller.asyncCommit(true);
+    QCOMPARE(applySpy.count(), 2);
+    QCOMPARE(applySpy.at(1).at(0).toBool(), false);
+    QCOMPARE(applySpy.at(1).at(1).toString(), QStringLiteral("Complete the condition value."));
+
+    // Empty message falls back to translated default for both force=false and force=true.
+    controller.setInvalidDraft(r1.id.toString(), QString());
+    controller.asyncCommit(false);
+    QCOMPARE(applySpy.count(), 3);
+    QCOMPARE(applySpy.at(2).at(0).toBool(), false);
+    QVERIFY(!applySpy.at(2).at(1).toString().isEmpty());
+
+    controller.asyncCommit(true);
+    QCOMPARE(applySpy.count(), 4);
+    QCOMPARE(applySpy.at(3).at(0).toBool(), false);
+    QCOMPARE(applySpy.at(3).at(1).toString(), applySpy.at(2).at(1).toString());
+}
+
+void TestRuleController::invalidDraft_discardAndRevertClearAndFailedRevertPreserves()
+{
+    // 1. RuleStore-backed discard() clears invalid draft and settles state before signals.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule r1 = floatApp(QStringLiteral("store-app"));
+    {
+        RuleStore seed(path);
+        QVERIFY(seed.setAllRules({r1}));
+    }
+    RuleStore store(path);
+    store.load();
+    RuleController storeCtrl(scopedPageId(QStringLiteral("rules")), &store);
+    QVERIFY(!storeCtrl.isDirty());
+    QVERIFY(!storeCtrl.hasInvalidDraft());
+
+    storeCtrl.setInvalidDraft(r1.id.toString(), QStringLiteral("Broken edit"));
+    QVERIFY(storeCtrl.hasInvalidDraft());
+    QVERIFY(storeCtrl.isDirty());
+
+    bool dirtyAtInvalidCleared = true;
+    bool invalidAtLoaded = true;
+    connect(&storeCtrl, &RuleController::hasInvalidDraftChanged, &storeCtrl, [&] {
+        dirtyAtInvalidCleared = storeCtrl.isDirty();
+    });
+    connect(&storeCtrl, &RuleController::rulesLoaded, &storeCtrl, [&] {
+        invalidAtLoaded = storeCtrl.hasInvalidDraft();
+    });
+
+    QSignalSpy discardSpy(&storeCtrl, &RuleController::discardResult);
+    storeCtrl.discard();
+    QCOMPARE(discardSpy.count(), 1);
+    QVERIFY(discardSpy.first().at(0).toBool());
+    QVERIFY(!storeCtrl.hasInvalidDraft());
+    QVERIFY(!storeCtrl.isDirty());
+    QVERIFY(!dirtyAtInvalidCleared);
+    QVERIFY(!invalidAtLoaded);
+
+    // 2. DaemonCalls-backed: failed revert preserves invalid draft, successful revert clears it.
+    bool failNextFetch = false;
+    const QList<Rule> daemonRules = {r1};
+    RuleController::DaemonCalls calls;
+    calls.getAllRules = [&](std::function<void(RuleController::DaemonReply)> done) {
+        if (failNextFetch) {
+            done(RuleController::DaemonReply{.ok = false,
+                                             .payload = {},
+                                             .accepted = false,
+                                             .errorMessage = QStringLiteral("offline")});
+            return;
+        }
+        done(answeredPayload(rulesJson(daemonRules)));
+    };
+    RuleController daemonCtrl(scopedPageId(QStringLiteral("rules")), std::move(calls));
+    QTRY_COMPARE(daemonCtrl.model()->rowCount(), 1);
+    QVERIFY(!daemonCtrl.isDirty());
+
+    daemonCtrl.setInvalidDraft(r1.id.toString(), QStringLiteral("Invalid daemon draft"));
+    QVERIFY(daemonCtrl.hasInvalidDraft());
+    QVERIFY(daemonCtrl.isDirty());
+
+    // Failed revert preserves both hasInvalidDraft and dirty.
+    failNextFetch = true;
+    QSignalSpy revertSpy(&daemonCtrl, &RuleController::revertFinished);
+    QSignalSpy daemonDiscardSpy(&daemonCtrl, &RuleController::discardResult);
+    daemonCtrl.discard();
+    QTRY_COMPARE(revertSpy.count(), 1);
+    QCOMPARE(revertSpy.first().at(0).toBool(), false);
+    QCOMPARE(daemonDiscardSpy.count(), 1);
+    QCOMPARE(daemonDiscardSpy.first().at(0).toBool(), false);
+    QVERIFY(daemonCtrl.hasInvalidDraft());
+    QVERIFY(daemonCtrl.isDirty());
+
+    // Successful revert clears both with settled state visible inside signals.
+    failNextFetch = false;
+    bool daemonDirtyAtInvalidCleared = true;
+    connect(&daemonCtrl, &RuleController::hasInvalidDraftChanged, &daemonCtrl, [&] {
+        daemonDirtyAtInvalidCleared = daemonCtrl.isDirty();
+    });
+    daemonCtrl.discard();
+    QTRY_COMPARE(revertSpy.count(), 2);
+    QCOMPARE(revertSpy.at(1).at(0).toBool(), true);
+    QCOMPARE(daemonDiscardSpy.count(), 2);
+    QCOMPARE(daemonDiscardSpy.at(1).at(0).toBool(), true);
+    QVERIFY(!daemonCtrl.hasInvalidDraft());
+    QVERIFY(!daemonCtrl.isDirty());
+    QVERIFY(!daemonDirtyAtInvalidCleared);
+}
+
+void TestRuleController::invalidDraft_externalReloadRaisesDaemonChangedWhileDirty()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule r1 = floatApp(QStringLiteral("initial"));
+    {
+        RuleStore seed(path);
+        QVERIFY(seed.setAllRules({r1}));
+    }
+    RuleStore store(path);
+    store.load();
+    RuleController controller(scopedPageId(QStringLiteral("rules")), &store);
+    QCOMPARE(controller.model()->rowCount(), 1);
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.daemonChangedWhileDirty());
+
+    // Only an invalid draft is active (no staged model change yet).
+    controller.setInvalidDraft(r1.id.toString(), QStringLiteral("Incomplete draft"));
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    // External store write arrives -> raises daemonChangedWhileDirty and keeps the draft.
+    const Rule r2 = floatApp(QStringLiteral("external"));
+    QVERIFY(store.setAllRules({r1, r2}));
+    QVERIFY(controller.daemonChangedWhileDirty());
+    QVERIFY(controller.hasInvalidDraft());
+    QCOMPARE(controller.model()->rowCount(), 1);
+}
+
+void TestRuleController::invalidDraft_removeRuleNormalizedUuidAndNonMatching()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule savedRule = floatApp(QStringLiteral("saved-app"));
+    {
+        RuleStore seed(path);
+        QVERIFY(seed.setAllRules({savedRule}));
+    }
+    RuleStore store(path);
+    store.load();
+    RuleController controller(scopedPageId(QStringLiteral("rules")), &store);
+    QCOMPARE(controller.model()->rowCount(), 1);
+    QVERIFY(!controller.isDirty());
+
+    // Add a temporary unsaved rule (preserving existing priority so removing it
+    // returns m_model.rules() == m_savedRules), mark it invalid using unbraced
+    // uppercase UUID, then remove it using braced lowercase UUID: clears invalid
+    // draft AND reconciles dirty -> false.
+    QVariantMap extra = controller.newEmptyRule(QStringLiteral("application"));
+    extra[QStringLiteral("actions")] = QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("float")}}};
+    const QString extraBracedId = controller.addRuleFromJson(extra, /*preservePriority=*/true);
+    QVERIFY(!extraBracedId.isEmpty());
+    QVERIFY(controller.isDirty());
+
+    const QString extraAltId = QUuid::fromString(extraBracedId).toString(QUuid::WithoutBraces).toUpper();
+    QVERIFY(extraAltId != extraBracedId);
+    controller.setInvalidDraft(extraAltId, QStringLiteral("Bad draft"));
+    QVERIFY(controller.hasInvalidDraft());
+
+    bool dirtyAtInvalidCleared = true;
+    connect(&controller, &RuleController::hasInvalidDraftChanged, &controller, [&] {
+        dirtyAtInvalidCleared = controller.isDirty();
+    });
+    QVERIFY(controller.removeRule(extraBracedId));
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!dirtyAtInvalidCleared);
+
+    // Non-matching removeRule preserves the invalid draft on another rule.
+    const QString otherId = controller.addRuleFromJson(extra);
+    QVERIFY(!otherId.isEmpty());
+    controller.setInvalidDraft(savedRule.id.toString(), QStringLiteral("Still invalid"));
+    QVERIFY(controller.removeRule(otherId));
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    // Removing the saved rule (with unbraced UUID) clears the invalid draft and stays dirty
+    // because the saved baseline still contains savedRule.
+    const QString savedUnbraced = savedRule.id.toString(QUuid::WithoutBraces).toUpper();
+    QVERIFY(controller.removeRule(savedUnbraced));
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+}
+
+void TestRuleController::invalidDraft_stageUserRulesClearsInvalidDraft()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule r1 = floatApp(QStringLiteral("one"));
+    {
+        RuleStore seed(path);
+        QVERIFY(seed.setAllRules({r1}));
+    }
+    RuleStore store(path);
+    store.load();
+    RuleController controller(scopedPageId(QStringLiteral("rules")), &store);
+    QVERIFY(!controller.isDirty());
+
+    // Staging rules equal to saved snapshot clears invalid draft and reconciles dirty -> false.
+    controller.setInvalidDraft(r1.id.toString(), QStringLiteral("Incomplete"));
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    bool dirtyAtInvalidCleared = true;
+    connect(&controller, &RuleController::hasInvalidDraftChanged, &controller, [&] {
+        dirtyAtInvalidCleared = controller.isDirty();
+    });
+    QSignalSpy invalidSpy(&controller, &RuleController::hasInvalidDraftChanged);
+    controller.stageUserRules({r1});
+    QCOMPARE(invalidSpy.count(), 1);
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!dirtyAtInvalidCleared);
+
+    // Staging rules that diverge from saved snapshot clears invalid draft and keeps dirty -> true.
+    controller.setInvalidDraft(r1.id.toString(), QStringLiteral("Incomplete again"));
+    QVERIFY(controller.hasInvalidDraft());
+    const Rule r2 = floatApp(QStringLiteral("two"));
+    dirtyAtInvalidCleared = false;
+    controller.stageUserRules({r1, r2});
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+    QVERIFY(dirtyAtInvalidCleared);
+}
+
+void TestRuleController::invalidDraft_midFlightOnPushReplyPreservesDirtyAndInvalidDraft()
+{
+    const Rule r1 = floatApp(QStringLiteral("app-one"));
+    std::function<void(RuleController::DaemonReply)> pendingPushReply;
+
+    RuleController::DaemonCalls calls;
+    calls.getAllRules = [&](std::function<void(RuleController::DaemonReply)> done) {
+        done(answeredPayload(rulesJson({r1})));
+    };
+    calls.setAllRules = [&](const QString&, std::function<void(RuleController::DaemonReply)> done) {
+        pendingPushReply = std::move(done);
+    };
+
+    RuleController controller(scopedPageId(QStringLiteral("rules")), std::move(calls));
+    QTRY_COMPARE(controller.model()->rowCount(), 1);
+    QVERIFY(!controller.isDirty());
+
+    // Stage a valid edit and start an async push.
+    QVariantMap edited = controller.ruleJson(r1.id.toString());
+    edited[QStringLiteral("name")] = QStringLiteral("Renamed");
+    QVERIFY(controller.updateRuleFromJson(edited));
+    QVERIFY(controller.isDirty());
+
+    QSignalSpy applySpy(&controller, &RuleController::applyResult);
+    controller.asyncCommit(false);
+    QVERIFY(pendingPushReply != nullptr);
+
+    // While the push is in flight, an invalid draft starts in the editor.
+    controller.setInvalidDraft(r1.id.toString(), QStringLiteral("Mid-flight invalid draft"));
+    QVERIFY(controller.hasInvalidDraft());
+
+    // The earlier push succeeds: onPushReply must preserve both dirty and hasInvalidDraft.
+    auto replyFn = std::exchange(pendingPushReply, nullptr);
+    replyFn(RuleController::DaemonReply{.ok = true, .payload = {}, .accepted = true, .errorMessage = {}});
+    QCOMPARE(applySpy.count(), 1);
+    QVERIFY(applySpy.first().at(0).toBool());
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+}
+
+void TestRuleController::invalidDraft_updateRuleFromJsonClearsWithoutDirtyDip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule r1 = floatApp(QStringLiteral("app-a"));
+    const Rule r2 = floatApp(QStringLiteral("app-b"));
+    {
+        RuleStore seed(path);
+        QVERIFY(seed.setAllRules({r1, r2}));
+    }
+    RuleStore store(path);
+    store.load();
+    RuleController controller(scopedPageId(QStringLiteral("rules")), &store);
+    QCOMPARE(controller.model()->rowCount(), 2);
+    QVERIFY(!controller.isDirty());
+
+    // 1. Applied recovery clears matching invalid draft (even with alternate UUID formatting)
+    //    WITHOUT dipping dirty true -> false -> true.
+    const QString r1AltId = r1.id.toString(QUuid::WithoutBraces).toUpper();
+    controller.setInvalidDraft(r1AltId, QStringLiteral("Invalid"));
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    QSignalSpy dirtySpy(&controller, &RuleController::dirtyChanged);
+    QSignalSpy invalidSpy(&controller, &RuleController::hasInvalidDraftChanged);
+    bool dirtyAtInvalidCleared = false;
+    connect(&controller, &RuleController::hasInvalidDraftChanged, &controller, [&] {
+        dirtyAtInvalidCleared = controller.isDirty();
+    });
+
+    // Updating a DIFFERENT rule must NOT clear r1's invalid draft.
+    QVariantMap r2Edited = controller.ruleJson(r2.id.toString());
+    r2Edited[QStringLiteral("name")] = QStringLiteral("App B Renamed");
+    QVERIFY(controller.updateRuleFromJson(r2Edited));
+    QVERIFY(controller.hasInvalidDraft());
+    QCOMPARE(invalidSpy.count(), 0);
+    QCOMPARE(dirtySpy.count(), 0);
+
+    // Now update r1 with a valid edit -> clears invalid draft, keeps dirty true with ZERO dirtyChanged dip.
+    QVariantMap r1Edited = controller.ruleJson(r1.id.toString());
+    r1Edited[QStringLiteral("name")] = QStringLiteral("App A Fixed");
+    QVERIFY(controller.updateRuleFromJson(r1Edited));
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+    QCOMPARE(invalidSpy.count(), 1);
+    QVERIFY(dirtyAtInvalidCleared);
+    QCOMPARE(dirtySpy.count(), 0);
+
+    // 2. Unchanged recovery on an otherwise-clean controller clears invalid draft and reconciles dirty -> false.
+    controller.captureSavedSnapshot();
+    controller.revert();
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.hasInvalidDraft());
+
+    controller.setInvalidDraft(r1AltId, QStringLiteral("Invalid before undo"));
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    dirtySpy.clear();
+    invalidSpy.clear();
+    dirtyAtInvalidCleared = true;
+    const QVariantMap r1Unchanged = controller.ruleJson(r1.id.toString());
+    QVERIFY(controller.updateRuleFromJson(r1Unchanged));
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(!controller.isDirty());
+    QCOMPARE(invalidSpy.count(), 1);
+    QVERIFY(!dirtyAtInvalidCleared);
+    QCOMPARE(dirtySpy.count(), 1);
+}
+
+void TestRuleController::invalidDraft_updateRuleFromJsonRestoresCleanWhenRevertedToSaved()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    Rule r1 = floatApp(QStringLiteral("app-alpha"));
+    r1.name = QStringLiteral("Alpha");
+    {
+        RuleStore seed(path);
+        QVERIFY(seed.setAllRules({r1}));
+    }
+    RuleStore store(path);
+    store.load();
+    RuleController controller(scopedPageId(QStringLiteral("rules")), &store);
+    QCOMPARE(controller.model()->rowCount(), 1);
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+    QVERIFY(!controller.hasInvalidDraft());
+
+    // Edit Alpha -> Beta via Applied, then enter an invalid draft.
+    QVariantMap beta = controller.ruleJson(r1.id.toString());
+    beta[QStringLiteral("name")] = QStringLiteral("Beta");
+    QVERIFY(controller.updateRuleFromJson(beta));
+    QVERIFY(controller.isDirty());
+    QVERIFY(controller.userRulesDirty());
+
+    controller.setInvalidDraft(r1.id.toString(), QStringLiteral("Incomplete"));
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    // Staying modified (Beta -> Gamma via Applied) clears invalid draft with zero dirtyChanged dip.
+    QSignalSpy dirtySpy(&controller, &RuleController::dirtyChanged);
+    QSignalSpy invalidSpy(&controller, &RuleController::hasInvalidDraftChanged);
+    bool dirtyAtInvalidCleared = false;
+    connect(&controller, &RuleController::hasInvalidDraftChanged, &controller, [&] {
+        dirtyAtInvalidCleared = controller.isDirty();
+    });
+
+    QVariantMap gamma = controller.ruleJson(r1.id.toString());
+    gamma[QStringLiteral("name")] = QStringLiteral("Gamma");
+    QVERIFY(controller.updateRuleFromJson(gamma));
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+    QVERIFY(controller.userRulesDirty());
+    QCOMPARE(invalidSpy.count(), 1);
+    QVERIFY(dirtyAtInvalidCleared);
+    QCOMPARE(dirtySpy.count(), 0);
+
+    // Re-enter invalid draft, then restore the saved value (Gamma -> Alpha via Applied):
+    // must clear invalid draft and reconcile dirty + userRulesDirty back to false.
+    controller.setInvalidDraft(r1.id.toString(), QStringLiteral("Incomplete again"));
+    QVERIFY(controller.hasInvalidDraft());
+    QVERIFY(controller.isDirty());
+
+    dirtySpy.clear();
+    invalidSpy.clear();
+    dirtyAtInvalidCleared = true;
+    QVariantMap alpha = controller.ruleJson(r1.id.toString());
+    alpha[QStringLiteral("name")] = QStringLiteral("Alpha");
+    QVERIFY(controller.updateRuleFromJson(alpha));
+    QVERIFY(!controller.hasInvalidDraft());
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+    QCOMPARE(invalidSpy.count(), 1);
+    QVERIFY(!dirtyAtInvalidCleared);
+    QCOMPARE(dirtySpy.count(), 1);
 }
 
 QTEST_MAIN(TestRuleController)

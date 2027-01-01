@@ -8,39 +8,33 @@ import Phosphor.Design
 import org.phosphor.placementsettings
 
 /**
- * @brief Drag- and keyboard-reorderable, variable-height list of RuleRow
- *        delegates.
+ * @brief Drag- and keyboard-reorderable list of RuleRow items for the
+ *        split-view rule list pane.
  *
- * Preserves per-rule expansion state across model rebuilds, registers
- * `"rule:<id>"` search anchors with any enclosing `SettingsFlickable`, and
- * commits drag/keyboard/menu reorders through `controller.moveRule`.
+ * Separates user rules from built-in (managed) rules with a subtle "Included"
+ * heading, registers `"rule:<id>"` search anchors with any enclosing
+ * `SettingsFlickable`, and commits drag/keyboard/menu reorders through
+ * `controller.moveRule`.
  */
 Item {
     id: root
 
     /// The rule entries, as `[{ ruleId, name, enabled, ... }, ...]`.
     required property var rules
-    /// The RuleController. Supplies rule JSON for row expansion and owns
-    /// `moveRule` for reorder commits.
-    required property var controller
-    required property var matchFieldOptions
-    required property var actionTypeOptions
-    property var appSettings: null
+    /// The RuleController. Owns `moveRule` for reorder commits.
+    required property QtObject controller
+    /// Currently selected rule UUID in the split view.
+    property string selectedRuleId: ""
     property bool reorderingEnabled: true
-    property bool showSectionBadge: false
     /// Optional explicit SettingsFlickable host for search-anchor registration.
-    property var hostFlickable: null
+    property Flickable hostFlickable: null
     /// Horizontal padding forwarded to each RuleRow.
-    property real rowPadding: Metrics.padCard
+    property real rowPadding: Metrics.space6
 
-    /// Map of ruleId -> bool so expanded previews survive model rebuilds.
-    property var _expandedIds: ({})
-    /// Incremented whenever `rules` updates so expanded rows refresh in place.
-    property int _rulesRev: 0
     property bool _destroying: false
 
+    signal selectRequested(string ruleId)
     signal toggleRequested(string ruleId, bool enabled)
-    signal editRequested(string ruleId)
     signal duplicateRequested(string ruleId)
     signal deleteRequested(string ruleId)
 
@@ -117,7 +111,6 @@ Item {
         }
     }
 
-    onRulesChanged: root._rulesRev = root._rulesRev + 1
     Component.onDestruction: root._destroying = true
 
     Layout.fillWidth: true
@@ -129,7 +122,7 @@ Item {
         id: listColumn
 
         width: parent.width
-        spacing: 0
+        spacing: Metrics.space2
 
         Repeater {
             id: rowsRepeater
@@ -146,6 +139,7 @@ Item {
                 readonly property bool _isManaged: Boolean(_rule && _rule.managed === true)
                 readonly property bool _prevManaged: rowWrapper.index > 0 && root.rules && root.rules[rowWrapper.index - 1] && root.rules[rowWrapper.index - 1].managed === true
                 readonly property bool _nextManaged: root.rules && rowWrapper.index + 1 < root.rules.length && root.rules[rowWrapper.index + 1] && root.rules[rowWrapper.index + 1].managed === true
+                readonly property bool _startsIncludedSection: _isManaged && (rowWrapper.index === 0 || !_prevManaged)
 
                 property string _registeredAnchor: ""
 
@@ -171,21 +165,41 @@ Item {
                 spacing: 0
 
                 Component.onCompleted: rowWrapper._syncAnchor()
-                on_RuleIdChanged: {
-                    rowWrapper._syncAnchor();
-                    ruleRow.expanded = root._expandedIds[rowWrapper._ruleId] === true;
-                }
+                on_RuleIdChanged: rowWrapper._syncAnchor()
                 Component.onDestruction: {
                     const host = root._findAnchorHost();
                     if (host && host.searchAnchorsClosed !== true && rowWrapper._registeredAnchor.length > 0)
                         host.unregisterSearchAnchor(rowWrapper._registeredAnchor, rowWrapper);
                 }
 
-                Rectangle {
+                // Built-in / Included section divider & label when managed rules start.
+                Column {
+                    visible: rowWrapper._startsIncludedSection
                     width: parent.width
-                    height: Metrics.lineWidth
-                    color: Theme.line
-                    visible: rowWrapper.index > 0
+                    topPadding: rowWrapper.index > 0 ? Metrics.space8 : Metrics.space4
+                    bottomPadding: Metrics.space4
+                    spacing: Metrics.space8
+
+                    Rectangle {
+                        visible: rowWrapper.index > 0
+                        x: Metrics.space6
+                        width: parent.width - 2 * Metrics.space6
+                        height: Metrics.lineWidth
+                        color: Theme.line
+                    }
+
+                    Text {
+                        objectName: "includedRulesHeading"
+                        x: Metrics.space10
+                        width: parent.width - 2 * Metrics.space10
+                        text: PlacementI18n.i18nc("@title:group built-in rules section heading", "Included")
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textLabel
+                        font.weight: Metrics.weightStrong
+                    }
                 }
 
                 RuleRow {
@@ -194,6 +208,7 @@ Item {
                     width: parent.width
                     leftPadding: root.rowPadding
                     rightPadding: root.rowPadding
+                    selected: rowWrapper._ruleId.length > 0 && rowWrapper._ruleId === root.selectedRuleId
                     ruleId: rowWrapper._rule ? String(rowWrapper._rule.ruleId || "") : ""
                     ruleName: rowWrapper._rule ? String(rowWrapper._rule.name || "") : ""
                     ruleEnabled: rowWrapper._rule ? Boolean(rowWrapper._rule.enabled) : false
@@ -206,28 +221,17 @@ Item {
                     inertAnimationActionCount: rowWrapper._rule ? Number(rowWrapper._rule.inertAnimationActionCount || 0) : 0
                     priority: rowWrapper._rule ? Number(rowWrapper._rule.priority || 0) : 0
                     managed: rowWrapper._isManaged
-                    sectionLabel: root.showSectionBadge && rowWrapper._rule ? String(rowWrapper._rule.sectionLabel || "") : ""
-                    controller: root.controller
-                    matchFieldOptions: root.matchFieldOptions
-                    actionTypeOptions: root.actionTypeOptions
-                    appSettings: root.appSettings
-                    ruleRevision: root._rulesRev
                     reorderingEnabled: root.reorderingEnabled
                     canMoveUp: root.reorderingEnabled && !rowWrapper._isManaged && rowWrapper.index > 0 && !rowWrapper._prevManaged
                     canMoveDown: root.reorderingEnabled && !rowWrapper._isManaged && root.rules && rowWrapper.index + 1 < root.rules.length && !rowWrapper._nextManaged
 
-                    Component.onCompleted: expanded = root._expandedIds[rowWrapper._ruleId] === true
-                    onExpandedChanged: {
+                    onSelectRequested: {
                         if (rowWrapper._ruleId.length > 0)
-                            root._expandedIds[rowWrapper._ruleId] = expanded;
+                            root.selectRequested(rowWrapper._ruleId);
                     }
                     onToggleRequested: en => {
                         if (rowWrapper._ruleId.length > 0)
                             root.toggleRequested(rowWrapper._ruleId, en);
-                    }
-                    onEditRequested: {
-                        if (rowWrapper._ruleId.length > 0)
-                            root.editRequested(rowWrapper._ruleId);
                     }
                     onDuplicateRequested: {
                         if (rowWrapper._ruleId.length > 0)

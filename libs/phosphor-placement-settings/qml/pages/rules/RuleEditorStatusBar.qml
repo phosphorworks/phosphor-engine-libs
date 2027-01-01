@@ -9,7 +9,7 @@ import org.phosphor.placementsettings
  * @brief The slot-priority helper hint, the completeness gate, the semantic
  *        validation messages and the placement-mode inert-action hint.
  *
- * Lives below the editor of both `RuleEditorSheet` and `AddRuleWizard` so the
+ * Lives below the editor of both `RuleDetailPane` and `AddRuleWizard` so the
  * messaging surface stays identical between the create and edit flows.
  * Bound to a `RuleEditorBody` via the consumer's working-rule props.
  */

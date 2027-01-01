@@ -255,6 +255,22 @@ bool isPopupAbove(const RulesPageHost& host, QObject* popup, QObject* dialog)
         || (qFuzzyCompare(above->z() + 1.0, below->z() + 1.0) && indexOf(above) > indexOf(below));
 }
 
+/// Opens the grouped vocabulary picker of @p button and clicks the item with
+/// @p itemId. The click has to reach the popup above any parent dialog.
+void pickVocabItemByClick(const RulesPageHost& host, QQuickItem* button, const QString& itemId)
+{
+    QObject* popup = button->property("popup").value<QObject*>();
+    QVERIFY(popup != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    // Filter to the target id so it scrolls to the top of the popup viewport.
+    popup->setProperty("searchText", itemId);
+    QQuickItem* entry = nullptr;
+    QTRY_VERIFY((entry = host.shown(QStringLiteral("vocabPickerItem_") + itemId)) != nullptr);
+    host.click(entry);
+    QTRY_VERIFY2(!popup->property("visible").toBool(), "The click did not reach the vocabulary picker popup");
+}
+
 /// Opens the popup of the combo box @p combo and clicks its row @p row. The
 /// click has to reach the popup, so a dialog above it fails the test.
 void pickComboRowByClick(const RulesPageHost& host, QQuickItem* combo, int row)
@@ -350,9 +366,10 @@ private Q_SLOTS:
         QTRY_VERIFY(!picker->property("visible").toBool());
     }
 
-    /// A popup that opens from the editor of a rule is above the dialog of the
-    /// editor, and a click in it reaches it.
-    void ruleEditorSheet_popupsOpenAboveTheDialog()
+    /// Popups opened from the wizard's step-2 editor (window picker, operator
+    /// combo, curve editor, tooltip, action vocabulary picker, discard confirm)
+    /// open above the wizard dialog and receive pointer clicks.
+    void addRuleWizard_popupsOpenAboveTheDialog()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
@@ -361,11 +378,12 @@ private Q_SLOTS:
         QVERIFY(host.page != nullptr && host.window != nullptr);
         QVERIFY(QTest::qWaitForWindowExposed(host.quickWindow()));
 
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
-        QVERIFY(
-            QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
-        QTRY_VERIFY(sheet->property("opened").toBool());
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen",
+                                          Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
 
         // The window picker, which belongs to the page and not to the dialog.
         QTRY_VERIFY(host.shown(QStringLiteral("pickWindowButton")) != nullptr);
@@ -417,47 +435,27 @@ private Q_SLOTS:
         }
         QVERIFY(tip != nullptr);
         QTRY_VERIFY(tip->property("visible").toBool());
-        QVERIFY(isPopupAbove(host, tip, sheet));
+        QVERIFY(isPopupAbove(host, tip, wizard));
 
-        // The dropdown of an action row.
+        // The grouped searchable action picker on an action row.
         QTRY_VERIFY(host.shown(QStringLiteral("actionTypeCombo")) != nullptr);
-        pickComboRowByClick(host, host.shown(QStringLiteral("actionTypeCombo")), 1);
+        pickVocabItemByClick(host, host.shown(QStringLiteral("actionTypeCombo")), QStringLiteral("float"));
         if (QTest::currentTestFailed()) {
             return;
         }
 
         // The question before the dialog drops the edits.
-        QVERIFY(QMetaObject::invokeMethod(sheet, "_requestClose"));
-        QObject* question = sheet->findChild<QObject*>(QStringLiteral("discardRuleQuestion"));
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_requestDiscard", Q_ARG(bool, false)));
+        QObject* question = wizard->findChild<QObject*>(QStringLiteral("discardNewRuleQuestion"));
         QVERIFY(question != nullptr);
         QTRY_VERIFY(question->property("opened").toBool());
-        QVERIFY(sheet->property("visible").toBool());
-        QVERIFY(isPopupAbove(host, question, sheet));
+        QVERIFY(wizard->property("visible").toBool());
+        QVERIFY(isPopupAbove(host, question, wizard));
     }
 
-    /// The wizard for a new rule shows the same editor in its second step.
-    void addRuleWizard_popupsOpenAboveTheDialog()
-    {
-        ModuleHarness h;
-        QVERIFY2(h.loaded, qPrintable(h.error));
-        QQmlEngine engine;
-        const RulesPageHost host = createRulesPageHost(h, engine);
-        QVERIFY(host.page != nullptr && host.window != nullptr);
-        QVERIFY(QTest::qWaitForWindowExposed(host.quickWindow()));
-
-        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
-        QVERIFY(wizard != nullptr);
-        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
-        QTRY_VERIFY(wizard->property("opened").toBool());
-        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen",
-                                          Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
-        QTRY_VERIFY(host.shown(QStringLiteral("actionTypeCombo")) != nullptr);
-        pickComboRowByClick(host, host.shown(QStringLiteral("actionTypeCombo")), 1);
-    }
-
-    /// Escape asks before it drops an edit, and Escape in the question keeps
-    /// the editor. With no edit it closes the editor.
-    void ruleEditorSheet_escapeAsksBeforeItDropsAnEdit()
+    /// Escape asks before it drops an edit in AddRuleWizard step 2, and Escape
+    /// in the question keeps the wizard. With no edit it closes cleanly.
+    void addRuleWizard_escapeAsksBeforeItDropsAnEdit()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
@@ -465,48 +463,49 @@ private Q_SLOTS:
         const RulesPageHost host = createRulesPageHost(h, engine);
         QVERIFY(host.page != nullptr && host.window != nullptr);
         QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
         const QVariant rule(ruleWithNestedConditionAndCurve());
 
-        QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, rule)));
-        QTRY_VERIFY(sheet->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen", Q_ARG(QVariant, rule)));
         QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
-        QTRY_VERIFY(!sheet->property("visible").toBool());
+        QTRY_VERIFY(!wizard->property("visible").toBool());
 
-        QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, rule)));
-        QTRY_VERIFY(sheet->property("opened").toBool());
-        QObject* question = sheet->findChild<QObject*>(QStringLiteral("discardRuleQuestion"));
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen", Q_ARG(QVariant, rule)));
+        QObject* question = wizard->findChild<QObject*>(QStringLiteral("discardNewRuleQuestion"));
         QVERIFY(question != nullptr);
         QQuickItem* name = host.shown(QStringLiteral("ruleNameField"));
         QVERIFY(name != nullptr);
         host.click(name);
         QTRY_VERIFY(name->hasActiveFocus());
         // Return commits the name and saves nothing.
-        QSignalSpy saved(sheet, SIGNAL(ruleSaved(QVariant)));
+        QSignalSpy saved(wizard, SIGNAL(ruleSaved(QVariant)));
         QTest::keyClick(host.quickWindow(), Qt::Key_X);
         QTest::keyClick(host.quickWindow(), Qt::Key_Return);
         QCOMPARE(saved.count(), 0);
-        QVERIFY(sheet->property("opened").toBool());
-        // The edit is in the field only, not yet in the rule.
+        QVERIFY(wizard->property("opened").toBool());
         QTest::keyClick(host.quickWindow(), Qt::Key_Y);
 
         QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
         QTRY_VERIFY(question->property("opened").toBool());
         QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
         QTRY_VERIFY(!question->property("visible").toBool());
-        QVERIFY(sheet->property("opened").toBool());
+        QVERIFY(wizard->property("opened").toBool());
 
         QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
         QTRY_VERIFY(question->property("opened").toBool());
         QVERIFY(QMetaObject::invokeMethod(question, "accepted"));
-        QTRY_VERIFY(!sheet->property("visible").toBool());
+        QTRY_VERIFY(!wizard->property("visible").toBool());
         QCOMPARE(saved.count(), 0);
     }
 
-    /// Escape in a picker of the page closes the picker, and the editor below
+    /// Escape in a picker of the page closes the picker, and the wizard below
     /// it keeps the edit and asks nothing.
-    void ruleEditorSheet_escapeInAPickerStaysThere_data()
+    void addRuleWizard_escapeInAPickerStaysThere_data()
     {
         QTest::addColumn<QString>("pickerName");
         QTest::newRow("color") << QStringLiteral("colorPicker");
@@ -514,7 +513,7 @@ private Q_SLOTS:
         QTest::newRow("window") << QStringLiteral("windowPicker");
         QTest::newRow("dropdown") << QString();
     }
-    void ruleEditorSheet_escapeInAPickerStaysThere()
+    void addRuleWizard_escapeInAPickerStaysThere()
     {
         QFETCH(QString, pickerName);
         ModuleHarness h;
@@ -523,13 +522,14 @@ private Q_SLOTS:
         const RulesPageHost host = createRulesPageHost(h, engine);
         QVERIFY(host.page != nullptr && host.window != nullptr);
         QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
-        QVERIFY(
-            QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
-        QTRY_VERIFY(sheet->property("opened").toBool());
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen",
+                                          Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
         QTRY_VERIFY(host.shown(QStringLiteral("matchFieldCombo")) != nullptr);
-        QObject* question = sheet->findChild<QObject*>(QStringLiteral("discardRuleQuestion"));
+        QObject* question = wizard->findChild<QObject*>(QStringLiteral("discardNewRuleQuestion"));
         QVERIFY(question != nullptr);
 
         QObject* picker = nullptr;
@@ -539,8 +539,7 @@ private Q_SLOTS:
             colorRule[QStringLiteral("actions")] =
                 QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("setBorderColorActive")},
                                          {QStringLiteral("value"), QStringLiteral("#FF3B82F6")}}};
-            QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(colorRule))));
-            QTRY_VERIFY(sheet->property("opened").toBool());
+            QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen", Q_ARG(QVariant, QVariant(colorRule))));
             QTRY_VERIFY((colorSwatch = host.shown(QStringLiteral("actionColorSwatchButton"))) != nullptr);
             QVERIFY(host.page->findChild<QObject*>(QStringLiteral("ruleColorDialog")) == nullptr);
             QCOMPARE(colorSwatch->property("picker").toBool(), true);
@@ -557,18 +556,18 @@ private Q_SLOTS:
 
             QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
             QTRY_VERIFY(!colorSwatch->property("open").toBool());
-            QVERIFY(sheet->property("opened").toBool());
+            QVERIFY(wizard->property("opened").toBool());
             QVERIFY(!question->property("visible").toBool());
 
-            // The next Escape is for the editor, which has no edit.
+            // The next Escape is for the wizard, which has no edit.
             QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
-            QTRY_VERIFY(!sheet->property("visible").toBool());
+            QTRY_VERIFY(!wizard->property("visible").toBool());
             return;
         }
         if (pickerName.isEmpty()) {
             picker = host.shown(QStringLiteral("matchFieldCombo"))->property("popup").value<QObject*>();
         } else {
-            auto* settings = sheet->property("appSettings").value<QObject*>();
+            auto* settings = wizard->property("appSettings").value<QObject*>();
             QVERIFY(settings != nullptr);
             picker = settings->property(pickerName.toLatin1().constData()).value<QObject*>();
         }
@@ -582,14 +581,14 @@ private Q_SLOTS:
         host.settle();
         QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
         QTRY_VERIFY(!picker->property("visible").toBool());
-        QVERIFY(sheet->property("opened").toBool());
+        QVERIFY(wizard->property("opened").toBool());
         QVERIFY(!question->property("visible").toBool());
 
-        // The next Escape is for the editor, which has no edit.
+        // The next Escape is for the wizard, which has no edit.
         host.quickWindow()->requestActivate();
         QVERIFY(QTest::qWaitForWindowFocused(host.quickWindow()));
         QTest::keyClick(host.quickWindow(), Qt::Key_Escape);
-        QTRY_VERIFY(!sheet->property("visible").toBool());
+        QTRY_VERIFY(!wizard->property("visible").toBool());
     }
 
     /// The first step needs a starting point. Next opens the editor of its
@@ -620,14 +619,14 @@ private Q_SLOTS:
         // The condition has no value yet.
         QVERIFY(!wizard->property("acceptEnabled").toBool());
 
-        QVERIFY(QMetaObject::invokeMethod(wizard, "extraClicked"));
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_requestDiscard", Q_ARG(bool, true)));
         QTRY_COMPARE(wizard->property("currentStep").toInt(), 0);
         QTRY_VERIFY(host.shown(QStringLiteral("ruleStart_floatApp")) != nullptr);
     }
 
     /// The fields of a condition and of the zone names show a name of a normal
     /// length, also in the smallest window and with a larger text.
-    void ruleEditorSheet_textFieldsShowAName_data()
+    void addRuleWizard_textFieldsShowAName_data()
     {
         QTest::addColumn<QSize>("windowSize");
         QTest::addColumn<qreal>("textScale");
@@ -635,7 +634,7 @@ private Q_SLOTS:
         QTest::newRow("smallest window") << QSize(520, 420) << 1.0;
         QTest::newRow("smallest window, larger text") << QSize(520, 420) << 1.3;
     }
-    void ruleEditorSheet_textFieldsShowAName()
+    void addRuleWizard_textFieldsShowAName()
     {
         QFETCH(QSize, windowSize);
         QFETCH(qreal, textScale);
@@ -656,10 +655,11 @@ private Q_SLOTS:
             QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("snapToZone")},
                                      {QStringLiteral("zones"), QVariantList{1}},
                                      {QStringLiteral("zoneNames"), QVariantList{QStringLiteral("Terminal")}}}};
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
-        QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(rule))));
-        QTRY_VERIFY(sheet->property("opened").toBool());
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen", Q_ARG(QVariant, QVariant(rule))));
         QTRY_VERIFY(host.shown(QStringLiteral("actionZoneNamesField")) != nullptr);
         host.settle();
         // The value of the condition has the same room.
@@ -689,7 +689,7 @@ private Q_SLOTS:
 
     /// The dropdowns of a condition show their text when the row has room,
     /// also when a long hint is below the value.
-    void ruleEditorSheet_operatorShowsItsText()
+    void addRuleWizard_operatorShowsItsText()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
@@ -702,10 +702,11 @@ private Q_SLOTS:
         rule[QStringLiteral("match")] = QVariantMap{{QStringLiteral("field"), QStringLiteral("appId")},
                                                     {QStringLiteral("op"), QStringLiteral("appIdMatches")},
                                                     {QStringLiteral("value"), QStringLiteral("firefox")}};
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
-        QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(rule))));
-        QTRY_VERIFY(sheet->property("opened").toBool());
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen", Q_ARG(QVariant, QVariant(rule))));
         QTRY_VERIFY(host.shown(QStringLiteral("matchOperatorCombo")) != nullptr);
         host.settle();
         for (const char* name : {"matchFieldCombo", "matchOperatorCombo"}) {
@@ -718,9 +719,9 @@ private Q_SLOTS:
         }
     }
 
-    /// Clearing the match value disables Save immediately, and Save does
+    /// Clearing the match value disables Add rule immediately, and Accept does
     /// nothing while the rule is incomplete.
-    void ruleEditorSheet_doesNotSaveAnIncompleteRule()
+    void addRuleWizard_doesNotSaveAnIncompleteRule()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
@@ -729,30 +730,31 @@ private Q_SLOTS:
         QVERIFY(host.page != nullptr && host.window != nullptr);
         QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
 
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
-        QVERIFY(
-            QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
-        QTRY_VERIFY(sheet->property("opened").toBool());
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen",
+                                          Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
         QTRY_VERIFY(host.shown(QStringLiteral("matchStringValueField")) != nullptr);
-        QTRY_VERIFY(sheet->property("acceptEnabled").toBool());
+        QTRY_VERIFY(wizard->property("acceptEnabled").toBool());
         host.click(host.shown(QStringLiteral("matchStringValueField")));
         QTRY_VERIFY(host.shown(QStringLiteral("matchStringValueField"))->hasActiveFocus());
         QTest::keyClick(host.quickWindow(), Qt::Key_A, Qt::ControlModifier);
         QTest::keyClick(host.quickWindow(), Qt::Key_Delete);
-        QVERIFY(!sheet->property("acceptEnabled").toBool());
+        QVERIFY(!wizard->property("acceptEnabled").toBool());
 
-        QSignalSpy accepted(sheet, SIGNAL(accepted()));
-        QVERIFY(accepted.isValid());
+        QSignalSpy saved(wizard, SIGNAL(ruleSaved(QVariant)));
+        QVERIFY(saved.isValid());
         QVERIFY(QMetaObject::invokeMethod(host.shown(QStringLiteral("ruleDialogCard")), "accepted"));
-        QCOMPARE(accepted.count(), 0);
-        QVERIFY(!sheet->property("acceptEnabled").toBool());
-        QVERIFY(sheet->property("opened").toBool());
+        QCOMPARE(saved.count(), 0);
+        QVERIFY(!wizard->property("acceptEnabled").toBool());
+        QVERIFY(wizard->property("opened").toBool());
     }
 
     /// Accepting inside the 50 ms validation debounce window synchronously
     /// recomputes validationIssues and blocks saving an invalid rule.
-    void ruleEditorSheet_rejectsInvalidRuleBeforeValidationDebounceFires()
+    void addRuleWizard_rejectsInvalidRuleBeforeValidationDebounceFires()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
@@ -761,8 +763,6 @@ private Q_SLOTS:
         QVERIFY(host.page != nullptr && host.window != nullptr);
         QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
 
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
         QVariantMap validRule{
             {QStringLiteral("id"), QStringLiteral("{22222222-2222-2222-2222-222222222222}")},
             {QStringLiteral("name"), QStringLiteral("Debounce Test")},
@@ -773,34 +773,10 @@ private Q_SLOTS:
                          {QStringLiteral("op"), QStringLiteral("equals")},
                          {QStringLiteral("value"), QStringLiteral("firefox")}}},
             {QStringLiteral("actions"), QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("float")}}}}};
-        QVERIFY(QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(validRule))));
-        QTRY_VERIFY(sheet->property("opened").toBool());
-        QTRY_VERIFY(sheet->property("acceptEnabled").toBool());
-
-        // Replace action with a context-only action against a window match:
-        // structurally complete, but validationIssuesForJson flags it.
-        // Without waiting 50 ms, the debounced validationIssues is still empty
-        // and acceptEnabled is still true.
         QVariantMap invalidRule = validRule;
         invalidRule[QStringLiteral("actions")] =
             QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("setEngineMode")},
                                      {QStringLiteral("mode"), QStringLiteral("snapping")}}};
-        QVERIFY(sheet->setProperty("_workingRule", invalidRule));
-        QVERIFY(sheet->property("acceptEnabled").toBool());
-
-        QSignalSpy accepted(sheet, SIGNAL(accepted()));
-        QSignalSpy saved(sheet, SIGNAL(ruleSaved(QVariant)));
-        QVERIFY(accepted.isValid());
-        QVERIFY(saved.isValid());
-        QVERIFY(QMetaObject::invokeMethod(host.shown(QStringLiteral("ruleDialogCard")), "accepted"));
-        QCOMPARE(accepted.count(), 0);
-        QCOMPARE(saved.count(), 0);
-        QVERIFY(!sheet->property("acceptEnabled").toBool());
-        QVERIFY(sheet->property("opened").toBool());
-
-        // Same synchronous guard in AddRuleWizard step 2.
-        QVERIFY(QMetaObject::invokeMethod(sheet, "close"));
-        QTRY_VERIFY(!sheet->property("visible").toBool());
 
         QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
         QVERIFY(wizard != nullptr);
@@ -953,6 +929,12 @@ private Q_SLOTS:
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
+        auto* rules = h.controller(QStringLiteral("rules"));
+        QVERIFY(rules != nullptr);
+        QString seedId;
+        QVERIFY(QMetaObject::invokeMethod(rules, "addRuleFromJson", Q_RETURN_ARG(QString, seedId),
+                                          Q_ARG(QVariantMap, ruleWithNestedConditionAndCurve())));
+        QVERIFY(!seedId.isEmpty());
         QQmlEngine engine;
         const RulesPageHost host = createRulesPageHost(h, engine);
         QVERIFY(host.page != nullptr && host.window != nullptr);
@@ -1033,7 +1015,7 @@ private Q_SLOTS:
     }
 
     /// The Tab key moves a control of a long rule into view.
-    void ruleEditorSheet_scrollsToTheControlWithTheKeyboard()
+    void addRuleWizard_scrollsToTheControlWithTheKeyboard()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
@@ -1042,11 +1024,12 @@ private Q_SLOTS:
         QVERIFY(host.page != nullptr && host.window != nullptr);
         host.quickWindow()->resize(520, 420);
         QVERIFY(QTest::qWaitForWindowActive(host.quickWindow()));
-        QObject* sheet = host.page->findChild<QObject*>(QStringLiteral("ruleEditorSheet"));
-        QVERIFY(sheet != nullptr);
-        QVERIFY(
-            QMetaObject::invokeMethod(sheet, "openFor", Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
-        QTRY_VERIFY(sheet->property("opened").toBool());
+        QObject* wizard = host.page->findChild<QObject*>(QStringLiteral("addRuleWizard"));
+        QVERIFY(wizard != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(wizard, "open"));
+        QTRY_VERIFY(wizard->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(wizard, "_onChosen",
+                                          Q_ARG(QVariant, QVariant(ruleWithNestedConditionAndCurve()))));
         QQuickItem* flick = host.shown(QStringLiteral("ruleDialogFlickable"));
         QQuickItem* add = host.shown(QStringLiteral("addActionButton"));
         QVERIFY(flick != nullptr && add != nullptr);
@@ -1078,12 +1061,14 @@ private Q_SLOTS:
             QStringLiteral("qml/pages/rules/ActionListEditor.qml"),
             QStringLiteral("qml/dialogs/QuestionDialog.qml"),
             QStringLiteral("qml/pages/rules/AddRuleWizard.qml"),
-            QStringLiteral("qml/pages/rules/RuleDialog.qml"),
+            QStringLiteral("qml/pages/rules/RuleDetailPane.qml"),
             QStringLiteral("qml/pages/rules/RuleEditorBody.qml"),
-            QStringLiteral("qml/pages/rules/RuleEditorSheet.qml"),
             QStringLiteral("qml/pages/rules/RuleEditorStatusBar.qml"),
+            QStringLiteral("qml/pages/rules/RuleListPane.qml"),
             QStringLiteral("qml/pages/rules/RuleStartPicker.qml"),
             QStringLiteral("qml/pages/rules/RuleStartTile.qml"),
+            QStringLiteral("qml/pages/rules/RuleVocabularyButton.qml"),
+            QStringLiteral("qml/pages/rules/RuleVocabularyPicker.qml"),
         };
 
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
@@ -1639,17 +1624,22 @@ private Q_SLOTS:
         QTRY_COMPARE(winObj->property("matchNode").toMap().value(QStringLiteral("value")).toString(),
                      QStringLiteral("code"));
 
-        // Promote bare leaf root to `all` group via promoteAddConditionButton.
+        // Promote bare leaf root to `all` group via promoteAddConditionButton + grouped picker.
         QQuickItem* promoteBtn = nullptr;
         QTRY_VERIFY((promoteBtn = findVisualChild(editor, QStringLiteral("promoteAddConditionButton"))) != nullptr);
         QVERIFY(QMetaObject::invokeMethod(promoteBtn, "clicked"));
+        QObject* addCondPicker = editor->findChild<QObject*>(QStringLiteral("addConditionPicker"));
+        QVERIFY(addCondPicker != nullptr);
+        QTRY_COMPARE(addCondPicker->property("opened").toBool(), true);
+        QVERIFY(QMetaObject::invokeMethod(addCondPicker, "picked", Q_ARG(QString, QStringLiteral("title"))));
+        QVERIFY(QMetaObject::invokeMethod(addCondPicker, "close"));
         QTRY_VERIFY(winObj->property("matchNode").toMap().contains(QStringLiteral("all")));
         QCOMPARE(winObj->property("matchNode").toMap().value(QStringLiteral("all")).toList().size(), 2);
 
-        // Switch group kind from ALL to ANY.
-        QQuickItem* kindCombo = nullptr;
-        QTRY_VERIFY((kindCombo = findVisualChild(editor, QStringLiteral("matchGroupKindCombo"))) != nullptr);
-        QVERIFY(QMetaObject::invokeMethod(kindCombo, "activated", Q_ARG(int, 1)));
+        // Switch group kind from ALL to ANY via Segmented control.
+        QQuickItem* kindSeg = nullptr;
+        QTRY_VERIFY((kindSeg = findVisualChild(editor, QStringLiteral("matchGroupKindSegmented"))) != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(kindSeg, "picked", Q_ARG(QVariant, QVariant(QStringLiteral("any")))));
         QTRY_VERIFY(winObj->property("matchNode").toMap().contains(QStringLiteral("any")));
 
         // Seed a numeric leaf (screenWidth) and test focused SpinBox external reset sync.
@@ -1897,10 +1887,15 @@ private Q_SLOTS:
             winObj->property("actionsList").toList().size() > 3
             && winObj->property("actionsList").toList()[3].toMap().value(QStringLiteral("params")).toMap().isEmpty());
 
-        // Append a new action row via Add action button.
+        // Append a new action row via Add action button + grouped picker.
         QQuickItem* addBtn = findVisualChild(editor, QStringLiteral("addActionButton"));
         QVERIFY(addBtn != nullptr);
         QVERIFY(QMetaObject::invokeMethod(addBtn, "clicked"));
+        QObject* addActPicker = editor->findChild<QObject*>(QStringLiteral("addActionPicker"));
+        QVERIFY(addActPicker != nullptr);
+        QTRY_COMPARE(addActPicker->property("opened").toBool(), true);
+        QVERIFY(QMetaObject::invokeMethod(addActPicker, "picked", Q_ARG(QString, QStringLiteral("float"))));
+        QVERIFY(QMetaObject::invokeMethod(addActPicker, "close"));
         QTRY_COMPARE(winObj->property("actionsList").toList().size(), 5);
 
         // Remove the first row (while focused on SpinBox -> clears focus cleanly).

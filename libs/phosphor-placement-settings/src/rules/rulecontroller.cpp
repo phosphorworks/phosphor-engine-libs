@@ -79,6 +79,23 @@ Rule ruleFromVariant(const QVariantMap& map)
     return rule.value_or(Rule{});
 }
 
+bool matchesInvalidDraftId(const QString& invalidDraftRuleId, const QUuid& id, const QString& rawId = {})
+{
+    if (invalidDraftRuleId.isEmpty()) {
+        return false;
+    }
+    if (!rawId.isEmpty() && invalidDraftRuleId == rawId) {
+        return true;
+    }
+    if (!id.isNull()) {
+        const QUuid draftUuid = QUuid::fromString(invalidDraftRuleId);
+        if (!draftUuid.isNull() && draftUuid == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 RuleController::RuleController(const QString& id, QObject* parent)
@@ -180,7 +197,7 @@ void RuleController::discard()
     // Nothing is staged, so nothing is discarded, as a save of a clean
     // page (asyncCommit). A refetch here would fail while the daemon is
     // down, for a page that holds no edit.
-    if (!m_dirty) {
+    if (!m_dirty && m_invalidDraftRuleId.isEmpty()) {
         Q_EMIT discardResult(true, QString());
         return;
     }
@@ -227,6 +244,41 @@ void RuleController::setDaemonChangedWhileDirty(bool changed)
     }
     m_daemonChangedWhileDirty = changed;
     Q_EMIT daemonChangedWhileDirtyChanged();
+}
+
+void RuleController::setInvalidDraft(const QString& ruleId, const QString& message)
+{
+    if (ruleId.isEmpty()) {
+        clearInvalidDraft();
+        return;
+    }
+    const bool wasInvalid = !m_invalidDraftRuleId.isEmpty();
+    const bool wasDirty = m_dirty;
+    m_invalidDraftRuleId = ruleId;
+    m_invalidDraftMessage = message;
+    m_dirty = true;
+    if (!wasInvalid) {
+        Q_EMIT hasInvalidDraftChanged();
+    }
+    if (!wasDirty) {
+        Q_EMIT dirtyChanged();
+    }
+}
+
+void RuleController::clearInvalidDraft()
+{
+    if (m_invalidDraftRuleId.isEmpty()) {
+        return;
+    }
+    m_invalidDraftRuleId.clear();
+    m_invalidDraftMessage.clear();
+    const bool nextDirty = userRulesDirty() || m_daemonChangedWhileDirty || m_model.rules() != m_savedRules;
+    const bool dirtyChangedNow = (m_dirty != nextDirty);
+    m_dirty = nextDirty;
+    Q_EMIT hasInvalidDraftChanged();
+    if (dirtyChangedNow) {
+        Q_EMIT dirtyChanged();
+    }
 }
 
 std::optional<QString> RuleController::pushPayload(const QList<Rule>& rules)
@@ -383,7 +435,7 @@ void RuleController::onPushReply(const DaemonReply& reply, const QList<Rule>& ru
                                              "store the rules with the new desktop numbers."));
         return;
     }
-    setDirty(false);
+    setDirty(!m_invalidDraftRuleId.isEmpty() || m_model.rules() != m_savedRules);
     Q_EMIT applyResult(true, QString());
 }
 
@@ -517,12 +569,27 @@ void RuleController::onDaemonRules(const QString& json, bool fromRevert)
         setDaemonChangedWhileDirty(*m_daemonRulesWhileDirty != m_savedRules);
         return;
     }
+    const QList<Rule> loadedRules = set.rules();
     m_daemonRulesWhileDirty.reset();
-    m_model.setRules(set.rules());
+    const bool hadInvalidDraft = !m_invalidDraftRuleId.isEmpty();
+    m_invalidDraftRuleId.clear();
+    m_invalidDraftMessage.clear();
+    const bool wasDirty = m_dirty;
+    m_dirty = false;
+    const bool wasDaemonChanged = m_daemonChangedWhileDirty;
+    m_daemonChangedWhileDirty = false;
     // Re-baseline the per-page dirty snapshot to the daemon's authoritative set.
-    captureSavedSnapshot();
-    setDirty(false);
-    setDaemonChangedWhileDirty(false);
+    m_savedRules = loadedRules;
+    m_model.setRules(loadedRules);
+    if (hadInvalidDraft) {
+        Q_EMIT hasInvalidDraftChanged();
+    }
+    if (wasDirty) {
+        Q_EMIT dirtyChanged();
+    }
+    if (wasDaemonChanged) {
+        Q_EMIT daemonChangedWhileDirtyChanged();
+    }
     Q_EMIT rulesLoaded();
     if (fromRevert) {
         Q_EMIT revertFinished(true);
@@ -558,10 +625,24 @@ void RuleController::loadFromStore(bool fromRevert)
         return;
     }
     m_daemonRulesWhileDirty.reset();
+    const bool hadInvalidDraft = !m_invalidDraftRuleId.isEmpty();
+    m_invalidDraftRuleId.clear();
+    m_invalidDraftMessage.clear();
+    const bool wasDirty = m_dirty;
+    m_dirty = false;
+    const bool wasDaemonChanged = m_daemonChangedWhileDirty;
+    m_daemonChangedWhileDirty = false;
+    m_savedRules = storeRules;
     m_model.setRules(storeRules);
-    captureSavedSnapshot();
-    setDirty(false);
-    setDaemonChangedWhileDirty(false);
+    if (hadInvalidDraft) {
+        Q_EMIT hasInvalidDraftChanged();
+    }
+    if (wasDirty) {
+        Q_EMIT dirtyChanged();
+    }
+    if (wasDaemonChanged) {
+        Q_EMIT daemonChangedWhileDirtyChanged();
+    }
     Q_EMIT rulesLoaded();
     if (fromRevert) {
         Q_EMIT revertFinished(true);
@@ -625,6 +706,13 @@ void RuleController::asyncCommit(bool force)
     // daemon receives two identical writes for one user action.
     if (m_asyncCommitInFlight) {
         Q_EMIT applyResult(false, PlacementI18n::tr("A save is already in flight."));
+        return;
+    }
+    if (!m_invalidDraftRuleId.isEmpty()) {
+        Q_EMIT applyResult(false,
+                           m_invalidDraftMessage.isEmpty()
+                               ? PlacementI18n::tr("Fix the problems in the selected rule before applying.")
+                               : m_invalidDraftMessage);
         return;
     }
     if (!m_dirty) {
@@ -1064,18 +1152,30 @@ bool RuleController::updateRuleFromJson(const QVariantMap& ruleJson)
         rule.priority = existing.priority;
         rule.match = existing.match;
     }
+    const QString rawId = ruleJson.value(QLatin1String("id")).toString();
     const RuleModel::UpdateResult result = m_model.updateRule(rule);
     switch (result) {
     case RuleModel::UpdateResult::NotFound:
         qCWarning(lcConfig) << "RuleController::updateRuleFromJson: no rule with id" << rule.id.toString();
         return false;
-    case RuleModel::UpdateResult::Unchanged:
+    case RuleModel::UpdateResult::Unchanged: {
         // A genuine no-op save. The rule is unchanged, so do not dirty the
-        // page. Still report success: the caller's "save" intent succeeded.
+        // page. Still clear any matching invalid-draft block and reconcile
+        // dirty when the user reverted their inline edit back to valid values.
+        const bool clearedInvalidDraft = matchesInvalidDraftId(m_invalidDraftRuleId, rule.id, rawId);
+        if (clearedInvalidDraft) {
+            m_invalidDraftRuleId.clear();
+            m_invalidDraftMessage.clear();
+            const bool nextDirty = userRulesDirty() || m_daemonChangedWhileDirty || m_model.rules() != m_savedRules;
+            const bool dirtyChangedNow = (m_dirty != nextDirty);
+            m_dirty = nextDirty;
+            Q_EMIT hasInvalidDraftChanged();
+            if (dirtyChangedNow) {
+                Q_EMIT dirtyChanged();
+            }
+        }
         return true;
-    case RuleModel::UpdateResult::Applied:
-        setDirty(true);
-        return true;
+    }
     case RuleModel::UpdateResult::AppliedSectionChanged:
         // The edit reclassified the rule's section (e.g. adding an animation
         // action moves a Monitor rule to Animation). Section no longer feeds
@@ -1086,8 +1186,24 @@ bool RuleController::updateRuleFromJson(const QVariantMap& ruleJson)
         // diverged the two. A same-section edit keeps any explicit priority
         // verbatim.
         renormalizePriorities();
-        setDirty(true);
+        [[fallthrough]];
+    case RuleModel::UpdateResult::Applied: {
+        const bool clearedInvalidDraft = matchesInvalidDraftId(m_invalidDraftRuleId, rule.id, rawId);
+        if (clearedInvalidDraft) {
+            m_invalidDraftRuleId.clear();
+            m_invalidDraftMessage.clear();
+        }
+        const bool nextDirty = userRulesDirty() || m_daemonChangedWhileDirty || m_model.rules() != m_savedRules;
+        const bool dirtyChangedNow = (m_dirty != nextDirty);
+        m_dirty = nextDirty;
+        if (clearedInvalidDraft) {
+            Q_EMIT hasInvalidDraftChanged();
+        }
+        if (dirtyChangedNow) {
+            Q_EMIT dirtyChanged();
+        }
         return true;
+    }
     }
     return false;
 }
@@ -1107,7 +1223,21 @@ bool RuleController::removeRule(const QString& ruleId)
     if (!m_model.removeRule(id)) {
         return false;
     }
-    setDirty(true);
+    const bool clearedInvalidDraft = matchesInvalidDraftId(m_invalidDraftRuleId, id, ruleId);
+    if (clearedInvalidDraft) {
+        m_invalidDraftRuleId.clear();
+        m_invalidDraftMessage.clear();
+    }
+    const bool nextDirty =
+        clearedInvalidDraft ? (userRulesDirty() || m_daemonChangedWhileDirty || m_model.rules() != m_savedRules) : true;
+    const bool dirtyChangedNow = (m_dirty != nextDirty);
+    m_dirty = nextDirty;
+    if (clearedInvalidDraft) {
+        Q_EMIT hasInvalidDraftChanged();
+    }
+    if (dirtyChangedNow) {
+        Q_EMIT dirtyChanged();
+    }
     return true;
 }
 

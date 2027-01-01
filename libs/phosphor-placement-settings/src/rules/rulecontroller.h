@@ -101,6 +101,10 @@ class RuleController : public PhosphorControl::PageController
     /// `tuning` and `runningWindows`. The owner sets them once, before the
     /// page is shown.
     Q_PROPERTY(QVariantMap parts READ parts CONSTANT)
+    /// True while the inline rule editor holds an incomplete or invalid draft
+    /// that cannot yet be staged into the model. Keeps the controller dirty so
+    /// Discard works and blocks asyncCommit so broken edits never silently apply.
+    Q_PROPERTY(bool hasInvalidDraft READ hasInvalidDraft NOTIFY hasInvalidDraftChanged)
 
 public:
     /// The controller of the Rules page. @p id is the id of the page that the
@@ -267,6 +271,19 @@ public:
     {
         return m_daemonChangedWhileDirty;
     }
+
+    bool hasInvalidDraft() const
+    {
+        return !m_invalidDraftRuleId.isEmpty();
+    }
+
+    /// Record that the inline editor for @p ruleId currently holds an
+    /// incomplete or semantically invalid edit. Marks the controller dirty so
+    /// Discard can revert it, and blocks asyncCommit() until cleared or fixed.
+    Q_INVOKABLE void setInvalidDraft(const QString& ruleId, const QString& message);
+    /// Clear the inline invalid-draft block and reconcile dirty against the
+    /// staged model.
+    Q_INVOKABLE void clearInvalidDraft();
 
     // ── Lifecycle / staging contract ──────────────────────────────────────
 
@@ -608,6 +625,7 @@ Q_SIGNALS:
     void filesWritten();
     void daemonReachableChanged();
     void daemonChangedWhileDirtyChanged();
+    void hasInvalidDraftChanged();
     void zoneNamesChanged();
     void zoneMatchOptionsChanged();
     /// Emitted on the async fetch reply path after the model has been
@@ -797,6 +815,8 @@ private:
 
     PhosphorRules::RuleStore* m_ruleStore = nullptr;
     bool m_committingToStore = false;
+    QString m_invalidDraftRuleId;
+    QString m_invalidDraftMessage;
 };
 
 } // namespace PhosphorPlacementSettings

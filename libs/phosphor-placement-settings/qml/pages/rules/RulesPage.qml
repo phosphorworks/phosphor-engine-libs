@@ -12,27 +12,14 @@ import org.phosphor.placementsettings
 import "../../js/MatchWireValue.js" as MatchWireValue
 
 /**
- * @brief The unified Rules page.
+ * @brief The unified Rules page in split-view list-detail layout.
  *
- * One surface for every window-matching rule: monitors, applications,
- * activities, animations. Backed by a single `RuleModel` exposed by
- * the Rules page controller.
- *
- * The page is ONE flat, drag-reorderable priority list, with the highest
- * precedence on top. A drop re-stamps the single GLOBAL priority sequence
- * (`RuleController::renormalizePriorities`), so the user freely interleaves
- * rules from any section and position alone decides who wins. There are no
- * priority bands in evaluation (the daemon only reads the priority integer). The
- * old section "bands" survive only as a default-seeding hint for newly added
- * rules. Managed System rules pin to the bottom (INT_MIN) and are non-draggable.
- *
- * There is deliberately NO grouping/sorting on this page, because precedence is only
- * meaningful in priority order, so a re-grouped/re-sorted view would fight the
- * drag. Browsing is served by narrowing instead: the search field, the section
- * filter button, and the read-only monitor overview strip (clicking a tile
- * filters the list). Category stays legible via a per-row section badge. (The
- * reusable GroupSortLogic helper lives on for the library pages and any future
- * use.)
+ * Left pane: priority-ordered rule list (highest precedence first, drag and
+ * keyboard reorderable, live enable switch, search, All/Active/Included quick
+ * filter, category filter menu, user vs built-in sections, and New rule).
+ * Right pane: live inline editor for the selected user rule (or read-only
+ * inspector with Duplicate for built-in rules). Narrow viewports (< 760 px)
+ * switch cleanly between the list and detail panes with a Back button.
  */
 Settings.SettingsFlickable {
     id: page
@@ -46,203 +33,124 @@ Settings.SettingsFlickable {
     readonly property QtObject assignments: controller.parts.assignments
     readonly property QtObject workspaces: controller.parts.workspaces
     readonly property var ruleModel: controller.model
-    /// True while any rule-authoring modal owned by this page is open. While
-    /// it is true the page holds the back and forward input of the window
-    /// (PlacementWindow.holdHistoryInput), so page stepping cannot take the
-    /// user off the page while they have an unsaved rule edit, picker
-    /// selection, or force-save prompt open.
-    // `.visible`, not `.opened`: opened turns true only when the ENTER
-    // transition finishes and false at the START of the exit transition, so
-    // the nav-shortcut guard had a live window at both edges of an animating
-    // modal. visible covers the whole popup lifetime. forceSaveConfirm
-    // is read directly: it is a plain nested id in this same component, so the
-    // reference resolves regardless of lexical order. No bridge is needed, and
-    // reading .visible here (not the old onOpened/onClosed bridge) closes the
-    // same transition-edge gap the note above describes.
-    readonly property bool anyModalOpen: addRuleWizard.visible || windowPickerDialog.visible || ruleEditorSheet.visible || curveParamDialog.visible || forceSaveConfirm.visible
+
+    /// True when the page width drops below the split-view threshold and the
+    /// list and detail panes switch between single-column views.
+    readonly property bool narrowLayout: page.width < 760
+    /// In narrow mode, true while showing the detail pane instead of the list.
+    property bool showingDetailInNarrow: false
+    /// Currently selected rule UUID in the split view.
+    property string selectedRuleId: ""
+    /// Pending rule id / name for the delete confirmation dialog.
+    property string _pendingDeleteId: ""
+    property string _pendingDeleteName: ""
+    /// Pending action when leaving a rule with an incomplete inline draft:
+    /// `"select"`, `"back"`, `"duplicate"`, or `"add"`.
+    property string _pendingDiscardAction: ""
+    property string _pendingSwitchRuleId: ""
+    property bool _pendingSwitchOpenDetail: false
+    property string _pendingDuplicateRuleId: ""
+
+    /// True while any modal owned by this page is open. Holds the window's
+    /// back/forward navigation input for the full popup lifetime.
+    readonly property bool anyModalOpen: addRuleWizard.visible || windowPickerDialog.visible || curveParamDialog.visible || forceSaveConfirm.visible || deleteRuleConfirm.visible || discardDraftConfirm.visible
 
     onAnyModalOpenChanged: {
-        // A window that offers no hold ignores the call.
         PlacementWindow.holdHistoryInput(page, page, anyModalOpen);
     }
-    // The daemon's screenStatesChanged keeps the screen states the tiles
-    // evaluate against current. They are re-read whenever the page comes
-    // into view too, which also covers a signal missed while the daemon was
-    // restarting (the window regaining focus is covered by
-    // the composition root).
+
     onVisibleChanged: {
         if (visible)
             page.assignments.scheduleRefresh();
     }
+
     Component.onCompleted: {
         page.assignments.scheduleRefresh();
-        // Hand the controller the canonical curve-naming function so the
-        // rule-list action summary renders "Curve: Standard (Cubic)" /
-        // "Curve: Spring (12.00, 1.00)" like the editor's curve button,
-        // instead of the raw wire string. The naming logic + i18n labels
-        // live only in CurvePresets, so the C++ model resolves through this
-        // JS resolver rather than duplicating the easing tables.
         page.controller.setCurveLabelResolver(function (curve) {
             return CurvePresets.curveLabel(curve);
         });
+        page._ensureSelection();
     }
+
     Component.onDestruction: {
-        // Release the hold on page swap. The destructor runs when the
-        // PageHost Loader swaps source, and a hold that stayed would
-        // disable page stepping on the page we navigated to.
         PlacementWindow.holdHistoryInput(page, page, false);
-        // Symmetric teardown for onCompleted's resolver install: the
-        // controller outlives this page (the composition root owns it),
-        // and a closure whose QML context is gone degrades every later
-        // refreshLabels() to raw wire strings while pinning the destroyed
-        // context alive. An invalid QJSValue is the documented clear.
+        page.controller.clearInvalidDraft();
         page.controller.setCurveLabelResolver(null);
     }
-    // Composite "PlacementContext.settings" surface threaded into the rule editor so the
-    // picker components (LayoutComboBox for snapping/tiling actions, and the
-    // screen / activity match-leaf editors) all see the same object.
-    // LayoutComboBox reads `layouts` + the `default*` ids from this; the leaf
-    // pickers read `screens` and `activities`.
+
+    // Composite editor settings surface threaded into the rule editor so the
+    // picker components (LayoutComboBox, screen/activity/workspace/shader
+    // pickers) all read the controller's injected parts.
     readonly property QtObject _editorAppSettings: QtObject {
         readonly property var layouts: page.catalog.layouts
-        // Backs the ActiveLayout match leaf's picker and the read-only tree's
-        // id-to-name resolution. Without it both degrade to raw wire ids.
         readonly property var activeLayoutMatchOptions: page.catalog.activeLayoutMatchOptions
         readonly property var screens: page.scope.screens
         readonly property var activities: page.catalog.activities
-        // Backs the RouteToDesktop action's virtual-desktop picker.
         readonly property int virtualDesktopCount: page.catalog.virtualDesktopCount
         readonly property var virtualDesktopNames: page.catalog.virtualDesktopNames
-        // The dynamic-workspaces state the RouteToWorkspace picker, its
-        // read-only summary and the RouteToDesktop picker's hint read.
-        // `workspacesAvailable` is false in a build without the feature;
-        // `workspacesEnabled` is the user's switch; `workspacesActive` adds
-        // KWin's per-output setting (or a pending consent to turn it on),
-        // without which the daemon sits dormant and installs no route
-        // resolver, so a workspace rule is inert whatever it names.
         readonly property bool workspacesAvailable: page.workspaces.available
         readonly property bool workspacesEnabled: PlacementContext.settings.workspacesEnabled
         readonly property bool workspacesActive: page.workspaces.active
-        // The declared named workspaces, `{id, name}` per entry keyed by
-        // `namedEntryFields`, in list order: one controller property shared
-        // with the Quick Shortcuts page rather than a derivation per page.
         readonly property var namedWorkspaces: page.workspaces.named
         readonly property var namedEntryFields: page.workspaces.fields
-        // The preset bridges the shader-override editors and the read-only
-        // summary resolve a preset through. Without them a rule's preset
-        // picker reads "Missing preset" and its rows stay hidden.
         readonly property var animationPresets: page.controller.parts.animationPresets
         readonly property var overlayPresets: page.controller.parts.overlayPresets
         readonly property var surfacePresets: page.controller.parts.surfacePresets
-        // `AnimationsPageController` exposes `eventSections()` and
-        // `availableShaderEffects()` for the animationEvent / shaderEffect
-        // picker editors in ActionParamEditors.
         readonly property var animationsController: page.controller.parts.animations
-        // The global default animation duration, read by the curve-editor
-        // dialog in ActionParamEditors to set its preview tempo. Threaded
-        // through here rather than read off the context directly so every
-        // editor body keeps to the injected surface.
         readonly property int animationDuration: PlacementContext.settings.animationDuration
-        // `OverlaysPageController` exposes `availableShaderEffects()`
-        // (the overlay/snapping shader catalog) for the overlayShader picker
-        // editor (OverrideOverlayShader) and its read-only name resolution.
         readonly property var overlaysPage: page.controller.parts.overlays
-        // `DecorationPageController` exposes `availableShaderEffects()` (the
-        // surface-pack catalog) for the decorationChain editor in
-        // ActionParamEditors (OverrideDecorationChain) and its read-only name
-        // resolution.
         readonly property var decorationPage: page.controller.parts.decorations
-        // `AlgorithmTuning` exposes `customParamsForAlgorithm(id)` (the
-        // Luau-declared custom-param schema) for the SetAlgorithmParam inline
-        // params editor in ActionParamEditors.
         readonly property var algorithmTuning: page.controller.parts.tuning
-        // Reference to the page-level WindowPickerDialog, exposed via the
-        // bridge so MatchLeafEditor can open the picker without having to
-        // own its own instance. Hosting the picker inside the editor sheet
-        // constrains its content area to the sheet bounds, so the page-level
-        // instance is the supported pattern here.
         readonly property var windowPicker: windowPickerDialog
-        // Page-level curve editor (see curveParamDialog below).
         readonly property var curvePicker: curveParamDialog
         readonly property string defaultLayoutId: PlacementContext.settings.defaultLayoutId
         readonly property string defaultAutotileAlgorithm: PlacementContext.settings.defaultAutotileAlgorithm
         readonly property bool autoAssignAllLayouts: PlacementContext.settings.autoAssignAllLayouts === true
-        // System highlight / inactive colors (alpha included), proxied from the
-        // real Settings object so ActionRow's border-color swatch can preview the
-        // "accent" sentinel as the color the border actually draws: highlight for
-        // the focused (active) slot, inactive for the unfocused one. Without these
-        // the composite would return undefined and the swatch would paint black.
         readonly property color highlightColor: PlacementContext.settings.highlightColor
         readonly property color inactiveColor: PlacementContext.settings.inactiveColor
     }
-    // ── Filter state ──
 
+    // ── Filter state ──
     property string searchText: ""
-    // Multi-select filter state: the set of filter KEYS the user has unchecked
-    // (empty = show everything). Keys are mixed across three groups: section
-    // values (ints), source ("src:system"/"src:user"), and status
-    // ("status:active"/"status:disabled"). The filter button owns this, and the
-    // page reads it one-way.
-    readonly property var excludedFilters: rulesFilterButton.excluded
+    property string quickFilter: "all"
+    readonly property var excludedFilters: listPane.excludedFilters
     property string monitorFilter: ""
-    // Ordered section descriptors, `[{ value: int, label }]` straight from
-    // the controller. Drives the section filter menu; the C++ Section enum
-    // order is never duplicated in QML.
     readonly property var sectionDescriptors: page.controller.sections()
 
-    // Cached `matchFields()` / `actionTypes()` tables, threaded down to every
-    // RuleRow's expansion view so the per-row Q_INVOKABLE doesn't fire on every
-    // expand. The authoring catalog is static, so this is a one-shot read.
     property var matchFieldOptions: page.controller.matchFields()
     property var actionTypeOptions: page.controller.actionTypes()
-    // Bumped whenever the underlying model changes so filteredRules re-evaluates
-    // without QML hardcoding the model's role layout.
     property int modelRevision: 0
+    property int tilesRevision: 0
 
-    /// The flat, filtered, priority-ordered rule list, highest precedence first.
-    /// This is the page's single view: precedence only has meaning in priority
-    /// order, so there is no grouping/sorting UI. The list is always the
-    /// drag-reorderable priority sequence. Search + the filter button (section /
-    /// source / status) + the monitor strip narrow it without changing order.
-    /// Managed System rules pin to the bottom for free (their priority is
-    /// INT_MIN). Reactive on searchText / excludedFilters / monitorFilter and
-    /// `modelRevision`.
-    /// The snapshot is hoisted into its own revision-only binding: building it
-    /// is the expensive half (13 model reads per rule, and ActionSummaryRole
-    /// recomputes through the C++→JS curve-label resolver), and folding it
-    /// into filteredRules re-ran all of that on every search KEYSTROKE and
-    /// filter toggle. Filtering the cached array is the cheap half.
     readonly property var _rulesSnapshot: {
-        void (page.modelRevision); // touch to re-run on every rebuild
+        void (page.modelRevision);
         return page.controller.rulesSnapshot();
     }
+
     readonly property var filteredRules: {
         var snapshot = page._rulesSnapshot;
         var search = page.searchText.toLowerCase();
-        var excluded = page.excludedFilters;
+        var excluded = page.excludedFilters || [];
+        var quick = page.quickFilter;
         var out = [];
         for (var i = 0; i < snapshot.length; ++i) {
             var entry = snapshot[i];
-            // Section filter: hide entries whose category the user unchecked.
+            if (quick === "active" && entry.enabled !== true)
+                continue;
+            if (quick === "system" && entry.managed !== true)
+                continue;
             if (excluded.indexOf(entry.section) >= 0)
                 continue;
-            // Source filter: built-in (managed) vs user-created.
             if (excluded.indexOf(entry.managed === true ? "src:system" : "src:user") >= 0)
                 continue;
-            // Status filter: active (enabled) vs disabled.
             if (excluded.indexOf(entry.enabled === true ? "status:active" : "status:disabled") >= 0)
                 continue;
 
-            // Search filter: match name / match summary / action summary.
             if (search.length > 0) {
                 var hay = (entry.name + " " + entry.matchSummary + " " + entry.actionSummary).toLowerCase();
                 if (hay.indexOf(search) < 0)
                     continue;
             }
-            // Monitor filter: keep only rules that address the selected
-            // monitor (RuleModel::screenIdsOf). A whole-id match, not a
-            // substring scan, and ignoring case as the rule engine's Equals
-            // does, so a hand-edited pin in another case still lists.
             if (page.monitorFilter.length > 0) {
                 var ids = entry.screenIds || [];
                 var addressed = false;
@@ -257,51 +165,148 @@ Settings.SettingsFlickable {
             }
             out.push(entry);
         }
-        // Highest priority first. Qt's V4 sort is stable, so equal priorities keep
-        // snapshot (model) order. The only ties are the managed System rules,
-        // which all share INT_MIN and sort to the bottom. The global renormalize
-        // keeps model row order in sync with priority order, so display order ==
-        // model row order (the invariant the drag commit relies on).
         out.sort(function (a, b) {
             return (b.priority || 0) - (a.priority || 0);
         });
         return out;
     }
-    // Bump `tilesRevision` whenever the upstream lists change. The tile
-    // payload embeds layout-name + activity-name resolutions; a list-length
-    // touch wouldn't fire when an existing layout is *renamed* (length
-    // unchanged), leaving the tile caption stale. Listening to the change
-    // signals directly invalidates on any structural OR content change.
-    property int tilesRevision: 0
-    // Roles the filteredRules list reads (filtering, the row summaries, and the
-    // priority sort). filteredRules is built from `rulesSnapshot()` (a frozen
-    // QVariantList), so a row only reflects a role change once the snapshot is
-    // rebuilt. The onDataChanged handler below bumps modelRevision (→ rebuild)
-    // when EITHER:
-    //   (a) the dataChanged roles vector is empty (Qt's "any role" convention,
-    //       which every updateRule() mutation uses, so enabled / name / match /
-    //       action / in-place-priority edits already rebuild this way), OR
-    //   (b) a changed role is in this list, which catches the model's only two
-    //       TARGETED emitters: setPriorities() → {PriorityRole} and
-    //       refreshLabels() → {NameRole, MatchSummaryRole, ActionSummaryRole}.
-    // PriorityRole MUST be listed: a drag-reorder runs renormalizePriorities()
-    // → setPriorities(), whose targeted dataChanged({PriorityRole}) the
-    // empty-roles fallback never sees. Omitting it would leave the reordered
-    // rows in their stale pre-move order. The remaining entries (Section /
-    // ScreenIds / ConditionCount / ActionCount / IsComposite /
-    // ValidationIssueCount / InertAnimationActionCount) are also read when
-    // building the rows but currently change only through the roles-less
-    // updateRule path; they're kept so a future targeted emitter carrying
-    // them rebuilds without a second edit here.
+
+    readonly property var _selectedEntry: {
+        const list = page._rulesSnapshot;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && String(list[i].ruleId || "") === page.selectedRuleId)
+                return list[i];
+        }
+        return null;
+    }
+
     readonly property var _summaryRoles: [RuleModel.SectionRole, RuleModel.MatchSummaryRole, RuleModel.ActionSummaryRole, RuleModel.ScreenIdsRole, RuleModel.ConditionCountRole, RuleModel.ActionCountRole, RuleModel.IsCompositeRole, RuleModel.ValidationIssueCountRole, RuleModel.InertAnimationActionCountRole, RuleModel.PriorityRole]
 
-    // The rows need the width of the window, so there is no limit but the margins.
+    function _commitSelection(ruleId: string, openDetailInNarrow: bool): void {
+        page.controller.clearInvalidDraft();
+        page.selectedRuleId = ruleId;
+        detailPane.loadRule(ruleId);
+        if (openDetailInNarrow && page.narrowLayout)
+            page.showingDetailInNarrow = ruleId.length > 0;
+    }
+
+    /// Select @p ruleId in the detail pane without dirtying RuleController.
+    /// If the current rule holds an incomplete inline draft, asks before
+    /// discarding it.
+    function selectRule(ruleId: string, openDetailInNarrow: bool): void {
+        if (ruleId === page.selectedRuleId) {
+            if (openDetailInNarrow && page.narrowLayout && ruleId.length > 0)
+                page.showingDetailInNarrow = true;
+            return;
+        }
+        if (detailPane.hasLocalInvalidDraft) {
+            page._pendingDiscardAction = "select";
+            page._pendingSwitchRuleId = ruleId;
+            page._pendingSwitchOpenDetail = openDetailInNarrow;
+            discardDraftConfirm.open();
+            return;
+        }
+        page._commitSelection(ruleId, openDetailInNarrow);
+    }
+
+    function _requestNarrowBack(): void {
+        if (detailPane.hasLocalInvalidDraft) {
+            page._pendingDiscardAction = "back";
+            discardDraftConfirm.open();
+            return;
+        }
+        page.showingDetailInNarrow = false;
+    }
+
+    function _requestAddRule(): void {
+        if (detailPane.hasLocalInvalidDraft) {
+            page._pendingDiscardAction = "add";
+            discardDraftConfirm.open();
+            return;
+        }
+        addRuleWizard.open();
+    }
+
+    function _ensureSelection(): void {
+        if (detailPane._stagingSelfEdit && page._findSnapshotEntry(page.selectedRuleId) !== null)
+            return;
+        const list = page.filteredRules;
+        if (list.length === 0) {
+            if (page.selectedRuleId !== "") {
+                page.controller.clearInvalidDraft();
+                page.selectedRuleId = "";
+                detailPane.loadRule("");
+                page.showingDetailInNarrow = false;
+            }
+            return;
+        }
+        for (let i = 0; i < list.length; ++i) {
+            if (String(list[i].ruleId || "") === page.selectedRuleId) {
+                detailPane.syncFromModel(false);
+                return;
+            }
+        }
+        const firstId = String(list[0].ruleId || "");
+        page._commitSelection(firstId, false);
+    }
+
+    function _requestDelete(ruleId: string, displayName: string): void {
+        const entry = page._findSnapshotEntry(ruleId);
+        if (entry && entry.managed === true)
+            return;
+        page._pendingDeleteId = ruleId;
+        page._pendingDeleteName = displayName && displayName.length > 0 ? displayName : (entry && entry.name ? String(entry.name) : PlacementI18n.i18n("Untitled rule"));
+        deleteRuleConfirm.open();
+    }
+
+    function _findSnapshotEntry(ruleId: string): var {
+        const list = page._rulesSnapshot;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && String(list[i].ruleId || "") === ruleId)
+                return list[i];
+        }
+        return null;
+    }
+
+    function _confirmDelete(): void {
+        const id = page._pendingDeleteId;
+        page._pendingDeleteId = "";
+        page._pendingDeleteName = "";
+        if (id.length === 0)
+            return;
+        const deletedSelected = (id === page.selectedRuleId);
+        if (deletedSelected)
+            page.controller.clearInvalidDraft();
+        page.controller.removeRule(id);
+        if (page.narrowLayout && deletedSelected)
+            page.showingDetailInNarrow = false;
+    }
+
+    function _performDuplicateRule(ruleId: string): void {
+        const newId = page.controller.duplicateRule(ruleId);
+        if (newId && newId.length > 0) {
+            if (!page.filteredRules.some(r => String(r.ruleId || "") === newId))
+                listPane.clearSearchAndFilters();
+            page._commitSelection(newId, true);
+        }
+    }
+
+    function _duplicateRule(ruleId: string): void {
+        if (detailPane.hasLocalInvalidDraft) {
+            page._pendingDiscardAction = "duplicate";
+            page._pendingDuplicateRuleId = ruleId;
+            discardDraftConfirm.open();
+            return;
+        }
+        page._performDuplicateRule(ruleId);
+    }
+
+    onFilteredRulesChanged: page._ensureSelection()
+
     maxContentWidth: width
     naturalContentHeight: mainCol.implicitHeight + Metrics.pageMargin
     clip: true
 
-    // Re-derive filteredRules on every structural or per-rule change so a rule
-    // that changes section gets its updated badge / filter classification.
     Connections {
         function onCountChanged() {
             page.modelRevision++;
@@ -311,27 +316,17 @@ Settings.SettingsFlickable {
             page.modelRevision++;
         }
 
-        // moveRule fires through beginMoveRows / endMoveRows, which emits
-        // rowsMoved (and never countChanged / dataChanged on a summary role).
-        // Without this handler the flat priority list stays frozen on the
-        // pre-move ordering: the dragged row's `y` re-binds to its OLD
-        // cumulative position and the user sees a snap-back even though the
-        // C++ model has accepted the move. The single drag container hosts
-        // every rule, so this covers all reorders.
         function onRowsMoved() {
             page.modelRevision++;
         }
 
         function onDataChanged(topLeft, bottomRight, roles) {
-            // A roles vector with overlap against the summary roles drives a
-            // rebuild. An empty roles vector means "any role" (Qt convention
-            // for QAbstractItemModel implementations that don't enumerate
-            // specific roles). Fall through to a bump in that case to avoid
-            // silently dropping legitimate updates.
             if (!roles || roles.length === 0) {
                 page.modelRevision++;
                 return;
             }
+            if (roles.indexOf(RuleModel.PriorityRole) >= 0 && !detailPane._stagingSelfEdit && detailPane.hasLocalInvalidDraft)
+                detailPane.syncPriorityFromModel();
             for (var i = 0; i < roles.length; ++i) {
                 if (page._summaryRoles.indexOf(roles[i]) >= 0) {
                     page.modelRevision++;
@@ -358,10 +353,6 @@ Settings.SettingsFlickable {
     Connections {
         function onScreensChanged() {
             page.tilesRevision++;
-            // Drop a monitor filter whose screen was unplugged. Otherwise the
-            // rule list stays empty with no way to clear it (the MonitorOverview
-            // tile that toggles the filter is gone with the screen). Mirrors
-            // VirtualScreensPage's _selectedScreen re-validation.
             if (page.monitorFilter.length > 0) {
                 var stillPresent = page.scope.screens.some(function (s) {
                     return s.name === page.monitorFilter || s.screenId === page.monitorFilter;
@@ -374,12 +365,6 @@ Settings.SettingsFlickable {
         target: page.scope
     }
 
-    // The tiles also read two inputs that are not rules, through providers
-    // the controller calls on every rebuild: the global default assignment (a
-    // screen whose rules fill a layout slot but set no engine mode runs the
-    // default's engine) and the color scheme a ColorScheme condition
-    // compares against. Neither change moves a list or the rule model, so
-    // each re-runs the tiles here.
     Connections {
         function onSnappingEnabledChanged() {
             page.tilesRevision++;
@@ -408,15 +393,23 @@ Settings.SettingsFlickable {
         target: PlacementContext.settings
     }
 
-    // Surface asyncCommit failures (force-save daemon errors, partial-
-    // drop rejections) to the user. The controller's applyResult fires
-    // for every asyncCommit invocation, but we only want to toast on
-    // failure. The success path is covered by the chrome's footer
-    // state.
     Connections {
         function onApplyResult(ok, error) {
             if (!ok) {
                 PlacementWindow.showToast(page, error.length > 0 ? error : PlacementI18n.i18n("Failed to save rules."));
+            }
+        }
+
+        function onRulesLoaded() {
+            page.modelRevision++;
+            detailPane.syncFromModel(true);
+            page._ensureSelection();
+        }
+
+        function onRevertFinished(success) {
+            if (success) {
+                detailPane.syncFromModel(true);
+                page._ensureSelection();
             }
         }
 
@@ -430,13 +423,15 @@ Settings.SettingsFlickable {
         controller: page.controller
         appSettings: page._editorAppSettings
         onRuleSaved: function (ruleJson) {
-            page.controller.addRuleFromJson(ruleJson, addRuleWizard.priorityEditedByUser);
+            const newId = page.controller.addRuleFromJson(ruleJson, addRuleWizard.priorityEditedByUser);
+            if (newId && newId.length > 0) {
+                if (!page.filteredRules.some(r => String(r.ruleId || "") === newId))
+                    listPane.clearSearchAndFilters();
+                page._commitSelection(newId, true);
+            }
         }
     }
 
-    // Page-level picker instance. MatchLeafEditor opens this via the
-    // PlacementContext.settings bridge (see `_editorAppSettings.windowPicker`). One
-    // instance shared across every leaf in every rule edit.
     WindowPickerDialog {
         id: windowPickerDialog
 
@@ -444,10 +439,6 @@ Settings.SettingsFlickable {
         runningWindows: page.controller.parts.runningWindows
     }
 
-    // Page-level curve editor for ActionRow's curve-param slots, exposed via the
-    // bridge as `curvePicker` so a modelRevision-driven rule-list rebuild cannot
-    // tear it down while it is open. The caller reconfigures it per open through
-    // openFor() and connects transiently to curveApplied / springApplied.
     CurveEditorDialog {
         id: curveParamDialog
 
@@ -473,19 +464,51 @@ Settings.SettingsFlickable {
         title: PlacementI18n.i18n("Replace the rules in the file?")
         text: PlacementI18n.i18n("The file changed while you edited. Your rules replace the changes in the file.")
         acceptText: PlacementI18n.i18n("Replace")
-        // The async commit keeps the window alive when the host is slow.
-        // applyResult has the outcome.
         onAccepted: page.controller.asyncCommit(true)
     }
 
-    RuleEditorSheet {
-        id: ruleEditorSheet
+    QuestionDialog {
+        id: deleteRuleConfirm
 
+        objectName: "deleteRuleQuestion"
         overlayParent: page.T.Overlay.overlay ?? page
-        controller: page.controller
-        appSettings: page._editorAppSettings
-        onRuleSaved: function (ruleJson) {
-            page.controller.updateRuleFromJson(ruleJson);
+        title: PlacementI18n.i18n("Delete the rule %1?", page._pendingDeleteName)
+        text: PlacementI18n.i18n("You cannot get it back.")
+        acceptText: PlacementI18n.i18n("Delete")
+        onAccepted: page._confirmDelete()
+    }
+
+    QuestionDialog {
+        id: discardDraftConfirm
+
+        objectName: "discardInvalidDraftQuestion"
+        overlayParent: page.T.Overlay.overlay ?? page
+        title: PlacementI18n.i18n("Discard incomplete edits?")
+        text: PlacementI18n.i18n("This rule keeps its last valid values.")
+        acceptText: PlacementI18n.i18n("Discard")
+        onAccepted: {
+            const action = page._pendingDiscardAction;
+            page._pendingDiscardAction = "";
+            if (action === "back") {
+                page.controller.clearInvalidDraft();
+                detailPane.syncFromModel(true);
+                page.showingDetailInNarrow = false;
+            } else if (action === "duplicate") {
+                const targetId = page._pendingDuplicateRuleId;
+                page._pendingDuplicateRuleId = "";
+                page.controller.clearInvalidDraft();
+                detailPane.syncFromModel(true);
+                if (targetId.length > 0)
+                    page._performDuplicateRule(targetId);
+            } else if (action === "add") {
+                page.controller.clearInvalidDraft();
+                detailPane.syncFromModel(true);
+                addRuleWizard.open();
+            } else {
+                const targetRuleId = page._pendingSwitchRuleId;
+                page._pendingSwitchRuleId = "";
+                page._commitSelection(targetRuleId, page._pendingSwitchOpenDetail);
+            }
         }
     }
 
@@ -494,7 +517,7 @@ Settings.SettingsFlickable {
 
         x: page.centeredContentX
         width: page.centeredContentWidth
-        spacing: Metrics.gapLoose
+        spacing: Metrics.space20
 
         InlineMessage {
             objectName: "rulesDaemonMessage"
@@ -504,14 +527,12 @@ Settings.SettingsFlickable {
             text: PlacementI18n.i18n("The daemon is not running. Rules cannot be loaded or saved until it starts.")
         }
 
-        // The normal save refuses while the file has changes that the page does
-        // not have. "Save anyway" asks first, and then forces the save.
         InlineMessage {
             objectName: "rulesChangedMessage"
             Layout.fillWidth: true
             kind: "warning"
             visible: page.controller.daemonChangedWhileDirty
-            text: PlacementI18n.i18n("The rules changed on disk while you were editing. Saving now will overwrite those changes. Review your edits before saving, or discard them to reload.")
+            text: PlacementI18n.i18n("The file of the rules changed while you edited. Apply replaces the changes in the file.")
 
             PushButton {
                 text: PlacementI18n.i18n("Save anyway")
@@ -519,31 +540,18 @@ Settings.SettingsFlickable {
             }
 
             PushButton {
-                text: PlacementI18n.i18n("Discard and reload")
+                text: PlacementI18n.i18n("Reload file")
                 onClicked: page.controller.revert()
             }
         }
 
-        // ── Monitor overview strip ──
-        // Bare, no SettingsCard wrapper: a direct child of the page column,
-        // the same placement Monitor State and Virtual Screens use for their
-        // own monitor pickers (no enclosing card or header strip).
         MonitorOverview {
             Layout.fillWidth: true
+            visible: page.scope.screens && page.scope.screens.length > 0 && (!page.narrowLayout || !page.showingDetailInNarrow)
             screens: page.scope.screens
-            // `tilesRevision` invalidates this binding whenever the upstream
-            // lists (layouts/activities/screens) change, including content-
-            // only changes like a layout rename that wouldn't move a length
-            // counter, and when the global default assignment or the color
-            // scheme changes. See the `Connections` blocks on
-            // the catalog, the scope and PlacementContext.settings above for the bump points.
-            // `modelRevision` re-runs it on every
-            // staged rule edit, since the tiles show what the staged rules do,
-            // and `screenStates` when a screen's desktop, activity or
-            // assignment moves.
             tiles: {
-                void (page.tilesRevision); // touch to re-run when the monitor lists change
-                void (page.modelRevision); // touch to re-run when a staged rule changes
+                void (page.tilesRevision);
+                void (page.modelRevision);
                 return page.controller.monitorOverview(page.scope.screens, page.assignments.screenStates);
             }
             selectedScreenId: page.monitorFilter
@@ -552,144 +560,100 @@ Settings.SettingsFlickable {
             }
         }
 
-        // ── Search + filter + Add rule ──
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Metrics.space8
-
-            FindShortcut {
-                field: rulesSearchField
-            }
-
-            SearchField {
-                id: rulesSearchField
-
-                objectName: "rulesSearchField"
-                Layout.fillWidth: true
-                placeholderText: PlacementI18n.i18n("Search rules…")
-                Accessible.name: PlacementI18n.i18n("Search rules")
-                onTextChanged: page.searchText = text
-            }
-
-            // Multi-select filter, modeled on the library pages' filter button,
-            // with the same group ORDER as their menus: source first (built-in before
-            // user), then the categories, then the status/type pair. Three groups:
-            // source (system vs user-created), category sections, status (active
-            // vs disabled). Section labels/order come from the controller (C++).
-            // System is dropped from the section group because a System rule is
-            // exactly a managed rule (sectionFor maps managed → System), so the
-            // Source group's "System" already covers it. Listing it twice would
-            // be redundant.
-            FilterMenuButton {
-                id: rulesFilterButton
-
-                objectName: "rulesFilterButton"
-
-                menuTitle: PlacementI18n.i18nc("@title:menu", "Filter Rules")
-                groups: [[
-                        {
-                            "key": "src:system",
-                            "label": PlacementI18n.i18nc("@option:check filter rules by source", "System")
-                        },
-                        {
-                            "key": "src:user",
-                            "label": PlacementI18n.i18nc("@option:check filter rules by source", "User-created")
-                        }
-                    ], page.sectionDescriptors.filter(function (s) {
-                        return s.value !== RuleModel.System;
-                    }).map(function (s) {
-                        return {
-                            "key": s.value,
-                            "label": s.label
-                        };
-                    }), [
-                        {
-                            "key": "status:active",
-                            "label": PlacementI18n.i18nc("@option:check filter rules by status", "Active")
-                        },
-                        {
-                            "key": "status:disabled",
-                            "label": PlacementI18n.i18nc("@option:check filter rules by status", "Disabled")
-                        }
-                    ]]
-            }
-
-            PushButton {
-                objectName: "addRuleButton"
-                text: PlacementI18n.i18n("Add rule")
-                icon.name: "plus"
-                Accessible.name: PlacementI18n.i18n("Add a new rule")
-                onClicked: addRuleWizard.open()
-            }
-        }
-
-        // ── Empty state ──
+        // ── Truly empty state (no rules at all) ──
         EmptyState {
-            // When the daemon is unreachable the model is empty because it
-            // could not be loaded, not because the user has no rules. The
-            // message above then says what is wrong.
             readonly property bool _daemonDown: !page.controller.daemonReachable
             readonly property bool _trulyEmpty: page.ruleModel.count === 0 && !_daemonDown
 
             objectName: "rulesEmptyState"
             Layout.fillWidth: true
-            visible: page.filteredRules.length === 0 && !_daemonDown
-            iconName: _trulyEmpty ? "edit" : "search"
-            text: _trulyEmpty ? PlacementI18n.i18n("No rules yet") : PlacementI18n.i18n("No rules match the current filter")
+            Layout.topMargin: Metrics.space32
+            visible: _trulyEmpty
+            iconName: "edit"
+            text: PlacementI18n.i18n("No rules yet")
+
+            PushButton {
+                objectName: "emptyAddRuleButton"
+                text: PlacementI18n.i18n("New rule")
+                highlighted: true
+                onClicked: page._requestAddRule()
+            }
         }
 
-        // ── The flat priority list ──
-        // One drag-reorderable list, highest precedence on top. There is no
-        // grouping, so a single card hosts every (filtered) rule. The header
-        // carries the count and the reorder hint; the section badge on each row
-        // keeps category legible without grouping.
-        SettingSection {
-            objectName: "allRulesSection"
-            Layout.fillWidth: true
-            visible: page.filteredRules.length > 0
-            text: PlacementI18n.i18n("All rules")
+        // ── Split-view workspace (wide: side-by-side; narrow: list OR detail) ──
+        Item {
+            id: splitWorkspace
 
-            trailing: Text {
-                text: {
-                    const base = PlacementI18n.i18np("%n rule", "%n rules", page.filteredRules.length);
-                    return PlacementI18n.i18nc("Suffix in the rule list header showing the count and a reorder hint", "%1 · drag to set precedence", base);
-                }
-                textFormat: Text.PlainText
-                color: Theme.muted
-                font.family: Metrics.fontUi
-                font.pixelSize: Metrics.textLabel
-                font.weight: Metrics.weightBody
+            readonly property real _availableHeight: Math.max(420, page.height - splitWorkspace.y - Metrics.pageMargin)
+            readonly property real _paneWidth: page.narrowLayout ? width : Math.min(300, Math.max(256, Math.round(width * 0.28)))
+
+            objectName: "rulesSplitWorkspace"
+            Layout.fillWidth: true
+            visible: page.ruleModel.count > 0 && page.controller.daemonReachable
+            implicitHeight: {
+                if (page.narrowLayout)
+                    return page.showingDetailInNarrow ? detailPane.implicitHeight : Math.max(listPane.implicitHeight, _availableHeight);
+                return Math.max(detailPane.implicitHeight, _availableHeight);
             }
 
-            SettingGroup {
-                width: parent.width
+            RuleListPane {
+                id: listPane
 
-                // A drop re-stamps the global priority sequence via the
-                // controller's `renormalizePriorities`; managed System rules pin
-                // to the bottom and are non-draggable (handled per-row).
-                RuleSectionList {
-                    width: parent.width
-                    rowPadding: 0
-                    rules: page.filteredRules
-                    reorderingEnabled: true
-                    showSectionBadge: true
-                    controller: page.controller
-                    matchFieldOptions: page.matchFieldOptions
-                    actionTypeOptions: page.actionTypeOptions
-                    appSettings: page._editorAppSettings
-                    onToggleRequested: function (ruleId, enabled) {
-                        page.controller.setRuleEnabled(ruleId, enabled);
-                    }
-                    onEditRequested: function (ruleId) {
-                        ruleEditorSheet.openFor(page.controller.ruleJson(ruleId));
-                    }
-                    onDuplicateRequested: function (ruleId) {
-                        page.controller.duplicateRule(ruleId);
-                    }
-                    onDeleteRequested: function (ruleId) {
-                        page.controller.removeRule(ruleId);
+                x: 0
+                y: 0
+                width: splitWorkspace._paneWidth
+                height: page.narrowLayout ? Math.max(implicitHeight, splitWorkspace._availableHeight) : splitWorkspace._availableHeight
+                visible: !page.narrowLayout || !page.showingDetailInNarrow
+                rules: page.filteredRules
+                controller: page.controller
+                sectionDescriptors: page.sectionDescriptors
+                totalRuleCount: page.ruleModel.count
+                selectedRuleId: page.selectedRuleId
+                searchText: page.searchText
+                quickFilter: page.quickFilter
+                monitorFilterActive: page.monitorFilter.length > 0
+                hostFlickable: page
+                onSearchTextEdited: text => page.searchText = text
+                onQuickFilterPicked: mode => page.quickFilter = mode
+                onSelectRequested: ruleId => page.selectRule(ruleId, true)
+                onToggleRequested: (ruleId, enabled) => {
+                    page.controller.setRuleEnabled(ruleId, enabled);
+                    if (ruleId === page.selectedRuleId) {
+                        if (detailPane.hasLocalInvalidDraft)
+                            detailPane.syncEnabledFromList(enabled);
+                        else
+                            detailPane.syncFromModel(true);
                     }
                 }
+                onDuplicateRequested: ruleId => page._duplicateRule(ruleId)
+                onDeleteRequested: ruleId => page._requestDelete(ruleId, "")
+                onAddRuleRequested: page._requestAddRule()
+                onClearFiltersRequested: {
+                    page.searchText = "";
+                    page.quickFilter = "all";
+                    page.monitorFilter = "";
+                }
+            }
+
+            RuleDetailPane {
+                id: detailPane
+
+                x: page.narrowLayout ? 0 : (listPane.width + Metrics.space20)
+                y: 0
+                width: page.narrowLayout ? splitWorkspace.width : Math.max(0, splitWorkspace.width - x)
+                visible: !page.narrowLayout || page.showingDetailInNarrow
+                controller: page.controller
+                appSettings: page._editorAppSettings
+                matchFieldOptions: page.matchFieldOptions
+                actionTypeOptions: page.actionTypeOptions
+                ruleId: page.selectedRuleId
+                isManaged: Boolean(page._selectedEntry && page._selectedEntry.managed === true)
+                sectionLabel: page._selectedEntry ? String(page._selectedEntry.sectionLabel || "") : ""
+                showBackButton: page.narrowLayout
+                hasRules: page.ruleModel.count > 0
+                onBackRequested: page._requestNarrowBack()
+                onDuplicateRequested: ruleId => page._duplicateRule(ruleId)
+                onDeleteRequested: (ruleId, ruleName) => page._requestDelete(ruleId, ruleName)
             }
         }
     }

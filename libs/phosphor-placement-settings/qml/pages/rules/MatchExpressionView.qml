@@ -16,8 +16,8 @@ import "../../js/MatchWireValue.js" as MatchWireValue
  * leaves render as `[bullet] Field OP [value-pill]`. The tree is
  * fully-expanded on every load (this is a peek view, not interactive
  * editing), so the user always sees the full match without per-node
- * expand/collapse interaction. Editing happens through the row's edit
- * button, which opens `RuleEditorSheet`.
+ * expand/collapse interaction. Built-in read-only rules show this view inside
+ * `RuleDetailPane`.
  */
 ColumnLayout {
     id: root
