@@ -17,6 +17,7 @@
 //     Virtual Screens (exported via PHASE57_W1C_SHOT_DIR)
 
 #include "helpers/ModuleHarness.h"
+#include "helpers/PluralFormsTranslator.h"
 #include "qmlsource.h"
 
 #include <PhosphorControl/ConfigPageController.h>
@@ -32,6 +33,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 #include <QUrl>
@@ -1118,6 +1120,22 @@ private Q_SLOTS:
         auto* summary = findVisualChild(page, QStringLiteral("virtualScreensSummaryText"));
         QVERIFY(summary != nullptr);
         QVERIFY(summary->property("text").toString().contains(QLatin1String("Portrait")));
+
+        // The count of the screens goes to the catalog, which has more than one plural form.
+        const auto gridText = [page, summary](int columns, int rows) {
+            const bool called = QMetaObject::invokeMethod(page, "_redistributeGrid", Q_ARG(QVariant, QVariant(columns)),
+                                                          Q_ARG(QVariant, QVariant(rows)));
+            return called ? summary->property("text").toString().section(QStringLiteral(" \u00b7 "), -1)
+                          : QStringLiteral("not called");
+        };
+        QCOMPARE(gridText(2, 2), QStringLiteral("2\u00d72 Grid (4 screens)"));
+        PluralFormsTranslator translator("PhosphorPlacementSettings");
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        const auto removeTranslator = qScopeGuard([&translator] {
+            QCoreApplication::removeTranslator(&translator);
+        });
+        QCOMPARE(gridText(3, 2), QStringLiteral("many: 3\u00d72 Grid (6 screen)"));
+        QCOMPARE(gridText(2, 2), QStringLiteral("few: 2\u00d72 Grid (4 screen)"));
     }
 
     void virtualScreensPage_focusedSpinBoxAndRegionFieldRegressions()
