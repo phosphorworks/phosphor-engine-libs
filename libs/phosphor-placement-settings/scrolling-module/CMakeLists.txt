@@ -104,6 +104,7 @@ if(PHOSPHOR_PLACEMENT_SCROLLING_MODULE_TS_UNFINISHED)
 endif()
 phosphor_add_control_module_metadata(PhosphorPlacementScrollingModule
     METADATA ${CMAKE_CURRENT_SOURCE_DIR}/placement-scrolling-module.json
+    VERSION ${PROJECT_VERSION}
     TS_FILES ${PHOSPHOR_PLACEMENT_SCROLLING_MODULE_TS_FILES}
     ${_scrolling_module_metadata_flags})
 

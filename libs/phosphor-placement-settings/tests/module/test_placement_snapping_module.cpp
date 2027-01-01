@@ -274,6 +274,8 @@ private Q_SLOTS:
         const auto meta = host.metadata(QStringLiteral("placement-snapping"));
         QVERIFY(meta.has_value());
         QCOMPARE(meta->id, QStringLiteral("placement-snapping"));
+        QVERIFY(!meta->version.isEmpty());
+        QCOMPARE(meta->version, QStringLiteral(P_PROJECT_VERSION));
 
         auto* general = qobject_cast<PhosphorControl::ConfigPageController*>(
             app.registry()->controller(QStringLiteral("placement-snapping:snapping-general")));

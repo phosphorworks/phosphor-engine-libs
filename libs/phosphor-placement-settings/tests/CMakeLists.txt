@@ -118,7 +118,8 @@ function(phosphor_placement_settings_add_test _source)
         "P_ENGINE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/data\""
         "PHOSPHOR_SURFACE_PACKS_DIR=\"${PHOSPHOR_SURFACE_PACKS_DIR}\""
         "PHOSPHOR_ANIMATION_PACKS_DIR=\"${PHOSPHOR_ANIMATION_PACKS_DIR}\""
-        "P_MODULE_METADATA=\"${CMAKE_CURRENT_SOURCE_DIR}/../module/placement-module.json\"")
+        "P_MODULE_METADATA=\"${CMAKE_CURRENT_SOURCE_DIR}/../module/placement-module.json\""
+        "P_PROJECT_VERSION=\"${PROJECT_VERSION}\"")
     if(_arg_MODULE)
         target_sources(${_name} PRIVATE helpers/ModuleHarness.cpp helpers/ModuleHarness.h)
         target_link_libraries(${_name}

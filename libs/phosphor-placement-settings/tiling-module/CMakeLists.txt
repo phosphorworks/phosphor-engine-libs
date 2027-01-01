@@ -92,6 +92,7 @@ if(PHOSPHOR_PLACEMENT_TILING_MODULE_TS_UNFINISHED)
 endif()
 phosphor_add_control_module_metadata(PhosphorPlacementTilingModule
     METADATA ${CMAKE_CURRENT_SOURCE_DIR}/placement-tiling-module.json
+    VERSION ${PROJECT_VERSION}
     TS_FILES ${PHOSPHOR_PLACEMENT_TILING_MODULE_TS_FILES}
     ${_tiling_module_metadata_flags})
 

@@ -193,6 +193,8 @@ private Q_SLOTS:
         QVERIFY(!source.isEmpty());
         const auto metadata = h.host->metadata(ModuleHarness::moduleId());
         QVERIFY(metadata.has_value());
+        QVERIFY(!metadata->version.isEmpty());
+        QCOMPARE(metadata->version, QStringLiteral(P_PROJECT_VERSION));
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
         QCOMPARE(metadata->search.size(), 399);
         // Named extension points for tabs, sections, and the Focused card.
