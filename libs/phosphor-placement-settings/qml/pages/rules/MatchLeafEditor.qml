@@ -677,8 +677,8 @@ GridLayout {
             textRole: "label"
             valueRole: "value"
             value: Number(leaf.node.value) || ""
-            placeholderText: PlacementI18n.i18n("Choose a desktop…")
-            Accessible.name: PlacementI18n.i18n("Desktop")
+            placeholderText: PlacementI18n.i18n("Choose a workspace…")
+            Accessible.name: PlacementI18n.i18n("Workspace")
             onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
@@ -701,8 +701,8 @@ GridLayout {
             textRole: "label"
             valueRole: "name"
             value: leaf.node.value
-            placeholderText: PlacementI18n.i18n("Choose a monitor…")
-            Accessible.name: PlacementI18n.i18n("Monitor")
+            placeholderText: PlacementI18n.i18n("Choose a screen…")
+            Accessible.name: PlacementI18n.i18n("Screen")
             onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
@@ -744,7 +744,7 @@ GridLayout {
             valueRole: "value"
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose a mode…")
-            Accessible.name: PlacementI18n.i18n("Placement mode")
+            Accessible.name: PlacementI18n.i18n("Mode")
             onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
@@ -775,8 +775,8 @@ GridLayout {
                 textRole: "label"
                 valueRole: "value"
                 value: leaf.node.value
-                placeholderText: PlacementI18n.i18n("Choose an aspect ratio…")
-                Accessible.name: PlacementI18n.i18n("Screen aspect ratio")
+                placeholderText: PlacementI18n.i18n("Choose a screen shape…")
+                Accessible.name: PlacementI18n.i18n("Screen shape")
                 onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
             }
 
@@ -802,8 +802,8 @@ GridLayout {
             textRole: "label"
             valueRole: "value"
             value: leaf.node.value
-            placeholderText: PlacementI18n.i18n("Choose a scheme…")
-            Accessible.name: PlacementI18n.i18n("Color scheme")
+            placeholderText: PlacementI18n.i18n("Choose light or dark…")
+            Accessible.name: PlacementI18n.i18n("Dark mode")
             onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }
@@ -817,7 +817,7 @@ GridLayout {
             valueRole: "id"
             value: leaf.node.value
             placeholderText: PlacementI18n.i18n("Choose a layout…")
-            Accessible.name: PlacementI18n.i18n("Active layout")
+            Accessible.name: PlacementI18n.i18n("Layout")
             onPicked: value => leaf._emit(leaf.node.field, leaf.node.op, value)
         }
     }

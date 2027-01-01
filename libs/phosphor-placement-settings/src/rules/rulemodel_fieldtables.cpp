@@ -51,7 +51,7 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
         return PlacementI18n::tr("Floating");
     }
     if (field == MatchField::IsSnapped) {
-        return PlacementI18n::tr("Snapped");
+        return PlacementI18n::tr("In a zone");
     }
     if (field == MatchField::IsTiled) {
         return PlacementI18n::tr("Tiled");
@@ -63,14 +63,14 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
         return PlacementI18n::tr("Mode");
     }
     if (field == MatchField::TiledWindowCount) {
-        return PlacementI18n::tr("Tiled window count");
+        return PlacementI18n::tr("Number of tiled windows");
     }
     if (field == MatchField::ActiveLayout) {
-        return PlacementI18n::tr("Active layout");
+        return PlacementI18n::tr("Layout");
     }
     switch (field) {
     case Field::AppId:
-        return PlacementI18n::tr("Application");
+        return PlacementI18n::tr("App");
     case Field::WindowClass:
         return PlacementI18n::tr("Window class");
     case Field::DesktopFile:
@@ -84,7 +84,7 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
     case Field::WindowType:
         return PlacementI18n::tr("Window type");
     case Field::IsSticky:
-        return PlacementI18n::tr("Sticky");
+        return PlacementI18n::tr("On all workspaces");
     case Field::IsFullscreen:
         return PlacementI18n::tr("Fullscreen");
     case Field::IsMaximized:
@@ -94,13 +94,13 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
     case Field::IsFocused:
         return PlacementI18n::tr("Focused");
     case Field::ScreenId:
-        return PlacementI18n::tr("Monitor");
+        return PlacementI18n::tr("Screen");
     case Field::VirtualDesktop:
-        return PlacementI18n::tr("Desktop");
+        return PlacementI18n::tr("Workspace");
     case Field::Activity:
         return PlacementI18n::tr("Activity");
     case Field::IsTransient:
-        return PlacementI18n::tr("Transient");
+        return PlacementI18n::tr("Dialog or menu");
     case Field::IsNotification:
         return PlacementI18n::tr("Notification");
     case Field::Width:
@@ -108,19 +108,19 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
     case Field::Height:
         return PlacementI18n::tr("Height");
     case Field::KeepAbove:
-        return PlacementI18n::tr("Keep above");
+        return PlacementI18n::tr("Above other windows");
     case Field::KeepBelow:
-        return PlacementI18n::tr("Keep below");
+        return PlacementI18n::tr("Below other windows");
     case Field::SkipTaskbar:
-        return PlacementI18n::tr("Skip taskbar");
+        return PlacementI18n::tr("Hidden from taskbar");
     case Field::SkipPager:
-        return PlacementI18n::tr("Skip pager");
+        return PlacementI18n::tr("Hidden from workspace pager");
     case Field::SkipSwitcher:
-        return PlacementI18n::tr("Skip switcher");
+        return PlacementI18n::tr("Hidden from window switcher");
     case Field::IsModal:
-        return PlacementI18n::tr("Modal");
+        return PlacementI18n::tr("Modal dialog");
     case Field::HasDecoration:
-        return PlacementI18n::tr("Decorated");
+        return PlacementI18n::tr("Title bar and border");
     case Field::IsResizable:
         return PlacementI18n::tr("Resizable");
     case Field::IsMovable:
@@ -128,11 +128,11 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
     case Field::IsMaximizable:
         return PlacementI18n::tr("Maximizable");
     case Field::PositionX:
-        return PlacementI18n::tr("Position X");
+        return PlacementI18n::tr("Distance from left");
     case Field::PositionY:
-        return PlacementI18n::tr("Position Y");
+        return PlacementI18n::tr("Distance from top");
     case Field::CaptionNormal:
-        return PlacementI18n::tr("Title (no suffix)");
+        return PlacementI18n::tr("Title without suffix");
     case Field::WindowTag:
         return PlacementI18n::tr("Window tag");
     case Field::ScreenOrientation:
@@ -142,9 +142,9 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
     case Field::ScreenHeight:
         return PlacementI18n::tr("Screen height");
     case Field::ScreenAspectRatio:
-        return PlacementI18n::tr("Screen aspect ratio");
+        return PlacementI18n::tr("Screen shape");
     case Field::ColorScheme:
-        return PlacementI18n::tr("Color scheme");
+        return PlacementI18n::tr("Dark mode");
     }
     return QString();
 }

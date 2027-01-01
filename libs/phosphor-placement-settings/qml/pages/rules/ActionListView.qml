@@ -318,7 +318,9 @@ ColumnLayout {
             return rawStr === "accent" ? PlacementI18n.i18n("Accent") : rawStr.toUpperCase();
         }
         if (kind === "bool") {
-            return (raw === true || raw === "true") ? PlacementI18n.i18n("On") : PlacementI18n.i18n("Off");
+            const wireOn = raw === true || raw === "true";
+            const displayOn = param.invertBool === true ? !wireOn : wireOn;
+            return displayOn ? PlacementI18n.i18n("On") : PlacementI18n.i18n("Off");
         }
         return rawStr;
     }

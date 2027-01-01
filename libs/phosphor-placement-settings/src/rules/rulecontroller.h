@@ -549,8 +549,9 @@ public:
     /// value stored is `display * scale`; `zoneOrdinals` uses `max` as its
     /// advisory ordinal cap, and `zoneNames`, `workspaceName` and the
     /// free-text `string` params use it as a character cap),
-    /// `onLabel`/`offLabel` (for `bool`, when the polarity wording exists), and
-    /// `acceptsAccent` (for `color`).
+    /// `onLabel`/`offLabel` (for `bool`, when the polarity wording exists),
+    /// `invertBool` (for `bool`, true when UI ON corresponds to wire `false`),
+    /// and `acceptsAccent` (for `color`).
     /// QML drives the per-type editor entirely from this descriptor; the
     /// `domain` field lets the picker disable types incompatible with the
     /// current match expression (a context-domain action against a

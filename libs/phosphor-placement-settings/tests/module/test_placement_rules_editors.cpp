@@ -2513,6 +2513,396 @@ private Q_SLOTS:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
+    void actionParamEditors_invertedBoolSwitchAndReadOnlyListRoundTrip()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+
+        QObject* rulesCtrl = h.controller(QStringLiteral("rules"));
+        QVERIFY(rulesCtrl != nullptr);
+
+        QStringList warnings;
+        QQmlEngine engine;
+        connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError>& list) {
+            for (const QQmlError& err : list) {
+                warnings.append(err.toString());
+            }
+        });
+
+        const QByteArray qml = QByteArrayLiteral(R"(
+            import QtQuick
+            import QtQuick.Layouts
+            import Phosphor.Design
+            import Phosphor.Style as Style
+            import org.phosphor.placementsettings
+            Style.ApplicationWindow {
+                id: win
+                property var ruleController
+                property var hideTitleBarAction: ({ "type": "setHideTitleBar", "value": true })
+                property var singleTabAction: ({ "type": "setTabIndicatorHideWhenSingleTab", "value": true })
+                property var borderVisibleAction: ({ "type": "setBorderVisible", "value": true })
+
+                property alias hideTitleBarRow: hideTitleBarRow
+                property alias singleTabRow: singleTabRow
+                property alias borderVisibleRow: borderVisibleRow
+                property alias hideTitleBarReadOnly: hideTitleBarReadOnly
+                property alias singleTabReadOnly: singleTabReadOnly
+                property alias borderVisibleReadOnly: borderVisibleReadOnly
+
+                width: 960
+                height: 700
+                visible: true
+                color: Theme.surface
+
+                Component.onCompleted: {
+                    Motion.reduced = true;
+                    Theme.followDesktop = false;
+                    Theme.scheme = "dark";
+                }
+
+                QtObject {
+                    id: minimalSettings
+                }
+
+                ColumnLayout {
+                    x: Metrics.space16
+                    y: Metrics.space16
+                    width: win.width - 2 * Metrics.space16
+                    spacing: Metrics.space12
+
+                    ActionRow {
+                        id: hideTitleBarRow
+                        Layout.fillWidth: true
+                        action: win.hideTitleBarAction
+                        controller: win.ruleController
+                        actionTypeOptions: win.ruleController.actionTypes()
+                        appSettings: minimalSettings
+                        matchIsContextOnly: false
+                        onActionEdited: updated => win.hideTitleBarAction = updated
+                    }
+
+                    ActionRow {
+                        id: singleTabRow
+                        Layout.fillWidth: true
+                        action: win.singleTabAction
+                        controller: win.ruleController
+                        actionTypeOptions: win.ruleController.actionTypes()
+                        appSettings: minimalSettings
+                        matchIsContextOnly: true
+                        onActionEdited: updated => win.singleTabAction = updated
+                    }
+
+                    ActionRow {
+                        id: borderVisibleRow
+                        Layout.fillWidth: true
+                        action: win.borderVisibleAction
+                        controller: win.ruleController
+                        actionTypeOptions: win.ruleController.actionTypes()
+                        appSettings: minimalSettings
+                        matchIsContextOnly: false
+                        onActionEdited: updated => win.borderVisibleAction = updated
+                    }
+
+                    ActionListView {
+                        id: hideTitleBarReadOnly
+                        Layout.fillWidth: true
+                        actionTypeOptions: win.ruleController.actionTypes()
+                        actionsJson: [win.hideTitleBarAction]
+                    }
+
+                    ActionListView {
+                        id: singleTabReadOnly
+                        Layout.fillWidth: true
+                        actionTypeOptions: win.ruleController.actionTypes()
+                        actionsJson: [win.singleTabAction]
+                    }
+
+                    ActionListView {
+                        id: borderVisibleReadOnly
+                        Layout.fillWidth: true
+                        actionTypeOptions: win.ruleController.actionTypes()
+                        actionsJson: [win.borderVisibleAction]
+                    }
+                }
+            }
+        )");
+
+        QVariantMap initProps;
+        initProps.insert(QStringLiteral("ruleController"), QVariant::fromValue(rulesCtrl));
+        auto winObj = createQmlObject(engine, qml, QStringLiteral("qrc:/test/InvertedBoolHost.qml"), initProps);
+        QVERIFY(winObj != nullptr);
+        auto* window = qobject_cast<QQuickWindow*>(winObj.get());
+        QVERIFY(window != nullptr);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto* hideTitleBarRow = winObj->property("hideTitleBarRow").value<QQuickItem*>();
+        auto* singleTabRow = winObj->property("singleTabRow").value<QQuickItem*>();
+        auto* borderVisibleRow = winObj->property("borderVisibleRow").value<QQuickItem*>();
+        auto* hideTitleBarReadOnly = winObj->property("hideTitleBarReadOnly").value<QQuickItem*>();
+        auto* singleTabReadOnly = winObj->property("singleTabReadOnly").value<QQuickItem*>();
+        auto* borderVisibleReadOnly = winObj->property("borderVisibleReadOnly").value<QQuickItem*>();
+        QVERIFY(hideTitleBarRow != nullptr);
+        QVERIFY(singleTabRow != nullptr);
+        QVERIFY(borderVisibleRow != nullptr);
+        QVERIFY(hideTitleBarReadOnly != nullptr);
+        QVERIFY(singleTabReadOnly != nullptr);
+        QVERIFY(borderVisibleReadOnly != nullptr);
+
+        // 1. SetHideTitleBar ("Title bar"): wire true => UI unchecked / "Hide title bars" / read-only "Off".
+        QQuickItem* titleSwitch = nullptr;
+        QTRY_VERIFY((titleSwitch = findVisualChild(hideTitleBarRow, QStringLiteral("actionBoolParamSwitch")))
+                    != nullptr);
+        QCOMPARE(titleSwitch->property("checked").toBool(), false);
+        QCOMPARE(titleSwitch->property("text").toString(), QStringLiteral("Hide title bars"));
+        QTRY_VERIFY(findTextItem(hideTitleBarReadOnly, QStringLiteral("Off")) != nullptr);
+
+        // Toggling UI ON writes wire value=false and updates captions & read-only pill to "On".
+        titleSwitch->setProperty("checked", true);
+        QVERIFY(QMetaObject::invokeMethod(titleSwitch, "toggled"));
+        QTRY_COMPARE(winObj->property("hideTitleBarAction").toMap().value(QStringLiteral("value")).toBool(), false);
+        QCOMPARE(titleSwitch->property("checked").toBool(), true);
+        QCOMPARE(titleSwitch->property("text").toString(), QStringLiteral("Show title bars"));
+        QTRY_VERIFY(findTextItem(hideTitleBarReadOnly, QStringLiteral("On")) != nullptr);
+
+        // Toggling UI OFF again round-trips wire value=true.
+        titleSwitch->setProperty("checked", false);
+        QVERIFY(QMetaObject::invokeMethod(titleSwitch, "toggled"));
+        QTRY_COMPARE(winObj->property("hideTitleBarAction").toMap().value(QStringLiteral("value")).toBool(), true);
+        QTRY_VERIFY(findTextItem(hideTitleBarReadOnly, QStringLiteral("Off")) != nullptr);
+
+        // 2. SetTabIndicatorHideWhenSingleTab ("Include single-window columns"): wire true => UI unchecked / "Off".
+        QQuickItem* singleTabSwitch = nullptr;
+        QTRY_VERIFY((singleTabSwitch = findVisualChild(singleTabRow, QStringLiteral("actionBoolParamSwitch")))
+                    != nullptr);
+        QCOMPARE(singleTabSwitch->property("checked").toBool(), false);
+        QCOMPARE(singleTabSwitch->property("text").toString(),
+                 QStringLiteral("Hide the tab indicator for a single tab"));
+        QTRY_VERIFY(findTextItem(singleTabReadOnly, QStringLiteral("Off")) != nullptr);
+
+        // Toggling UI ON writes wire value=false and shows positive state.
+        singleTabSwitch->setProperty("checked", true);
+        QVERIFY(QMetaObject::invokeMethod(singleTabSwitch, "toggled"));
+        QTRY_COMPARE(winObj->property("singleTabAction").toMap().value(QStringLiteral("value")).toBool(), false);
+        QCOMPARE(singleTabSwitch->property("checked").toBool(), true);
+        QCOMPARE(singleTabSwitch->property("text").toString(),
+                 QStringLiteral("Show the tab indicator for a single tab"));
+        QTRY_VERIFY(findTextItem(singleTabReadOnly, QStringLiteral("On")) != nullptr);
+
+        // Toggling UI OFF again round-trips wire value=true.
+        singleTabSwitch->setProperty("checked", false);
+        QVERIFY(QMetaObject::invokeMethod(singleTabSwitch, "toggled"));
+        QTRY_COMPARE(winObj->property("singleTabAction").toMap().value(QStringLiteral("value")).toBool(), true);
+        QTRY_VERIFY(findTextItem(singleTabReadOnly, QStringLiteral("Off")) != nullptr);
+
+        // 3. Non-inverted bool control (SetBorderVisible): wire true => UI checked / "Show border" / read-only "On".
+        QQuickItem* borderSwitch = nullptr;
+        QTRY_VERIFY((borderSwitch = findVisualChild(borderVisibleRow, QStringLiteral("actionBoolParamSwitch")))
+                    != nullptr);
+        QCOMPARE(borderSwitch->property("checked").toBool(), true);
+        QCOMPARE(borderSwitch->property("text").toString(), QStringLiteral("Show border"));
+        QTRY_VERIFY(findTextItem(borderVisibleReadOnly, QStringLiteral("On")) != nullptr);
+
+        borderSwitch->setProperty("checked", false);
+        QVERIFY(QMetaObject::invokeMethod(borderSwitch, "toggled"));
+        QTRY_COMPARE(winObj->property("borderVisibleAction").toMap().value(QStringLiteral("value")).toBool(), false);
+        QTRY_VERIFY(findTextItem(borderVisibleReadOnly, QStringLiteral("Off")) != nullptr);
+
+        // 4. ActionRow._payloadForType invertBool carry-over guard on action-type switches.
+        const auto switchActionType = [](QQuickItem* row, const QString& targetType) {
+            QQuickItem* typeCombo = findVisualChild(row, QStringLiteral("actionTypeCombo"));
+            QVERIFY(typeCombo != nullptr);
+            const QVariantList sortedTypes = typeCombo->property("model").toList();
+            int targetIdx = -1;
+            for (int i = 0; i < sortedTypes.size(); ++i) {
+                if (sortedTypes[i].toMap().value(QStringLiteral("id")).toString() == targetType) {
+                    targetIdx = i;
+                    break;
+                }
+            }
+            QVERIFY2(targetIdx >= 0, qPrintable(targetType));
+            QVERIFY(QMetaObject::invokeMethod(typeCombo, "activated", Q_ARG(int, targetIdx)));
+        };
+
+        // (a) setBorderVisible (value: false, UI Off) -> setHideTitleBar does NOT carry over false;
+        // lands on default value: true (UI Off).
+        switchActionType(borderVisibleRow, QStringLiteral("setHideTitleBar"));
+        QTRY_COMPARE(winObj->property("borderVisibleAction").toMap().value(QStringLiteral("type")).toString(),
+                     QStringLiteral("setHideTitleBar"));
+        QCOMPARE(winObj->property("borderVisibleAction").toMap().value(QStringLiteral("value")).toBool(), true);
+        QQuickItem* switchedToHideSwitch = nullptr;
+        QTRY_VERIFY((switchedToHideSwitch = findVisualChild(borderVisibleRow, QStringLiteral("actionBoolParamSwitch")))
+                    != nullptr);
+        QCOMPARE(switchedToHideSwitch->property("checked").toBool(), false);
+        QTRY_VERIFY(findTextItem(borderVisibleReadOnly, QStringLiteral("Off")) != nullptr);
+
+        // (b) setHideTitleBar (value: false, UI On) -> setBorderVisible does NOT carry over false;
+        // lands on default value: true (UI On).
+        titleSwitch->setProperty("checked", true);
+        QVERIFY(QMetaObject::invokeMethod(titleSwitch, "toggled"));
+        QTRY_COMPARE(winObj->property("hideTitleBarAction").toMap().value(QStringLiteral("value")).toBool(), false);
+        switchActionType(hideTitleBarRow, QStringLiteral("setBorderVisible"));
+        QTRY_COMPARE(winObj->property("hideTitleBarAction").toMap().value(QStringLiteral("type")).toString(),
+                     QStringLiteral("setBorderVisible"));
+        QCOMPARE(winObj->property("hideTitleBarAction").toMap().value(QStringLiteral("value")).toBool(), true);
+        QQuickItem* switchedToBorderSwitch = nullptr;
+        QTRY_VERIFY((switchedToBorderSwitch = findVisualChild(hideTitleBarRow, QStringLiteral("actionBoolParamSwitch")))
+                    != nullptr);
+        QCOMPARE(switchedToBorderSwitch->property("checked").toBool(), true);
+        QTRY_VERIFY(findTextItem(hideTitleBarReadOnly, QStringLiteral("On")) != nullptr);
+
+        // (c) setHideTitleBar (value: false, UI On) -> setTabIndicatorHideWhenSingleTab DOES carry over
+        // value: false (both invertBool: true, UI On preserved).
+        switchedToHideSwitch->setProperty("checked", true);
+        QVERIFY(QMetaObject::invokeMethod(switchedToHideSwitch, "toggled"));
+        QTRY_COMPARE(winObj->property("borderVisibleAction").toMap().value(QStringLiteral("value")).toBool(), false);
+        switchActionType(borderVisibleRow, QStringLiteral("setTabIndicatorHideWhenSingleTab"));
+        QTRY_COMPARE(winObj->property("borderVisibleAction").toMap().value(QStringLiteral("type")).toString(),
+                     QStringLiteral("setTabIndicatorHideWhenSingleTab"));
+        QCOMPARE(winObj->property("borderVisibleAction").toMap().value(QStringLiteral("value")).toBool(), false);
+        QQuickItem* switchedToSingleTabSwitch = nullptr;
+        QTRY_VERIFY(
+            (switchedToSingleTabSwitch = findVisualChild(borderVisibleRow, QStringLiteral("actionBoolParamSwitch")))
+            != nullptr);
+        QCOMPARE(switchedToSingleTabSwitch->property("checked").toBool(), true);
+        QTRY_VERIFY(findTextItem(borderVisibleReadOnly, QStringLiteral("On")) != nullptr);
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void matchLeafEditor_accessibleNamesAndPlaceholdersMatchFieldLabels()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+
+        QObject* rulesCtrl = h.controller(QStringLiteral("rules"));
+        QVERIFY(rulesCtrl != nullptr);
+
+        QStringList warnings;
+        QQmlEngine engine;
+        connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError>& list) {
+            for (const QQmlError& err : list) {
+                warnings.append(err.toString());
+            }
+        });
+
+        const QByteArray qml = QByteArrayLiteral(R"(
+            import QtQuick
+            import QtQuick.Layouts
+            import Phosphor.Design
+            import Phosphor.Style as Style
+            import org.phosphor.placementsettings
+            Style.ApplicationWindow {
+                id: win
+                property var ruleController
+                property var leafNode: ({ "field": "virtualDesktop", "op": "equals", "value": "" })
+                property alias leafEditor: leafEditor
+
+                function findValueCombo(item) {
+                    if (!item)
+                        return null;
+                    if (item.placeholderText !== undefined && item.picked !== undefined)
+                        return item;
+                    const kids = item.children || [];
+                    for (let i = 0; i < kids.length; ++i) {
+                        const found = findValueCombo(kids[i]);
+                        if (found)
+                            return found;
+                    }
+                    return null;
+                }
+
+                function currentPlaceholder() {
+                    const c = findValueCombo(leafEditor);
+                    return c ? String(c.placeholderText) : "";
+                }
+
+                function currentAccessibleName() {
+                    const c = findValueCombo(leafEditor);
+                    return c ? String(c.Accessible.name) : "";
+                }
+
+                width: 900
+                height: 400
+                visible: true
+                color: Theme.surface
+
+                Component.onCompleted: {
+                    Motion.reduced = true;
+                    Theme.followDesktop = false;
+                    Theme.scheme = "dark";
+                }
+
+                QtObject {
+                    id: fakeSettings
+                    property var screens: []
+                    property var activities: []
+                    property var activeLayoutMatchOptions: []
+                    property int virtualDesktopCount: 2
+                    property var virtualDesktopNames: ["Main", "Work"]
+                    property var windowPicker: null
+                }
+
+                MatchLeafEditor {
+                    id: leafEditor
+                    x: Metrics.space16
+                    y: Metrics.space16
+                    width: win.width - 2 * Metrics.space16
+                    node: win.leafNode
+                    controller: win.ruleController
+                    appSettings: fakeSettings
+                    fieldOptions: win.ruleController.matchFields()
+                    widestOperatorTextWidth: 100
+                }
+            }
+        )");
+
+        QVariantMap initProps;
+        initProps.insert(QStringLiteral("ruleController"), QVariant::fromValue(rulesCtrl));
+        auto winObj = createQmlObject(engine, qml, QStringLiteral("qrc:/test/MatchLeafA11yHost.qml"), initProps);
+        QVERIFY(winObj != nullptr);
+        auto* window = qobject_cast<QQuickWindow*>(winObj.get());
+        QVERIFY(window != nullptr);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto* leafEditor = winObj->property("leafEditor").value<QQuickItem*>();
+        QVERIFY(leafEditor != nullptr);
+
+        struct Case
+        {
+            const char* wire;
+            const char* accessibleName;
+            const char* placeholder;
+        };
+        const QList<Case> cases = {
+            {"virtualDesktop", "Workspace", "Choose a workspace…"},
+            {"screenId", "Screen", "Choose a screen…"},
+            {"mode", "Mode", "Choose a mode…"},
+            {"screenAspectRatio", "Screen shape", "Choose a screen shape…"},
+            {"colorScheme", "Dark mode", "Choose light or dark…"},
+            {"activeLayout", "Layout", "Choose a layout…"},
+        };
+
+        for (const Case& c : cases) {
+            winObj->setProperty("leafNode",
+                                QVariantMap{{QStringLiteral("field"), QString::fromLatin1(c.wire)},
+                                            {QStringLiteral("op"), QStringLiteral("equals")},
+                                            {QStringLiteral("value"), QString()}});
+            QVariant placeholder;
+            QVariant accName;
+            QTRY_VERIFY2(
+                [&]() {
+                    QMetaObject::invokeMethod(winObj.get(), "currentPlaceholder", Q_RETURN_ARG(QVariant, placeholder));
+                    QMetaObject::invokeMethod(winObj.get(), "currentAccessibleName", Q_RETURN_ARG(QVariant, accName));
+                    return placeholder.toString() == QString::fromUtf8(c.placeholder)
+                        && accName.toString() == QString::fromUtf8(c.accessibleName);
+                }(),
+                qPrintable(QStringLiteral("%1: placeholder='%2' accessibleName='%3'")
+                               .arg(QString::fromLatin1(c.wire), placeholder.toString(), accName.toString())));
+        }
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
     void renderScreenshots_darkAndLight()
     {
         ModuleHarness h;

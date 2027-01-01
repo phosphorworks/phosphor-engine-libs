@@ -216,14 +216,14 @@ QString actionDescription(const QString& type)
     if (type == ActionType::SetOpacity) {
         return PlacementI18n::tr(
             "Dims matching windows to the given opacity. It takes effect only while the opacity and "
-            "tint layer is on for the window, either from the global setting or from a Show opacity "
+            "tint layer is on for the window, either from the global setting or from an Opacity "
             "and tint rule. A window with its own decoration chain dims through that chain's pack "
             "parameters instead.");
     }
     if (type == ActionType::SetOpacityTintVisible) {
         return PlacementI18n::tr(
-            "Turns the opacity and tint layer on or off for matching windows. The Set opacity and "
-            "tint rules need this layer on to have any effect.");
+            "Turns the opacity and tint layer on or off for matching windows. The Opacity, Tint "
+            "strength, and Tint color rules need this layer on to have any effect.");
     }
     if (type == ActionType::SetTintStrength) {
         return PlacementI18n::tr(
@@ -238,8 +238,8 @@ QString actionDescription(const QString& type)
     // ── Border and title bar (window) ──
     if (type == ActionType::SetHideTitleBar) {
         return PlacementI18n::tr(
-            "Hides the title bar on matching windows, or forces it visible where a mode would "
-            "hide it.");
+            "Shows or hides the title bar on matching windows. On forces it visible even where a "
+            "mode would hide it.");
     }
     if (type == ActionType::SetBorderVisible) {
         return PlacementI18n::tr("Shows or hides the border on matching windows.");
@@ -383,8 +383,8 @@ QString actionDescription(const QString& type)
     }
     if (type == ActionType::SetScrollFocusNewWindows) {
         return PlacementI18n::tr(
-            "Gives windows opening on the matched context keyboard focus. A per-window Focus when "
-            "opened rule still wins over this.");
+            "Gives windows opening on the matched context keyboard focus. A per-window Focus window "
+            "rule still wins over this.");
     }
     if (type == ActionType::SetScrollSmartGaps) {
         return PlacementI18n::tr(
@@ -435,8 +435,8 @@ QString actionDescription(const QString& type)
     }
     if (type == ActionType::SetTabIndicatorHideWhenSingleTab) {
         return PlacementI18n::tr(
-            "Hides the tab indicator when a tabbed column holds only one window, for the matched "
-            "context.");
+            "Shows or hides the tab indicator when a tabbed column holds only one window, for the "
+            "matched context.");
     }
     if (type == ActionType::SetTabIndicatorPlaceWithinColumn) {
         return PlacementI18n::tr(

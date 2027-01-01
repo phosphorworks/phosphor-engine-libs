@@ -23,15 +23,21 @@
 #include "rules/ruleauthoring.h"
 #include "pageids.h"
 #include "rules/rulecontroller.h"
+#include "rules/rulemodel.h"
 
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorRules/FieldRegistry.h>
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/MatchTypes.h>
+#include <PhosphorRules/RuleAction.h>
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLatin1StringView>
+#include <QList>
 #include <QLocale>
 #include <QScopeGuard>
 
@@ -51,6 +57,9 @@ private Q_SLOTS:
     void zoneNameListParsesAndFormatsRoundTrip();
     void actionTypesCarryDomain();
     void everyRegisteredActionIsListedWithItsLabel();
+    void conditionVocabularyMatchesControlledEnglishNames();
+    void actionVocabularyMatchesControlledEnglishNames();
+    void invertedBoolActionsExposeInvertedPolarityMetadata();
     void defaultPayloadForSeedsParams();
     void modeScopedInertHintNamesActionsDecidedBeforeTheMode();
     void modeScopedInertHintJoinsInTheTranslationLanguage();
@@ -653,6 +662,390 @@ void TestRuleControllerVocabulary::modeScopedInertHintJoinsInTheTranslationLangu
                                  .arg(RuleAuthoring::actionTypeLabel(QString(ActionType::RouteToScreen)),
                                       RuleAuthoring::actionTypeLabel(QString(ActionType::RouteToDesktop)));
     QVERIFY2(hint.contains(expected), qPrintable(hint));
+}
+
+void TestRuleControllerVocabulary::conditionVocabularyMatchesControlledEnglishNames()
+{
+    using PhosphorRules::Field;
+    namespace MatchField = PhosphorEngineRules::MatchField;
+
+    struct ExpectedCondition
+    {
+        Field field;
+        QLatin1StringView label;
+        QLatin1StringView category;
+        int categoryOrder;
+        bool pickerVisible;
+    };
+
+    const QList<ExpectedCondition> expected = {
+        // Location (0)
+        {Field::ScreenId, QLatin1StringView("Screen"), QLatin1StringView("Location"), 0, true},
+        {Field::VirtualDesktop, QLatin1StringView("Workspace"), QLatin1StringView("Location"), 0, true},
+        {Field::Activity, QLatin1StringView("Activity"), QLatin1StringView("Location"), 0, true},
+        {MatchField::Mode, QLatin1StringView("Mode"), QLatin1StringView("Location"), 0, true},
+        {MatchField::ActiveLayout, QLatin1StringView("Layout"), QLatin1StringView("Location"), 0, true},
+        {MatchField::TiledWindowCount, QLatin1StringView("Number of tiled windows"), QLatin1StringView("Location"), 0,
+         true},
+        {Field::ScreenOrientation, QLatin1StringView("Screen orientation"), QLatin1StringView("Location"), 0, true},
+        {Field::ScreenWidth, QLatin1StringView("Screen width"), QLatin1StringView("Location"), 0, true},
+        {Field::ScreenHeight, QLatin1StringView("Screen height"), QLatin1StringView("Location"), 0, true},
+        {Field::ScreenAspectRatio, QLatin1StringView("Screen shape"), QLatin1StringView("Location"), 0, true},
+        {Field::ColorScheme, QLatin1StringView("Dark mode"), QLatin1StringView("Location"), 0, true},
+        // App (1)
+        {Field::AppId, QLatin1StringView("App"), QLatin1StringView("App"), 1, true},
+        {Field::WindowClass, QLatin1StringView("Window class"), QLatin1StringView("App"), 1, true},
+        {Field::DesktopFile, QLatin1StringView("Desktop file"), QLatin1StringView("App"), 1, true},
+        {Field::WindowRole, QLatin1StringView("Window role"), QLatin1StringView("App"), 1, false},
+        {Field::Pid, QLatin1StringView("Process ID"), QLatin1StringView("App"), 1, false},
+        {Field::Title, QLatin1StringView("Title"), QLatin1StringView("App"), 1, true},
+        {Field::CaptionNormal, QLatin1StringView("Title without suffix"), QLatin1StringView("App"), 1, true},
+        {Field::WindowTag, QLatin1StringView("Window tag"), QLatin1StringView("App"), 1, true},
+        // Placement (2)
+        {MatchField::IsFloating, QLatin1StringView("Floating"), QLatin1StringView("Placement"), 2, true},
+        {MatchField::IsSnapped, QLatin1StringView("In a zone"), QLatin1StringView("Placement"), 2, true},
+        {MatchField::IsTiled, QLatin1StringView("Tiled"), QLatin1StringView("Placement"), 2, true},
+        {MatchField::Zone, QLatin1StringView("Zone"), QLatin1StringView("Placement"), 2, true},
+        // Size (3)
+        {Field::Width, QLatin1StringView("Width"), QLatin1StringView("Size"), 3, true},
+        {Field::Height, QLatin1StringView("Height"), QLatin1StringView("Size"), 3, true},
+        {Field::PositionX, QLatin1StringView("Distance from left"), QLatin1StringView("Size"), 3, true},
+        {Field::PositionY, QLatin1StringView("Distance from top"), QLatin1StringView("Size"), 3, true},
+        // State (4)
+        {Field::IsMaximized, QLatin1StringView("Maximized"), QLatin1StringView("State"), 4, true},
+        {Field::IsMinimized, QLatin1StringView("Minimized"), QLatin1StringView("State"), 4, true},
+        {Field::IsFullscreen, QLatin1StringView("Fullscreen"), QLatin1StringView("State"), 4, true},
+        {Field::IsFocused, QLatin1StringView("Focused"), QLatin1StringView("State"), 4, true},
+        {Field::IsSticky, QLatin1StringView("On all workspaces"), QLatin1StringView("State"), 4, true},
+        {Field::KeepAbove, QLatin1StringView("Above other windows"), QLatin1StringView("State"), 4, true},
+        {Field::KeepBelow, QLatin1StringView("Below other windows"), QLatin1StringView("State"), 4, true},
+        {Field::HasDecoration, QLatin1StringView("Title bar and border"), QLatin1StringView("State"), 4, true},
+        {Field::IsResizable, QLatin1StringView("Resizable"), QLatin1StringView("State"), 4, true},
+        {Field::IsMovable, QLatin1StringView("Movable"), QLatin1StringView("State"), 4, true},
+        {Field::IsMaximizable, QLatin1StringView("Maximizable"), QLatin1StringView("State"), 4, true},
+        // Taskbar and switcher (5)
+        {Field::SkipTaskbar, QLatin1StringView("Hidden from taskbar"), QLatin1StringView("Taskbar and switcher"), 5,
+         true},
+        {Field::SkipPager, QLatin1StringView("Hidden from workspace pager"), QLatin1StringView("Taskbar and switcher"),
+         5, true},
+        {Field::SkipSwitcher, QLatin1StringView("Hidden from window switcher"),
+         QLatin1StringView("Taskbar and switcher"), 5, true},
+        // Type (6)
+        {Field::WindowType, QLatin1StringView("Window type"), QLatin1StringView("Type"), 6, true},
+        {Field::IsTransient, QLatin1StringView("Dialog or menu"), QLatin1StringView("Type"), 6, true},
+        {Field::IsModal, QLatin1StringView("Modal dialog"), QLatin1StringView("Type"), 6, true},
+        {Field::IsNotification, QLatin1StringView("Notification"), QLatin1StringView("Type"), 6, true},
+    };
+
+    QCOMPARE(expected.size(), PhosphorRules::allFields().size());
+
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    QHash<QString, QVariantMap> byWire;
+    for (const QVariant& entry : controller.matchFields()) {
+        const QVariantMap map = entry.toMap();
+        byWire.insert(map.value(QStringLiteral("wire")).toString(), map);
+    }
+
+    int expectedVisibleCount = 0;
+    for (const ExpectedCondition& item : expected) {
+        const QString wire = PhosphorRules::fieldToString(item.field);
+        QVERIFY2(!wire.isEmpty(), "every condition must have a non-empty wire key");
+        QCOMPARE(PhosphorRules::fieldFromString(wire), item.field);
+        QCOMPARE(RuleModel::fieldLabel(item.field), QString(item.label));
+        if (item.pickerVisible) {
+            ++expectedVisibleCount;
+            QVERIFY2(byWire.contains(wire), qPrintable(wire));
+            const QVariantMap map = byWire.value(wire);
+            QCOMPARE(map.value(QStringLiteral("label")).toString(), QString(item.label));
+            QCOMPARE(map.value(QStringLiteral("category")).toString(), QString(item.category));
+            QCOMPARE(map.value(QStringLiteral("categoryOrder")).toInt(), item.categoryOrder);
+        } else {
+            QVERIFY2(!byWire.contains(wire), qPrintable(wire));
+        }
+    }
+    QCOMPARE(byWire.size(), expectedVisibleCount);
+}
+
+void TestRuleControllerVocabulary::actionVocabularyMatchesControlledEnglishNames()
+{
+    namespace ActionType = PhosphorEngineRules::ActionType;
+
+    struct ExpectedAction
+    {
+        QLatin1StringView wire;
+        QLatin1StringView label;
+        QLatin1StringView category;
+        int categoryOrder;
+    };
+
+    const QList<ExpectedAction> expected = {
+        // Mode and layout (0)
+        {ActionType::SetEngineMode, QLatin1StringView("Mode"), QLatin1StringView("Mode and layout"), 0},
+        {ActionType::SetSnappingLayout, QLatin1StringView("Layout"), QLatin1StringView("Mode and layout"), 0},
+        {ActionType::SetTilingAlgorithm, QLatin1StringView("Algorithm"), QLatin1StringView("Mode and layout"), 0},
+        {ActionType::SetAlgorithmParam, QLatin1StringView("Algorithm parameter"), QLatin1StringView("Mode and layout"),
+         0},
+        {ActionType::SetScrollingTemplate, QLatin1StringView("Template"), QLatin1StringView("Mode and layout"), 0},
+        {ActionType::DisableEngine, QLatin1StringView("Disable placement"), QLatin1StringView("Mode and layout"), 0},
+        {ActionType::LockContext, QLatin1StringView("Lock layout"), QLatin1StringView("Mode and layout"), 0},
+        {ActionType::DefaultLayoutAssignment, QLatin1StringView("Default layout"), QLatin1StringView("Mode and layout"),
+         0},
+        {ActionType::SetOsdEnabled, QLatin1StringView("On-screen displays"), QLatin1StringView("Mode and layout"), 0},
+        {ActionType::SetDragSelectorEnabled, QLatin1StringView("Drag selector"), QLatin1StringView("Mode and layout"),
+         0},
+        // Tiling (1)
+        {ActionType::SetMaxWindows, QLatin1StringView("Maximum windows"), QLatin1StringView("Tiling"), 1},
+        {ActionType::SetSplitRatio, QLatin1StringView("Main area size"), QLatin1StringView("Tiling"), 1},
+        {ActionType::SetMasterCount, QLatin1StringView("Windows in main area"), QLatin1StringView("Tiling"), 1},
+        {ActionType::SetInsertPosition, QLatin1StringView("New window placement"), QLatin1StringView("Tiling"), 1},
+        {ActionType::SetOverflowBehavior, QLatin1StringView("When there is no room"), QLatin1StringView("Tiling"), 1},
+        {ActionType::SetDragBehavior, QLatin1StringView("Drag without key"), QLatin1StringView("Tiling"), 1},
+        // Scrolling (2)
+        {ActionType::SetScrollDefaultColumnWidth, QLatin1StringView("Default column width"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollDefaultWindowHeight, QLatin1StringView("Default window height"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollDefaultColumnDisplay, QLatin1StringView("Open new columns as"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollInsertPosition, QLatin1StringView("New column position"), QLatin1StringView("Scrolling"),
+         2},
+        {ActionType::SetCenterFocusedColumn, QLatin1StringView("Center focused column"), QLatin1StringView("Scrolling"),
+         2},
+        {ActionType::SetScrollAlwaysCenterSingleColumn, QLatin1StringView("Center single column"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollCenterShortColumns, QLatin1StringView("Center short columns"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollCropStraddlers, QLatin1StringView("Crop columns at screen edge"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollStripAxis, QLatin1StringView("Strip direction"), QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollDropSideLinks, QLatin1StringView("Link columns when dropped side by side"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollFocusNewWindows, QLatin1StringView("Focus new windows"), QLatin1StringView("Scrolling"),
+         2},
+        {ActionType::SetScrollFocusFollowsMouse, QLatin1StringView("Focus follows mouse"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollFocusFollowsMouseMaxScroll, QLatin1StringView("Maximum scroll when focus follows mouse"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollRespectMinimumSize, QLatin1StringView("Respect minimum window size"),
+         QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollSmartGaps, QLatin1StringView("Smart gaps"), QLatin1StringView("Scrolling"), 2},
+        {ActionType::SetScrollStickyWindowHandling, QLatin1StringView("Windows on all workspaces"),
+         QLatin1StringView("Scrolling"), 2},
+        // Tab indicator (3)
+        {ActionType::SetTabIndicatorEnabled, QLatin1StringView("Tab indicator"), QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorStyle, QLatin1StringView("Style"), QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorPosition, QLatin1StringView("Position"), QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorHideWhenSingleTab, QLatin1StringView("Include single-window columns"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorPlaceWithinColumn, QLatin1StringView("Reserve space inside column"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorGap, QLatin1StringView("Gap to window"), QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorWidth, QLatin1StringView("Thickness"), QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorLength, QLatin1StringView("Length"), QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorGapsBetweenTabs, QLatin1StringView("Gap between tabs"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorCornerRadius, QLatin1StringView("Tab corner radius"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorActiveColor, QLatin1StringView("Active tab"), QLatin1StringView("Tab indicator"),
+         3},
+        {ActionType::SetTabIndicatorInactiveColor, QLatin1StringView("Inactive tab"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorUrgentColor, QLatin1StringView("Urgent tab"), QLatin1StringView("Tab indicator"),
+         3},
+        {ActionType::SetTabIndicatorFontFamily, QLatin1StringView("Tab font"), QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorFontWeight, QLatin1StringView("Tab font weight"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorFontItalic, QLatin1StringView("Italic tab names"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorFontUnderline, QLatin1StringView("Underlined tab names"),
+         QLatin1StringView("Tab indicator"), 3},
+        {ActionType::SetTabIndicatorFontStrikeout, QLatin1StringView("Struck-through tab names"),
+         QLatin1StringView("Tab indicator"), 3},
+        // Drop indicator (4)
+        {ActionType::SetDropIndicatorEnabled, QLatin1StringView("Drop indicator"), QLatin1StringView("Drop indicator"),
+         4},
+        {ActionType::SetDropIndicatorColor, QLatin1StringView("Indicator fill"), QLatin1StringView("Drop indicator"),
+         4},
+        {ActionType::SetDropIndicatorBorderColor, QLatin1StringView("Indicator border"),
+         QLatin1StringView("Drop indicator"), 4},
+        {ActionType::SetDropIndicatorOpacity, QLatin1StringView("Indicator opacity"),
+         QLatin1StringView("Drop indicator"), 4},
+        {ActionType::SetDropIndicatorBorderWidth, QLatin1StringView("Indicator border width"),
+         QLatin1StringView("Drop indicator"), 4},
+        {ActionType::SetDropIndicatorBorderRadius, QLatin1StringView("Indicator corner radius"),
+         QLatin1StringView("Drop indicator"), 4},
+        // Zones (5)
+        {ActionType::OverrideOverlayShader, QLatin1StringView("Zone shader"), QLatin1StringView("Zones"), 5},
+        {ActionType::OverrideOverlayStyle, QLatin1StringView("Zone style"), QLatin1StringView("Zones"), 5},
+        {ActionType::SetOverlayHighlightColor, QLatin1StringView("Color under pointer"), QLatin1StringView("Zones"), 5},
+        {ActionType::SetOverlayInactiveColor, QLatin1StringView("Color of other zones"), QLatin1StringView("Zones"), 5},
+        {ActionType::SetOverlayBorderColor, QLatin1StringView("Zone border color"), QLatin1StringView("Zones"), 5},
+        {ActionType::SetOverlayActiveOpacity, QLatin1StringView("Opacity under pointer"), QLatin1StringView("Zones"),
+         5},
+        {ActionType::SetOverlayInactiveOpacity, QLatin1StringView("Opacity of other zones"), QLatin1StringView("Zones"),
+         5},
+        {ActionType::SetOverlayBorderWidth, QLatin1StringView("Zone border width"), QLatin1StringView("Zones"), 5},
+        {ActionType::SetOverlayBorderRadius, QLatin1StringView("Zone corner radius"), QLatin1StringView("Zones"), 5},
+        {ActionType::SetOverlayShowZoneNumbers, QLatin1StringView("Zone numbers"), QLatin1StringView("Zones"), 5},
+        // Gaps (6)
+        {ActionType::SetInnerGap, QLatin1StringView("Gap between windows"), QLatin1StringView("Gaps"), 6},
+        {ActionType::SetOuterGap, QLatin1StringView("Gap at screen edges"), QLatin1StringView("Gaps"), 6},
+        {ActionType::SetUsePerSideOuterGap, QLatin1StringView("Custom gap for each edge"), QLatin1StringView("Gaps"),
+         6},
+        {ActionType::SetOuterGapTop, QLatin1StringView("Top gap"), QLatin1StringView("Gaps"), 6},
+        {ActionType::SetOuterGapBottom, QLatin1StringView("Bottom gap"), QLatin1StringView("Gaps"), 6},
+        {ActionType::SetOuterGapLeft, QLatin1StringView("Left gap"), QLatin1StringView("Gaps"), 6},
+        {ActionType::SetOuterGapRight, QLatin1StringView("Right gap"), QLatin1StringView("Gaps"), 6},
+        // Window, place (7)
+        {ActionType::Float, QLatin1StringView("Float window"), QLatin1StringView("Window, place"), 7},
+        {ActionType::SnapToZone, QLatin1StringView("Snap to zones"), QLatin1StringView("Window, place"), 7},
+        {ActionType::KeepPlacement, QLatin1StringView("Keep window in place"), QLatin1StringView("Window, place"), 7},
+        {ActionType::RouteToScreen, QLatin1StringView("Open on screen"), QLatin1StringView("Window, place"), 7},
+        {ActionType::RouteToDesktop, QLatin1StringView("Open on workspace"), QLatin1StringView("Window, place"), 7},
+        {ActionType::RouteToWorkspace, QLatin1StringView("Open on named workspace"), QLatin1StringView("Window, place"),
+         7},
+        {ActionType::RestorePosition, QLatin1StringView("Restore floating windows"), QLatin1StringView("Window, place"),
+         7},
+        {ActionType::SetRestoreToZoneOnLogin, QLatin1StringView("Restore placed windows"),
+         QLatin1StringView("Window, place"), 7},
+        {ActionType::SetRestoreSizeOnUnsnap, QLatin1StringView("Restore size when leaving a zone"),
+         QLatin1StringView("Window, place"), 7},
+        {ActionType::SetUnfloatFallbackToZone, QLatin1StringView("Return to zone after floating"),
+         QLatin1StringView("Window, place"), 7},
+        {ActionType::Exclude, QLatin1StringView("Exclude window"), QLatin1StringView("Window, place"), 7},
+        {ActionType::ExcludePlacement, QLatin1StringView("Exclude from placement"), QLatin1StringView("Window, place"),
+         7},
+        {ActionType::ExcludeOwnWorkspace, QLatin1StringView("No dedicated workspace"),
+         QLatin1StringView("Window, place"), 7},
+        // Window, new column (8)
+        {ActionType::OpenColumnWidth, QLatin1StringView("Column width"), QLatin1StringView("Window, new column"), 8},
+        {ActionType::OpenWindowHeight, QLatin1StringView("Window height"), QLatin1StringView("Window, new column"), 8},
+        {ActionType::OpenColumnPlacement, QLatin1StringView("Strip position"), QLatin1StringView("Window, new column"),
+         8},
+        {ActionType::OpenTabbed, QLatin1StringView("Open as tab"), QLatin1StringView("Window, new column"), 8},
+        {ActionType::OpenTabGroup, QLatin1StringView("Open in tab group"), QLatin1StringView("Window, new column"), 8},
+        {ActionType::OpenMaximized, QLatin1StringView("Open maximized"), QLatin1StringView("Window, new column"), 8},
+        {ActionType::OpenFullscreen, QLatin1StringView("Open fullscreen"), QLatin1StringView("Window, new column"), 8},
+        {ActionType::OpenFocused, QLatin1StringView("Focus window"), QLatin1StringView("Window, new column"), 8},
+        // Window, look (9)
+        {ActionType::SetBorderVisible, QLatin1StringView("Border"), QLatin1StringView("Window, look"), 9},
+        {ActionType::SetBorderWidth, QLatin1StringView("Border width"), QLatin1StringView("Window, look"), 9},
+        {ActionType::SetBorderRadius, QLatin1StringView("Corner radius"), QLatin1StringView("Window, look"), 9},
+        {ActionType::SetBorderColorActive, QLatin1StringView("Focused border color"), QLatin1StringView("Window, look"),
+         9},
+        {ActionType::SetBorderColorInactive, QLatin1StringView("Unfocused border color"),
+         QLatin1StringView("Window, look"), 9},
+        {ActionType::SetHideTitleBar, QLatin1StringView("Title bar"), QLatin1StringView("Window, look"), 9},
+        {ActionType::SetOpacity, QLatin1StringView("Opacity"), QLatin1StringView("Window, look"), 9},
+        {ActionType::SetOpacityTintVisible, QLatin1StringView("Opacity and tint"), QLatin1StringView("Window, look"),
+         9},
+        {ActionType::SetTintStrength, QLatin1StringView("Tint strength"), QLatin1StringView("Window, look"), 9},
+        {ActionType::SetTintColor, QLatin1StringView("Tint color"), QLatin1StringView("Window, look"), 9},
+        {ActionType::OverrideDecorationChain, QLatin1StringView("Decorations"), QLatin1StringView("Window, look"), 9},
+        {ActionType::ExcludeDecorations, QLatin1StringView("No decorations"), QLatin1StringView("Window, look"), 9},
+        // Window, tab color (10)
+        {ActionType::TabColorActive, QLatin1StringView("Active tab color"), QLatin1StringView("Window, tab color"), 10},
+        {ActionType::TabColorInactive, QLatin1StringView("Inactive tab color"), QLatin1StringView("Window, tab color"),
+         10},
+        {ActionType::TabColorUrgent, QLatin1StringView("Urgent tab color"), QLatin1StringView("Window, tab color"), 10},
+        {ActionType::DropIndicatorColor, QLatin1StringView("Drop indicator fill"),
+         QLatin1StringView("Window, tab color"), 10},
+        {ActionType::DropIndicatorBorderColor, QLatin1StringView("Drop indicator border"),
+         QLatin1StringView("Window, tab color"), 10},
+        // Window, animation (11)
+        {ActionType::OverrideAnimationShader, QLatin1StringView("Effect"), QLatin1StringView("Window, animation"), 11},
+        {ActionType::OverrideAnimationTiming, QLatin1StringView("Duration"), QLatin1StringView("Window, animation"),
+         11},
+        {ActionType::OverrideAnimationCurve, QLatin1StringView("Curve"), QLatin1StringView("Window, animation"), 11},
+        {ActionType::ExcludeAnimations, QLatin1StringView("No animations"), QLatin1StringView("Window, animation"), 11},
+        // Window, behavior (12)
+        {ActionType::SetWindowLayer, QLatin1StringView("Above or below other windows"),
+         QLatin1StringView("Window, behavior"), 12},
+        {ActionType::ScrollFactor, QLatin1StringView("Scroll speed"), QLatin1StringView("Window, behavior"), 12},
+    };
+
+    const PhosphorRules::ActionRegistry& registry = PhosphorRules::ActionRegistry::instance();
+    QCOMPARE(expected.size(), registry.registeredTypes().size());
+
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    QHash<QString, QVariantMap> byWire;
+    for (const QVariant& entry : controller.actionTypes()) {
+        const QVariantMap map = entry.toMap();
+        byWire.insert(map.value(QStringLiteral("value")).toString(), map);
+    }
+
+    int expectedListedCount = 0;
+    for (const ExpectedAction& item : expected) {
+        const QString wire(item.wire);
+        QVERIFY2(registry.descriptor(wire).has_value(), qPrintable(wire));
+        QCOMPARE(RuleAuthoring::actionTypeLabel(wire), QString(item.label));
+        const QVariantMap seeded = controller.defaultPayloadFor(wire);
+        QCOMPARE(seeded.value(QStringLiteral("type")).toString(), wire);
+#ifdef PLACEMENT_TEST_HOST_NO_WORKSPACES
+        if (item.wire == ActionType::RouteToWorkspace) {
+            QVERIFY(!byWire.contains(wire));
+            continue;
+        }
+#endif
+        ++expectedListedCount;
+        QVERIFY2(byWire.contains(wire), qPrintable(wire));
+        const QVariantMap map = byWire.value(wire);
+        QCOMPARE(map.value(QStringLiteral("label")).toString(), QString(item.label));
+        QCOMPARE(map.value(QStringLiteral("category")).toString(), QString(item.category));
+        QCOMPARE(map.value(QStringLiteral("categoryOrder")).toInt(), item.categoryOrder);
+    }
+    QCOMPARE(byWire.size(), expectedListedCount);
+}
+
+void TestRuleControllerVocabulary::invertedBoolActionsExposeInvertedPolarityMetadata()
+{
+    namespace ActionType = PhosphorEngineRules::ActionType;
+    namespace ActionParam = PhosphorEngineRules::ActionParam;
+
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    const QSet<QString> expectedInverted{
+        QString(ActionType::SetHideTitleBar),
+        QString(ActionType::SetTabIndicatorHideWhenSingleTab),
+    };
+
+    int boolActionCount = 0;
+    int invertedCount = 0;
+    for (const QVariant& entry : controller.actionTypes()) {
+        const QVariantMap action = entry.toMap();
+        const QString wire = action.value(QStringLiteral("value")).toString();
+        for (const QVariant& paramVar : action.value(QStringLiteral("params")).toList()) {
+            const QVariantMap param = paramVar.toMap();
+            if (param.value(QStringLiteral("kind")).toString() != QLatin1String("bool")) {
+                continue;
+            }
+            ++boolActionCount;
+            const bool shouldInvert = expectedInverted.contains(wire);
+            QCOMPARE(param.value(QStringLiteral("invertBool")).toBool(), shouldInvert);
+            QCOMPARE(param.value(QStringLiteral("onLabel")).toString(),
+                     RuleAuthoring::boolActionStateLabel(wire, !shouldInvert));
+            QCOMPARE(param.value(QStringLiteral("offLabel")).toString(),
+                     RuleAuthoring::boolActionStateLabel(wire, shouldInvert));
+            if (shouldInvert) {
+                ++invertedCount;
+                QCOMPARE(param.value(QStringLiteral("key")).toString(), QString(ActionParam::Value));
+                // Wire default remains `true` (hide) so rule-engine/JSON semantics stay unchanged.
+                const QVariantMap seeded = controller.defaultPayloadFor(wire);
+                QCOMPARE(seeded.value(QString(ActionParam::Value)).toBool(), true);
+                // Positive param label and description match the positive action name and switch polarity.
+                QVERIFY2(param.value(QStringLiteral("label")).toString().startsWith(QStringLiteral("Show")),
+                         qPrintable(wire + QStringLiteral(": ") + param.value(QStringLiteral("label")).toString()));
+                QVERIFY2(
+                    action.value(QStringLiteral("description")).toString().startsWith(QStringLiteral("Shows or hides")),
+                    qPrintable(wire + QStringLiteral(": ") + action.value(QStringLiteral("description")).toString()));
+            }
+        }
+    }
+    QVERIFY(boolActionCount >= 30);
+    QCOMPARE(invertedCount, expectedInverted.size());
+
+    // SetOpacityTintVisible description names its sibling rules rather than referring to itself.
+    const QString opacityTintDesc = RuleAuthoring::actionDescription(QString(ActionType::SetOpacityTintVisible));
+    QVERIFY(opacityTintDesc.contains(QStringLiteral("Opacity, Tint strength, and Tint color")));
 }
 
 QTEST_MAIN(TestRuleControllerVocabulary)

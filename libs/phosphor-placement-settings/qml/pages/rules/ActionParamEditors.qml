@@ -394,6 +394,7 @@ QtObject {
     property Component _boolParamEditor: Component {
         Item {
             readonly property var _param: parent.modelData
+            readonly property bool _invert: _param.invertBool === true
 
             implicitWidth: boolToggle.implicitWidth
             implicitHeight: boolToggle.implicitHeight
@@ -406,12 +407,12 @@ QtObject {
                 anchors.verticalCenter: parent.verticalCenter
                 Accessible.name: _param.label
                 text: checked ? (_param.onLabel !== undefined ? _param.onLabel : PlacementI18n.i18n("On")) : (_param.offLabel !== undefined ? _param.offLabel : PlacementI18n.i18n("Off"))
-                onToggled: row.actionEdited(row._withParam(_param.key, checked))
+                onToggled: row.actionEdited(row._withParam(_param.key, _invert ? !checked : checked))
 
                 Binding {
                     target: boolToggle
                     property: "checked"
-                    value: row.action[_param.key] === true
+                    value: _invert ? (row.action[_param.key] !== true) : (row.action[_param.key] === true)
                     restoreMode: Binding.RestoreNone
                 }
             }
