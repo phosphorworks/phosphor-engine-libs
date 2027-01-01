@@ -129,7 +129,7 @@ Column {
     // can have a value between two steps.
     function _sliderDecimals(step: real, from: real, value: real): int {
         const forStep = isFinite(step) && step > 0 ? root._decimalsOf(step, root._maxDecimals) : 2;
-        return Math.max(forStep, root._decimalsOf(from, root._maxDecimals), root._decimalsOf(value, root._maxDecimals));
+        return Math.max(forStep, Math.max(root._decimalsOf(from, root._maxDecimals), root._decimalsOf(value, root._maxDecimals)));
     }
 
     // A pack can leave out the step of a number. The range then has at least 100 steps, see _rangeStep().
@@ -153,8 +153,8 @@ Column {
         return exponent < 0 ? digit / Math.pow(10, -exponent) : digit * Math.pow(10, exponent);
     }
 
-    // For a slider without a step from the pack: two steps never show the same number. A value between two steps shows
-    // rounded, so the number has the same width at each value.
+    // For a slider without a step from the pack: two steps never show the same number, up to six decimals. A value
+    // between two steps shows rounded, so the number has the same width at each value.
     function _rangeDecimals(step: real, from: real): int {
         // Qt 6.12 compiles Math.max() with three numbers wrong: 0, -1 and 0 give -1.
         const forStep = step > 0 ? Math.max(0, Math.ceil(-Math.log10(step) - 1e-9)) : 0;
@@ -192,7 +192,7 @@ Column {
         const def = param.default;
         const pType = String(param.type || "");
         if (pType === "float" || pType === "number")
-            return Math.abs(root._numberOr(cur, 0) - root._numberOr(def, 0)) > 1e-4;
+            return Math.abs(root._numberOr(cur, 0) - root._numberOr(def, 0)) > 1e-9;
         if (pType === "int")
             return Math.round(root._numberOr(cur, 0)) !== Math.round(root._numberOr(def, 0));
         if (pType === "bool")

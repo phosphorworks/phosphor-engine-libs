@@ -47,6 +47,7 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 
 using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
 
@@ -273,6 +274,12 @@ public:
                         {QStringLiteral("name"), QStringLiteral("Border tint")},
                         {QStringLiteral("type"), QStringLiteral("color")},
                         {QStringLiteral("default"), QStringLiteral("#FF3B82F6")}},
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("spread")},
+                        {QStringLiteral("name"), QStringLiteral("Glow spread")},
+                        {QStringLiteral("type"), QStringLiteral("float")},
+                        {QStringLiteral("min"), 0.298},
+                        {QStringLiteral("max"), 0.303},
+                        {QStringLiteral("default"), 0.3}},
         };
 
         m_effects = {
@@ -1018,6 +1025,18 @@ private Q_SLOTS:
                                           Q_ARG(QString, QStringLiteral("radius"))));
         QTRY_COMPARE(detailDialog->property("_liveParams").toMap().value(QStringLiteral("radius")).toInt(), 16);
         QVERIFY(detailDialog->property("_presetOverrides").toMap().isEmpty());
+
+        // The preset does not name this parameter, so a new preset saves it only after a change. Its range is small, so
+        // one step is 0.00005. The noise of a calculation is no change.
+        const QString spread = QStringLiteral("spread");
+        for (const auto& [value, isChange] : {std::pair(0.30005, true), std::pair(0.1 + 0.2, false)}) {
+            QVERIFY(QMetaObject::invokeMethod(paramsEditor, "valueChanged",
+                                              Q_ARG(QString, QStringLiteral("border-neon")), Q_ARG(QString, spread),
+                                              Q_ARG(QVariant, value)));
+            QCOMPARE(detailDialog->property("_liveParams").toMap().value(spread).toDouble(), value);
+            QCOMPARE(detailDialog->property("_presetOverrides").toMap().contains(spread), isChange);
+            QCOMPARE(detailDialog->property("_presetSaveValues").toMap().contains(spread), isChange);
+        }
 
         // Close dialog and verify focus restores back to the card.
         QVERIFY(QMetaObject::invokeMethod(detailDialog, "close"));

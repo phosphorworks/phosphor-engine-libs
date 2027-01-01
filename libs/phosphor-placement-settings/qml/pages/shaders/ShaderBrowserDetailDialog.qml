@@ -127,7 +127,7 @@ T.Popup {
 
     function _sameValue(a: var, b: var): bool {
         if (typeof a === "number" && typeof b === "number")
-            return Math.abs(a - b) < 0.0001;
+            return Math.abs(a - b) < 1e-9;
         return String(a) === String(b);
     }
 

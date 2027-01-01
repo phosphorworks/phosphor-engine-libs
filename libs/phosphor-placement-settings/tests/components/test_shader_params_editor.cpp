@@ -412,6 +412,8 @@ PlacementShaderParamsEditor {
         QTest::newRow("0 to 2000") << 0.0 << 2000.0 << 12.5 << 20.0 << 0;
         QTest::newRow("-1 to 1") << -1.0 << 1.0 << -0.1387 << 0.02 << 2;
         QTest::newRow("-5 to -3") << -5.0 << -3.0 << -4.1387 << 0.02 << 2;
+        QTest::newRow("0 to 0.005") << 0.0 << 0.005 << 0.0021234 << 0.00005 << 5;
+        QTest::newRow("1 to 0") << 1.0 << 0.0 << 0.1387 << 0.01 << 2;
         QTest::newRow("empty") << 1.0 << 1.0 << 1.0 << 0.0 << 0;
     }
 
@@ -430,6 +432,7 @@ PlacementShaderParamsEditor {
         editor->setProperty("parameters",
                             QVariantList{QVariantMap{{QStringLiteral("id"), id},
                                                      {QStringLiteral("type"), QStringLiteral("float")},
+                                                     {QStringLiteral("default"), value},
                                                      {QStringLiteral("min"), from},
                                                      {QStringLiteral("max"), to}}});
         editor->setProperty("currentValues", QVariantMap{{id, value}});
@@ -441,17 +444,44 @@ PlacementShaderParamsEditor {
         QCOMPARE(editor->property("changedId").toString(), QString());
         if (to > from) {
             const auto shown = [&](int count) {
-                return QString::number(from + count * step, 'f', decimals);
+                QVariant text;
+                QMetaObject::invokeMethod(slider, "_text", Q_RETURN_ARG(QVariant, text),
+                                          Q_ARG(QVariant, from + count * step));
+                return text.toString();
             };
             for (int count = 0; count < 200; ++count) {
                 QVERIFY2(shown(count) != shown(count + 1), qPrintable(shown(count)));
             }
+            // One step is a change, also in a small range.
+            QQuickItem* const row = scene.item("paramRow_speed");
+            QVERIFY(row);
+            QCOMPARE(row->property("modified").toBool(), false);
+            editor->setProperty("currentValues", QVariantMap{{id, value + step}});
+            QCOMPARE(row->property("modified").toBool(), true);
             // The last step ends at the maximum, also when it is shorter.
             editor->setProperty("currentValues", QVariantMap{{id, to - step / 3}});
             QVERIFY(QMetaObject::invokeMethod(slider, "accessibleIncreaseAction"));
             QCOMPARE(editor->property("changedId").toString(), id);
             QCOMPARE(editor->property("changedValue").toDouble(), to);
         }
+    }
+
+    void theNoiseOfACalculationIsNoChange()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* const editor = scene.item("editor");
+        const QString id = QStringLiteral("speed");
+        editor->setProperty("parameters",
+                            QVariantList{QVariantMap{{QStringLiteral("id"), id},
+                                                     {QStringLiteral("type"), QStringLiteral("float")},
+                                                     {QStringLiteral("default"), 0.3},
+                                                     {QStringLiteral("min"), 0.0},
+                                                     {QStringLiteral("max"), 1.0}}});
+        editor->setProperty("currentValues", QVariantMap{{id, 0.1 + 0.2}});
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY((row = scene.item("paramRow_speed")) != nullptr);
+        QCOMPARE(row->property("modified").toBool(), false);
     }
 
     void aWholeNumberHasAStepOfOne()
