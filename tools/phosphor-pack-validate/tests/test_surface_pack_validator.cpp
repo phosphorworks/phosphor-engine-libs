@@ -550,9 +550,11 @@ private Q_SLOTS:
 
         QJsonObject obj = surfacePack(QStringLiteral("sf-bool"), QJsonArray{});
         obj.insert(QStringLiteral("halfFloatBuffers"), QStringLiteral("false"));
+        obj.insert(QStringLiteral("usesHighlights"), QStringLiteral("true"));
 
         const PackResult r = validateSurface(tmp, QStringLiteral("sf-bool"), obj, surfaceBodyReading({}));
         QVERIFY2(r.report.contains(QStringLiteral("\"halfFloatBuffers\" must be true or false")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("\"usesHighlights\" must be true or false")), qPrintable(r.report));
         QVERIFY(r.errors > 0);
     }
 

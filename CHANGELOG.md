@@ -450,6 +450,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-pack-validate`: a `usesHighlights` of a surface pack that is not true or false gives a warning, as the other
+  flags do. ([workspace#332](https://github.com/phosphorworks/workspace/issues/332))
 - `phosphor-placement-settings`: the step of a slider for a shader parameter fits the range when the pack gives no step.
   Before, it was 0.01 for each range. The number of such a slider keeps its decimals after a drag.
   ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
