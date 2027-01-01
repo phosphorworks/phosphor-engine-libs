@@ -333,45 +333,6 @@ SettingsFlickable {
                         }
                     }
 
-                    SettingRow {
-                        id: axisLockDeadzoneRow
-
-                        readonly property string searchAnchor: "gesturesAxisLockDeadzone"
-                        readonly property var meta: root._meta(searchAnchor)
-
-                        objectName: "row_gesturesAxisLockDeadzone"
-                        text: PlacementI18n.i18n("Axis-lock deadzone")
-                        modified: root._isModified(searchAnchor)
-                        onReset: {
-                            axisLockDeadzoneSpin.focus = false;
-                            root._reset(searchAnchor);
-                        }
-
-                        Component.onCompleted: root.registerSearchAnchor(searchAnchor, axisLockDeadzoneRow)
-                        Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, axisLockDeadzoneRow)
-
-                        Style.SpinBox {
-                            id: axisLockDeadzoneSpin
-
-                            objectName: "spin_gesturesAxisLockDeadzone"
-                            width: 148
-                            from: Math.round(Number(axisLockDeadzoneRow.meta.minimum ?? 0))
-                            to: Math.round(Number(axisLockDeadzoneRow.meta.maximum ?? 100))
-                            stepSize: 1
-                            suffix: PlacementI18n.i18nc("pixel unit", "px")
-                            Accessible.name: PlacementI18n.i18n("Axis-lock deadzone")
-                            onValueModified: root._setValue(axisLockDeadzoneRow.searchAnchor, value)
-
-                            Binding {
-                                target: axisLockDeadzoneSpin
-                                property: "value"
-                                value: root._intValue(axisLockDeadzoneRow.searchAnchor)
-                                when: !axisLockDeadzoneSpin.activeFocus
-                                restoreMode: Binding.RestoreNone
-                            }
-                        }
-                    }
-
                     GesturePercentRow {
                         anchor: "gesturesPinchThreshold"
                         text: PlacementI18n.i18n("Pinch scale threshold")

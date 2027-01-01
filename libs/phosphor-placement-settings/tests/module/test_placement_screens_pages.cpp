@@ -1488,7 +1488,7 @@ private Q_SLOTS:
                    QStringLiteral("virtual-screens-light.png"), waitVirtualScreensSettled);
     }
 
-    /// Destroying the four SettingsFlickable-rooted consolidated pages (via Loader
+    /// Destroying the five SettingsFlickable-rooted consolidated pages (via Loader
     /// deactivation as PageHost does when switching pages, or direct window
     /// teardown) must not call unregisterSearchAnchor() into a closing
     /// SettingsFlickable context ("invalid context").
@@ -1517,6 +1517,7 @@ private Q_SLOTS:
              {QStringLiteral("gesturesGeneral"), QStringLiteral("gesturesEnabled"),
               QStringLiteral("gesturesPinchThreshold"), QStringLiteral("gesturesScrolling"),
               QStringLiteral("gesturesAutotiling"), QStringLiteral("gesturesSnapping")}},
+            {QStringLiteral("compatibility"), {QStringLiteral("resetDefaults")}},
         };
 
         QQmlEngine engine;

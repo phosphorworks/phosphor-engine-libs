@@ -3,7 +3,6 @@
 
 import QtQuick
 import QtQuick.Dialogs
-import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Settings
 import Phosphor.Style as Style
@@ -11,7 +10,7 @@ import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
 // General settings: On-Screen Display, host extensions, Layout assignment,
-// Window filtering, and Configuration backup/restore/reset.
+// Window filtering, and Configuration backup and restore.
 Item {
     id: root
 
@@ -20,10 +19,8 @@ Item {
 
     // Parts supplied by the General ConfigPage.
     readonly property QtObject general: root.controller.parts.general
-    readonly property QtObject edits: root.controller.parts.edits
     readonly property QtObject transfer: root.controller.parts.transfer
     readonly property QtObject _page: root.controller
-    readonly property Item _overlay: T.Overlay.overlay
 
     property int _rev: 0
 
@@ -545,85 +542,8 @@ Item {
                             onClicked: importConfigDialog.open()
                         }
                     }
-
-                    SettingRow {
-                        id: resetDefaultsRow
-
-                        readonly property string searchAnchor: "resetDefaults"
-
-                        objectName: "rowResetDefaults"
-                        text: PlacementI18n.i18n("Reset")
-
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, resetDefaultsRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, resetDefaultsRow)
-
-                        Style.Button {
-                            id: resetDefaultsButton
-
-                            objectName: "resetDefaultsButton"
-                            text: PlacementI18n.i18n("Reset to defaults")
-                            Accessible.name: text
-                            onClicked: defaultsConfirmPopup.open()
-                        }
-                    }
                 }
             }
-        }
-    }
-
-    // ── Restore defaults confirmation dialog ─────────────────────────────
-    T.Popup {
-        id: defaultsConfirmPopup
-
-        objectName: "defaultsConfirmPopup"
-        modal: true
-        dim: true
-        focus: true
-        padding: 0
-        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
-        parent: root._overlay ?? root
-        anchors.centerIn: parent
-        width: {
-            const host = root._overlay ?? parent;
-            return Math.min(defaultsConfirmCard.implicitWidth, host && host.width > 0 ? Math.max(280, host.width - 2 * Metrics.pageMargin) : defaultsConfirmCard.implicitWidth);
-        }
-        height: {
-            const host = root._overlay ?? parent;
-            return Math.min(defaultsConfirmCard.implicitHeight, host && host.height > 0 ? Math.max(180, host.height - 2 * Metrics.pageMargin) : defaultsConfirmCard.implicitHeight);
-        }
-
-        onOpened: defaultsConfirmCard.forceActiveFocus()
-        onClosed: {
-            if (root.visible && resetDefaultsButton.visible && resetDefaultsButton.enabled)
-                resetDefaultsButton.forceActiveFocus(Qt.OtherFocusReason);
-        }
-        onVisibleChanged: PlacementWindow.holdHistoryInput(root, defaultsConfirmPopup, visible)
-        Component.onDestruction: PlacementWindow.holdHistoryInput(root, defaultsConfirmPopup, false)
-
-        background: Item {}
-
-        T.Overlay.modal: Rectangle {
-            color: Theme.shade
-        }
-
-        contentItem: DialogCard {
-            id: defaultsConfirmCard
-
-            objectName: "defaultsConfirmCard"
-            width: defaultsConfirmPopup.width
-            title: PlacementI18n.i18n("Restore defaults?")
-            text: PlacementI18n.i18n("This resets every setting on every page to its default value.")
-            acceptText: PlacementI18n.i18n("Restore defaults")
-            rejectText: PlacementI18n.i18n("Cancel")
-            defaultAnswer: "reject"
-            onAccepted: {
-                if (!defaultsConfirmPopup.opened)
-                    return;
-                defaultsConfirmPopup.close();
-                if (root.edits)
-                    root.edits.resetAll();
-            }
-            onRejected: defaultsConfirmPopup.close()
         }
     }
 

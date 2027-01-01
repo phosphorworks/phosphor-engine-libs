@@ -343,6 +343,7 @@ target_link_libraries(PhosphorPlacementSettings
 # settings and the window through PlacementContext and PlacementWindow, not
 # through context properties of the host.
 set(phosphorplacementsettings_QML
+    qml/CompatibilityPage.qml
     qml/EditorPage.qml
     qml/GeneralPage.qml
     qml/OrderingPage.qml

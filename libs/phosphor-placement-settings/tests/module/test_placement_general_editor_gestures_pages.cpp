@@ -6,13 +6,14 @@
 // Phosphor.Settings + Phosphor.Style, zero Kirigami and zero QtQuick.Controls):
 //   * Zero-Kirigami, zero-QtQuick.Controls and zero-PhosphorMotionAnimation
 //     source contract across all 4 ported QML files
-//   * GeneralPage load, all 33 search anchors, OSD/Audio/Window-filter controls,
-//     SpinBox Off + non-numeric + focused-reset handling, and Restore Defaults
-//     modal overlay dialog
+//   * GeneralPage load, all 15 search anchors, OSD/Window-filter controls,
+//     SpinBox Off + non-numeric + focused-reset handling, and backup/restore
+//   * CompatibilityPage load, resetDefaults search anchor, built-in
+//     Configuration tab, Restore Defaults modal overlay dialog, and teardown
 //   * EditorPage load, all 16 search anchors, ShortcutField validation + block
 //     release on hide, section reset, Fill on drop toggle, and modifier/slider
 //     controls
-//   * GesturesPage load, all 10 search anchors, KWin conflict banner, SpinBox
+//   * GesturesPage load, all 9 search anchors, KWin conflict banner, SpinBox
 //     focused reset, percent sliders, and per-mode gesture action combos
 //   * WorkspacesShortcutsPage load, search anchors, verb + slot ShortcutField
 //     validation + block release on collapse, slot target combo model refresh,
@@ -331,6 +332,7 @@ private Q_SLOTS:
     void qmlSources_haveZeroKirigamiZeroControlsZeroMotionAndZeroPercentN()
     {
         const QStringList files{
+            QStringLiteral("qml/CompatibilityPage.qml"),
             QStringLiteral("qml/GeneralPage.qml"),
             QStringLiteral("qml/ShadersPage.qml"),
             QStringLiteral("qml/EditorPage.qml"),
@@ -373,7 +375,7 @@ private Q_SLOTS:
         QVERIFY(waitReady(winObj.get(), window, page));
         window->requestActivate();
 
-        // All 16 anchors from placement-module.json for `general`.
+        // All 15 anchors from placement-module.json for `general` (resetDefaults moved to `compatibility`).
         verifyAnchorsReveal(page,
                             {
                                 QStringLiteral("onScreenDisplay"),
@@ -388,7 +390,6 @@ private Q_SLOTS:
                                 QStringLiteral("windowFiltering"),
                                 QStringLiteral("minimumWindowWidth"),
                                 QStringLiteral("minimumWindowHeight"),
-                                QStringLiteral("resetDefaults"),
                                 QStringLiteral("configuration"),
                                 QStringLiteral("backup"),
                                 QStringLiteral("restore"),
@@ -397,10 +398,10 @@ private Q_SLOTS:
             return;
         }
 
-        // Stage a General toggle so dirty/defaults-reset behavior can be verified below.
-        const bool defaultShowOsd = controller->values()->value(QStringLiteral("showOsd")).toBool();
-        controller->values()->setProperty("showOsd", !defaultShowOsd);
-        QTRY_VERIFY(h.app.isDirty());
+        // Reset moved to placement:compatibility; backup and restore remain on General.
+        QVERIFY(findVisualChild(page, QStringLiteral("resetDefaultsButton")) == nullptr);
+        QVERIFY(findVisualChild(page, QStringLiteral("exportSettingsButton")) != nullptr);
+        QVERIFY(findVisualChild(page, QStringLiteral("importSettingsButton")) != nullptr);
 
         // Window filtering SpinBox: "Off" at 0 is acceptable, non-numeric input does not throw,
         // and focused per-row reset clears focus and restores default.
@@ -434,6 +435,57 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(minWidthRow, "reset"));
         QTRY_COMPARE(controller->values()->value(QStringLiteral("minimumWindowWidth")).toInt(), defaultMinWidth);
         QTRY_COMPARE(minWidthSpin->property("value").toInt(), defaultMinWidth);
+    }
+
+    void compatibilityPage_anchorsTabsResetConfirmDialogAndTeardown()
+    {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("invalid context")));
+
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+
+        auto* generalController =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("general")));
+        auto* compatController =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("compatibility")));
+        QVERIFY(generalController != nullptr);
+        QVERIFY(compatController != nullptr);
+
+        QQmlEngine engine;
+        std::unique_ptr<QObject> winObj =
+            createWindowHost(engine, h.qmlSource(QStringLiteral("compatibility")), compatController, &h.app);
+        QVERIFY(winObj != nullptr);
+
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, page));
+        window->requestActivate();
+
+        // Root is SettingsFlickable directly so PageHost's startsWithTabs works when tabs show.
+        QCOMPARE(findSettingsFlickable(page), page);
+
+        auto* tabSlot = findVisualChild(page, QStringLiteral("compatibilityTabSlot"));
+        QVERIFY(tabSlot != nullptr);
+        QCOMPARE(tabSlot->property("hideTabBarWhenSingle").toBool(), true);
+        QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("configuration"));
+        QCOMPARE(tabSlot->property("tabBarVisible").toBool(), false);
+        QCOMPARE(page->property("startsWithTabs").toBool(), false);
+
+        // Configuration extension slot collapses cleanly when no extension fills it.
+        auto* configSlotLoader = findVisualChild(page, QStringLiteral("compatibilityConfigurationSlotLoader"));
+        QVERIFY(configSlotLoader != nullptr);
+        QCOMPARE(configSlotLoader->isVisible(), false);
+
+        // All anchors from placement-module.json for `compatibility`.
+        verifyAnchorsReveal(page, {QStringLiteral("resetDefaults")});
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // Stage a General toggle so dirty/defaults-reset behavior can be verified below.
+        const bool defaultShowOsd = generalController->values()->value(QStringLiteral("showOsd")).toBool();
+        generalController->values()->setProperty("showOsd", !defaultShowOsd);
+        QTRY_VERIFY(h.app.isDirty());
 
         // Restore Defaults dialog: defaultAnswer is "reject", Return closes safely without resetting.
         auto* resetBtn = findVisualChild(page, QStringLiteral("resetDefaultsButton"));
@@ -449,7 +501,7 @@ private Q_SLOTS:
         QTRY_VERIFY(!confirmPopup->property("opened").toBool());
         QTRY_VERIFY(resetBtn->hasActiveFocus());
         // General edit is still staged because defaultAnswer rejected.
-        QCOMPARE(controller->values()->value(QStringLiteral("showOsd")).toBool(), !defaultShowOsd);
+        QCOMPARE(generalController->values()->value(QStringLiteral("showOsd")).toBool(), !defaultShowOsd);
 
         // Open again and explicitly accept -> resets all staged edits to defaults and returns focus.
         QSignalSpy acceptedSpy(confirmCard, SIGNAL(accepted()));
@@ -459,7 +511,15 @@ private Q_SLOTS:
         QTRY_VERIFY(!confirmPopup->property("opened").toBool());
         QTRY_VERIFY(resetBtn->hasActiveFocus());
         QCOMPARE(acceptedSpy.count(), 1);
-        QTRY_COMPARE(controller->values()->value(QStringLiteral("showOsd")).toBool(), defaultShowOsd);
+        QTRY_COMPARE(generalController->values()->value(QStringLiteral("showOsd")).toBool(), defaultShowOsd);
+
+        // Deactivate via Loader and destroy window -> zero "invalid context" warnings.
+        auto* loader = window->findChild<QQuickItem*>(QStringLiteral("pageLoader"));
+        QVERIFY(loader != nullptr);
+        QVERIFY(loader->setProperty("active", false));
+        QCoreApplication::processEvents();
+        winObj.reset();
+        QCoreApplication::processEvents();
     }
 
     void shadersPage_anchorsAndAudioSpectrumToggle()
@@ -669,14 +729,13 @@ private Q_SLOTS:
         QVERIFY(waitReady(winObj.get(), window, page));
         window->requestActivate();
 
-        // All 10 anchors from placement-module.json for `gestures`.
+        // All 9 anchors from placement-module.json for `gestures` (axis-lock deadzone is file-only).
         verifyAnchorsReveal(page,
                             {
                                 QStringLiteral("gesturesGeneral"),
                                 QStringLiteral("gesturesEnabled"),
                                 QStringLiteral("gesturesNaturalScroll"),
                                 QStringLiteral("gesturesSwipeThreshold"),
-                                QStringLiteral("gesturesAxisLockDeadzone"),
                                 QStringLiteral("gesturesPinchThreshold"),
                                 QStringLiteral("gesturesPanSensitivity"),
                                 QStringLiteral("gesturesScrolling"),
@@ -686,6 +745,8 @@ private Q_SLOTS:
         if (QTest::currentTestFailed()) {
             return;
         }
+        QVERIFY(findVisualChild(page, QStringLiteral("row_gesturesAxisLockDeadzone")) == nullptr);
+        QVERIFY(!page->property("_searchAnchors").toMap().contains(QStringLiteral("gesturesAxisLockDeadzone")));
 
         // Enabling gestures shows KWin conflict banner because default 3-finger scroll pan overlaps KWin.
         auto* enabledSwitch = findVisualChild(page, QStringLiteral("switch_gesturesEnabled"));
@@ -914,6 +975,8 @@ private Q_SLOTS:
 
         auto* generalController =
             qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("general")));
+        auto* compatibilityController =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("compatibility")));
         auto* shadersController =
             qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("shaders")));
         auto* editorController =
@@ -923,6 +986,7 @@ private Q_SLOTS:
         auto* shortcutsController =
             qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("shortcuts")));
         QVERIFY(generalController != nullptr);
+        QVERIFY(compatibilityController != nullptr);
         QVERIFY(shadersController != nullptr);
         QVERIFY(editorController != nullptr);
         QVERIFY(gesturesController != nullptr);
@@ -1039,6 +1103,17 @@ private Q_SLOTS:
         }
         renderPage(h.qmlSource(QStringLiteral("general")), generalController, false,
                    QStringLiteral("general-light.png"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        renderPage(h.qmlSource(QStringLiteral("compatibility")), compatibilityController, true,
+                   QStringLiteral("compatibility-dark.png"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        renderPage(h.qmlSource(QStringLiteral("compatibility")), compatibilityController, false,
+                   QStringLiteral("compatibility-light.png"));
         if (QTest::currentTestFailed()) {
             return;
         }
