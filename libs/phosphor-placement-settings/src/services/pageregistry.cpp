@@ -469,7 +469,7 @@ void PageRegistry::beginExternalEdit(const QString& page)
         {QStringLiteral("snapping"), QStringLiteral("snapping-overlay-behavior")},
         {QStringLiteral("tiling"), QStringLiteral("tiling-behavior")},
         {QStringLiteral("scrolling"), QStringLiteral("scrolling-columns")},
-        {QStringLiteral("workspaces"), QStringLiteral("workspaces-behavior")},
+        {QStringLiteral("workspaces"), QStringLiteral("workspaces")},
     };
     const auto& owners = PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()
         ? kModeEnableOwnersWithWorkspaces

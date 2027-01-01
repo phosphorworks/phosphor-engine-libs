@@ -78,22 +78,12 @@ private:
     bool m_active = true;
 };
 
-/// Which drag-to-reorder page this is, or None. Returns the KIND rather than a
-/// bool so the three consumers (dirty check, Reset, Discard) each dispatch on
-/// an enumerator instead of testing one page and letting the else-branch stand
-/// for "the other one". Under a bool, a third ordering page satisfied the test
-/// and then silently read and reset the tiling order; here it is a new
-/// enumerator every switch has to answer for.
-enum class OrderingPageKind {
-    None,
-    Snapping,
-    Tiling,
-    Scrolling,
-};
-OrderingPageKind orderingPageKind(const QString& page);
+/// Consolidated Priority page (`priority`), combining snapping, tiling, and
+/// scrolling drag-to-reorder priority lists.
+bool isPriorityPage(const QString& page);
 
-/// The three per-mode Quick Shortcuts pages (not the Workspaces one, which is
-/// a manifest page). Same shared-classification rationale.
+/// Consolidated Shortcuts page (`shortcuts`), combining snapping, tiling, and
+/// scrolling quick-layout slots plus workspace shortcuts when available.
 bool isShortcutsPage(const QString& page);
 
 /// The wire values the daemon's quick-layout slot map is keyed on. Named
@@ -106,14 +96,6 @@ bool isShortcutsPage(const QString& page);
 constexpr int QuickSlotModeSnapping = static_cast<int>(PhosphorZones::AssignmentEntry::Snapping);
 constexpr int QuickSlotModeTiling = static_cast<int>(PhosphorZones::AssignmentEntry::Autotile);
 constexpr int QuickSlotModeScrolling = static_cast<int>(PhosphorZones::AssignmentEntry::Scrolling);
-
-/// The wire mode of the Quick Shortcuts page @p page, or -1 when @p page is
-/// not one of the three (isShortcutsPage()).
-int quickSlotModeForPage(const QString& page);
-
-/// The id of the Quick Shortcuts page of the wire mode @p wireMode, or an
-/// empty string for an unknown mode. The inverse of quickSlotModeForPage().
-QString quickShortcutsPageId(int wireMode);
 
 /// Quick-layout slots are numbered 1..QUICK_LAYOUT_SLOT_COUNT. Shared by the
 /// slot accessors' bounds checks (pages/quicklayoutslots.cpp) and the

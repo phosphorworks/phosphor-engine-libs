@@ -1074,15 +1074,38 @@ private Q_SLOTS:
                 || omittedTemplates->metaObject()->className()
                     == QByteArrayLiteral("PhosphorControl::ModuleHostPlaceholderPage"));
 
-        // Transition pages remain reachable until Phase 5d.
+        // Transition and consolidated pages remain reachable.
         QVERIFY(app.registry()->controller(QStringLiteral("placement:scrolling-window")) != nullptr);
         QVERIFY(app.registry()->controller(QStringLiteral("placement:scrolling-zoneselector")) != nullptr);
-        QVERIFY(app.registry()->controller(QStringLiteral("placement:scrolling-ordering")) != nullptr);
-        QVERIFY(app.registry()->controller(QStringLiteral("placement:scrolling-shortcuts")) != nullptr);
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:priority")) != nullptr);
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:shortcuts")) != nullptr);
 
         // Only placement-scrolling owns the Scrolling toggle (no duplicate on placement:scrolling).
         QVERIFY(app.pageToggle(QStringLiteral("placement-scrolling:scrolling")) != nullptr);
         QCOMPARE(app.pageToggle(QStringLiteral("placement:scrolling")), nullptr);
+
+        // Standalone Scrolling group (Order 70) sorts ahead of legacy transition
+        // group (Order 71) inside @category/window-management even when
+        // placement.so loaded first.
+        {
+            const auto children = app.registry()->childPages(QStringLiteral("@category/window-management"));
+            int standaloneIdx = -1;
+            int legacyIdx = -1;
+            for (int i = 0; i < children.size(); ++i) {
+                if (children.at(i).id == QLatin1String("placement-scrolling:scrolling")) {
+                    standaloneIdx = i;
+                } else if (children.at(i).id == QLatin1String("placement:scrolling")) {
+                    legacyIdx = i;
+                }
+            }
+            QVERIFY(standaloneIdx >= 0);
+            QVERIFY(legacyIdx >= 0);
+            QVERIFY2(
+                standaloneIdx < legacyIdx,
+                qPrintable(QStringLiteral("Expected placement-scrolling:scrolling (%1) before placement:scrolling (%2)")
+                               .arg(standaloneIdx)
+                               .arg(legacyIdx)));
+        }
 
         // placement.so's LayoutsSearchProvider skips scrolling templates when placement-scrolling owns them.
         for (const PhosphorControl::ISearchProvider* provider : host.searchProviders(QStringLiteral("placement"))) {

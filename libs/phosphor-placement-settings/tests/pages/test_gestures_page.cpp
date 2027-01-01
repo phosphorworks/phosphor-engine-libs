@@ -143,7 +143,7 @@ private Q_SLOTS:
         }
         QCOMPARE(ownedSet, schemaKeys);
         QVERIFY(validPageNames().contains(QStringLiteral("gestures")));
-        QVERIFY(pageGroupChildren().value(QStringLiteral("placement")).contains(QStringLiteral("gestures")));
+        QVERIFY(!pageGroupChildren().contains(QStringLiteral("placement")));
     }
 };
 

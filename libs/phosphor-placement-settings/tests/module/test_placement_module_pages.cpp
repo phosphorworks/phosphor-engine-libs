@@ -134,20 +134,22 @@ private Q_SLOTS:
         QCOMPARE(library->metaObject()->className(), "PhosphorPlacementSettings::LayoutLibrary");
     }
 
-    /// The module binds the Overview page with its three parts, the screen
-    /// assignments among them.
-    void overviewPage_hasItsParts()
+    /// The module binds the Screens page with its four parts, the screen
+    /// assignments and virtual screens staging among them.
+    void screensPage_hasItsParts()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
-        QVERIFY(h.controller(QStringLiteral("overview")) != nullptr);
-        QCOMPARE(h.qmlFile(QStringLiteral("overview")), QStringLiteral("qml/pages/screens/MonitorStatePage.qml"));
-        const QVariantMap parts = h.parts(QStringLiteral("overview"));
-        for (const char* part : {"scope", "catalog", "assignments"}) {
+        QVERIFY(h.controller(QStringLiteral("screens")) != nullptr);
+        QCOMPARE(h.qmlFile(QStringLiteral("screens")), QStringLiteral("qml/pages/screens/ScreensPage.qml"));
+        const QVariantMap parts = h.parts(QStringLiteral("screens"));
+        for (const char* part : {"scope", "catalog", "assignments", "virtualScreens"}) {
             QVERIFY2(partOf(parts, part) != nullptr, part);
         }
         QCOMPARE(partOf(parts, "assignments")->metaObject()->className(),
                  "PhosphorPlacementSettings::ScreenAssignments");
+        QCOMPARE(partOf(parts, "virtualScreens")->metaObject()->className(),
+                 "PhosphorPlacementSettings::VirtualScreenStaging");
     }
 
     /// The module registers the profiles staging controller as a domain,

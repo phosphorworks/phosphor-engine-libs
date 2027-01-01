@@ -33,7 +33,6 @@
 #include "pages/profilepagecontroller.h"
 #include "pages/virtualscreenstaging.h"
 #include "rules/rulecontroller.h"
-#include "services/externaleditscope.h"
 #include "services/layoutstore.h"
 #include "services/pageregistry.h"
 #include "services/stagingservice.h"
@@ -419,9 +418,9 @@ void SettingsSession::save()
                 Q_EMIT layoutOperationFailed(
                     refusedTemplates.size() == 1
                         ? PlacementI18n::tr("A scrolling template you picked has been deleted, so that monitor kept "
-                                            "its previous template. Pick one again on the Overview page.")
+                                            "its previous template. Pick one again on the Screens page.")
                         : PlacementI18n::tr("%n scrolling templates you picked have been deleted, so those monitors "
-                                            "kept their previous templates. Pick them again on the Overview page.",
+                                            "kept their previous templates. Pick them again on the Screens page.",
                                             nullptr, static_cast<int>(refusedTemplates.size())));
             }
         }
@@ -466,24 +465,20 @@ void SettingsSession::save()
     // no longer dispatches window-rule pushes (see comment above) so
     // there is no commit-result to re-flag here.
     if (!commitOk) {
-        // Surface the failed daemon commit to the user, in the same shape
-        // as the rules retry path. Without this, a failed batch
-        // looks "saved" in the UI while the daemon never applied the
-        // edits, so the next launch silently shows stale assignments.
-        // MUST wrap in an external-edit envelope targeting "overview",
-        // because assignments are edited from MonitorStatePage (Overview), so
-        // re-flagging the active page would dirty whatever page the user
-        // happens to be viewing at save time, not the page that actually
-        // has the unsaved data. Same shape as the rules block above.
-        //
-        // "overview" is the target for all three flushes, not just
-        // assignments: it is the one page that is always registered, and the
-        // retained staging is what the badge is really reporting. The
-        // virtual-screens and quick-shortcuts pages ALSO light on their own,
-        // because their dirty state is value-based over the staging maps that
-        // the failed flush just kept.
-        ExternalEditScope scope(*m_s.pages, QStringLiteral("overview"));
-        setNeedsSave(true);
+        // Re-mark every page whose staged state survived the failed commit
+        // (config keys, virtual screens, assignments, quick slots, or priority
+        // orders). Without this, a failed batch looks "saved" in the UI while
+        // the disk or daemon never applied the edits, or only marks an
+        // unrelated page that the next value-based reconcile drops. If only a
+        // value-blind edit (such as a per-screen override) survived, retain an
+        // unattributed value-blind dirty latch so Apply can still retry.
+        m_s.pages->recomputeDirtyPages([this](const QString& p) {
+            return isPageDirty(p);
+        });
+        if (!m_s.pages->hasDirtyPages()) {
+            m_s.pages->keepUnattributedEdit();
+            m_s.pages->setValueBlindDirty();
+        }
     }
     // The deferred m_saving release and savingFinished emit ride the scope
     // guard declared at the top of this function, so an exception anywhere
@@ -562,21 +557,25 @@ void SettingsSession::defaults()
     // so m_s.settings->reset() above does not touch them and clearAll() only
     // drops staged edits. Stage the clears the same way per-page Reset does
     // (through the same helper), so "Restore Defaults" unassigns the slots
-    // instead of leaving previous assignments on the three per-mode Quick
-    // Shortcuts pages (the Workspaces page holds config keys that reset()
-    // already cleared). The clears flush to quicklayouts.json on the next Save,
-    // which leaves those pages legitimately dirty below.
+    // instead of leaving previous assignments on the consolidated Shortcuts
+    // page (workspace shortcut chords are config keys that reset() already
+    // cleared). The clears flush to quicklayouts.json on the next Save, which
+    // leaves the Shortcuts page legitimately dirty below.
     //
     // The loop runs over WIRE MODES, matching AssignmentEntry::Mode, the same
     // enumeration stageQuickSlotClears and flushQuickSlots key on.
     bool quickSlotsStaged = false;
+    bool quickSlotsFailed = false;
     for (const int wireMode : {QuickSlotModeSnapping, QuickSlotModeTiling, QuickSlotModeScrolling}) {
         bool staged = false;
         if (!stageQuickSlotClears(wireMode, staged)) {
-            Q_EMIT pageResetFailed(quickShortcutsPageId(wireMode), QString(ReasonConfigUnreadable));
+            quickSlotsFailed = true;
             continue;
         }
         quickSlotsStaged = quickSlotsStaged || staged;
+    }
+    if (quickSlotsFailed) {
+        Q_EMIT pageResetFailed(QStringLiteral("shortcuts"), QString(ReasonConfigUnreadable));
     }
     if (hadStagedQuickSlots || quickSlotsStaged)
         Q_EMIT quickLayoutSlotsChanged();

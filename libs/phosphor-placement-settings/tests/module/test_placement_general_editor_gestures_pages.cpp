@@ -304,10 +304,14 @@ private:
     {
         QQuickItem* scroller = findSettingsFlickable(page);
         QVERIFY2(scroller != nullptr, "Expected SettingsFlickable inside page");
+        const bool typedReveal = page->metaObject()->indexOfMethod("revealAnchor(QString)") >= 0;
         for (const QString& anchor : anchors) {
             const QVariantMap registered = scroller->property("_searchAnchors").toMap();
             QVERIFY2(registered.contains(anchor), qPrintable(QStringLiteral("Missing search anchor: ") + anchor));
-            QVERIFY2(QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor)), qPrintable(anchor));
+            const bool invoked = typedReveal
+                ? QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor))
+                : QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QVariant, QVariant(anchor)));
+            QVERIFY2(invoked, qPrintable(anchor));
             QCOMPARE(scroller->property("_pendingRevealAnchor").toString(), QString());
         }
     }
@@ -328,8 +332,10 @@ private Q_SLOTS:
     {
         const QStringList files{
             QStringLiteral("qml/GeneralPage.qml"),
+            QStringLiteral("qml/ShadersPage.qml"),
             QStringLiteral("qml/EditorPage.qml"),
             QStringLiteral("qml/pages/gestures/GesturesPage.qml"),
+            QStringLiteral("qml/pages/shortcuts/ShortcutsPage.qml"),
             QStringLiteral("qml/pages/workspaces/WorkspacesShortcutsPage.qml"),
         };
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
@@ -367,7 +373,7 @@ private Q_SLOTS:
         QVERIFY(waitReady(winObj.get(), window, page));
         window->requestActivate();
 
-        // All 33 anchors from placement-module.json for `general`.
+        // All 16 anchors from placement-module.json for `general`.
         verifyAnchorsReveal(page,
                             {
                                 QStringLiteral("onScreenDisplay"),
@@ -376,23 +382,6 @@ private Q_SLOTS:
                                 QStringLiteral("osdOnDesktopSwitch"),
                                 QStringLiteral("navigationOsd"),
                                 QStringLiteral("overlayDisplayMode"),
-                                QStringLiteral("shaderEffects"),
-                                QStringLiteral("frameRate"),
-                                QStringLiteral("audioSpectrum"),
-                                QStringLiteral("audioSpectrumEnabled"),
-                                QStringLiteral("spectrumBars"),
-                                QStringLiteral("audioAnalysis"),
-                                QStringLiteral("audioNoiseReduction"),
-                                QStringLiteral("audioExtraSmoothing"),
-                                QStringLiteral("audioAutosens"),
-                                QStringLiteral("audioSensitivity"),
-                                QStringLiteral("audioLowerCutoff"),
-                                QStringLiteral("audioHigherCutoff"),
-                                QStringLiteral("audioChannelMode"),
-                                QStringLiteral("audioReverse"),
-                                QStringLiteral("audioMonstercat"),
-                                QStringLiteral("audioWaves"),
-                                QStringLiteral("audioInputSource"),
                                 QStringLiteral("layoutAssignment"),
                                 QStringLiteral("suppressDefaultLayoutAssignment"),
                                 QStringLiteral("sessionOnlyLayoutSwitches"),
@@ -408,18 +397,9 @@ private Q_SLOTS:
             return;
         }
 
-        // Toggle audio spectrum on -> spectrumBars row and audioAnalysis section appear.
-        auto* audioSwitch = findVisualChild(page, QStringLiteral("audioSpectrumSwitch"));
-        auto* spectrumBarsRow = findVisualChild(page, QStringLiteral("rowSpectrumBars"));
-        auto* analysisSection = findVisualChild(page, QStringLiteral("sectionAudioAnalysis"));
-        QVERIFY(audioSwitch != nullptr);
-        QVERIFY(spectrumBarsRow != nullptr);
-        QVERIFY(analysisSection != nullptr);
-
-        audioSwitch->setProperty("checked", true);
-        QVERIFY(QMetaObject::invokeMethod(audioSwitch, "toggled"));
-        QTRY_VERIFY(spectrumBarsRow->isVisible());
-        QTRY_VERIFY(analysisSection->isVisible());
+        // Stage a General toggle so dirty/defaults-reset behavior can be verified below.
+        const bool defaultShowOsd = controller->values()->value(QStringLiteral("showOsd")).toBool();
+        controller->values()->setProperty("showOsd", !defaultShowOsd);
         QTRY_VERIFY(h.app.isDirty());
 
         // Window filtering SpinBox: "Off" at 0 is acceptable, non-numeric input does not throw,
@@ -468,8 +448,8 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(!confirmPopup->property("opened").toBool());
         QTRY_VERIFY(resetBtn->hasActiveFocus());
-        // Audio spectrum edit is still staged because defaultAnswer rejected.
-        QCOMPARE(controller->values()->value(QStringLiteral("audioSpectrumEnabled")).toBool(), true);
+        // General edit is still staged because defaultAnswer rejected.
+        QCOMPARE(controller->values()->value(QStringLiteral("showOsd")).toBool(), !defaultShowOsd);
 
         // Open again and explicitly accept -> resets all staged edits to defaults and returns focus.
         QSignalSpy acceptedSpy(confirmCard, SIGNAL(accepted()));
@@ -479,7 +459,70 @@ private Q_SLOTS:
         QTRY_VERIFY(!confirmPopup->property("opened").toBool());
         QTRY_VERIFY(resetBtn->hasActiveFocus());
         QCOMPARE(acceptedSpy.count(), 1);
-        QTRY_COMPARE(controller->values()->value(QStringLiteral("audioSpectrumEnabled")).toBool(), false);
+        QTRY_COMPARE(controller->values()->value(QStringLiteral("showOsd")).toBool(), defaultShowOsd);
+    }
+
+    void shadersPage_anchorsAndAudioSpectrumToggle()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+
+        auto* controller =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("shaders")));
+        QVERIFY(controller != nullptr);
+
+        QObject* viewPart = partOf(h, QStringLiteral("shaders"), "view");
+        QVERIFY(viewPart != nullptr);
+        viewPart->setProperty("advancedMode", true);
+
+        QQmlEngine engine;
+        std::unique_ptr<QObject> winObj =
+            createWindowHost(engine, h.qmlSource(QStringLiteral("shaders")), controller, &h.app);
+        QVERIFY(winObj != nullptr);
+
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, page));
+        window->requestActivate();
+
+        // All 17 anchors from placement-module.json for `shaders`.
+        verifyAnchorsReveal(page,
+                            {
+                                QStringLiteral("shaderEffects"),
+                                QStringLiteral("frameRate"),
+                                QStringLiteral("audioSpectrum"),
+                                QStringLiteral("audioSpectrumEnabled"),
+                                QStringLiteral("spectrumBars"),
+                                QStringLiteral("audioAnalysis"),
+                                QStringLiteral("audioNoiseReduction"),
+                                QStringLiteral("audioExtraSmoothing"),
+                                QStringLiteral("audioAutosens"),
+                                QStringLiteral("audioSensitivity"),
+                                QStringLiteral("audioLowerCutoff"),
+                                QStringLiteral("audioHigherCutoff"),
+                                QStringLiteral("audioChannelMode"),
+                                QStringLiteral("audioReverse"),
+                                QStringLiteral("audioMonstercat"),
+                                QStringLiteral("audioWaves"),
+                                QStringLiteral("audioInputSource"),
+                            });
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // Toggle audio spectrum on -> spectrumBars row and audioAnalysis section appear.
+        auto* audioSwitch = findVisualChild(page, QStringLiteral("audioSpectrumSwitch"));
+        auto* spectrumBarsRow = findVisualChild(page, QStringLiteral("rowSpectrumBars"));
+        auto* analysisSection = findVisualChild(page, QStringLiteral("sectionAudioAnalysis"));
+        QVERIFY(audioSwitch != nullptr);
+        QVERIFY(spectrumBarsRow != nullptr);
+        QVERIFY(analysisSection != nullptr);
+
+        audioSwitch->setProperty("checked", true);
+        QVERIFY(QMetaObject::invokeMethod(audioSwitch, "toggled"));
+        QTRY_VERIFY(spectrumBarsRow->isVisible());
+        QTRY_VERIFY(analysisSection->isVisible());
+        QTRY_VERIFY(h.app.isDirty());
     }
 
     void editorPage_anchorsShortcutsValidationBlockReleaseAndResetSection()
@@ -701,9 +744,9 @@ private Q_SLOTS:
         QVERIFY2(h.loaded, qPrintable(h.error));
 
         auto* realController =
-            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces-shortcuts")));
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("shortcuts")));
         QVERIFY(realController != nullptr);
-        QVariantMap parts = h.parts(QStringLiteral("workspaces-shortcuts"));
+        QVariantMap parts = h.parts(QStringLiteral("shortcuts"));
         QObject* realShortcuts = parts.value(QStringLiteral("shortcuts")).value<QObject*>();
         QVERIFY(realShortcuts != nullptr);
 
@@ -737,7 +780,7 @@ private Q_SLOTS:
                                  });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-shortcuts")), &proxy, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("shortcuts")), &proxy, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
@@ -745,16 +788,21 @@ private Q_SLOTS:
         QVERIFY(waitReady(winObj.get(), window, page));
         window->requestActivate();
 
-        // Both anchors from placement-module.json for `workspaces-shortcuts`.
+        // All five anchors from placement-module.json for `shortcuts`.
         verifyAnchorsReveal(page,
-                            {QStringLiteral("workspaceVerbShortcuts"), QStringLiteral("workspaceQuickShortcuts")});
+                            {QStringLiteral("snappingQuickShortcuts"), QStringLiteral("tilingQuickShortcuts"),
+                             QStringLiteral("scrollingQuickShortcuts"), QStringLiteral("workspaceVerbShortcuts"),
+                             QStringLiteral("workspaceQuickShortcuts")});
         if (QTest::currentTestFailed()) {
             return;
         }
 
+        auto* wsSection = findVisualChild(page, QStringLiteral("workspacesShortcutsSection"));
+        QVERIFY(wsSection != nullptr);
+
         // Verb shortcut validation (bare key, Shift+<single char>, invalid, conflict) + valid chord.
-        auto* focusUpField = findVisualChild(page, QStringLiteral("verbShortcut_workspaceFocusUpShortcut"));
-        auto* verbError = findVisualChild(page, QStringLiteral("workspaceVerbShortcutError"));
+        auto* focusUpField = findVisualChild(wsSection, QStringLiteral("verbShortcut_workspaceFocusUpShortcut"));
+        auto* verbError = findVisualChild(wsSection, QStringLiteral("workspaceVerbShortcutError"));
         QVERIFY(focusUpField != nullptr);
         QVERIFY(verbError != nullptr);
 
@@ -775,13 +823,13 @@ private Q_SLOTS:
 
         // Quick slot 1: expand, assign "Web" (index 2), refresh named list, verify index stays synced,
         // test collapse block release, and test Clear button focus handoff.
-        auto* slot1Row = findVisualChild(page, QStringLiteral("quickSlotRow_1"));
+        auto* slot1Row = findVisualChild(wsSection, QStringLiteral("quickSlotRow_1"));
         QVERIFY(slot1Row != nullptr);
         slot1Row->setProperty("expanded", true);
 
-        auto* slot1Combo = findVisualChild(page, QStringLiteral("quickSlotCombo_1"));
-        auto* slot1Clear = findVisualChild(page, QStringLiteral("quickSlotClearButton_1"));
-        auto* slot1Move = findVisualChild(page, QStringLiteral("quickSlotMoveShortcut_1"));
+        auto* slot1Combo = findVisualChild(wsSection, QStringLiteral("quickSlotCombo_1"));
+        auto* slot1Clear = findVisualChild(wsSection, QStringLiteral("quickSlotClearButton_1"));
+        auto* slot1Move = findVisualChild(wsSection, QStringLiteral("quickSlotMoveShortcut_1"));
         QVERIFY(slot1Combo != nullptr);
         QVERIFY(slot1Clear != nullptr);
         QVERIFY(slot1Move != nullptr);
@@ -829,7 +877,7 @@ private Q_SLOTS:
         slot1Row->setProperty("expanded", true);
         QTRY_VERIFY(slot1Clear->isVisible());
 
-        auto* slot1Chip = findVisualChild(page, QStringLiteral("quickSlotChip_1"));
+        auto* slot1Chip = findVisualChild(wsSection, QStringLiteral("quickSlotChip_1"));
         QVERIFY(slot1Chip != nullptr);
         settingsObj->setProperty(
             "workspacesNamedEntries",
@@ -866,16 +914,19 @@ private Q_SLOTS:
 
         auto* generalController =
             qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("general")));
+        auto* shadersController =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("shaders")));
         auto* editorController =
             qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("editor")));
         auto* gesturesController =
             qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("gestures")));
-        auto* wsShortcutsController =
-            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces-shortcuts")));
+        auto* shortcutsController =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("shortcuts")));
         QVERIFY(generalController != nullptr);
+        QVERIFY(shadersController != nullptr);
         QVERIFY(editorController != nullptr);
         QVERIFY(gesturesController != nullptr);
-        QVERIFY(wsShortcutsController != nullptr);
+        QVERIFY(shortcutsController != nullptr);
 
         QObject* viewPart = partOf(h, QStringLiteral("general"), "view");
         QVERIFY(viewPart != nullptr);
@@ -889,7 +940,7 @@ private Q_SLOTS:
         QVERIFY(settingsObj != nullptr);
 
         // Seed realistic states for screenshots.
-        generalController->values()->setProperty("audioSpectrumEnabled", true);
+        shadersController->values()->setProperty("audioSpectrumEnabled", true);
         generalController->values()->setProperty("minimumWindowWidth", 200);
         editorController->values()->setProperty("editorBackgroundOpacity", 0.75);
         gesturesController->values()->setProperty("gesturesEnabled", true);
@@ -959,11 +1010,13 @@ private Q_SLOTS:
         };
 
         const auto expandSlot1AndScrollToQuick = [](QQuickItem* page) {
-            auto* slot1 = findVisualChild(page, QStringLiteral("quickSlotRow_1"));
+            auto* wsSection = findVisualChild(page, QStringLiteral("workspacesShortcutsSection"));
+            QVERIFY2(wsSection != nullptr, "Expected workspacesShortcutsSection");
+            auto* slot1 = findVisualChild(wsSection, QStringLiteral("quickSlotRow_1"));
             QVERIFY2(slot1 != nullptr, "Expected quickSlotRow_1");
             slot1->setProperty("expanded", true);
             QTRY_VERIFY(slot1->property("expanded").toBool());
-            auto* moveField = findVisualChild(page, QStringLiteral("quickSlotMoveShortcut_1"));
+            auto* moveField = findVisualChild(wsSection, QStringLiteral("quickSlotMoveShortcut_1"));
             QVERIFY2(moveField != nullptr, "Expected quickSlotMoveShortcut_1");
             QTRY_VERIFY(slot1->height() > 120.0 && moveField->isVisible());
             QQuickItem* bodyContainer = moveField->parentItem();
@@ -990,6 +1043,16 @@ private Q_SLOTS:
             return;
         }
 
+        renderPage(h.qmlSource(QStringLiteral("shaders")), shadersController, true, QStringLiteral("shaders-dark.png"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        renderPage(h.qmlSource(QStringLiteral("shaders")), shadersController, false,
+                   QStringLiteral("shaders-light.png"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
         renderPage(h.qmlSource(QStringLiteral("editor")), editorController, true, QStringLiteral("editor-dark.png"));
         if (QTest::currentTestFailed()) {
             return;
@@ -1010,13 +1073,13 @@ private Q_SLOTS:
             return;
         }
 
-        renderPage(h.qmlSource(QStringLiteral("workspaces-shortcuts")), wsShortcutsController, true,
-                   QStringLiteral("workspaces-shortcuts-dark.png"), expandSlot1AndScrollToQuick);
+        renderPage(h.qmlSource(QStringLiteral("shortcuts")), shortcutsController, true,
+                   QStringLiteral("shortcuts-dark.png"), expandSlot1AndScrollToQuick);
         if (QTest::currentTestFailed()) {
             return;
         }
-        renderPage(h.qmlSource(QStringLiteral("workspaces-shortcuts")), wsShortcutsController, false,
-                   QStringLiteral("workspaces-shortcuts-light.png"), expandSlot1AndScrollToQuick);
+        renderPage(h.qmlSource(QStringLiteral("shortcuts")), shortcutsController, false,
+                   QStringLiteral("shortcuts-light.png"), expandSlot1AndScrollToQuick);
     }
 };
 

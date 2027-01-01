@@ -286,4 +286,31 @@ QVector<SearchEntry> FallbackModeSearchProvider::searchEntries() const
     return out;
 }
 
+QVector<SearchEntry> WorkspaceShortcutsSearchProvider::searchEntries() const
+{
+    QVector<SearchEntry> out;
+    if (!m_includeWorkspaceShortcuts) {
+        return out;
+    }
+
+    out.reserve(2);
+    const QString shortcuts = scopedPageId(QStringLiteral("shortcuts"));
+
+    SearchEntry verbs;
+    verbs.kind = SearchEntry::Kind::Section;
+    verbs.pageId = shortcuts;
+    verbs.anchor = QStringLiteral("workspaceVerbShortcuts");
+    verbs.title = PlacementI18n::tr("Workspace shortcuts");
+    out.push_back(std::move(verbs));
+
+    SearchEntry quick;
+    quick.kind = SearchEntry::Kind::Section;
+    quick.pageId = shortcuts;
+    quick.anchor = QStringLiteral("workspaceQuickShortcuts");
+    quick.title = PlacementI18n::tr("Workspace quick shortcuts");
+    out.push_back(std::move(quick));
+
+    return out;
+}
+
 } // namespace PhosphorPlacementSettings

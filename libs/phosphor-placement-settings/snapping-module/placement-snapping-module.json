@@ -4,7 +4,7 @@
     "Name": "Snapping",
     "Icon": "zones",
     "Category": "window-management",
-    "Order": 10,
+    "Order": 50,
     "SearchProviders": true,
     "Pages": [
         {
@@ -12,6 +12,7 @@
             "Name": "Snapping",
             "Icon": "zones",
             "Category": "window-management",
+            "Order": 50,
             "Group": true
         },
         {

@@ -379,7 +379,7 @@ private Q_SLOTS:
 #ifndef PLACEMENT_TEST_HOST_NO_WORKSPACES
     /// The workspace chords are Shortcuts.Global leaves, so the group sweep
     /// above does not reach them. Every one of them, and the target pair of
-    /// every quick slot, must be owned by workspaces-shortcuts, the page whose
+    /// every quick slot, must be owned by shortcuts, the page whose
     /// in-page recorders edit them: owned by another page, that page's Reset
     /// would clear a chord the user set here, and unowned, an edit here
     /// would never light Save. Driven from the schema, so a chord added to
@@ -387,7 +387,7 @@ private Q_SLOTS:
     void workspacesShortcutsPageOwnsEveryWorkspaceChord()
     {
         const PhosphorConfig::Schema schema = buildSettingsSchema();
-        const Settings::ConfigKeyList pageKeys = pageOwnedConfigKeys().value(QStringLiteral("workspaces-shortcuts"));
+        const Settings::ConfigKeyList pageKeys = pageOwnedConfigKeys().value(QStringLiteral("shortcuts"));
         QSet<QString> pageOwned;
         for (const Settings::ConfigKey& pair : pageKeys) {
             pageOwned.insert(qualify(pair.first, pair.second));
@@ -434,8 +434,7 @@ private Q_SLOTS:
     void workspaceKeysHaveNoOwnerWithoutTheFeature()
     {
         const auto& manifest = pageOwnedConfigKeys();
-        for (const QString& page : {QStringLiteral("workspaces-behavior"), QStringLiteral("workspaces-named"),
-                                    QStringLiteral("workspaces-shortcuts")}) {
+        for (const QString& page : {QStringLiteral("workspaces"), QStringLiteral("shortcuts")}) {
             QVERIFY2(!manifest.contains(page), qPrintable(page));
         }
         QStringList owned;
@@ -489,25 +488,18 @@ private Q_SLOTS:
             !exemptQualified.contains(qualify(ConfigDefaults::tilingAlgorithmGroup(), ConfigDefaults::defaultKey())));
     }
 
-    /// The three Quick Shortcuts pages and the wire modes of their slots map
-    /// to each other both ways, so Reset, Discard and the dirty check of a
-    /// page touch the slots of its own mode. No other page is one of them,
-    /// the Workspaces one included (its slots are config keys).
-    void quickShortcutsPagesMapToTheirSlotModes()
+    /// Consolidated Shortcuts and Priority page predicates match only their
+    /// canonical page ids.
+    void consolidatedShortcutsAndPriorityPredicatesMatchCanonicalIds()
     {
-        const QList<QPair<int, QString>> pages{
-            {QuickSlotModeSnapping, QStringLiteral("snapping-shortcuts")},
-            {QuickSlotModeTiling, QStringLiteral("tiling-shortcuts")},
-            {QuickSlotModeScrolling, QStringLiteral("scrolling-shortcuts")},
-        };
-        for (const auto& [wireMode, page] : pages) {
-            QCOMPARE(quickShortcutsPageId(wireMode), page);
-            QCOMPARE(quickSlotModeForPage(page), wireMode);
-            QVERIFY(isShortcutsPage(page));
-        }
-        QCOMPARE(quickSlotModeForPage(QStringLiteral("workspaces-shortcuts")), -1);
-        QVERIFY(!isShortcutsPage(QStringLiteral("workspaces-shortcuts")));
-        QVERIFY(quickShortcutsPageId(-1).isEmpty());
+        QVERIFY(isShortcutsPage(QStringLiteral("shortcuts")));
+        QVERIFY(!isShortcutsPage(QStringLiteral("workspaces")));
+        QVERIFY(!isShortcutsPage(QStringLiteral("snapping-shortcuts")));
+
+        QVERIFY(isPriorityPage(QStringLiteral("priority")));
+        QVERIFY(!isPriorityPage(QStringLiteral("snapping-ordering")));
+        QVERIFY(!isPriorityPage(QStringLiteral("tiling-ordering")));
+        QVERIFY(!isPriorityPage(QStringLiteral("scrolling-ordering")));
     }
 };
 

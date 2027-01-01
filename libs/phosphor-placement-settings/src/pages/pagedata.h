@@ -33,22 +33,29 @@ const QList<PhosphorControl::ConfigEntry>& overlaysAppearancePageEntries();
 /// Reset and Discard.
 const QList<PhosphorControl::ConfigEntry>& overlaysAssignmentsPageEntries();
 
-/// General (GeneralPage.qml and its OSD card): shader effects,
-/// the audio spectrum, the layout assignment switch, the on-screen displays
-/// and the minimum window size. A row of the host comes from its extension.
+/// General (GeneralPage.qml and its OSD card): the layout assignment switch,
+/// the on-screen displays and the minimum window size. A row of the host comes
+/// from its extension.
 const QList<PhosphorControl::ConfigEntry>& generalPageEntries();
 
-/// Workspaces > Behavior (WorkspacesBehaviorPage.qml): the switch of the
-/// feature and the Behavior card. A row of the host comes from its
-/// extension.
+/// Shaders (ShadersPage.qml): shader frame rate, audio spectrum and audio
+/// analysis settings.
+const QList<PhosphorControl::ConfigEntry>& shadersPageEntries();
+
+/// Workspaces (WorkspacesPage.qml): combined Behavior and Named Workspaces
+/// entries.
+const QList<PhosphorControl::ConfigEntry>& workspacesPageEntries();
+
+/// Workspaces Behavior tab (WorkspacesBehaviorPage.qml): the switch of the
+/// feature and the Behavior card. A row of the host comes from its extension.
 const QList<PhosphorControl::ConfigEntry>& workspacesBehaviorPageEntries();
 
-/// Workspaces > Named (NamedWorkspacesPage.qml): the list of named
+/// Workspaces Named tab (NamedWorkspacesPage.qml): the list of named
 /// workspaces, one key.
 const QList<PhosphorControl::ConfigEntry>& workspacesNamedPageEntries();
 
-/// Workspaces > Shortcuts (WorkspacesShortcutsPage.qml): the chords of the
-/// workspace verbs, and the focus chord, move chord and target of each
+/// Shortcuts Workspace section (WorkspacesShortcutsPage.qml): the chords of
+/// the workspace verbs, and the focus chord, move chord and target of each
 /// quick slot.
 const QList<PhosphorControl::ConfigEntry>& workspacesShortcutsPageEntries();
 
@@ -128,7 +135,7 @@ const QList<PhosphorControl::ConfigEntry>& animationsGeneralPageEntries();
 /// of a key listed here (animationPageConfigKeys()), not pageOwnedConfigKeys.
 const QList<PhosphorControl::ConfigEntry>& animationsWindowsPageEntries();
 
-/// Placement > Gestures (GesturesPage.qml): global touchpad gesture thresholds
+/// Input > Gestures (GesturesPage.qml): global touchpad gesture thresholds
 /// and per-mode bindings.
 const QList<PhosphorControl::ConfigEntry>& gesturesPageEntries();
 

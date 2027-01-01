@@ -22,7 +22,8 @@ Settings.SettingsFlickable {
     required property string resetAccessibleName
     required property QtObject controller
     required property PhosphorControl.ApplicationController settingsApp
-    readonly property QtObject order: controller.parts.order
+    property QtObject order: controller && controller.parts ? controller.parts.order : null
+    property Component headerComponent: null
     property bool hasCustomOrder: order ? order.hasCustomOrder() : false
     property string previewZonesKey: "zones"
     property string zoneCountKey: "zoneCount"
@@ -30,9 +31,35 @@ Settings.SettingsFlickable {
     property bool hideZeroBadge: false
     property string countNoun: "zone"
 
+    property bool _completed: false
     property bool _rebuilding: false
+    property bool _rebuildQueued: false
     property bool _movingLocally: false
     property var _zoneCache: ({})
+
+    function _scheduleRebuild(): void {
+        if (root._rebuildQueued)
+            return;
+        root._rebuildQueued = true;
+        Qt.callLater(function () {
+            if (typeof root === "undefined" || !root || !root._rebuildQueued)
+                return;
+            root._rebuildQueued = false;
+            root.rebuildModel();
+            root.hasCustomOrder = root.order ? root.order.hasCustomOrder() : false;
+        });
+    }
+
+    onOrderChanged: {
+        if (root._completed) {
+            root.hasCustomOrder = root.order ? root.order.hasCustomOrder() : false;
+            root._scheduleRebuild();
+        }
+    }
+    onPreviewZonesKeyChanged: {
+        if (root._completed)
+            root._scheduleRebuild();
+    }
 
     function _previewWindows(zones: var): var {
         const list = zones || [];
@@ -64,6 +91,7 @@ Settings.SettingsFlickable {
     }
 
     function rebuildModel(): void {
+        root._rebuildQueued = false;
         root._rebuilding = true;
         orderContainer.resetDragState();
         orderModel.clear();
@@ -105,7 +133,11 @@ Settings.SettingsFlickable {
     naturalContentHeight: mainCol.implicitHeight + 2 * Metrics.pageMargin
     clip: true
 
-    Component.onCompleted: root.rebuildModel()
+    Component.onCompleted: {
+        root._completed = true;
+        root.rebuildModel();
+        root.hasCustomOrder = root.order ? root.order.hasCustomOrder() : false;
+    }
 
     Connections {
         target: root.order
@@ -129,6 +161,16 @@ Settings.SettingsFlickable {
         y: Metrics.space8
         width: root.centeredContentWidth
         spacing: Metrics.gapSection
+
+        Loader {
+            id: headerLoader
+
+            width: parent.width
+            active: root.headerComponent !== null
+            visible: active
+            height: active && item ? item.implicitHeight : 0
+            sourceComponent: root.headerComponent
+        }
 
         InlineMessage {
             objectName: "orderingInfoMessage"

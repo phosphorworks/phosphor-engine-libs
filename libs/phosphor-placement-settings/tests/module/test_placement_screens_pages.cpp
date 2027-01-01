@@ -647,8 +647,8 @@ private Q_SLOTS:
 
     void init()
     {
-        QTest::failOnWarning(
-            QRegularExpression(QStringLiteral("(\\.(qml|js)|<Unknown File>):\\d+|should be coerced|Binding loop")));
+        QTest::failOnWarning(QRegularExpression(
+            QStringLiteral("(\\.(qml|js)|<Unknown File>):\\d+|should be coerced|Binding loop|invalid context")));
     }
 
     void qmlSources_haveZeroKirigamiZeroControlsZeroMotionAndZeroPercentN()
@@ -866,20 +866,27 @@ private Q_SLOTS:
                                       });
         fakeAssignments.setBlueprint(QStringLiteral("DP-2"), 1, 3);
 
+        QObject* virtualScreensPart = partOf(h, QStringLiteral("screens"), "virtualScreens");
+        QVERIFY(virtualScreensPart != nullptr);
+
         ProxyController proxyController({
             {QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope)},
             {QStringLiteral("catalog"), QVariant::fromValue<QObject*>(&fakeCatalog)},
             {QStringLiteral("assignments"), QVariant::fromValue<QObject*>(&fakeAssignments)},
+            {QStringLiteral("virtualScreens"), QVariant::fromValue<QObject*>(virtualScreensPart)},
         });
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("overview")), &proxyController, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("screens")), &proxyController, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* screensPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, screensPage));
+
+        auto* page = findVisualChild(screensPage, QStringLiteral("screensOverviewTab"));
+        QVERIFY(page != nullptr);
 
         // Primary monitor DP-1 is auto-selected and renders 3 tiles in DisplayMap.
         QTRY_COMPARE(page->property("_selectedScreen").toString(), QStringLiteral("DP-1"));
@@ -993,24 +1000,31 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* virtualScreensPart = partOf(h, QStringLiteral("virtualscreens"), "virtualScreens");
+        QObject* virtualScreensPart = partOf(h, QStringLiteral("screens"), "virtualScreens");
         QVERIFY(virtualScreensPart != nullptr);
 
         FakeScope fakeScope(sampleScreens());
-        ProxyController proxyController({
-            {QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope)},
-            {QStringLiteral("virtualScreens"), QVariant::fromValue<QObject*>(virtualScreensPart)},
-        });
+        QVariantMap screenParts = h.parts(QStringLiteral("screens"));
+        screenParts.insert(QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope));
+        ProxyController proxyController(screenParts);
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("virtualscreens")), &proxyController, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("screens")), &proxyController, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* screensPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, screensPage));
         window->requestActivate();
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(screensPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("virtualscreens"))));
+        QVERIFY(switched);
+        auto* page = findVisualChild(screensPage, QStringLiteral("screensVirtualScreensTab"));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(page->isVisible());
 
         // Primary monitor DP-1 (2560x1440) is auto-selected.
         QTRY_COMPARE(page->property("_selectedScreen").toString(), QStringLiteral("DP-1"));
@@ -1143,24 +1157,31 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* virtualScreensPart = partOf(h, QStringLiteral("virtualscreens"), "virtualScreens");
+        QObject* virtualScreensPart = partOf(h, QStringLiteral("screens"), "virtualScreens");
         QVERIFY(virtualScreensPart != nullptr);
 
         FakeScope fakeScope(sampleScreens());
-        ProxyController proxyController({
-            {QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope)},
-            {QStringLiteral("virtualScreens"), QVariant::fromValue<QObject*>(virtualScreensPart)},
-        });
+        QVariantMap screenParts = h.parts(QStringLiteral("screens"));
+        screenParts.insert(QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope));
+        ProxyController proxyController(screenParts);
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("virtualscreens")), &proxyController, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("screens")), &proxyController, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* screensPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, screensPage));
         window->requestActivate();
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(screensPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("virtualscreens"))));
+        QVERIFY(switched);
+        auto* page = findVisualChild(screensPage, QStringLiteral("screensVirtualScreensTab"));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(page->isVisible());
 
         QTRY_COMPARE(page->property("_selectedScreen").toString(), QStringLiteral("DP-1"));
 
@@ -1314,7 +1335,7 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* virtualScreensPart = partOf(h, QStringLiteral("virtualscreens"), "virtualScreens");
+        QObject* virtualScreensPart = partOf(h, QStringLiteral("screens"), "virtualScreens");
         QVERIFY(virtualScreensPart != nullptr);
 
         FakeCatalog fakeCatalog(sampleLayouts());
@@ -1365,12 +1386,6 @@ private Q_SLOTS:
             },
         });
 
-        ProxyController overviewProxy({
-            {QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope)},
-            {QStringLiteral("catalog"), QVariant::fromValue<QObject*>(&fakeCatalog)},
-            {QStringLiteral("assignments"), QVariant::fromValue<QObject*>(&fakeAssignments)},
-        });
-
         // Pre-stage a clean 60% / 40% split on DP-1 so Virtual Screens renders populated regions + divider.
         const QVariantList initialSplit{
             QVariantMap{{QStringLiteral("x"), 0.0},
@@ -1387,8 +1402,10 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(virtualScreensPart, "stage", Q_ARG(QString, QStringLiteral("DP-1")),
                                           Q_ARG(QVariantList, initialSplit)));
 
-        ProxyController virtualScreensProxy({
+        ProxyController screensProxy({
             {QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope)},
+            {QStringLiteral("catalog"), QVariant::fromValue<QObject*>(&fakeCatalog)},
+            {QStringLiteral("assignments"), QVariant::fromValue<QObject*>(&fakeAssignments)},
             {QStringLiteral("virtualScreens"), QVariant::fromValue<QObject*>(virtualScreensPart)},
         });
 
@@ -1429,37 +1446,112 @@ private Q_SLOTS:
         };
 
         const auto waitOverviewSettled = [](QQuickItem* page) {
-            auto* canvas = findVisualChild(page, QStringLiteral("monitorModePreviewCanvas"));
+            auto* overviewTab = findVisualChild(page, QStringLiteral("screensOverviewTab"));
+            QVERIFY(overviewTab != nullptr);
+            auto* canvas = findVisualChild(overviewTab, QStringLiteral("monitorModePreviewCanvas"));
             QVERIFY(canvas != nullptr);
             QTRY_VERIFY(canvas->width() > 0 && canvas->height() > 0);
             QTRY_VERIFY(!canvas->property("windows").toList().isEmpty());
         };
 
         const auto waitVirtualScreensSettled = [](QQuickItem* page) {
-            auto* preview = findVisualChild(page, QStringLiteral("virtualScreenPreview"));
+            bool switched = false;
+            QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                              Q_ARG(QString, QStringLiteral("virtualscreens"))));
+            QVERIFY(switched);
+            auto* vsTab = findVisualChild(page, QStringLiteral("screensVirtualScreensTab"));
+            QVERIFY(vsTab != nullptr);
+            QTRY_VERIFY(vsTab->isVisible());
+            auto* preview = findVisualChild(vsTab, QStringLiteral("virtualScreenPreview"));
             QVERIFY(preview != nullptr);
             QTRY_VERIFY(preview->width() > 0 && preview->height() > 0);
             QTRY_VERIFY(findVisualChild(preview, QStringLiteral("virtualScreenRegion_0")) != nullptr);
             QTRY_VERIFY(findVisualChild(preview, QStringLiteral("columnDivider_0")) != nullptr);
         };
 
-        renderPage(h.qmlSource(QStringLiteral("overview")), &overviewProxy, true, QStringLiteral("overview-dark.png"),
+        renderPage(h.qmlSource(QStringLiteral("screens")), &screensProxy, true, QStringLiteral("overview-dark.png"),
                    waitOverviewSettled);
         if (QTest::currentTestFailed()) {
             return;
         }
-        renderPage(h.qmlSource(QStringLiteral("overview")), &overviewProxy, false, QStringLiteral("overview-light.png"),
+        renderPage(h.qmlSource(QStringLiteral("screens")), &screensProxy, false, QStringLiteral("overview-light.png"),
                    waitOverviewSettled);
         if (QTest::currentTestFailed()) {
             return;
         }
-        renderPage(h.qmlSource(QStringLiteral("virtualscreens")), &virtualScreensProxy, true,
+        renderPage(h.qmlSource(QStringLiteral("screens")), &screensProxy, true,
                    QStringLiteral("virtual-screens-dark.png"), waitVirtualScreensSettled);
         if (QTest::currentTestFailed()) {
             return;
         }
-        renderPage(h.qmlSource(QStringLiteral("virtualscreens")), &virtualScreensProxy, false,
+        renderPage(h.qmlSource(QStringLiteral("screens")), &screensProxy, false,
                    QStringLiteral("virtual-screens-light.png"), waitVirtualScreensSettled);
+    }
+
+    /// Destroying the four SettingsFlickable-rooted consolidated pages (via Loader
+    /// deactivation as PageHost does when switching pages, or direct window
+    /// teardown) must not call unregisterSearchAnchor() into a closing
+    /// SettingsFlickable context ("invalid context").
+    void consolidatedPages_teardownHasNoInvalidContextWarnings()
+    {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("invalid context")));
+
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+
+        struct Case
+        {
+            QString pageId;
+            QStringList expectedAnchors;
+        };
+        const QList<Case> cases{
+            {QStringLiteral("screens"), {QStringLiteral("overview"), QStringLiteral("virtualScreens")}},
+            {QStringLiteral("workspaces"),
+             {QStringLiteral("workspacesBehavior"), QStringLiteral("workspacesNamedList"),
+              QStringLiteral("workspacesNamedAdd")}},
+            {QStringLiteral("shortcuts"),
+             {QStringLiteral("snappingQuickShortcuts"), QStringLiteral("tilingQuickShortcuts"),
+              QStringLiteral("scrollingQuickShortcuts"), QStringLiteral("workspaceVerbShortcuts"),
+              QStringLiteral("workspaceQuickShortcuts")}},
+            {QStringLiteral("gestures"),
+             {QStringLiteral("gesturesGeneral"), QStringLiteral("gesturesEnabled"),
+              QStringLiteral("gesturesPinchThreshold"), QStringLiteral("gesturesScrolling"),
+              QStringLiteral("gesturesAutotiling"), QStringLiteral("gesturesSnapping")}},
+        };
+
+        QQmlEngine engine;
+        for (const Case& entry : cases) {
+            auto* controller = h.controller(entry.pageId);
+            QVERIFY2(controller != nullptr, qPrintable(entry.pageId));
+
+            for (const bool deactivateViaLoader : {true, false}) {
+                std::unique_ptr<QObject> winObj =
+                    createWindowHost(engine, h.qmlSource(entry.pageId), controller, &h.app);
+                QVERIFY2(winObj != nullptr, qPrintable(entry.pageId));
+
+                QQuickWindow* window = nullptr;
+                QQuickItem* page = nullptr;
+                QVERIFY2(waitReady(winObj.get(), window, page), qPrintable(entry.pageId));
+
+                // Wait until all expected search anchors have registered on the SettingsFlickable.
+                for (const QString& anchor : entry.expectedAnchors) {
+                    QTRY_VERIFY2(page->property("_searchAnchors").toMap().contains(anchor),
+                                 qPrintable(entry.pageId + QLatin1Char(':') + anchor));
+                }
+
+                const QPointer<QQuickItem> pageGuard(page);
+                if (deactivateViaLoader) {
+                    auto* loader = window->findChild<QQuickItem*>(QStringLiteral("pageLoader"));
+                    QVERIFY2(loader != nullptr, qPrintable(entry.pageId));
+                    QVERIFY2(loader->setProperty("active", false), qPrintable(entry.pageId));
+                    QTRY_VERIFY2(pageGuard.isNull(), qPrintable(entry.pageId));
+                }
+
+                winObj.reset();
+                QCoreApplication::processEvents();
+                QTRY_VERIFY2(pageGuard.isNull(), qPrintable(entry.pageId));
+            }
+        }
     }
 };
 

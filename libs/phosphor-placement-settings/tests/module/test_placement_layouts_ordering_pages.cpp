@@ -6,15 +6,17 @@
 // QtQuick.Templates, zero Kirigami, zero QtQuick.Controls, zero
 // Phosphor.Components, zero PhosphorMotionAnimation):
 //   * Static source purity across ALL 12 QML files in qml/pages/layouts/ plus
-//     qml/OrderingPage.qml
+//     qml/OrderingPage.qml, qml/pages/priority/PriorityPage.qml, and
+//     qml/pages/shortcuts/ShortcutsPage.qml
 //   * LayoutBrowserPage (snapping-layouts, tiling-library, scrolling-templates):
 //     search, filter popover, group/sort, grid delegates, context menu, manage
 //     card, and NewLayoutDialog modal open/step/Back/Return/close/focus restore
 //   * GapsSettingsCard: inner/outer gap spins, per-side switch, focused reset
 //   * QuickLayoutSlotsCard & LayoutComboBox: 9 quick-slot rows, preview popup,
 //     assign and clear slot
-//   * OrderingPage (snapping-ordering, tiling-ordering, scrolling-ordering):
-//     reorder via buttons, reset to default order
+//   * PriorityPage / OrderingPage (snapping, tiling, scrolling priority modes):
+//     reorder via buttons, reset to default order, segmented mode binding
+//     preservation across click + revealAnchor
 //   * Offscreen dark + light screenshot rendering (PHASE57_W3E_SHOT_DIR) for
 //     layouts-browser, ordering-page, and new-layout-dialog (6 PNGs total)
 
@@ -47,6 +49,7 @@
 #include <QVariantMap>
 
 #include <cmath>
+#include <functional>
 #include <memory>
 
 using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
@@ -300,7 +303,8 @@ private Q_SLOTS:
         }
         files.sort();
         QCOMPARE(files.size(), 12);
-        files << QStringLiteral("qml/OrderingPage.qml");
+        files << QStringLiteral("qml/OrderingPage.qml") << QStringLiteral("qml/pages/priority/PriorityPage.qml")
+              << QStringLiteral("qml/pages/shortcuts/ShortcutsPage.qml");
 
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
         const QRegularExpression componentsRe(QStringLiteral(R"(\bimport\s+Phosphor\.Components\b)"));
@@ -797,7 +801,7 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* quickSlots = partOf(h, QStringLiteral("snapping-shortcuts"), "quickLayoutSlots");
+        QObject* quickSlots = partOf(h, QStringLiteral("shortcuts"), "snappingSlots");
         QVERIFY(quickSlots != nullptr);
 
         QStringList warnings;
@@ -896,7 +900,7 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+        QObject* ctrl = h.controller(QStringLiteral("priority"));
         QVERIFY(ctrl != nullptr);
 
         QStringList warnings;
@@ -908,15 +912,18 @@ private Q_SLOTS:
         });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, true);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("priority")), ctrl, &h.app, true);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* priorityPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, priorityPage));
         if (QTest::currentTestFailed()) {
             return;
         }
+
+        QQuickItem* page = findVisualChild(priorityPage, QStringLiteral("orderingPage"));
+        QVERIFY(page != nullptr);
 
         QQuickItem* resetBtn = nullptr;
         QTRY_VERIFY((resetBtn = findVisualChild(page, QStringLiteral("orderingResetButton"))) != nullptr);
@@ -943,19 +950,43 @@ private Q_SLOTS:
             QTRY_VERIFY(!resetBtn->isEnabled());
         }
 
-        // Also verify tiling-ordering and scrolling-ordering load with zero warnings
-        for (const QString& modePage : {QStringLiteral("tiling-ordering"), QStringLiteral("scrolling-ordering")}) {
-            QObject* modeCtrl = h.controller(modePage);
-            QVERIFY2(modeCtrl != nullptr, qPrintable(modePage));
-            std::unique_ptr<QObject> modeWin = createWindowHost(engine, h.qmlSource(modePage), modeCtrl, &h.app, true);
-            QVERIFY2(modeWin != nullptr, qPrintable(modePage));
-            QQuickWindow* w = nullptr;
-            QQuickItem* p = nullptr;
-            QVERIFY2(waitReady(modeWin.get(), w, p), qPrintable(modePage));
-            if (QTest::currentTestFailed()) {
-                return;
+        // Regression: clicking Tiling in priorityModeSelector must not sever the
+        // Binding from activeMode so a subsequent revealAnchor("scrollingOrdering")
+        // updates modeSelector.value to "scrolling".
+        QQuickItem* modeSelector = findVisualChild(priorityPage, QStringLiteral("priorityModeSelector"));
+        QVERIFY(modeSelector != nullptr);
+        QQuickItem* tilingOption = nullptr;
+        const std::function<QQuickItem*(QQuickItem*)> findTilingOption = [&](QQuickItem* node) -> QQuickItem* {
+            if (node == nullptr) {
+                return nullptr;
             }
-        }
+            if (node->property("text").toString() == QLatin1String("Tiling")) {
+                return node->parentItem();
+            }
+            for (QQuickItem* child : node->childItems()) {
+                if (QQuickItem* found = findTilingOption(child)) {
+                    return found;
+                }
+            }
+            return nullptr;
+        };
+        tilingOption = findTilingOption(modeSelector);
+        QVERIFY(tilingOption != nullptr);
+        const QPoint tilingCenter =
+            tilingOption->mapToScene(QPointF(tilingOption->width() / 2.0, tilingOption->height() / 2.0)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, tilingCenter);
+        QTRY_COMPARE(priorityPage->property("activeMode").toString(), QStringLiteral("tiling"));
+        QCOMPARE(modeSelector->property("value").toString(), QStringLiteral("tiling"));
+
+        QVERIFY(QMetaObject::invokeMethod(priorityPage, "revealAnchor",
+                                          Q_ARG(QString, QStringLiteral("scrollingOrdering"))));
+        QTRY_COMPARE(priorityPage->property("activeMode").toString(), QStringLiteral("scrolling"));
+        QTRY_COMPARE(modeSelector->property("value").toString(), QStringLiteral("scrolling"));
+
+        QVERIFY(QMetaObject::invokeMethod(priorityPage, "revealAnchor",
+                                          Q_ARG(QString, QStringLiteral("snappingOrdering"))));
+        QTRY_COMPARE(priorityPage->property("activeMode").toString(), QStringLiteral("snapping"));
+        QTRY_COMPARE(modeSelector->property("value").toString(), QStringLiteral("snapping"));
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
@@ -965,19 +996,21 @@ private Q_SLOTS:
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
-        QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+        QObject* ctrl = h.controller(QStringLiteral("priority"));
         QVERIFY(ctrl != nullptr);
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, true);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("priority")), ctrl, &h.app, true);
         QVERIFY(winObj != nullptr);
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* priorityPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, priorityPage));
         if (QTest::currentTestFailed()) {
             return;
         }
+        QQuickItem* page = findVisualChild(priorityPage, QStringLiteral("orderingPage"));
+        QVERIFY(page != nullptr);
 
         QQuickItem* row = nullptr;
         QTRY_VERIFY((row = findVisualChild(page, QStringLiteral("orderingRow_0"))) != nullptr);
@@ -1032,19 +1065,21 @@ private Q_SLOTS:
         QFETCH(const bool, isDark);
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
-        QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+        QObject* ctrl = h.controller(QStringLiteral("priority"));
         QVERIFY(ctrl != nullptr);
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, isDark);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("priority")), ctrl, &h.app, isDark);
         QVERIFY(winObj != nullptr);
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* priorityPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, priorityPage));
         if (QTest::currentTestFailed()) {
             return;
         }
+        QQuickItem* page = findVisualChild(priorityPage, QStringLiteral("orderingPage"));
+        QVERIFY(page != nullptr);
         QVERIFY(QTest::qWaitForWindowActive(window));
         QQuickItem* const list = findVisualChild(page, QStringLiteral("orderContainer"));
         QVERIFY(list != nullptr);
@@ -1146,19 +1181,21 @@ private Q_SLOTS:
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
-        QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+        QObject* ctrl = h.controller(QStringLiteral("priority"));
         QVERIFY(ctrl != nullptr);
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, true);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("priority")), ctrl, &h.app, true);
         QVERIFY(winObj != nullptr);
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* priorityPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, priorityPage));
         if (QTest::currentTestFailed()) {
             return;
         }
+        QQuickItem* page = findVisualChild(priorityPage, QStringLiteral("orderingPage"));
+        QVERIFY(page != nullptr);
         // The list must be longer than the view.
         window->resize(1000, 400);
         QTRY_VERIFY(page->property("contentHeight").toReal() > page->height() + 200.0);
@@ -1300,12 +1337,12 @@ private Q_SLOTS:
             QTRY_VERIFY(!dialogPopup->property("opened").toBool());
         }
 
-        // 3. Ordering page (dark + light)
+        // 3. Priority / Ordering page (dark + light)
         for (const bool dark : {true, false}) {
-            QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+            QObject* ctrl = h.controller(QStringLiteral("priority"));
             QVERIFY(ctrl != nullptr);
             std::unique_ptr<QObject> winObj =
-                createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, dark);
+                createWindowHost(engine, h.qmlSource(QStringLiteral("priority")), ctrl, &h.app, dark);
             QVERIFY(winObj != nullptr);
             QQuickWindow* window = nullptr;
             QQuickItem* page = nullptr;

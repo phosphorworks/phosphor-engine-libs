@@ -664,13 +664,35 @@ private Q_SLOTS:
         QCOMPARE(tilingBehaviorA->property("hasStandaloneSnappingModule").toBool(), true);
         QCOMPARE(tilingBehaviorA->property("hasStandaloneTilingModule").toBool(), true);
         QCOMPARE(tilingBehaviorA->property("hasStandaloneScrollingModule").toBool(), false);
-        QVERIFY(appA.registry()->controller(QStringLiteral("placement:tiling-ordering")) != nullptr);
-        QVERIFY(appA.registry()->controller(QStringLiteral("placement:tiling-shortcuts")) != nullptr);
+        QVERIFY(appA.registry()->controller(QStringLiteral("placement:priority")) != nullptr);
+        QVERIFY(appA.registry()->controller(QStringLiteral("placement:shortcuts")) != nullptr);
 
         // Only placement-tiling owns the Tiling toggle (no duplicate on placement:tiling).
         PhosphorControl::PageToggle* toggleA = appA.pageToggle(QStringLiteral("placement-tiling:tiling"));
         QVERIFY(toggleA != nullptr);
         QCOMPARE(appA.pageToggle(QStringLiteral("placement:tiling")), nullptr);
+
+        // Standalone Tiling group (Order 60) sorts ahead of legacy transition
+        // group (Order 61) inside @category/window-management even when
+        // placement.so loaded first.
+        {
+            const auto children = appA.registry()->childPages(QStringLiteral("@category/window-management"));
+            int standaloneIdx = -1;
+            int legacyIdx = -1;
+            for (int i = 0; i < children.size(); ++i) {
+                if (children.at(i).id == QLatin1String("placement-tiling:tiling")) {
+                    standaloneIdx = i;
+                } else if (children.at(i).id == QLatin1String("placement:tiling")) {
+                    legacyIdx = i;
+                }
+            }
+            QVERIFY(standaloneIdx >= 0);
+            QVERIFY(legacyIdx >= 0);
+            QVERIFY2(standaloneIdx < legacyIdx,
+                     qPrintable(QStringLiteral("Expected placement-tiling:tiling (%1) before placement:tiling (%2)")
+                                    .arg(standaloneIdx)
+                                    .arg(legacyIdx)));
+        }
 
         // Cross-module toggle-off warning and discard when a remaining placement.so tiling page is dirty.
         if (!toggleA->isChecked()) {

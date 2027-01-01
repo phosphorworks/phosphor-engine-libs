@@ -228,9 +228,9 @@ void PlacementChrome::onToggleRequested(const QString& section, bool checked)
     it->write(checked);
     m_sources.edits.endExternal();
     // Workspaces turned on while the host's prerequisite is not met stay
-    // dormant, and only the Behavior page says why. Open it.
+    // dormant, and the Workspaces page (Behavior tab) says why. Open it.
     if (section == QLatin1String("workspaces") && checked && !m_sources.workspaces.active()) {
-        m_sources.view.navigateTo(QStringLiteral("workspaces-behavior"));
+        m_sources.view.navigateTo(QStringLiteral("workspaces"));
     }
     refreshToggles();
 }

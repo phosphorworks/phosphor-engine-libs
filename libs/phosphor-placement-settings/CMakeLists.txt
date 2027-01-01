@@ -347,6 +347,7 @@ set(phosphorplacementsettings_QML
     qml/GeneralPage.qml
     qml/OrderingPage.qml
     qml/PlacementWindow.qml
+    qml/ShadersPage.qml
     qml/components/FilterMenuButton.qml
     qml/components/FindShortcut.qml
     qml/components/FontPreviewSizeRow.qml
@@ -430,6 +431,7 @@ set(phosphorplacementsettings_QML
     qml/pages/overlays/OverlaysAppearancePage.qml
     qml/pages/overlays/OverlaysAssignmentsPage.qml
     qml/pages/overlays/OverlaysLibraryPage.qml
+    qml/pages/priority/PriorityPage.qml
     qml/pages/profiles/ProfileSwitcherHeader.qml
     qml/pages/profiles/ProfilesPage.qml
     qml/pages/rules/ActionListEditor.qml
@@ -460,6 +462,7 @@ set(phosphorplacementsettings_QML
     qml/pages/screens/MonitorOverviewTile.qml
     qml/pages/screens/MonitorStatePage.qml
     qml/pages/screens/PerScreenOverrideHelper.qml
+    qml/pages/screens/ScreensPage.qml
     qml/pages/screens/VirtualScreenPreview.qml
     qml/pages/screens/VirtualScreensPage.qml
     qml/pages/scrolling/PresetListEditor.qml
@@ -468,8 +471,6 @@ set(phosphorplacementsettings_QML
     qml/pages/scrolling/ScrollingDropIndicatorCard.qml
     qml/pages/scrolling/ScrollingEdgeScrollCard.qml
     qml/pages/scrolling/ScrollingFocusCard.qml
-    qml/pages/scrolling/ScrollingOrderingPage.qml
-    qml/pages/scrolling/ScrollingQuickShortcutsPage.qml
     qml/pages/scrolling/ScrollingSimplePage.qml
     qml/pages/scrolling/ScrollingStripDirectionCard.qml
     qml/pages/scrolling/ScrollingTabsPage.qml
@@ -496,12 +497,11 @@ set(phosphorplacementsettings_QML
     qml/pages/shaders/ShaderBrowserPage.qml
     qml/pages/shaders/ShaderSetCard.qml
     qml/pages/shaders/ShaderSetsPage.qml
+    qml/pages/shortcuts/ShortcutsPage.qml
     qml/pages/snapping/SnappingDragTriggerRow.qml
     qml/pages/snapping/SnappingFocusCard.qml
     qml/pages/snapping/SnappingLayoutsPage.qml
-    qml/pages/snapping/SnappingOrderingPage.qml
     qml/pages/snapping/SnappingOverlayBehaviorPage.qml
-    qml/pages/snapping/SnappingQuickShortcutsPage.qml
     qml/pages/snapping/SnappingSimplePage.qml
     qml/pages/snapping/SnappingWindowBehaviorPage.qml
     qml/pages/snapping/SnappingWindowHandlingCard.qml
@@ -515,12 +515,11 @@ set(phosphorplacementsettings_QML
     qml/pages/tiling/TilingBehaviorPage.qml
     qml/pages/tiling/TilingFocusCard.qml
     qml/pages/tiling/TilingLibraryPage.qml
-    qml/pages/tiling/TilingOrderingPage.qml
-    qml/pages/tiling/TilingQuickShortcutsPage.qml
     qml/pages/tiling/TilingSimplePage.qml
     qml/pages/tiling/TilingWindowHandlingCard.qml
     qml/pages/workspaces/NamedWorkspacesPage.qml
     qml/pages/workspaces/WorkspacesBehaviorPage.qml
+    qml/pages/workspaces/WorkspacesPage.qml
     qml/pages/workspaces/WorkspacesShortcutsPage.qml
 )
 

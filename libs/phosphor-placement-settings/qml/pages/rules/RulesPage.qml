@@ -656,5 +656,22 @@ Settings.SettingsFlickable {
                 onDeleteRequested: (ruleId, ruleName) => page._requestDelete(ruleId, ruleName)
             }
         }
+
+        // Compositor and host sections for shell surface rules.
+        Loader {
+            id: shellSurfacesSlotLoader
+
+            Layout.fillWidth: true
+            active: page.settingsApp !== null
+            visible: item !== null && item.shownCount > 0
+            Layout.preferredHeight: visible ? item.implicitHeight : 0
+
+            sourceComponent: Settings.ExtensionSlot {
+                width: shellSurfacesSlotLoader.width
+                settingsApp: page.settingsApp
+                pageId: "placement:rules"
+                slot: "shell-surfaces"
+            }
+        }
     }
 }

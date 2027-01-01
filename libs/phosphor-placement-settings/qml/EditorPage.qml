@@ -454,7 +454,7 @@ Item {
                         readonly property string searchAnchor: anchor
 
                         objectName: "row_editorEdgeSnapping"
-                        text: PlacementI18n.i18n("Edge snapping")
+                        text: PlacementI18n.i18n("Snap to zone edges")
                         modified: root._isModified(anchor)
                         onReset: root._reset(anchor)
 
@@ -465,7 +465,7 @@ Item {
                             id: edgeSnappingSwitch
 
                             objectName: "switch_editorEdgeSnapping"
-                            Accessible.name: PlacementI18n.i18n("Enable edge snapping")
+                            Accessible.name: PlacementI18n.i18n("Snap to zone edges")
                             onToggled: root._setValue(edgeSnappingRow.anchor, checked)
 
                             Binding {
@@ -479,17 +479,17 @@ Item {
 
                     EditorPercentRow {
                         anchor: "editorSnapIntervalX"
-                        text: PlacementI18n.i18n("Grid interval X")
+                        text: PlacementI18n.i18n("Horizontal step")
                     }
 
                     EditorPercentRow {
                         anchor: "editorSnapIntervalY"
-                        text: PlacementI18n.i18n("Grid interval Y")
+                        text: PlacementI18n.i18n("Vertical step")
                     }
 
                     EditorModifierRow {
                         anchor: "editorSnapOverrideModifier"
-                        text: PlacementI18n.i18n("Override modifier")
+                        text: PlacementI18n.i18n("Key to bypass snapping")
                     }
                 }
             }
@@ -501,7 +501,7 @@ Item {
                 readonly property string searchAnchor: "editorFillOnDrop"
 
                 objectName: "sectionEditorFillOnDrop"
-                text: PlacementI18n.i18n("Fill on drop")
+                text: PlacementI18n.i18n("Fill free space on drop")
                 active: root._values ? Boolean(root._values.editorFillOnDrop) : false
 
                 Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, fillOnDropSection)
@@ -511,7 +511,7 @@ Item {
                     id: fillOnDropSwitch
 
                     objectName: "switch_editorFillOnDrop"
-                    Accessible.name: PlacementI18n.i18n("Fill on drop")
+                    Accessible.name: PlacementI18n.i18n("Fill free space on drop")
                     onToggled: {
                         if (root.controller && root.controller.values)
                             root.controller.values.editorFillOnDrop = checked;
@@ -530,7 +530,7 @@ Item {
 
                     EditorModifierRow {
                         anchor: "editorFillOnDropModifier"
-                        text: PlacementI18n.i18n("Modifier key")
+                        text: PlacementI18n.i18n("Key to fill free space")
                     }
                 }
             }

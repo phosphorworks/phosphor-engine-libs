@@ -123,7 +123,7 @@ struct Fixture
         session = std::make_unique<SettingsSession>(services);
         session->connectSettingsEdits();
         if (showPage) {
-            pages.setActivePage(QStringLiteral("general"));
+            pages.setActivePage(QStringLiteral("shaders"));
         }
     }
 
@@ -338,10 +338,10 @@ private Q_SLOTS:
         Fixture f;
         QVERIFY(!f.session->needsSave());
         f.settings.setShaderFrameRate(f.editedFrameRate());
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
-        QVERIFY(f.session->isPageDirty(QStringLiteral("general")));
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
+        QVERIFY(f.session->isPageDirty(QStringLiteral("shaders")));
         settle();
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
     }
 
     /// While the host shows no page of the module, an edit has no page to
@@ -356,7 +356,7 @@ private Q_SLOTS:
         const int edited = f.editedFrameRate();
         f.settings.setShaderFrameRate(edited);
         QVERIFY(f.session->needsSave());
-        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+        QVERIFY(f.pages.isMarked(QStringLiteral("shaders")));
         QVERIFY(domain.isDirty());
         QCOMPARE(domainDirty.count(), 1);
         settle();
@@ -383,7 +383,7 @@ private Q_SLOTS:
         const int edited = f.editedFrameRate();
         f.settings.setShaderFrameRate(edited);
         settle();
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
         QVERIFY(domain.isDirty());
 
         // The same edit set back leaves nothing unsaved.
@@ -629,12 +629,12 @@ private Q_SLOTS:
     void discardOfTheSplitsKeepsAnEditOfAnotherPage()
     {
         Fixture f;
-        const QString page = QStringLiteral("virtualscreens");
+        const QString page = QStringLiteral("screens");
         f.pages.setActivePage(page);
         const int edited = f.editedFrameRate();
         f.settings.setShaderFrameRate(edited);
         f.session->discardPage(page);
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
         QCOMPARE(f.settings.shaderFrameRate(), edited);
     }
 
@@ -665,12 +665,12 @@ private Q_SLOTS:
         f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
         QVERIFY(f.session->needsSave());
         {
-            ExternalEditScope scope(f.pages, QStringLiteral("general"));
+            ExternalEditScope scope(f.pages, QStringLiteral("shaders"));
             f.pages.markEdited();
         }
-        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
-        f.session->reconcilePageDirty(QStringLiteral("general"));
-        QVERIFY(!f.pages.isMarked(QStringLiteral("general")));
+        QVERIFY(f.pages.isMarked(QStringLiteral("shaders")));
+        f.session->reconcilePageDirty(QStringLiteral("shaders"));
+        QVERIFY(!f.pages.isMarked(QStringLiteral("shaders")));
 
         const int saved = f.settings.shaderFrameRate();
         f.settings.setShaderFrameRate(f.editedFrameRate());
@@ -698,10 +698,10 @@ private Q_SLOTS:
     {
         Fixture f(false);
         f.settings.setShaderFrameRate(f.editedFrameRate());
-        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+        QVERIFY(f.pages.isMarked(QStringLiteral("shaders")));
         QVERIFY(f.session->needsSave());
-        f.session->discardPage(QStringLiteral("general"));
-        QVERIFY(!f.pages.isMarked(QStringLiteral("general")));
+        f.session->discardPage(QStringLiteral("shaders"));
+        QVERIFY(!f.pages.isMarked(QStringLiteral("shaders")));
         QVERIFY(!f.session->needsSave());
     }
 
@@ -712,8 +712,8 @@ private Q_SLOTS:
         Fixture f(false);
         f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
         f.settings.setShaderFrameRate(f.editedFrameRate());
-        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
-        f.session->discardPage(QStringLiteral("general"));
+        QVERIFY(f.pages.isMarked(QStringLiteral("shaders")));
+        f.session->discardPage(QStringLiteral("shaders"));
         settle();
         QVERIFY(f.session->needsSave());
     }
@@ -740,7 +740,7 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("page");
         QTest::newRow("page with data") << QStringLiteral("general");
-        QTest::newRow("page without data") << QStringLiteral("overview");
+        QTest::newRow("page without data") << QStringLiteral("screens");
     }
     void hostEdit_marksNoPage()
     {
@@ -766,7 +766,7 @@ private Q_SLOTS:
             f.settings.setShaderFrameRate(f.editedFrameRate());
             QVERIFY2(f.session->needsSave(), qPrintable(page));
             settle();
-            QVERIFY2(f.pages.isMarked(QStringLiteral("general")), qPrintable(page));
+            QVERIFY2(f.pages.isMarked(QStringLiteral("shaders")), qPrintable(page));
             f.settings.setShaderFrameRate(saved);
             settle();
             QVERIFY2(!f.session->needsSave(), qPrintable(page));
@@ -788,7 +788,7 @@ private Q_SLOTS:
         f.settings.setShaderFrameRate(f.editedFrameRate());
         f.settings.clearPerScreenAutotileSettings(screen);
         settle();
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
     }
 
     /// Another process saves the same override. Nothing is unsaved then.
@@ -845,7 +845,7 @@ private Q_SLOTS:
             }
             QVERIFY(f.session->needsSave());
             settle();
-            QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+            QVERIFY(f.pages.isMarked(QStringLiteral("shaders")));
             QVERIFY(f.pages.isMarked(QStringLiteral("window-appearance")));
             QVERIFY(!f.pages.isMarked(QStringLiteral("profiles")));
         }
@@ -903,19 +903,19 @@ private Q_SLOTS:
         f.settings.setShaderFrameRate(edited + 1);
         settle();
         QVERIFY(f.session->needsSave());
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
     }
 
     /// The reset of the splits keeps an edit of another page.
     void resetOfTheSplitsKeepsAnEditOfAnotherPage()
     {
         Fixture f;
-        const QString page = QStringLiteral("virtualscreens");
+        const QString page = QStringLiteral("screens");
         f.pages.setActivePage(page);
         const int edited = f.editedFrameRate();
         f.settings.setShaderFrameRate(edited);
         f.session->resetPage(page);
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
         QCOMPARE(f.settings.shaderFrameRate(), edited);
     }
 
@@ -1066,10 +1066,10 @@ private Q_SLOTS:
     {
         Fixture f;
         f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
         QVERIFY(f.pages.valueBlindDirty());
         settle();
-        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("shaders")});
     }
 
     /// An external change with no edits is a load. With edits, the untouched
@@ -1284,7 +1284,7 @@ private Q_SLOTS:
         QCOMPARE(refused.at(0).at(1).toString(), QString(SettingsSession::ReasonRulesNotWritten));
         QCOMPARE(f.settings.disabledMonitors(mode), QStringList{monitor});
         QCOMPARE(f.settings.shaderFrameRate(), edited);
-        QVERIFY(f.session->isPageDirty(QStringLiteral("general")));
+        QVERIFY(f.session->isPageDirty(QStringLiteral("shaders")));
     }
 
     /// With config.json broken, the page names it when it cannot be read, and
@@ -1375,7 +1375,7 @@ private Q_SLOTS:
             QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
             f.session->defaults();
             QCOMPARE(f.settings.shaderFrameRate(), defaultRate);
-            QVERIFY(!f.session->isPageDirty(QStringLiteral("general")));
+            QVERIFY(!f.session->isPageDirty(QStringLiteral("shaders")));
             QCOMPARE(refused.count(), 0);
         }
 
@@ -1394,10 +1394,9 @@ private Q_SLOTS:
 
         QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
         f.session->defaults();
-        QCOMPARE(refused.count(), 3);
-        for (const QList<QVariant>& args : refused) {
-            QCOMPARE(args.at(1).toString(), QString(SettingsSession::ReasonConfigUnreadable));
-        }
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.at(0).at(0).toString(), QStringLiteral("shortcuts"));
+        QCOMPARE(refused.at(0).at(1).toString(), QString(SettingsSession::ReasonConfigUnreadable));
     }
 
     /// A delayed daemon settingsChanged echo arriving after save() completed
@@ -1850,6 +1849,277 @@ private Q_SLOTS:
         settings.load();
         QVERIFY(session.configUnreadable());
         QCOMPARE(s_quarantineCalls, 0);
+    }
+
+    /// A failed flushQuickSlots() during save() keeps `shortcuts` dirty and
+    /// needsSave() true across a subsequent reconcilePagesDirty(markedPages()).
+    void saveFailure_quickSlotsFlushKeepsShortcutsDirtyAcrossReconcile()
+    {
+        Fixture f;
+        // Recreate the session without a layout store so flushQuickSlots() fails.
+        f.services.layoutStore = nullptr;
+        f.session = std::make_unique<SettingsSession>(f.services);
+        f.session->connectSettingsEdits();
+
+        f.pages.setActivePage(QStringLiteral("shortcuts"));
+        f.staging.stageQuickSlot(QuickSlotModeSnapping, 1, QStringLiteral("{11111111-1111-4111-8111-111111111111}"));
+        f.session->setNeedsSave(true);
+        QVERIFY(f.session->needsSave());
+        QVERIFY(f.session->isPageDirty(QStringLiteral("shortcuts")));
+
+        f.session->save();
+        settle();
+
+        QVERIFY(f.session->needsSave());
+        QVERIFY(f.pages.isMarked(QStringLiteral("shortcuts")));
+        QVERIFY(!f.pages.isMarked(QStringLiteral("screens")));
+
+        f.session->reconcilePagesDirty(f.pages.markedPages());
+        settle();
+        QVERIFY(f.session->needsSave());
+        QVERIFY(f.pages.isMarked(QStringLiteral("shortcuts")));
+    }
+
+    /// A failed config.json write while a PlacementOrder is staged keeps
+    /// `priority` dirty and needsSave() true across reconcilePagesDirty().
+    void saveFailure_placementOrderKeepsPriorityDirtyAcrossReconcile()
+    {
+        IsolatedConfigGuard guard;
+        PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePath());
+        Settings settings(&rules, nullptr);
+        PageRegistry pages;
+        StagingService staging;
+        ScreenHelper screens(&settings, nullptr);
+        VirtualScreenStaging virtualScreens;
+
+        const PlacementOrder::Candidates snapCandidates = [](bool) {
+            return QVariantList{
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("layout-a")},
+                            {QStringLiteral("displayName"), QStringLiteral("Alpha")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("layout-b")},
+                            {QStringLiteral("displayName"), QStringLiteral("Beta")}},
+            };
+        };
+        PlacementOrder snappingOrder(settings, PlacementOrder::Mode::Snapping, snapCandidates);
+        PlacementOrder tilingOrder(settings, PlacementOrder::Mode::Tiling, Fixture::noCandidates());
+        PlacementOrder scrollingOrder(settings, PlacementOrder::Mode::Scrolling, Fixture::noCandidates());
+
+        SettingsSession::Services services;
+        services.settings = &settings;
+        services.pages = &pages;
+        services.staging = &staging;
+        services.screens = &screens;
+        services.localRuleStore = &rules;
+        services.virtualScreens = &virtualScreens;
+        services.snappingOrder = &snappingOrder;
+        services.tilingOrder = &tilingOrder;
+        services.scrollingOrder = &scrollingOrder;
+        SettingsSession session(services);
+        session.connectSettingsEdits();
+
+        pages.setActivePage(QStringLiteral("priority"));
+        snappingOrder.move(0, 1);
+        session.setNeedsSave(true);
+        QVERIFY(snappingOrder.isDirty());
+        QVERIFY(session.isPageDirty(QStringLiteral("priority")));
+
+        // Corrupt config.json so Settings::save() refuses to overwrite it.
+        {
+            QFile bad(ConfigDefaults::configFilePath());
+            QVERIFY(QDir().mkpath(QFileInfo(bad).path()));
+            QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(bad.write("{ corrupt json") > 0);
+        }
+
+        QSignalSpy writeFailed(&session, &SettingsSession::configWriteFailed);
+        session.save();
+        settle();
+
+        QCOMPARE(writeFailed.count(), 1);
+        QVERIFY(snappingOrder.isDirty());
+        QVERIFY(session.needsSave());
+        QVERIFY(pages.isMarked(QStringLiteral("priority")));
+        QVERIFY(!pages.isMarked(QStringLiteral("screens")));
+
+        session.reconcilePagesDirty(pages.markedPages());
+        settle();
+        QVERIFY(session.needsSave());
+        QVERIFY(pages.isMarked(QStringLiteral("priority")));
+    }
+
+    /// resetPage and discardPage on consolidated `priority` act across all
+    /// three placement mode orders.
+    void consolidatedPriority_resetAndDiscardActOnAllModes()
+    {
+        IsolatedConfigGuard guard;
+        PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePath());
+        Settings settings(&rules, nullptr);
+        PageRegistry pages;
+        StagingService staging;
+        ScreenHelper screens(&settings, nullptr);
+        VirtualScreenStaging virtualScreens;
+
+        const PlacementOrder::Candidates snapCandidates = [](bool) {
+            return QVariantList{
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("snap-a")},
+                            {QStringLiteral("displayName"), QStringLiteral("A")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("snap-b")},
+                            {QStringLiteral("displayName"), QStringLiteral("B")}},
+            };
+        };
+        const PlacementOrder::Candidates tileCandidates = [](bool) {
+            return QVariantList{
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("tile-a")},
+                            {QStringLiteral("name"), QStringLiteral("A")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("tile-b")},
+                            {QStringLiteral("name"), QStringLiteral("B")}},
+            };
+        };
+        const PlacementOrder::Candidates scrollCandidates = [](bool) {
+            return QVariantList{
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("scroll-a")},
+                            {QStringLiteral("displayName"), QStringLiteral("A")},
+                            {QStringLiteral("isScrollingTemplate"), true}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("scroll-b")},
+                            {QStringLiteral("displayName"), QStringLiteral("B")},
+                            {QStringLiteral("isScrollingTemplate"), true}},
+            };
+        };
+        PlacementOrder snappingOrder(settings, PlacementOrder::Mode::Snapping, snapCandidates);
+        PlacementOrder tilingOrder(settings, PlacementOrder::Mode::Tiling, tileCandidates);
+        PlacementOrder scrollingOrder(settings, PlacementOrder::Mode::Scrolling, scrollCandidates);
+
+        SettingsSession::Services services;
+        services.settings = &settings;
+        services.pages = &pages;
+        services.staging = &staging;
+        services.screens = &screens;
+        services.localRuleStore = &rules;
+        services.virtualScreens = &virtualScreens;
+        services.snappingOrder = &snappingOrder;
+        services.tilingOrder = &tilingOrder;
+        services.scrollingOrder = &scrollingOrder;
+        SettingsSession session(services);
+        session.connectSettingsEdits();
+
+        pages.setActivePage(QStringLiteral("priority"));
+        snappingOrder.move(0, 1);
+        tilingOrder.move(0, 1);
+        scrollingOrder.move(0, 1);
+        session.setNeedsSave(true);
+        QVERIFY(session.isPageDirty(QStringLiteral("priority")));
+
+        // Discard reverts all three staged orders back to saved state.
+        session.discardPage(QStringLiteral("priority"));
+        settle();
+        QVERIFY(!snappingOrder.isDirty());
+        QVERIFY(!tilingOrder.isDirty());
+        QVERIFY(!scrollingOrder.isDirty());
+        QVERIFY(!session.isPageDirty(QStringLiteral("priority")));
+        QVERIFY(!session.needsSave());
+
+        // Save custom orders for snapping & tiling, then resetPage("priority") stages default reset for all.
+        snappingOrder.move(0, 1);
+        tilingOrder.move(0, 1);
+        session.setNeedsSave(true);
+        session.save();
+        settle();
+        QVERIFY(snappingOrder.hasCustomOrder());
+        QVERIFY(tilingOrder.hasCustomOrder());
+        QVERIFY(!session.isPageDirty(QStringLiteral("priority")));
+
+        session.resetPage(QStringLiteral("priority"));
+        settle();
+        QVERIFY(!snappingOrder.hasCustomOrder());
+        QVERIFY(!tilingOrder.hasCustomOrder());
+        QVERIFY(session.isPageDirty(QStringLiteral("priority")));
+    }
+
+    /// resetPage and discardPage on consolidated `shortcuts` cover both
+    /// quick-layout slots across all modes and workspace shortcut keys.
+    void consolidatedShortcuts_resetAndDiscardCoverQuickSlotsAndWorkspaceShortcuts()
+    {
+        Fixture f;
+        f.pages.setActivePage(QStringLiteral("shortcuts"));
+
+        // Stage quick slots across all three modes + edit a workspace shortcut key.
+        f.staging.stageQuickSlot(QuickSlotModeSnapping, 1, QStringLiteral("{11111111-1111-4111-8111-111111111111}"));
+        f.staging.stageQuickSlot(QuickSlotModeTiling, 2, QStringLiteral("autotile:bsp"));
+        f.staging.stageQuickSlot(QuickSlotModeScrolling, 3, QStringLiteral("tpl-1"));
+        const QString savedFocusUp = f.settings.workspaceFocusUpShortcut();
+        const QString editedFocusUp = QStringLiteral("Meta+Alt+Shift+Up");
+        f.settings.setWorkspaceFocusUpShortcut(editedFocusUp);
+        QVERIFY(f.session->isPageDirty(QStringLiteral("shortcuts")));
+
+        // Discard drops all staged quick slots and reverts workspace shortcut keys.
+        QSignalSpy slotsChanged(f.session.get(), &SettingsSession::quickLayoutSlotsChanged);
+        f.session->discardPage(QStringLiteral("shortcuts"));
+        settle();
+        QCOMPARE(slotsChanged.count(), 1);
+        QVERIFY(!f.staging.hasAnyStagedQuickSlots());
+        QCOMPARE(f.settings.workspaceFocusUpShortcut(), savedFocusUp);
+        QVERIFY(!f.session->isPageDirty(QStringLiteral("shortcuts")));
+        QVERIFY(!f.session->needsSave());
+
+        // Persist a quick slot and a custom workspace shortcut, then resetPage("shortcuts").
+        f.staging.stageQuickSlot(QuickSlotModeSnapping, 1, QStringLiteral("{11111111-1111-4111-8111-111111111111}"));
+        f.settings.setWorkspaceFocusUpShortcut(editedFocusUp);
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->isPageDirty(QStringLiteral("shortcuts")));
+
+        slotsChanged.clear();
+        f.session->resetPage(QStringLiteral("shortcuts"));
+        settle();
+        QCOMPARE(slotsChanged.count(), 1);
+        QString clearedSlot;
+        QVERIFY(f.staging.stagedQuickSlot(QuickSlotModeSnapping, 1, clearedSlot));
+        QVERIFY(clearedSlot.isEmpty());
+        QCOMPARE(f.settings.workspaceFocusUpShortcut(), ConfigDefaults::workspaceFocusUpShortcut());
+        QVERIFY(f.session->isPageDirty(QStringLiteral("shortcuts")));
+    }
+
+    /// discardPage("screens") clears both staged assignments and staged virtual
+    /// screens, and emits no spurious dirtyPagesChanged when already clean.
+    void consolidatedScreens_discardClearsBothTabsAndIsSilentWhenClean()
+    {
+        Fixture f;
+        f.pages.setActivePage(QStringLiteral("screens"));
+
+        // Clean discard emits no spurious dirtyPagesChanged.
+        QSignalSpy dirtySpy(&f.pages, &PageRegistry::dirtyPagesChanged);
+        f.session->discardPage(QStringLiteral("screens"));
+        QCOMPARE(dirtySpy.count(), 0);
+        QVERIFY(!f.session->needsSave());
+
+        // Stage both a screen assignment and a virtual screen split.
+        f.staging.stageAssignmentEntry(QStringLiteral("DP-1"), 0, QString(), 0,
+                                       QStringLiteral("{11111111-1111-4111-8111-111111111111}"), QString());
+        f.virtualScreens.stage(QStringLiteral("DP-1"),
+                               QVariantList{QVariantMap{{QStringLiteral("x"), 0.0},
+                                                        {QStringLiteral("y"), 0.0},
+                                                        {QStringLiteral("width"), 0.5},
+                                                        {QStringLiteral("height"), 1.0},
+                                                        {QStringLiteral("displayName"), QStringLiteral("Left")}},
+                                            QVariantMap{{QStringLiteral("x"), 0.5},
+                                                        {QStringLiteral("y"), 0.0},
+                                                        {QStringLiteral("width"), 0.5},
+                                                        {QStringLiteral("height"), 1.0},
+                                                        {QStringLiteral("displayName"), QStringLiteral("Right")}}});
+        f.session->setNeedsSave(true);
+        QVERIFY(f.session->isPageDirty(QStringLiteral("screens")));
+        QVERIFY(f.staging.hasPendingAssignments());
+        QVERIFY(f.virtualScreens.hasStaged());
+
+        dirtySpy.clear();
+        f.session->discardPage(QStringLiteral("screens"));
+        settle();
+
+        QCOMPARE(dirtySpy.count(), 1);
+        QVERIFY(!f.staging.hasPendingAssignments());
+        QVERIFY(!f.virtualScreens.hasStaged());
+        QVERIFY(!f.session->isPageDirty(QStringLiteral("screens")));
+        QVERIFY(!f.session->needsSave());
     }
 };
 

@@ -234,19 +234,25 @@ private Q_SLOTS:
     void thePickersShowThePicturesOfTheLayouts_data()
     {
         QTest::addColumn<QString>("pageId");
+        QTest::addColumn<QString>("containerName");
         QTest::addColumn<QString>("comboName");
         QTest::newRow("snapping quick shortcuts")
-            << QStringLiteral("snapping-shortcuts") << QStringLiteral("quickSlotCombo_1");
+            << QStringLiteral("shortcuts") << QStringLiteral("snappingQuickLayoutSlotsCard")
+            << QStringLiteral("quickSlotCombo_1");
         QTest::newRow("tiling quick shortcuts")
-            << QStringLiteral("tiling-shortcuts") << QStringLiteral("quickSlotCombo_1");
+            << QStringLiteral("shortcuts") << QStringLiteral("tilingQuickLayoutSlotsCard")
+            << QStringLiteral("quickSlotCombo_1");
         QTest::newRow("scrolling quick shortcuts")
-            << QStringLiteral("scrolling-shortcuts") << QStringLiteral("quickSlotCombo_1");
-        QTest::newRow("tiling algorithm") << QStringLiteral("tiling-algorithm") << QStringLiteral("algorithmCombo");
+            << QStringLiteral("shortcuts") << QStringLiteral("scrollingQuickLayoutSlotsCard")
+            << QStringLiteral("quickSlotCombo_1");
+        QTest::newRow("tiling algorithm")
+            << QStringLiteral("tiling-algorithm") << QString() << QStringLiteral("algorithmCombo");
     }
 
     void thePickersShowThePicturesOfTheLayouts()
     {
         QFETCH(QString, pageId);
+        QFETCH(QString, containerName);
         QFETCH(QString, comboName);
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
@@ -257,7 +263,9 @@ private Q_SLOTS:
         QQuickItem* page = nullptr;
         QVERIFY(waitReady(host.get(), window, page));
 
-        QQuickItem* combo = findVisualChild(page, comboName);
+        QQuickItem* scopeItem = containerName.isEmpty() ? page : findVisualChild(page, containerName);
+        QVERIFY(scopeItem != nullptr);
+        QQuickItem* combo = findVisualChild(scopeItem, comboName);
         QVERIFY(combo != nullptr);
         QTRY_VERIFY(combo->property("count").toInt() > 1);
         auto* popup = combo->property("popup").value<QObject*>();

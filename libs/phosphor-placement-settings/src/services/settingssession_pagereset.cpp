@@ -44,7 +44,7 @@ namespace PhosphorPlacementSettings {
 namespace {
 
 // Reset/Discard-only helpers: nothing outside this TU uses them, so internal
-// linkage is the right default. (orderingPageKind / isShortcutsPage / ScopedFlag
+// linkage is the right default. (isPriorityPage / isShortcutsPage / ScopedFlag
 // are NOT here: they live in pages/pagekeys.h so the dirty check,
 // the reset and the discard read one definition.)
 
@@ -110,9 +110,10 @@ bool restoreScopeToBaseline(Tree& current, const Tree& baseline, InScope&& inSco
 bool SettingsSession::pageSupportsReset(const QString& page) const
 {
     // Config-manifest pages write schema defaults (this includes the Windows
-    // appearance page, whose Windows.* + Gaps.* keys are in the manifest); ordering
-    // pages drop the custom order; shortcuts pages unassign every quick slot; the
-    // virtual screens page unsplits every monitor; animation pages clear every
+    // appearance page, whose Windows.* + Gaps.* keys are in the manifest); the
+    // Priority page drops the custom order for all three modes; the Shortcuts
+    // page resets workspace shortcut keys and unassigns every quick slot; the
+    // Screens page unsplits every monitor; animation pages clear every
     // per-event override and reset the animation config keys; decoration surface
     // pages clear their own root subtree of the DecorationProfileTree (the
     // sets/shaders leaves the whole key).
@@ -134,9 +135,8 @@ bool SettingsSession::pageSupportsReset(const QString& page) const
     // resettable leaves. Without this the kebab's Reset item would hide in
     // simple mode (the scope is a group id no leaf branch accepts) and the badge
     // the group carries could never be cleared by Reset.
-    return pageOwnedConfigKeys().contains(page) || simplePageBackingPages().contains(page)
-        || orderingPageKind(page) != OrderingPageKind::None || isShortcutsPage(page)
-        || page == QLatin1String("virtualscreens") || isAnimationPage(page) || isDecorationPage(page)
+    return pageOwnedConfigKeys().contains(page) || simplePageBackingPages().contains(page) || isPriorityPage(page)
+        || isShortcutsPage(page) || page == QLatin1String("screens") || isAnimationPage(page) || isDecorationPage(page)
         || pageGroupChildren().contains(page);
 }
 
@@ -187,7 +187,37 @@ bool SettingsSession::stageQuickSlotClears(int wireMode, bool& stagedAny)
 
 void SettingsSession::resetPage(const QString& page)
 {
-    // Manifest-owned pages FIRST, mirroring isPageDirty and discardPage. A page
+    // Consolidated Shortcuts page FIRST (mirrors isPageDirty and discardPage):
+    // resets workspace shortcut config keys when present AND unassigns every
+    // quick-layout slot across all three placement modes.
+    if (isShortcutsPage(page)) {
+        const auto& manifest = pageOwnedConfigKeys();
+        const auto ownedIt = manifest.constFind(page);
+        if (ownedIt != manifest.constEnd()) {
+            const ScopedFlag loadingScope(m_loading);
+            m_s.settings->resetKeys(*ownedIt);
+        }
+        bool stagedAny = false;
+        bool anyFailed = false;
+        for (const int wireMode : {QuickSlotModeSnapping, QuickSlotModeTiling, QuickSlotModeScrolling}) {
+            bool staged = false;
+            if (!stageQuickSlotClears(wireMode, staged)) {
+                anyFailed = true;
+                continue;
+            }
+            stagedAny = stagedAny || staged;
+        }
+        if (stagedAny) {
+            Q_EMIT quickLayoutSlotsChanged();
+        }
+        reconcilePageDirty(page);
+        if (anyFailed) {
+            Q_EMIT pageResetFailed(page, QString(ReasonConfigUnreadable));
+        }
+        return;
+    }
+
+    // Manifest-owned pages next, mirroring isPageDirty and discardPage. A page
     // can belong to a shared-domain GROUP (animations / decorations) yet own its
     // own config keys: window-appearance is a decorations-group child, so
     // isDecorationPage(page) is true, but its Windows.* / Gaps.* keys live in
@@ -197,8 +227,8 @@ void SettingsSession::resetPage(const QString& page)
     // manifest, Reset must too or the three disagree.
     //
     // The WHOLE branch order below matches isPageDirty and discardPage, not just
-    // this first test: manifest, backing pages, ordering, shortcuts, virtual
-    // screens, animation, decoration, parent-category group. Any page matching two branches must reach
+    // this first test: shortcuts, manifest, backing pages, priority, screens,
+    // animation, decoration, parent-category group. Any page matching two branches must reach
     // the same one in all three, so the three are written to be diffed against
     // each other. Add a branch to one, add it in the same position in the others.
     {
@@ -250,67 +280,31 @@ void SettingsSession::resetPage(const QString& page)
         }
     }
 
-    // Ordering pages: "reset to defaults" means dropping the custom order.
-    // The order stages the empty (default) order, and its edited() signal
-    // reconciles the page's dirty membership.
-    if (PlacementOrder* order = placementOrderFor(page)) {
-        order->reset();
-        return;
-    }
-
-    // Quick Shortcuts: "reset to defaults" unassigns every slot (the default is
-    // no assignment). Stage an empty id ONLY for slots that currently hold an
-    // assignment. An already-empty slot needs no change, so resetting an
-    // all-default page stages nothing (stays clean) and Save flushes no no-op
-    // clears. quickLayoutSlotsChanged refreshes the slot cards.
-    if (isShortcutsPage(page)) {
-        bool staged = false;
-        if (!stageQuickSlotClears(quickSlotModeForPage(page), staged)) {
-            // Reconcile before leaving so a pre-existing stale dirty entry for
-            // this page is cleaned on this exit too, matching every other path.
-            reconcilePageDirty(page);
-            Q_EMIT pageResetFailed(page, QString(ReasonConfigUnreadable));
-            return;
+    // Consolidated Priority page: drop the custom order for all three modes.
+    if (isPriorityPage(page)) {
+        const PageRegistry::BatchScope batch(*m_s.pages);
+        for (PlacementOrder* order : {m_s.snappingOrder, m_s.tilingOrder, m_s.scrollingOrder}) {
+            if (order != nullptr) {
+                order->reset();
+            }
         }
-        // Only when something actually changed: an all-default page stages
-        // nothing, so firing the NOTIFY regardless would re-run every bound
-        // slot card for no edit.
-        if (staged)
-            Q_EMIT quickLayoutSlotsChanged();
         reconcilePageDirty(page);
         return;
     }
 
-    // Virtual Screens: "reset to defaults" unsplits every monitor. Drop any
-    // in-progress split edits, then stage a removal for each physical screen
-    // that currently HAS virtual screens (a >1-entry config). save() writes
-    // the removals into config.json through Settings, and the daemon's watcher
-    // reloads them. dirtyPagesChanged (emitted below) drives the page's
-    // _refreshConfig so the editor re-reads the reverted state.
-    if (page == QLatin1String("virtualscreens")) {
-        // Which screens are split comes from the persisted config, NOT from a
-        // getVirtualScreenConfig() per screen. That loop was one blocking D-Bus
-        // round-trip per monitor on the GUI thread, and worse, it could not
-        // report a failure: the accessor returns an empty list both for "the
-        // daemon did not answer" and for "this monitor is not split", so an
-        // unreachable daemon staged zero removals and the page then reported
-        // itself clean: a failed reset indistinguishable from a successful one.
-        // The Settings map is local, is the same state save() writes back, and
-        // has no failure mode to confuse with an empty result.
-        m_s.virtualScreens->stageUnsplitAll(m_s.settings->virtualScreenConfigs());
+    // Consolidated Screens page: "reset to defaults" unsplits every monitor.
+    if (page == QLatin1String("screens")) {
+        const bool hadStaged = m_s.virtualScreens != nullptr && m_s.virtualScreens->hasStaged();
+        if (m_s.virtualScreens != nullptr) {
+            m_s.virtualScreens->stageUnsplitAll(m_s.settings->virtualScreenConfigs());
+        }
+        const bool nowStaged = m_s.virtualScreens != nullptr && m_s.virtualScreens->hasStaged();
         const PageRegistry::BatchScope batch(*m_s.pages);
-        m_s.pages->syncDirtyMembership(page, m_s.virtualScreens->hasStaged());
+        const bool flipped = m_s.pages->syncDirtyMembership(page, isPageDirty(page));
         settleUnmarkedEdits();
-        // Unconditional emit, deliberately against the emit-on-change rule (as
-        // setPendingAnchor is, for the same kind of reason). The dirty-set
-        // membership may well be unchanged, but clearVirtualScreenConfigs() +
-        // the restaging above always change the STAGED state, and this page has
-        // no NOTIFY of its own. dirtyPagesChanged is what drives its
-        // _refreshConfig re-read. Gating on the membership flip would leave the
-        // editor showing the pre-reset split whenever the page was already
-        // dirty. If this page ever gains its own refresh signal, move the
-        // re-read onto it and gate this emit.
-        m_s.pages->announceDirtyPages();
+        if (hadStaged || nowStaged || flipped) {
+            m_s.pages->announceDirtyPages();
+        }
         return;
     }
 
@@ -468,6 +462,23 @@ void SettingsSession::refuseReset(const QString& page)
 void SettingsSession::discardPage(const QString& page)
 {
     const auto& manifest = pageOwnedConfigKeys();
+
+    if (isShortcutsPage(page)) {
+        const auto it = manifest.constFind(page);
+        if (it != manifest.constEnd()) {
+            const ScopedFlag loadingScope(m_loading);
+            m_s.settings->discardKeys(*it);
+        }
+        if (m_s.staging->hasAnyStagedQuickSlots()) {
+            for (const int wireMode : {QuickSlotModeSnapping, QuickSlotModeTiling, QuickSlotModeScrolling}) {
+                m_s.staging->clearQuickSlots(wireMode);
+            }
+            Q_EMIT quickLayoutSlotsChanged();
+        }
+        reconcilePageDirty(page);
+        return;
+    }
+
     const auto it = manifest.constFind(page);
     if (it != manifest.constEnd()) {
         {
@@ -497,37 +508,34 @@ void SettingsSession::discardPage(const QString& page)
         }
     }
 
-    // Ordering pages: drop the staged custom order so the effective order falls
-    // back to the saved value.
-    if (PlacementOrder* order = placementOrderFor(page)) {
-        order->discard();
-        reconcilePageDirty(page);
-        return;
-    }
-
-    // Quick Shortcuts: drop the mode's staged quick-slot edits so the getters
-    // fall back to the daemon's saved slots.
-    if (isShortcutsPage(page)) {
-        const int wireMode = quickSlotModeForPage(page);
-        if (m_s.staging->hasStagedQuickSlots(wireMode)) {
-            m_s.staging->clearQuickSlots(wireMode);
-            Q_EMIT quickLayoutSlotsChanged();
+    // Consolidated Priority page: drop staged custom orders for all three modes.
+    if (isPriorityPage(page)) {
+        for (PlacementOrder* order : {m_s.snappingOrder, m_s.tilingOrder, m_s.scrollingOrder}) {
+            if (order != nullptr) {
+                order->discard();
+            }
         }
         reconcilePageDirty(page);
         return;
     }
 
-    // Virtual Screens: drop every staged virtual-screen edit so the editor
-    // falls back to the daemon's saved configs. The Discard menu item is only
-    // enabled while staged edits exist, so there is always something to clear.
-    if (page == QLatin1String("virtualscreens")) {
-        m_s.virtualScreens->clear();
+    // Consolidated Screens page: drop staged virtual-screen edits and staged
+    // screen assignments so both tabs revert to the saved state.
+    if (page == QLatin1String("screens")) {
+        const bool hadStaged = (m_s.virtualScreens != nullptr && m_s.virtualScreens->hasStaged())
+            || (m_s.staging != nullptr && m_s.staging->hasPendingAssignments());
+        if (m_s.virtualScreens != nullptr) {
+            m_s.virtualScreens->clear();
+        }
+        if (m_s.staging != nullptr) {
+            m_s.staging->clearAssignments();
+        }
         const PageRegistry::BatchScope batch(*m_s.pages);
-        m_s.pages->syncDirtyMembership(page, false);
+        const bool flipped = m_s.pages->syncDirtyMembership(page, false);
         settleUnmarkedEdits();
-        // Always emit so the page's dirtyPagesChanged handler re-reads the
-        // reverted config, even if other pages keep the global flag dirty.
-        m_s.pages->announceDirtyPages();
+        if (hadStaged || flipped) {
+            m_s.pages->announceDirtyPages();
+        }
         return;
     }
 
@@ -660,7 +668,7 @@ void SettingsSession::discardPage(const QString& page)
         return;
     }
 
-    // Parent category (e.g. "snapping" / "tiling" / "placement"): discard every
+    // Parent category (e.g. "snapping" / "tiling" / "scrolling"): discard every
     // discardable leaf beneath it. Lets the sidebar's section-disable confirm
     // drop a whole mode's staged edits before flipping the enable flag, rather
     // than relying on the framework PageAdapter::discard() no-op.
@@ -671,19 +679,20 @@ void SettingsSession::discardPage(const QString& page)
             << "discardPage: no config manifest or child group for page" << page;
         return;
     }
-    // Dispatch on pageSupportsDiscard, not manifest membership: the ordering and
-    // per-mode Quick Shortcuts children are deliberately absent from the config manifest
-    // (they revert through their own staged machinery) yet isPageDirty recurses
-    // into them, so a parent is reported dirty when only they are edited. A
-    // manifest-only walk would leave those staged edits in place, and the
-    // section-disable confirm would then apply a partial edit. That is exactly what that
-    // confirm exists to prevent. Non-discardable children (e.g. shaders browser)
-    // return false and are skipped, as are the condensed simple pages. They
-    // own no keys and would only re-discard their backing pages, which are
-    // always siblings in this same set. A child that is itself a group is
-    // skipped for the same release-build reason the backing-page branch skips a
-    // backing key: values are leaf ids today, but a future nested group would
-    // otherwise recurse forever.
+    // Dispatch on pageSupportsDiscard, not manifest membership: shared-domain
+    // children (such as animation and decoration surfaces) are deliberately
+    // absent from the config manifest (they revert through their own staged
+    // machinery) yet isPageDirty recurses into them, so a parent is reported
+    // dirty when only they are edited. A manifest-only walk would leave those
+    // staged edits in place, and the section-disable confirm would then apply a
+    // partial edit. That is exactly what that confirm exists to prevent.
+    // Non-discardable children (e.g. shaders browser) return false and are
+    // skipped, as are the condensed simple pages. They own no keys and would
+    // only re-discard their backing pages, which are always siblings in this
+    // same set. A child that is itself a group is skipped for the same
+    // release-build reason the backing-page branch skips a backing key: values
+    // are leaf ids today, but a future nested group would otherwise recurse
+    // forever.
     const PageRegistry::BatchScope batch(*m_s.pages);
     for (const QString& child : *git) {
         if (pageSupportsDiscard(child) && !simplePageBackingPages().contains(child) && !groups.contains(child))

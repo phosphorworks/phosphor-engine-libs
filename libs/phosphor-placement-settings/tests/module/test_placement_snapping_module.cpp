@@ -490,15 +490,38 @@ private Q_SLOTS:
                      app.registry()->controller(QStringLiteral("placement:snapping-layouts"))),
                  nullptr);
 
-        // Transition pages remain reachable until Phase 5d.
+        // Transition and consolidated pages remain reachable.
         QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-window-behavior")) != nullptr);
         QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-zoneselector")) != nullptr);
-        QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-ordering")) != nullptr);
-        QVERIFY(app.registry()->controller(QStringLiteral("placement:snapping-shortcuts")) != nullptr);
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:priority")) != nullptr);
+        QVERIFY(app.registry()->controller(QStringLiteral("placement:shortcuts")) != nullptr);
 
         // Only placement-snapping owns the Snapping toggle (no duplicate on placement:snapping).
         QVERIFY(app.pageToggle(QStringLiteral("placement-snapping:snapping")) != nullptr);
         QCOMPARE(app.pageToggle(QStringLiteral("placement:snapping")), nullptr);
+
+        // Standalone Snapping group (Order 50) sorts ahead of legacy transition
+        // group (Order 51) inside @category/window-management even when
+        // placement.so loaded first.
+        {
+            const auto children = app.registry()->childPages(QStringLiteral("@category/window-management"));
+            int standaloneIdx = -1;
+            int legacyIdx = -1;
+            for (int i = 0; i < children.size(); ++i) {
+                if (children.at(i).id == QLatin1String("placement-snapping:snapping")) {
+                    standaloneIdx = i;
+                } else if (children.at(i).id == QLatin1String("placement:snapping")) {
+                    legacyIdx = i;
+                }
+            }
+            QVERIFY(standaloneIdx >= 0);
+            QVERIFY(legacyIdx >= 0);
+            QVERIFY2(
+                standaloneIdx < legacyIdx,
+                qPrintable(QStringLiteral("Expected placement-snapping:snapping (%1) before placement:snapping (%2)")
+                               .arg(standaloneIdx)
+                               .arg(legacyIdx)));
+        }
 
         // Shared Settings instance: editing adjacentThreshold in placement-snapping
         // immediately reflects in placement:snapping-overlay-behavior and applies cleanly.

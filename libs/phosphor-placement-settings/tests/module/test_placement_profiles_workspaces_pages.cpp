@@ -328,12 +328,17 @@ class ProxyPageController : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QVariantMap parts READ parts CONSTANT)
+    Q_PROPERTY(QObject* values READ values CONSTANT)
 
 public:
-    explicit ProxyPageController(QVariantMap parts, QObject* parent = nullptr)
+    ProxyPageController(PhosphorControl::ConfigPageController* inner, QVariantMap parts, QObject* parent = nullptr)
         : QObject(parent)
+        , m_inner(inner)
         , m_parts(std::move(parts))
     {
+        if (m_inner != nullptr) {
+            connect(m_inner, &PhosphorControl::ConfigPageController::changed, this, &ProxyPageController::changed);
+        }
     }
 
     QVariantMap parts() const
@@ -341,7 +346,35 @@ public:
         return m_parts;
     }
 
+    QObject* values() const
+    {
+        return m_inner != nullptr ? m_inner->values() : nullptr;
+    }
+
+    Q_INVOKABLE QVariantMap meta(const QString& anchor) const
+    {
+        return m_inner != nullptr ? m_inner->meta(anchor) : QVariantMap{};
+    }
+
+    Q_INVOKABLE void resetAnchors(const QStringList& anchors)
+    {
+        if (m_inner != nullptr) {
+            m_inner->resetAnchors(anchors);
+        }
+    }
+
+    Q_INVOKABLE void resetSection(const QString& section)
+    {
+        if (m_inner != nullptr) {
+            m_inner->resetSection(section);
+        }
+    }
+
+Q_SIGNALS:
+    void changed();
+
 private:
+    PhosphorControl::ConfigPageController* m_inner = nullptr;
     QVariantMap m_parts;
 };
 
@@ -368,10 +401,14 @@ private:
     {
         QQuickItem* scroller = findSettingsFlickable(page);
         QVERIFY2(scroller != nullptr, "Expected SettingsFlickable inside page");
+        const bool typedReveal = page->metaObject()->indexOfMethod("revealAnchor(QString)") >= 0;
         for (const QString& anchor : anchors) {
             const QVariantMap registered = scroller->property("_searchAnchors").toMap();
             QVERIFY2(registered.contains(anchor), qPrintable(QStringLiteral("Missing search anchor: ") + anchor));
-            QVERIFY2(QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor)), qPrintable(anchor));
+            const bool invoked = typedReveal
+                ? QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor))
+                : QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QVariant, QVariant(anchor)));
+            QVERIFY2(invoked, qPrintable(anchor));
             QCOMPARE(scroller->property("_pendingRevealAnchor").toString(), QString());
         }
     }
@@ -392,6 +429,7 @@ private Q_SLOTS:
         const QStringList files{
             QStringLiteral("qml/pages/profiles/ProfilesPage.qml"),
             QStringLiteral("qml/pages/profiles/ProfileSwitcherHeader.qml"),
+            QStringLiteral("qml/pages/workspaces/WorkspacesPage.qml"),
             QStringLiteral("qml/pages/workspaces/WorkspacesBehaviorPage.qml"),
             QStringLiteral("qml/pages/workspaces/NamedWorkspacesPage.qml"),
         };
@@ -413,12 +451,12 @@ private Q_SLOTS:
         QVERIFY2(h.loaded, qPrintable(h.error));
 
         auto* controller =
-            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces-behavior")));
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces")));
         QVERIFY(controller != nullptr);
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-behavior")), controller, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces")), controller, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
@@ -435,8 +473,8 @@ private Q_SLOTS:
         }
 
         // Toggle Fullscreen own workspace through the page switch.
-        auto* row = page->findChild<QQuickItem*>(QStringLiteral("rowWorkspacesFullscreenOwnWorkspace"));
-        auto* sw = page->findChild<QQuickItem*>(QStringLiteral("workspacesFullscreenOwnWorkspaceSwitch"));
+        auto* row = findVisualChild(page, QStringLiteral("rowWorkspacesFullscreenOwnWorkspace"));
+        auto* sw = findVisualChild(page, QStringLiteral("workspacesFullscreenOwnWorkspaceSwitch"));
         QVERIFY(row != nullptr);
         QVERIFY(sw != nullptr);
 
@@ -471,19 +509,28 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        auto* controller = h.controller(QStringLiteral("workspaces-named"));
+        auto* controller = h.controller(QStringLiteral("workspaces"));
         QVERIFY(controller != nullptr);
 
         QQmlEngine engine;
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-named")), controller, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces")), controller, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* workspacesPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, workspacesPage));
 
-        verifyAnchorsReveal(page, {QStringLiteral("workspacesNamedList"), QStringLiteral("workspacesNamedAdd")});
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(workspacesPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("named"))));
+        QVERIFY(switched);
+        auto* page = findVisualChild(workspacesPage, QStringLiteral("workspacesNamedTab"));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(page->isVisible());
+
+        verifyAnchorsReveal(workspacesPage,
+                            {QStringLiteral("workspacesNamedList"), QStringLiteral("workspacesNamedAdd")});
         if (QTest::currentTestFailed()) {
             return;
         }
@@ -593,7 +640,7 @@ private Q_SLOTS:
         QObject* profilesController = h.controller(QStringLiteral("profiles"));
         QObject* store = partOf(h, QStringLiteral("profiles"), "profiles");
         auto* behaviorController =
-            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces-behavior")));
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces")));
         QVERIFY(profilesController != nullptr);
         QVERIFY(store != nullptr);
         QVERIFY(behaviorController != nullptr);
@@ -668,9 +715,9 @@ private Q_SLOTS:
                         {QStringLiteral("displayLabel"), QStringLiteral("Monitor 2 (HDMI-1)")}},
         });
 
-        QVariantMap namedParts = h.parts(QStringLiteral("workspaces-named"));
+        QVariantMap namedParts = h.parts(QStringLiteral("workspaces"));
         namedParts.insert(QStringLiteral("scope"), QVariant::fromValue<QObject*>(&fakeScope));
-        ProxyPageController proxyController(namedParts);
+        ProxyPageController proxyController(behaviorController, namedParts);
 
         QObject* placementContext = engine.singletonInstance<QObject*>(QStringLiteral("org.phosphor.placementsettings"),
                                                                        QStringLiteral("PlacementContext"));
@@ -689,12 +736,20 @@ private Q_SLOTS:
             });
 
         std::unique_ptr<QObject> namedWin =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-named")), &proxyController, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces")), &proxyController, &h.app);
         QVERIFY(namedWin != nullptr);
 
         QQuickWindow* namedWindow = nullptr;
-        QQuickItem* namedPage = nullptr;
-        QVERIFY(waitReady(namedWin.get(), namedWindow, namedPage));
+        QQuickItem* workspacesPage = nullptr;
+        QVERIFY(waitReady(namedWin.get(), namedWindow, workspacesPage));
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(workspacesPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("named"))));
+        QVERIFY(switched);
+        auto* namedPage = findVisualChild(workspacesPage, QStringLiteral("workspacesNamedTab"));
+        QVERIFY(namedPage != nullptr);
+        QTRY_VERIFY(namedPage->isVisible());
 
         auto* row0 = findVisualChild(namedPage, QStringLiteral("namedWorkspaceRow_0"));
         QVERIFY(row0 != nullptr);
@@ -730,13 +785,16 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QVariantMap namedParts = h.parts(QStringLiteral("workspaces-named"));
+        auto* realController =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces")));
+        QVERIFY(realController != nullptr);
+        QVariantMap namedParts = h.parts(QStringLiteral("workspaces"));
         QObject* realShortcuts = namedParts.value(QStringLiteral("shortcuts")).value<QObject*>();
         QVERIFY(realShortcuts != nullptr);
 
         FakeShortcutRecorder fakeShortcuts(realShortcuts);
         namedParts.insert(QStringLiteral("shortcuts"), QVariant::fromValue<QObject*>(&fakeShortcuts));
-        ProxyPageController proxyController(namedParts);
+        ProxyPageController proxyController(realController, namedParts);
 
         QQmlEngine engine;
         QObject* placementContext = engine.singletonInstance<QObject*>(QStringLiteral("org.phosphor.placementsettings"),
@@ -763,12 +821,20 @@ private Q_SLOTS:
             });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-named")), &proxyController, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces")), &proxyController, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* workspacesPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, workspacesPage));
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(workspacesPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("named"))));
+        QVERIFY(switched);
+        auto* page = findVisualChild(workspacesPage, QStringLiteral("workspacesNamedTab"));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(page->isVisible());
 
         auto* row0 = findVisualChild(page, QStringLiteral("namedWorkspaceRow_0"));
         QVERIFY(row0 != nullptr);
@@ -826,7 +892,7 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        auto* controller = h.controller(QStringLiteral("workspaces-named"));
+        auto* controller = h.controller(QStringLiteral("workspaces"));
         QVERIFY(controller != nullptr);
 
         QQmlEngine engine;
@@ -854,13 +920,21 @@ private Q_SLOTS:
             });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-named")), controller, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces")), controller, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* workspacesPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, workspacesPage));
         window->requestActivate();
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(workspacesPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("named"))));
+        QVERIFY(switched);
+        auto* page = findVisualChild(workspacesPage, QStringLiteral("workspacesNamedTab"));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(page->isVisible());
 
         auto* row0 = findVisualChild(page, QStringLiteral("namedWorkspaceRow_0"));
         QVERIFY(row0 != nullptr);
@@ -887,7 +961,7 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        auto* controller = h.controller(QStringLiteral("workspaces-named"));
+        auto* controller = h.controller(QStringLiteral("workspaces"));
         QVERIFY(controller != nullptr);
 
         QQmlEngine engine;
@@ -909,12 +983,20 @@ private Q_SLOTS:
             });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-named")), controller, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces")), controller, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* workspacesPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, workspacesPage));
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(workspacesPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("named"))));
+        QVERIFY(switched);
+        auto* page = findVisualChild(workspacesPage, QStringLiteral("workspacesNamedTab"));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(page->isVisible());
 
         auto* row0 = findVisualChild(page, QStringLiteral("namedWorkspaceRow_0"));
         QVERIFY(row0 != nullptr);
@@ -949,7 +1031,7 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        auto* controller = h.controller(QStringLiteral("workspaces-named"));
+        auto* controller = h.controller(QStringLiteral("workspaces"));
         QVERIFY(controller != nullptr);
 
         QQmlEngine engine;
@@ -983,13 +1065,21 @@ private Q_SLOTS:
             });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces-named")), controller, &h.app);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("workspaces")), controller, &h.app);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
+        QQuickItem* workspacesPage = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, workspacesPage));
         window->requestActivate();
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(workspacesPage, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("named"))));
+        QVERIFY(switched);
+        auto* page = findVisualChild(workspacesPage, QStringLiteral("workspacesNamedTab"));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(page->isVisible());
 
         auto* alphaRow = findVisualChild(page, QStringLiteral("namedWorkspaceRow_0"));
         QVERIFY(alphaRow != nullptr);
@@ -1156,13 +1246,11 @@ private Q_SLOTS:
 
         QObject* profilesController = h.controller(QStringLiteral("profiles"));
         QObject* store = partOf(h, QStringLiteral("profiles"), "profiles");
-        auto* behaviorController =
-            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces-behavior")));
-        QObject* namedController = h.controller(QStringLiteral("workspaces-named"));
+        auto* workspacesController =
+            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("workspaces")));
         QVERIFY(profilesController != nullptr);
         QVERIFY(store != nullptr);
-        QVERIFY(behaviorController != nullptr);
-        QVERIFY(namedController != nullptr);
+        QVERIFY(workspacesController != nullptr);
 
         // Seed realistic profiles with real diffs against parent "Work".
         const QString workId = createProfile(store, QStringLiteral("Work"), QStringLiteral("Balanced daily layout"));
@@ -1170,14 +1258,14 @@ private Q_SLOTS:
         h.app.applyAll();
         QTRY_VERIFY(!h.app.isDirty());
 
-        behaviorController->values()->setProperty("workspacesSnapBackOsdHint", false);
-        behaviorController->values()->setProperty("workspacesFullscreenOwnWorkspace", true);
-        behaviorController->values()->setProperty("workspacesMaximizedOwnWorkspace", true);
+        workspacesController->values()->setProperty("workspacesSnapBackOsdHint", false);
+        workspacesController->values()->setProperty("workspacesFullscreenOwnWorkspace", true);
+        workspacesController->values()->setProperty("workspacesMaximizedOwnWorkspace", true);
         const QString gamingId = createProfile(store, QStringLiteral("Gaming"),
                                                QStringLiteral("Dedicated workspaces for fullscreen games"), workId);
         QVERIFY(!gamingId.isEmpty());
 
-        behaviorController->values()->setProperty("workspacesMaximizedOwnWorkspace", false);
+        workspacesController->values()->setProperty("workspacesMaximizedOwnWorkspace", false);
         const QString laptopId = createProfile(store, QStringLiteral("Laptop only"), QString(), workId);
         QVERIFY(!laptopId.isEmpty());
 
@@ -1256,12 +1344,19 @@ private Q_SLOTS:
             QTRY_VERIFY(findCheckOpacity(workRow) <= 0.01);
         };
         const auto expandFirstWorkspace = [](QQuickItem* page) {
-            auto* row0 = findVisualChild(page, QStringLiteral("namedWorkspaceRow_0"));
+            bool switched = false;
+            QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                              Q_ARG(QString, QStringLiteral("named"))));
+            QVERIFY(switched);
+            auto* namedTab = findVisualChild(page, QStringLiteral("workspacesNamedTab"));
+            QVERIFY2(namedTab != nullptr, "Expected workspacesNamedTab visual child");
+            QTRY_VERIFY(namedTab->isVisible());
+            auto* row0 = findVisualChild(namedTab, QStringLiteral("namedWorkspaceRow_0"));
             QVERIFY2(row0 != nullptr, "Expected namedWorkspaceRow_0 visual child");
             row0->setProperty("expanded", true);
             QTRY_VERIFY(row0->property("expanded").toBool());
             // Wait until the FlowSpring reveal height and Fade opacity finish settling.
-            auto* focusField = findVisualChild(page, QStringLiteral("workspaceFocusShortcut_0"));
+            auto* focusField = findVisualChild(namedTab, QStringLiteral("workspaceFocusShortcut_0"));
             QVERIFY2(focusField != nullptr, "Expected workspaceFocusShortcut_0 visual child");
             QTRY_VERIFY(row0->height() > 200.0 && focusField->isVisible());
             QQuickItem* bodyContainer = focusField->parentItem();
@@ -1290,14 +1385,14 @@ private Q_SLOTS:
         }
 
         // Leave one Workspaces Behavior switch modified so the per-row reset button is visible.
-        behaviorController->values()->setProperty("workspacesFullscreenOwnWorkspace", true);
+        workspacesController->values()->setProperty("workspacesFullscreenOwnWorkspace", true);
 
-        renderPage(h.qmlSource(QStringLiteral("workspaces-behavior")), behaviorController, true,
+        renderPage(h.qmlSource(QStringLiteral("workspaces")), workspacesController, true,
                    QStringLiteral("workspaces-behavior-dark.png"));
         if (QTest::currentTestFailed()) {
             return;
         }
-        renderPage(h.qmlSource(QStringLiteral("workspaces-behavior")), behaviorController, false,
+        renderPage(h.qmlSource(QStringLiteral("workspaces")), workspacesController, false,
                    QStringLiteral("workspaces-behavior-light.png"));
         if (QTest::currentTestFailed()) {
             return;
@@ -1326,12 +1421,12 @@ private Q_SLOTS:
         };
         settingsObj->setProperty("workspacesNamedEntries", namedSeed);
 
-        renderPage(h.qmlSource(QStringLiteral("workspaces-named")), namedController, true,
+        renderPage(h.qmlSource(QStringLiteral("workspaces")), workspacesController, true,
                    QStringLiteral("workspaces-named-dark.png"), expandFirstWorkspace);
         if (QTest::currentTestFailed()) {
             return;
         }
-        renderPage(h.qmlSource(QStringLiteral("workspaces-named")), namedController, false,
+        renderPage(h.qmlSource(QStringLiteral("workspaces")), workspacesController, false,
                    QStringLiteral("workspaces-named-light.png"), expandFirstWorkspace);
     }
 };

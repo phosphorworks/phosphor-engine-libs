@@ -4,7 +4,7 @@
     "Name": "Scrolling",
     "Icon": "scrolling",
     "Category": "window-management",
-    "Order": 30,
+    "Order": 70,
     "SearchProviders": true,
     "Pages": [
         {
@@ -12,6 +12,7 @@
             "Name": "Scrolling",
             "Icon": "scrolling",
             "Category": "window-management",
+            "Order": 70,
             "Group": true
         },
         {

@@ -55,7 +55,7 @@ PhosphorControl::PageRegistry::Entry entry(QObject* owner, const QString& id, co
 void registerTree(PhosphorControl::ApplicationController& app)
 {
     auto* tree = app.registry();
-    QVERIFY(tree->registerPage(entry(&app, QStringLiteral("overview"), QString(), true, PV::Always)));
+    QVERIFY(tree->registerPage(entry(&app, QStringLiteral("screens"), QString(), true, PV::Always)));
     QVERIFY(tree->registerPage(entry(&app, QStringLiteral("snapping"), QString(), false, PV::Always)));
     QVERIFY(tree->registerPage(entry(&app, QStringLiteral("snapping-simple"), QStringLiteral("snapping"), true,
                                      PV::SimpleOnly, QStringLiteral("snapping-overlay-behavior"))));
@@ -87,9 +87,9 @@ private Q_SLOTS:
     {
         PageRegistry pages;
         QSignalSpy changed(&pages, &PageRegistry::dirtyPagesChanged);
-        pages.setActivePage(QStringLiteral("overview"));
+        pages.setActivePage(QStringLiteral("screens"));
         pages.markEdited();
-        QVERIFY(pages.isMarked(QStringLiteral("overview")));
+        QVERIFY(pages.isMarked(QStringLiteral("screens")));
         QCOMPARE(changed.count(), 1);
         pages.markEdited();
         QCOMPARE(changed.count(), 1);
@@ -103,7 +103,7 @@ private Q_SLOTS:
             QVERIFY(pages.isMarked(QStringLiteral("general")));
             pages.markEdited();
         }
-        QCOMPARE(pages.markedPages(), (QSet<QString>{QStringLiteral("overview"), QStringLiteral("general")}));
+        QCOMPARE(pages.markedPages(), (QSet<QString>{QStringLiteral("screens"), QStringLiteral("general")}));
         QCOMPARE(changed.count(), 2);
 
         pages.clearDirty();
@@ -185,7 +185,7 @@ private Q_SLOTS:
     void valueBlind_latchesOnlyWhileMarked()
     {
         PageRegistry pages;
-        pages.setActivePage(QStringLiteral("overview"));
+        pages.setActivePage(QStringLiteral("screens"));
         pages.setValueBlindDirty();
         QVERIFY(!pages.valueBlindDirty());
         pages.markEdited();
@@ -197,7 +197,7 @@ private Q_SLOTS:
         // A Discard that empties the set drops it too.
         pages.markEdited();
         pages.setValueBlindDirty();
-        pages.syncDirtyMembership(QStringLiteral("overview"), false);
+        pages.syncDirtyMembership(QStringLiteral("screens"), false);
         pages.announceDirtyPages();
         QVERIFY(!pages.valueBlindDirty());
     }
@@ -207,7 +207,7 @@ private Q_SLOTS:
     void recompute_startsEmpty()
     {
         PageRegistry pages;
-        pages.setActivePage(QStringLiteral("overview"));
+        pages.setActivePage(QStringLiteral("screens"));
         pages.markEdited();
         pages.setValueBlindDirty();
         QSignalSpy changed(&pages, &PageRegistry::dirtyPagesChanged);
@@ -286,13 +286,13 @@ private Q_SLOTS:
         QSignalSpy active(&pages, &PageRegistry::activePageChanged);
         app.registry()->setShowAdvanced(!app.registry()->showAdvanced());
         QCOMPARE(mode.count(), 1);
-        app.setCurrentPageId(QStringLiteral("placement:overview"));
+        app.setCurrentPageId(QStringLiteral("placement:screens"));
         QCOMPARE(active.count(), 1);
         // The second application is not followed.
         other.registry()->setShowAdvanced(!other.registry()->showAdvanced());
         other.setCurrentPageId(QStringLiteral("other:page"));
         QCOMPARE(mode.count(), 1);
-        QCOMPARE(pages.activePage(), QStringLiteral("overview"));
+        QCOMPARE(pages.activePage(), QStringLiteral("screens"));
     }
 
     /// The registry takes the mode of the host and never sets it.
@@ -352,8 +352,8 @@ private Q_SLOTS:
         QCOMPARE(pages.activePage(), QString());
 
         QSignalSpy active(&pages, &PageRegistry::activePageChanged);
-        app.setCurrentPageId(QStringLiteral("placement:overview"));
-        QCOMPARE(pages.activePage(), QStringLiteral("overview"));
+        app.setCurrentPageId(QStringLiteral("placement:screens"));
+        QCOMPARE(pages.activePage(), QStringLiteral("screens"));
         QCOMPARE(active.count(), 1);
 
         app.setCurrentPageId(QStringLiteral("other:page"));

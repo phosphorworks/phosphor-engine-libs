@@ -26,7 +26,7 @@ private Q_SLOTS:
     /// empty list.
     void source_hasPages()
     {
-        QVERIFY(modulePagesFromSource().size() > 70);
+        QVERIFY(modulePagesFromSource().size() >= 60);
     }
 
     /// The pages of the animations controller in the metadata are the pages

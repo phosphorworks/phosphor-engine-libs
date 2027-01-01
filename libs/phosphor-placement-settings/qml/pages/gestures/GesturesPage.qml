@@ -5,24 +5,25 @@ import QtQuick
 import Phosphor.Design
 import Phosphor.Settings
 import Phosphor.Style as Style
+import "../../js/SearchAnchorHelpers.js" as SearchAnchors
+import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
 // Touchpad gestures: general gesture thresholds and per-mode swipe/pinch
 // action bindings for Scrolling, Tiling, and Snapping modes.
-Item {
+SettingsFlickable {
     id: root
 
     required property QtObject controller
-    property QtObject settingsApp: null
+    property PhosphorControl.ApplicationController settingsApp: null
 
     readonly property QtObject gestures: root.controller && root.controller.parts ? root.controller.parts.gestures : null
     readonly property QtObject _values: root.controller ? root.controller.values : null
 
     property int _rev: 0
 
-    function revealAnchor(anchor: string): void {
-        scroller.revealAnchor(anchor);
-    }
+    contentWidth: width
+    naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
 
     function _meta(anchor: string): var {
         return root.controller ? root.controller.meta(anchor) : ({});
@@ -152,8 +153,8 @@ Item {
         modified: root._isModified(percentRow.anchor)
         onReset: root._reset(percentRow.anchor)
 
-        Component.onCompleted: scroller.registerSearchAnchor(percentRow.searchAnchor, percentRow)
-        Component.onDestruction: scroller.unregisterSearchAnchor(percentRow.searchAnchor, percentRow)
+        Component.onCompleted: root.registerSearchAnchor(percentRow.searchAnchor, percentRow)
+        Component.onDestruction: SearchAnchors.unregisterAnchor(root, percentRow.searchAnchor, percentRow)
 
         Style.Slider {
             id: percentSlider
@@ -177,19 +178,39 @@ Item {
         }
     }
 
-    SettingsFlickable {
-        id: scroller
+    Column {
+        id: pageColumn
 
-        anchors.fill: parent
-        contentWidth: width
-        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+        x: root.centeredContentX
+        width: root.centeredContentWidth
+        spacing: Metrics.gapSection
+
+        TabExtensionSlot {
+            id: tabSlot
+
+            objectName: "gesturesTabSlot"
+            width: parent.width
+            Accessible.name: PlacementI18n.i18n("Gestures")
+            settingsApp: root.settingsApp
+            pageId: "placement:gestures"
+            slot: "tabs"
+            hideTabBarWhenSingle: true
+            builtInTabs: [
+                {
+                    "tabId": "touchpad",
+                    "title": PlacementI18n.i18n("Touchpad"),
+                    "order": 10,
+                    "tabComponent": touchpadTabComponent
+                }
+            ]
+        }
+    }
+
+    Component {
+        id: touchpadTabComponent
 
         Column {
-            id: pageColumn
-
-            x: scroller.centeredContentX
-            y: Metrics.space8
-            width: scroller.centeredContentWidth
+            width: parent ? parent.width : Metrics.pageWidth
             spacing: Metrics.gapSection
 
             InlineMessage {
@@ -209,8 +230,8 @@ Item {
                 objectName: "sectionGesturesGeneral"
                 text: PlacementI18n.i18n("Touchpad gestures")
 
-                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, generalSection)
-                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, generalSection)
+                Component.onCompleted: root.registerSearchAnchor(searchAnchor, generalSection)
+                Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, generalSection)
 
                 SettingGroup {
                     width: parent.width
@@ -225,8 +246,8 @@ Item {
                         modified: root._isModified(searchAnchor)
                         onReset: root._reset(searchAnchor)
 
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, gesturesEnabledRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, gesturesEnabledRow)
+                        Component.onCompleted: root.registerSearchAnchor(searchAnchor, gesturesEnabledRow)
+                        Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, gesturesEnabledRow)
 
                         Style.Switch {
                             id: gesturesEnabledSwitch
@@ -254,8 +275,8 @@ Item {
                         modified: root._isModified(searchAnchor)
                         onReset: root._reset(searchAnchor)
 
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, naturalScrollRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, naturalScrollRow)
+                        Component.onCompleted: root.registerSearchAnchor(searchAnchor, naturalScrollRow)
+                        Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, naturalScrollRow)
 
                         Style.Switch {
                             id: naturalScrollSwitch
@@ -287,8 +308,8 @@ Item {
                             root._reset(searchAnchor);
                         }
 
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, swipeThresholdRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, swipeThresholdRow)
+                        Component.onCompleted: root.registerSearchAnchor(searchAnchor, swipeThresholdRow)
+                        Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, swipeThresholdRow)
 
                         Style.SpinBox {
                             id: swipeThresholdSpin
@@ -326,8 +347,8 @@ Item {
                             root._reset(searchAnchor);
                         }
 
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, axisLockDeadzoneRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, axisLockDeadzoneRow)
+                        Component.onCompleted: root.registerSearchAnchor(searchAnchor, axisLockDeadzoneRow)
+                        Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, axisLockDeadzoneRow)
 
                         Style.SpinBox {
                             id: axisLockDeadzoneSpin
@@ -363,6 +384,23 @@ Item {
                 }
             }
 
+            // Compositor and host touchpad gesture extensions.
+            Loader {
+                id: touchpadSlotLoader
+
+                width: parent.width
+                active: root.settingsApp !== null
+                visible: item !== null && item.shownCount > 0
+                height: visible ? item.implicitHeight : 0
+
+                sourceComponent: ExtensionSlot {
+                    width: touchpadSlotLoader.width
+                    settingsApp: root.settingsApp
+                    pageId: "placement:gestures"
+                    slot: "touchpad"
+                }
+            }
+
             // ── Scrolling Mode Gestures ──────────────────────────────────
             SettingSection {
                 id: scrollingSection
@@ -372,8 +410,8 @@ Item {
                 objectName: "sectionGesturesScrolling"
                 text: PlacementI18n.i18n("Scrolling mode")
 
-                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, scrollingSection)
-                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, scrollingSection)
+                Component.onCompleted: root.registerSearchAnchor(searchAnchor, scrollingSection)
+                Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, scrollingSection)
 
                 SettingGroup {
                     width: parent.width
@@ -539,8 +577,8 @@ Item {
                 objectName: "sectionGesturesAutotiling"
                 text: PlacementI18n.i18n("Tiling mode")
 
-                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, tilingSection)
-                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, tilingSection)
+                Component.onCompleted: root.registerSearchAnchor(searchAnchor, tilingSection)
+                Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, tilingSection)
 
                 SettingGroup {
                     width: parent.width
@@ -672,8 +710,8 @@ Item {
                 objectName: "sectionGesturesSnapping"
                 text: PlacementI18n.i18n("Snapping mode")
 
-                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, snappingSection)
-                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, snappingSection)
+                Component.onCompleted: root.registerSearchAnchor(searchAnchor, snappingSection)
+                Component.onDestruction: SearchAnchors.unregisterAnchor(root, searchAnchor, snappingSection)
 
                 SettingGroup {
                     width: parent.width

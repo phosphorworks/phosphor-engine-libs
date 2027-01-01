@@ -4,8 +4,8 @@
 import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design
-import Phosphor.Settings as Settings
 import Phosphor.Style as Style
+import "../../js/SearchAnchorHelpers.js" as SearchAnchors
 import org.phosphor.control
 import org.phosphor.placementsettings
 
@@ -24,8 +24,11 @@ Item {
     // registry entry passes context.
     required property QtObject controller
     required property ApplicationController settingsApp
+    property QtObject anchorHost: null
     readonly property QtObject scope: root.controller.parts.scope
     readonly property QtObject virtualScreens: root.controller.parts.virtualScreens
+
+    implicitHeight: pageColumn.implicitHeight
 
     // ── Internal state ───────────────────────────────────────────────────
     readonly property int _maxVirtualScreens: 10
@@ -118,7 +121,8 @@ Item {
     ]
 
     function revealAnchor(anchor: string): void {
-        scroller.revealAnchor(anchor);
+        if (root.anchorHost)
+            root.anchorHost.revealAnchor(anchor);
     }
 
     function _parseCountSpin(text: string, locale, fallback: int, minVal: int, maxVal: int): int {
@@ -317,12 +321,17 @@ Item {
         _stageCurrentConfig();
     }
 
+    function _scheduleGeometrySettle(): void {
+        if (root._geometrySettled || !root.visible || previewColumn.width <= 0)
+            return;
+        Qt.callLater(function () {
+            if (typeof root !== "undefined" && root && root.visible && previewColumn.width > 0)
+                root._geometrySettled = true;
+        });
+    }
+
     function _updateScreenGeometry(): void {
-        if (!root._geometrySettled)
-            Qt.callLater(function () {
-                if (root)
-                    root._geometrySettled = true;
-            });
+        root._scheduleGeometrySettle();
 
         const screens = root.scope.screens;
         for (let i = 0; i < screens.length; i++) {
@@ -531,6 +540,13 @@ Item {
         return false;
     }
 
+    onVisibleChanged: {
+        if (!root.visible)
+            root._geometrySettled = false;
+        else
+            root._scheduleGeometrySettle();
+    }
+
     Component.onCompleted: {
         if (!_selectedScreen && root.scope.screens.length > 0)
             _autoSelectScreen();
@@ -565,538 +581,537 @@ Item {
         }
     }
 
-    Settings.SettingsFlickable {
-        id: scroller
+    Column {
+        id: pageColumn
 
-        anchors.fill: parent
-        contentWidth: width
-        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+        readonly property string searchAnchor: "virtualScreens"
 
-        Column {
-            id: pageColumn
+        width: parent.width
+        spacing: Metrics.gapSection
 
-            x: scroller.centeredContentX
-            y: Metrics.space8
-            width: scroller.centeredContentWidth
-            spacing: Metrics.gapSection
+        Component.onCompleted: {
+            if (root.anchorHost)
+                root.anchorHost.registerSearchAnchor(searchAnchor, pageColumn);
+        }
+        Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, pageColumn)
 
-            InlineMessage {
-                objectName: "virtualScreensIntroBanner"
+        InlineMessage {
+            objectName: "virtualScreensIntroBanner"
+            width: parent.width
+            kind: "info"
+            text: PlacementI18n.i18n("Split a physical monitor into multiple virtual screens. Each virtual screen gets its own zone layout and acts as an independent display.")
+        }
+
+        // ── Monitor picker ───────────────────────────────────────────
+        SettingSection {
+            objectName: "sectionVirtualScreenMonitor"
+            text: PlacementI18n.i18n("Monitor")
+
+            Rectangle {
                 width: parent.width
-                kind: "info"
-                text: PlacementI18n.i18n("Split a physical monitor into multiple virtual screens. Each virtual screen gets its own zone layout and acts as an independent display.")
+                visible: root.scope.screens.length > 0
+                implicitHeight: displayMap.implicitHeight + 2 * Metrics.padCard
+                height: implicitHeight
+                radius: Metrics.radiusCard
+                color: Theme.card
+
+                DisplayMap {
+                    id: displayMap
+
+                    objectName: "virtualScreensDisplayMap"
+                    x: Metrics.padCard
+                    y: Metrics.padCard
+                    width: Math.max(0, parent.width - 2 * Metrics.padCard)
+                    appSettings: root.scope
+                    showAll: false
+                    physicalOnly: true
+                    selectedScreenName: root._selectedScreen
+                    onScreenPicked: name => {
+                        if (name)
+                            root._selectedScreen = name;
+                    }
+                }
             }
 
-            // ── Monitor picker ───────────────────────────────────────────
-            SettingSection {
-                objectName: "sectionVirtualScreenMonitor"
-                text: PlacementI18n.i18n("Monitor")
+            InlineMessage {
+                objectName: "virtualScreensNoMonitorsBanner"
+                width: parent.width
+                kind: "info"
+                text: PlacementI18n.i18n("No monitors are connected.")
+                visible: root.scope.screens.length === 0
+            }
+        }
 
-                Rectangle {
-                    width: parent.width
-                    visible: root.scope.screens.length > 0
-                    implicitHeight: displayMap.implicitHeight + 2 * Metrics.padCard
-                    height: implicitHeight
-                    radius: Metrics.radiusCard
-                    color: Theme.card
+        // ── Preview ──────────────────────────────────────────────────
+        SettingSection {
+            objectName: "sectionVirtualScreenPreview"
+            text: PlacementI18n.i18n("Preview")
 
-                    DisplayMap {
-                        id: displayMap
+            Rectangle {
+                id: previewCard
 
-                        objectName: "virtualScreensDisplayMap"
-                        x: Metrics.padCard
-                        y: Metrics.padCard
-                        width: Math.max(0, parent.width - 2 * Metrics.padCard)
-                        appSettings: root.scope
-                        showAll: false
-                        physicalOnly: true
-                        selectedScreenName: root._selectedScreen
-                        onScreenPicked: name => {
-                            if (name)
-                                root._selectedScreen = name;
+                width: parent.width
+                implicitHeight: previewColumn.implicitHeight + 2 * Metrics.padCard
+                height: implicitHeight
+                radius: Metrics.radiusCard
+                color: Theme.card
+
+                Column {
+                    id: previewColumn
+
+                    x: Metrics.padCard
+                    y: Metrics.padCard
+                    width: Math.max(0, previewCard.width - 2 * Metrics.padCard)
+                    spacing: Metrics.space12
+                    onWidthChanged: root._scheduleGeometrySettle()
+
+                    Text {
+                        objectName: "virtualScreensSummaryText"
+                        width: parent.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        color: Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textLabel
+                        font.weight: Metrics.weightBody
+                        text: {
+                            const orient = root._screenHeight > root._screenWidth ? PlacementI18n.i18nc("@label screen orientation", "Portrait") : PlacementI18n.i18nc("@label screen orientation", "Landscape");
+                            const res = PlacementI18n.i18nc("@info screen resolution in pixels", "%1\u00d7%2 px", root._screenWidth, root._screenHeight) + " \u00b7 " + orient;
+                            const count = root._pendingScreens.length;
+                            if (count > 1) {
+                                if (root._rows > 1)
+                                    return res + " \u00b7 " + PlacementI18n.i18np("%1\u00d7%2 Grid (%n screen)", "%1\u00d7%2 Grid (%n screens)", count).arg(root._columns).arg(root._rows);
+                                return res + " \u00b7 " + PlacementI18n.i18n("%1-Way Split", count);
+                            }
+                            if (count === 1)
+                                return res + " \u00b7 " + PlacementI18n.i18n("Single Region");
+                            return res;
+                        }
+                    }
+
+                    VirtualScreenPreview {
+                        id: previewRect
+
+                        readonly property real _availWidth: Math.max(120, Math.min(previewColumn.width, 540))
+                        readonly property real _maxHeight: 260
+                        readonly property real _fitScale: (root._screenWidth > 0 && root._screenHeight > 0) ? Math.min(_availWidth / root._screenWidth, _maxHeight / root._screenHeight) : 0
+
+                        objectName: "virtualScreenPreview"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: _fitScale > 0 ? Math.round(root._screenWidth * _fitScale) : _availWidth
+                        height: _fitScale > 0 ? Math.round(root._screenHeight * _fitScale) : Math.round(_availWidth * 9 / 16)
+                        pendingScreens: root._pendingScreens
+                        screenWidth: root._screenWidth
+                        screenHeight: root._screenHeight
+                        columns: root._columns
+                        rows: root._rows
+                        isGrid: root._isGrid
+                        onColumnDividerMoved: (colIndex, newFraction) => root._moveColumnDivider(colIndex, newFraction)
+                        onRowDividerMoved: (rowIndex, newFraction) => root._moveRowDivider(rowIndex, newFraction)
+
+                        Behavior on width {
+                            enabled: root._geometrySettled
+                            FlowSpring {}
+                        }
+
+                        Behavior on height {
+                            enabled: root._geometrySettled
+                            FlowSpring {}
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Presets ──────────────────────────────────────────────────
+        SettingSection {
+            objectName: "sectionVirtualScreenPresets"
+            text: PlacementI18n.i18n("Presets")
+
+            Grid {
+                id: presetGrid
+
+                readonly property int _cols: width >= 520 ? 2 : 1
+                readonly property real _cellWidth: Math.max(120, Math.floor((width - (_cols - 1) * columnSpacing) / _cols))
+
+                width: parent.width
+                columns: _cols
+                columnSpacing: Metrics.gap
+                rowSpacing: Metrics.gap
+
+                Repeater {
+                    model: root._presets
+
+                    delegate: T.AbstractButton {
+                        id: presetCard
+
+                        required property var modelData
+                        required property int index
+                        readonly property bool active: root._matchesPreset(presetCard.modelData.regions)
+
+                        objectName: "presetCard_" + index
+                        width: presetGrid._cellWidth
+                        implicitHeight: presetContent.implicitHeight + 2 * Metrics.space12
+                        height: implicitHeight
+                        enabled: root._selectedScreen !== ""
+                        hoverEnabled: true
+                        checked: active
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: PlacementI18n.i18n("Preset: %1 %2", presetCard.modelData.label, presetCard.modelData.detail)
+                        Accessible.checked: active
+                        Keys.onReturnPressed: presetCard.clicked()
+                        Keys.onEnterPressed: presetCard.clicked()
+                        onClicked: root._loadPreset(presetCard.modelData.regions.map(function (r) {
+                            return {
+                                "x": r.x,
+                                "y": r.y,
+                                "width": r.width,
+                                "height": r.height,
+                                "displayName": r.displayName
+                            };
+                        }))
+
+                        background: Rectangle {
+                            radius: Metrics.radiusCard
+                            color: presetCard.active ? Theme.tint(Theme.accent, 0.14) : presetCard.hovered ? Theme.track : Theme.card
+                            border.width: presetCard.active ? Metrics.focusWidth : Metrics.lineWidth
+                            border.color: presetCard.active ? Theme.accent : Theme.line
+
+                            Behavior on color {
+                                Tint {}
+                            }
+                            Behavior on border.color {
+                                Tint {}
+                            }
+
+                            FocusRing {
+                                target: presetCard
+                                around: parent.radius
+                            }
+                        }
+
+                        contentItem: Item {
+                            Row {
+                                id: presetContent
+
+                                x: Metrics.space12
+                                y: Metrics.space12
+                                width: Math.max(0, parent.width - 2 * Metrics.space12)
+                                spacing: Metrics.space12
+
+                                Rectangle {
+                                    id: thumbWell
+
+                                    width: 84
+                                    height: 48
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    radius: Metrics.radiusInner
+                                    color: Theme.desktop
+                                    border.width: presetCard.active ? Metrics.markEdge : Metrics.lineWidth
+                                    border.color: presetCard.active ? Theme.accent : Theme.line
+
+                                    LayoutPreview {
+                                        readonly property bool _sized: width > 0 && height > 0
+
+                                        x: Metrics.space4
+                                        y: Metrics.space4
+                                        width: Math.max(0, thumbWell.width - 2 * Metrics.space4)
+                                        height: Math.max(0, thumbWell.height - 2 * Metrics.space4)
+                                        gap: 1
+                                        radius: 2
+                                        windowColor: Theme.field
+                                        windows: _sized ? presetCard.modelData.regions.map(function (r) {
+                                            return {
+                                                "x": r.x,
+                                                "y": r.y,
+                                                "w": r.width,
+                                                "h": r.height,
+                                                "selected": presetCard.active
+                                            };
+                                        }) : []
+                                    }
+                                }
+
+                                Column {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.max(0, presetContent.width - thumbWell.width - presetContent.spacing)
+                                    spacing: Metrics.space2
+
+                                    Text {
+                                        width: parent.width
+                                        text: presetCard.modelData.label
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        color: Theme.text
+                                        font.family: Metrics.fontUi
+                                        font.pixelSize: Metrics.textBody
+                                        font.weight: Metrics.weightStrong
+                                    }
+
+                                    Text {
+                                        width: parent.width
+                                        text: presetCard.modelData.detail
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        color: Theme.muted
+                                        font.family: Metrics.fontUi
+                                        font.pixelSize: Metrics.textLabel
+                                        font.weight: Metrics.weightBody
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Custom split ─────────────────────────────────────────────
+        SettingSection {
+            objectName: "sectionCustomSplit"
+            text: PlacementI18n.i18n("Custom split")
+
+            trailing: Style.Button {
+                id: equalizeButton
+
+                objectName: "equalizeButton"
+                text: PlacementI18n.i18n("Equalize")
+                icon.name: "equalize"
+                flat: true
+                enabled: root._selectedScreen !== "" && root._pendingScreens.length > 1
+                Accessible.name: PlacementI18n.i18n("Equalize virtual screen sizes")
+                onClicked: {
+                    root._redistributeGrid(root._columns, root._rows);
+                    root._syncAllSpinBoxes();
+                }
+
+                Style.ToolTip {
+                    visible: equalizeButton.hovered
+                    delay: 500
+                    text: PlacementI18n.i18n("Reset all splits to equal sizes")
+                }
+            }
+
+            SettingGroup {
+                width: parent.width
+
+                SettingRow {
+                    objectName: "rowColumns"
+                    text: PlacementI18n.i18n("Columns")
+
+                    Style.SpinBox {
+                        id: columnsSpinBox
+
+                        objectName: "columnsSpinBox"
+                        width: 132
+                        from: 1
+                        to: Math.max(1, Math.floor(root._maxVirtualScreens / Math.max(1, root._rows)))
+                        editable: true
+                        validator: null
+                        enabled: root._selectedScreen !== ""
+                        valueFromText: (text, locale) => root._parseCountSpin(text, locale, columnsSpinBox.value, columnsSpinBox.from, columnsSpinBox.to)
+                        Accessible.name: PlacementI18n.i18n("Number of columns")
+                        onValueModified: {
+                            if (root._syncingSpinBoxes)
+                                return;
+                            const newCols = value;
+                            const maxRows = Math.max(1, Math.floor(root._maxVirtualScreens / newCols));
+                            const newRows = Math.min(root._rows, maxRows);
+                            root._redistributeGrid(newCols, newRows);
+                            root._syncSpinBox(rowsSpinBox, root._rows);
+                        }
+
+                        Binding {
+                            target: columnsSpinBox
+                            property: "value"
+                            value: root._columns
+                            when: !columnsSpinBox.activeFocus
+                            restoreMode: Binding.RestoreNone
                         }
                     }
                 }
 
-                InlineMessage {
-                    objectName: "virtualScreensNoMonitorsBanner"
-                    width: parent.width
-                    kind: "info"
-                    text: PlacementI18n.i18n("No monitors are connected.")
-                    visible: root.scope.screens.length === 0
+                SettingRow {
+                    objectName: "rowRows"
+                    text: PlacementI18n.i18n("Rows")
+
+                    Style.SpinBox {
+                        id: rowsSpinBox
+
+                        objectName: "rowsSpinBox"
+                        width: 132
+                        from: 1
+                        to: Math.max(1, Math.floor(root._maxVirtualScreens / Math.max(1, root._columns)))
+                        editable: true
+                        validator: null
+                        enabled: root._selectedScreen !== ""
+                        valueFromText: (text, locale) => root._parseCountSpin(text, locale, rowsSpinBox.value, rowsSpinBox.from, rowsSpinBox.to)
+                        Accessible.name: PlacementI18n.i18n("Number of rows")
+                        onValueModified: {
+                            if (root._syncingSpinBoxes)
+                                return;
+                            const newRows = value;
+                            const maxCols = Math.max(1, Math.floor(root._maxVirtualScreens / newRows));
+                            const newCols = Math.min(root._columns, maxCols);
+                            root._redistributeGrid(newCols, newRows);
+                            root._syncSpinBox(columnsSpinBox, root._columns);
+                        }
+
+                        Binding {
+                            target: rowsSpinBox
+                            property: "value"
+                            value: root._rows
+                            when: !rowsSpinBox.activeFocus
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
                 }
             }
 
-            // ── Preview ──────────────────────────────────────────────────
-            SettingSection {
-                objectName: "sectionVirtualScreenPreview"
-                text: PlacementI18n.i18n("Preview")
+            // Per-region name and dimensions list.
+            SettingGroup {
+                objectName: "virtualScreenRegionsGroup"
+                width: parent.width
+                visible: root._pendingScreens.length > 0
 
-                Rectangle {
-                    id: previewCard
+                Repeater {
+                    id: regionRepeater
 
-                    width: parent.width
-                    implicitHeight: previewColumn.implicitHeight + 2 * Metrics.padCard
-                    height: implicitHeight
-                    radius: Metrics.radiusCard
-                    color: Theme.card
+                    model: root._pendingScreens.length
 
-                    Column {
-                        id: previewColumn
+                    Item {
+                        id: regionRow
 
-                        x: Metrics.padCard
-                        y: Metrics.padCard
-                        width: Math.max(0, previewCard.width - 2 * Metrics.padCard)
-                        spacing: Metrics.space12
+                        required property int index
+                        readonly property var regionData: index >= 0 && index < root._pendingScreens.length ? root._pendingScreens[index] : null
+                        readonly property Item nameField: regionNameField
+
+                        objectName: "virtualScreenRegionRow_" + index
+                        width: parent ? parent.width : 0
+                        implicitHeight: Math.max(Metrics.rowHeight, regionNameField.implicitHeight + 2 * Metrics.space8)
+                        height: implicitHeight
+
+                        Rectangle {
+                            width: parent.width
+                            height: Metrics.lineWidth
+                            color: Theme.line
+                            visible: regionRow.index > 0
+                        }
 
                         Text {
-                            objectName: "virtualScreensSummaryText"
-                            width: parent.width
-                            elide: Text.ElideRight
+                            id: indexLabel
+
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 24
+                            horizontalAlignment: Text.AlignRight
+                            text: (regionRow.index + 1) + "."
                             textFormat: Text.PlainText
                             color: Theme.muted
-                            font.family: Metrics.fontUi
+                            font.family: Metrics.fontMono
+                            font.pixelSize: Metrics.textLabel
+                            font.weight: Metrics.weightBody
+                        }
+
+                        Style.TextField {
+                            id: regionNameField
+
+                            objectName: "regionNameField_" + regionRow.index
+                            anchors.left: indexLabel.right
+                            anchors.leftMargin: Metrics.space8
+                            anchors.right: pctLabel.left
+                            anchors.rightMargin: Metrics.space12
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: Metrics.controlHeight
+                            placeholderText: PlacementI18n.i18n("Screen %1", regionRow.index + 1)
+                            Accessible.name: PlacementI18n.i18n("Display name for virtual screen %1", regionRow.index + 1)
+                            onEditingFinished: {
+                                if (root._suppressRegionCommit)
+                                    return;
+                                root._renameRegion(regionRow.index, text);
+                            }
+
+                            Binding {
+                                target: regionNameField
+                                property: "text"
+                                value: regionRow.regionData ? String(regionRow.regionData.displayName || "") : ""
+                                when: !regionNameField.activeFocus
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+
+                        Text {
+                            id: pctLabel
+
+                            anchors.right: pxLabel.left
+                            anchors.rightMargin: Metrics.space12
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: root._rows > 1 ? 84 : 44
+                            horizontalAlignment: Text.AlignRight
+                            textFormat: Text.PlainText
+                            color: Theme.muted
+                            font.family: Metrics.fontMono
                             font.pixelSize: Metrics.textLabel
                             font.weight: Metrics.weightBody
                             text: {
-                                const orient = root._screenHeight > root._screenWidth ? PlacementI18n.i18nc("@label screen orientation", "Portrait") : PlacementI18n.i18nc("@label screen orientation", "Landscape");
-                                const res = PlacementI18n.i18nc("@info screen resolution in pixels", "%1\u00d7%2 px", root._screenWidth, root._screenHeight) + " \u00b7 " + orient;
-                                const count = root._pendingScreens.length;
-                                if (count > 1) {
-                                    if (root._rows > 1)
-                                        return res + " \u00b7 " + PlacementI18n.i18np("%1\u00d7%2 Grid (%n screen)", "%1\u00d7%2 Grid (%n screens)", count).arg(root._columns).arg(root._rows);
-                                    return res + " \u00b7 " + PlacementI18n.i18n("%1-Way Split", count);
-                                }
-                                if (count === 1)
-                                    return res + " \u00b7 " + PlacementI18n.i18n("Single Region");
-                                return res;
+                                if (!regionRow.regionData)
+                                    return "";
+                                const wp = Math.round(regionRow.regionData.width * 100);
+                                if (root._rows > 1)
+                                    return PlacementI18n.i18nc("@info virtual screen size as width by height percentages", "%1% \u00d7 %2%", wp, Math.round(regionRow.regionData.height * 100));
+                                return PlacementI18n.i18nc("@info virtual screen width as a percentage", "%1%", wp);
                             }
                         }
 
-                        VirtualScreenPreview {
-                            id: previewRect
+                        Text {
+                            id: pxLabel
 
-                            readonly property real _availWidth: Math.max(120, Math.min(previewColumn.width, 540))
-                            readonly property real _maxHeight: 260
-                            readonly property real _fitScale: (root._screenWidth > 0 && root._screenHeight > 0) ? Math.min(_availWidth / root._screenWidth, _maxHeight / root._screenHeight) : 0
-
-                            objectName: "virtualScreenPreview"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: _fitScale > 0 ? Math.round(root._screenWidth * _fitScale) : _availWidth
-                            height: _fitScale > 0 ? Math.round(root._screenHeight * _fitScale) : Math.round(_availWidth * 9 / 16)
-                            pendingScreens: root._pendingScreens
-                            screenWidth: root._screenWidth
-                            screenHeight: root._screenHeight
-                            columns: root._columns
-                            rows: root._rows
-                            isGrid: root._isGrid
-                            onColumnDividerMoved: (colIndex, newFraction) => root._moveColumnDivider(colIndex, newFraction)
-                            onRowDividerMoved: (rowIndex, newFraction) => root._moveRowDivider(rowIndex, newFraction)
-
-                            Behavior on width {
-                                enabled: root._geometrySettled
-                                FlowSpring {}
-                            }
-
-                            Behavior on height {
-                                enabled: root._geometrySettled
-                                FlowSpring {}
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: root._rows > 1 ? 96 : 64
+                            horizontalAlignment: Text.AlignRight
+                            textFormat: Text.PlainText
+                            color: Theme.muted
+                            font.family: Metrics.fontMono
+                            font.pixelSize: Metrics.textLabel
+                            font.weight: Metrics.weightBody
+                            text: {
+                                if (!regionRow.regionData)
+                                    return "";
+                                const wpx = Math.round(regionRow.regionData.width * root._screenWidth);
+                                if (root._rows > 1)
+                                    return PlacementI18n.i18nc("@info screen resolution in pixels", "%1\u00d7%2 px", wpx, Math.round(regionRow.regionData.height * root._screenHeight));
+                                return PlacementI18n.i18nc("@info width in pixels", "%1 px", wpx);
                             }
                         }
                     }
                 }
             }
 
-            // ── Presets ──────────────────────────────────────────────────
-            SettingSection {
-                objectName: "sectionVirtualScreenPresets"
-                text: PlacementI18n.i18n("Presets")
+            SettingGroup {
+                width: parent.width
 
-                Grid {
-                    id: presetGrid
+                SettingRow {
+                    objectName: "rowRemoveSubdivisions"
+                    text: PlacementI18n.i18n("Remove all subdivisions")
 
-                    readonly property int _cols: width >= 520 ? 2 : 1
-                    readonly property real _cellWidth: Math.max(120, Math.floor((width - (_cols - 1) * columnSpacing) / _cols))
+                    Style.Button {
+                        id: removeSubdivisionsButton
 
-                    width: parent.width
-                    columns: _cols
-                    columnSpacing: Metrics.gap
-                    rowSpacing: Metrics.gap
-
-                    Repeater {
-                        model: root._presets
-
-                        delegate: T.AbstractButton {
-                            id: presetCard
-
-                            required property var modelData
-                            required property int index
-                            readonly property bool active: root._matchesPreset(presetCard.modelData.regions)
-
-                            objectName: "presetCard_" + index
-                            width: presetGrid._cellWidth
-                            implicitHeight: presetContent.implicitHeight + 2 * Metrics.space12
-                            height: implicitHeight
-                            enabled: root._selectedScreen !== ""
-                            hoverEnabled: true
-                            checked: active
-                            Accessible.role: Accessible.RadioButton
-                            Accessible.name: PlacementI18n.i18n("Preset: %1 %2", presetCard.modelData.label, presetCard.modelData.detail)
-                            Accessible.checked: active
-                            Keys.onReturnPressed: presetCard.clicked()
-                            Keys.onEnterPressed: presetCard.clicked()
-                            onClicked: root._loadPreset(presetCard.modelData.regions.map(function (r) {
-                                return {
-                                    "x": r.x,
-                                    "y": r.y,
-                                    "width": r.width,
-                                    "height": r.height,
-                                    "displayName": r.displayName
-                                };
-                            }))
-
-                            background: Rectangle {
-                                radius: Metrics.radiusCard
-                                color: presetCard.active ? Theme.tint(Theme.accent, 0.14) : presetCard.hovered ? Theme.track : Theme.card
-                                border.width: presetCard.active ? Metrics.focusWidth : Metrics.lineWidth
-                                border.color: presetCard.active ? Theme.accent : Theme.line
-
-                                Behavior on color {
-                                    Tint {}
-                                }
-                                Behavior on border.color {
-                                    Tint {}
-                                }
-
-                                FocusRing {
-                                    target: presetCard
-                                    around: parent.radius
-                                }
-                            }
-
-                            contentItem: Item {
-                                Row {
-                                    id: presetContent
-
-                                    x: Metrics.space12
-                                    y: Metrics.space12
-                                    width: Math.max(0, parent.width - 2 * Metrics.space12)
-                                    spacing: Metrics.space12
-
-                                    Rectangle {
-                                        id: thumbWell
-
-                                        width: 84
-                                        height: 48
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        radius: Metrics.radiusInner
-                                        color: Theme.desktop
-                                        border.width: presetCard.active ? Metrics.markEdge : Metrics.lineWidth
-                                        border.color: presetCard.active ? Theme.accent : Theme.line
-
-                                        LayoutPreview {
-                                            readonly property bool _sized: width > 0 && height > 0
-
-                                            x: Metrics.space4
-                                            y: Metrics.space4
-                                            width: Math.max(0, thumbWell.width - 2 * Metrics.space4)
-                                            height: Math.max(0, thumbWell.height - 2 * Metrics.space4)
-                                            gap: 1
-                                            radius: 2
-                                            windowColor: Theme.field
-                                            windows: _sized ? presetCard.modelData.regions.map(function (r) {
-                                                return {
-                                                    "x": r.x,
-                                                    "y": r.y,
-                                                    "w": r.width,
-                                                    "h": r.height,
-                                                    "selected": presetCard.active
-                                                };
-                                            }) : []
-                                        }
-                                    }
-
-                                    Column {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.max(0, presetContent.width - thumbWell.width - presetContent.spacing)
-                                        spacing: Metrics.space2
-
-                                        Text {
-                                            width: parent.width
-                                            text: presetCard.modelData.label
-                                            textFormat: Text.PlainText
-                                            elide: Text.ElideRight
-                                            color: Theme.text
-                                            font.family: Metrics.fontUi
-                                            font.pixelSize: Metrics.textBody
-                                            font.weight: Metrics.weightStrong
-                                        }
-
-                                        Text {
-                                            width: parent.width
-                                            text: presetCard.modelData.detail
-                                            textFormat: Text.PlainText
-                                            elide: Text.ElideRight
-                                            color: Theme.muted
-                                            font.family: Metrics.fontUi
-                                            font.pixelSize: Metrics.textLabel
-                                            font.weight: Metrics.weightBody
-                                        }
-                                    }
-                                }
-                            }
+                        objectName: "removeSubdivisionsButton"
+                        text: PlacementI18n.i18n("Remove Subdivisions")
+                        icon.name: "trash"
+                        enabled: root._selectedScreen !== "" && (root._pendingScreens.length > 0 || root._savedScreens.length > 0)
+                        Accessible.name: PlacementI18n.i18n("Remove virtual screen subdivisions")
+                        onClicked: {
+                            root.virtualScreens.stageRemoval(root._selectedScreen);
+                            root._refreshConfig();
                         }
-                    }
-                }
-            }
 
-            // ── Custom split ─────────────────────────────────────────────
-            SettingSection {
-                objectName: "sectionCustomSplit"
-                text: PlacementI18n.i18n("Custom split")
-
-                trailing: Style.Button {
-                    id: equalizeButton
-
-                    objectName: "equalizeButton"
-                    text: PlacementI18n.i18n("Equalize")
-                    icon.name: "equalize"
-                    flat: true
-                    enabled: root._selectedScreen !== "" && root._pendingScreens.length > 1
-                    Accessible.name: PlacementI18n.i18n("Equalize virtual screen sizes")
-                    onClicked: {
-                        root._redistributeGrid(root._columns, root._rows);
-                        root._syncAllSpinBoxes();
-                    }
-
-                    Style.ToolTip {
-                        visible: equalizeButton.hovered
-                        delay: 500
-                        text: PlacementI18n.i18n("Reset all splits to equal sizes")
-                    }
-                }
-
-                SettingGroup {
-                    width: parent.width
-
-                    SettingRow {
-                        objectName: "rowColumns"
-                        text: PlacementI18n.i18n("Columns")
-
-                        Style.SpinBox {
-                            id: columnsSpinBox
-
-                            objectName: "columnsSpinBox"
-                            width: 132
-                            from: 1
-                            to: Math.max(1, Math.floor(root._maxVirtualScreens / Math.max(1, root._rows)))
-                            editable: true
-                            validator: null
-                            enabled: root._selectedScreen !== ""
-                            valueFromText: (text, locale) => root._parseCountSpin(text, locale, columnsSpinBox.value, columnsSpinBox.from, columnsSpinBox.to)
-                            Accessible.name: PlacementI18n.i18n("Number of columns")
-                            onValueModified: {
-                                if (root._syncingSpinBoxes)
-                                    return;
-                                const newCols = value;
-                                const maxRows = Math.max(1, Math.floor(root._maxVirtualScreens / newCols));
-                                const newRows = Math.min(root._rows, maxRows);
-                                root._redistributeGrid(newCols, newRows);
-                                root._syncSpinBox(rowsSpinBox, root._rows);
-                            }
-
-                            Binding {
-                                target: columnsSpinBox
-                                property: "value"
-                                value: root._columns
-                                when: !columnsSpinBox.activeFocus
-                                restoreMode: Binding.RestoreNone
-                            }
-                        }
-                    }
-
-                    SettingRow {
-                        objectName: "rowRows"
-                        text: PlacementI18n.i18n("Rows")
-
-                        Style.SpinBox {
-                            id: rowsSpinBox
-
-                            objectName: "rowsSpinBox"
-                            width: 132
-                            from: 1
-                            to: Math.max(1, Math.floor(root._maxVirtualScreens / Math.max(1, root._columns)))
-                            editable: true
-                            validator: null
-                            enabled: root._selectedScreen !== ""
-                            valueFromText: (text, locale) => root._parseCountSpin(text, locale, rowsSpinBox.value, rowsSpinBox.from, rowsSpinBox.to)
-                            Accessible.name: PlacementI18n.i18n("Number of rows")
-                            onValueModified: {
-                                if (root._syncingSpinBoxes)
-                                    return;
-                                const newRows = value;
-                                const maxCols = Math.max(1, Math.floor(root._maxVirtualScreens / newRows));
-                                const newCols = Math.min(root._columns, maxCols);
-                                root._redistributeGrid(newCols, newRows);
-                                root._syncSpinBox(columnsSpinBox, root._columns);
-                            }
-
-                            Binding {
-                                target: rowsSpinBox
-                                property: "value"
-                                value: root._rows
-                                when: !rowsSpinBox.activeFocus
-                                restoreMode: Binding.RestoreNone
-                            }
-                        }
-                    }
-                }
-
-                // Per-region name and dimensions list.
-                SettingGroup {
-                    objectName: "virtualScreenRegionsGroup"
-                    width: parent.width
-                    visible: root._pendingScreens.length > 0
-
-                    Repeater {
-                        id: regionRepeater
-
-                        model: root._pendingScreens.length
-
-                        Item {
-                            id: regionRow
-
-                            required property int index
-                            readonly property var regionData: index >= 0 && index < root._pendingScreens.length ? root._pendingScreens[index] : null
-                            readonly property Item nameField: regionNameField
-
-                            objectName: "virtualScreenRegionRow_" + index
-                            width: parent ? parent.width : 0
-                            implicitHeight: Math.max(Metrics.rowHeight, regionNameField.implicitHeight + 2 * Metrics.space8)
-                            height: implicitHeight
-
-                            Rectangle {
-                                width: parent.width
-                                height: Metrics.lineWidth
-                                color: Theme.line
-                                visible: regionRow.index > 0
-                            }
-
-                            Text {
-                                id: indexLabel
-
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 24
-                                horizontalAlignment: Text.AlignRight
-                                text: (regionRow.index + 1) + "."
-                                textFormat: Text.PlainText
-                                color: Theme.muted
-                                font.family: Metrics.fontMono
-                                font.pixelSize: Metrics.textLabel
-                                font.weight: Metrics.weightBody
-                            }
-
-                            Style.TextField {
-                                id: regionNameField
-
-                                objectName: "regionNameField_" + regionRow.index
-                                anchors.left: indexLabel.right
-                                anchors.leftMargin: Metrics.space8
-                                anchors.right: pctLabel.left
-                                anchors.rightMargin: Metrics.space12
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: Metrics.controlHeight
-                                placeholderText: PlacementI18n.i18n("Screen %1", regionRow.index + 1)
-                                Accessible.name: PlacementI18n.i18n("Display name for virtual screen %1", regionRow.index + 1)
-                                onEditingFinished: {
-                                    if (root._suppressRegionCommit)
-                                        return;
-                                    root._renameRegion(regionRow.index, text);
-                                }
-
-                                Binding {
-                                    target: regionNameField
-                                    property: "text"
-                                    value: regionRow.regionData ? String(regionRow.regionData.displayName || "") : ""
-                                    when: !regionNameField.activeFocus
-                                    restoreMode: Binding.RestoreNone
-                                }
-                            }
-
-                            Text {
-                                id: pctLabel
-
-                                anchors.right: pxLabel.left
-                                anchors.rightMargin: Metrics.space12
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: root._rows > 1 ? 84 : 44
-                                horizontalAlignment: Text.AlignRight
-                                textFormat: Text.PlainText
-                                color: Theme.muted
-                                font.family: Metrics.fontMono
-                                font.pixelSize: Metrics.textLabel
-                                font.weight: Metrics.weightBody
-                                text: {
-                                    if (!regionRow.regionData)
-                                        return "";
-                                    const wp = Math.round(regionRow.regionData.width * 100);
-                                    if (root._rows > 1)
-                                        return PlacementI18n.i18nc("@info virtual screen size as width by height percentages", "%1% \u00d7 %2%", wp, Math.round(regionRow.regionData.height * 100));
-                                    return PlacementI18n.i18nc("@info virtual screen width as a percentage", "%1%", wp);
-                                }
-                            }
-
-                            Text {
-                                id: pxLabel
-
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: root._rows > 1 ? 96 : 64
-                                horizontalAlignment: Text.AlignRight
-                                textFormat: Text.PlainText
-                                color: Theme.muted
-                                font.family: Metrics.fontMono
-                                font.pixelSize: Metrics.textLabel
-                                font.weight: Metrics.weightBody
-                                text: {
-                                    if (!regionRow.regionData)
-                                        return "";
-                                    const wpx = Math.round(regionRow.regionData.width * root._screenWidth);
-                                    if (root._rows > 1)
-                                        return PlacementI18n.i18nc("@info screen resolution in pixels", "%1\u00d7%2 px", wpx, Math.round(regionRow.regionData.height * root._screenHeight));
-                                    return PlacementI18n.i18nc("@info width in pixels", "%1 px", wpx);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                SettingGroup {
-                    width: parent.width
-
-                    SettingRow {
-                        objectName: "rowRemoveSubdivisions"
-                        text: PlacementI18n.i18n("Remove all subdivisions")
-
-                        Style.Button {
-                            id: removeSubdivisionsButton
-
-                            objectName: "removeSubdivisionsButton"
-                            text: PlacementI18n.i18n("Remove Subdivisions")
-                            icon.name: "trash"
-                            enabled: root._selectedScreen !== "" && (root._pendingScreens.length > 0 || root._savedScreens.length > 0)
-                            Accessible.name: PlacementI18n.i18n("Remove virtual screen subdivisions")
-                            onClicked: {
-                                root.virtualScreens.stageRemoval(root._selectedScreen);
-                                root._refreshConfig();
-                            }
-
-                            Style.ToolTip {
-                                visible: removeSubdivisionsButton.hovered
-                                delay: 500
-                                text: PlacementI18n.i18n("Remove all virtual screen subdivisions from this monitor")
-                            }
+                        Style.ToolTip {
+                            visible: removeSubdivisionsButton.hovered
+                            delay: 500
+                            text: PlacementI18n.i18n("Remove all virtual screen subdivisions from this monitor")
                         }
                     }
                 }
