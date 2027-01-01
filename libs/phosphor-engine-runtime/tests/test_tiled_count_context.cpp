@@ -231,6 +231,14 @@ struct World
             platform.activities = std::move(backend);
         }
         platform.useGeometrySensors = false;
+        platform.discoverModePlugins = true;
+        platform.hostCapabilities = {QStringLiteral("zones"), QStringLiteral("tiling"), QStringLiteral("scrolling"),
+                                     QStringLiteral("drag-insert")};
+#ifdef PHOSPHOR_CORE_MODE_PLUGIN_DIR
+        platform.pluginSearchDirs = {QStringLiteral(PHOSPHOR_CORE_MODE_PLUGIN_DIR)};
+#else
+        platform.modePlugins = EngineRuntime::defaultBuiltInModePlugins();
+#endif
         runtime = std::make_unique<EngineRuntime>(std::move(platform));
     }
 

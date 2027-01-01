@@ -8,7 +8,7 @@
 #include <PhosphorEngine/CenteredResize.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/PerScreenStates.h>
-#include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorEngine/ScreenContextTracker.h>
 #include <PhosphorEngine/WindowPlacement.h>
 #include <PhosphorScrollEngine/IScrollSettings.h>
@@ -85,7 +85,7 @@ struct ScrollInteractiveResizeTable;
  *
  * @see PhosphorEngine::IPlacementEngine, ScrollStrip, ScrollState
  */
-class PHOSPHORSCROLLENGINE_EXPORT ScrollEngine : public PhosphorEngine::PlacementEngineBase
+class PHOSPHORSCROLLENGINE_EXPORT ScrollEngine : public PhosphorEngine::ScrollEngineBase
 {
     Q_OBJECT
 
@@ -113,7 +113,7 @@ public:
     /// it. It holds exactly the values the signal carried, so a read and the
     /// signal stream never disagree. A screen that left the scrolling set has
     /// no entry, because its next announcement is a first one.
-    QHash<QString, QString> announcedStripEpochs() const
+    QHash<QString, QString> announcedStripEpochs() const override
     {
         return m_announcedStripEpoch;
     }
@@ -172,9 +172,9 @@ public:
     /// Drops granted places on contexts that no longer run scrolling. An in-view
     /// context drops all grants while keeping its strip stash. A hidden context
     /// drops only floating grants so strip order survives a round trip back.
-    void dropGrantsOutsideMode();
+    void dropGrantsOutsideMode() override;
     /// Retile @p screenId with its next layout forced to emit: the daemon re-asserting a strip KWin moved.
-    void forceReemit(const QString& screenId);
+    void forceReemit(const QString& screenId) override;
     void beginArrivalBurst() override;
     void endArrivalBurst() override;
     void windowClosed(const QString& windowId) override;
@@ -209,7 +209,7 @@ public:
     /// view that centers nothing, where a resize keeps the edge that the user
     /// did not drag. onWindowResized applies the same condition after the
     /// release.
-    PhosphorEngine::CenteredResize::Span centeredResizeSpan(const QString& rawWindowId) const;
+    PhosphorEngine::CenteredResize::Span centeredResizeSpan(const QString& rawWindowId) const override;
     void onWindowResized(const QString& rawWindowId, const QRect& oldFrame, const QRect& newFrame,
                          const QString& screenId) override;
 
@@ -230,14 +230,14 @@ public:
     /// Announces Passive (windowFloatingStateSynced, F557); the user float verbs announce Active (F578).
     void setWindowFloat(const QString& windowId, bool shouldFloat, const QString& screenId = QString()) override;
     /// Authoritative scroll float state (the scroll half of the per-engine float contract the WTS resolver reads).
-    bool isWindowFloatingInScroll(const QString& windowId) const;
+    bool isWindowFloatingInScroll(const QString& windowId) const override;
     /// Say that the window floats by a verdict of an engine or the host, and
     /// not by the word of the user (ScrollState::isEngineFloat). For a float
     /// that comes from outside this engine, such as one of a window whose
     /// output went away.
-    void markEngineFloat(const QString& windowId);
+    void markEngineFloat(const QString& windowId) override;
     /// End the mark of markEngineFloat(): the float is the user's from now on.
-    void markUserFloat(const QString& windowId);
+    void markUserFloat(const QString& windowId) override;
     QStringList allFloatingWindows() const;
     bool isModeSpecificFloated(const QString& windowId) const override;
     void markModeSpecificFloated(const QString& windowId) override;
@@ -275,19 +275,19 @@ public:
     // mode check + cast, per the IPlacementEngine extension policy)
     // ═══════════════════════════════════════════════════════════════════════
 
-    void focusColumnFirst(const QString& screenId);
-    void focusColumnLast(const QString& screenId);
-    void moveColumnToFirst(const QString& screenId);
-    void moveColumnToLast(const QString& screenId);
-    void consumeWindowIntoColumn(const QString& screenId);
-    void expelWindowFromColumn(const QString& screenId);
+    void focusColumnFirst(const QString& screenId) override;
+    void focusColumnLast(const QString& screenId) override;
+    void moveColumnToFirst(const QString& screenId) override;
+    void moveColumnToLast(const QString& screenId) override;
+    void consumeWindowIntoColumn(const QString& screenId) override;
+    void expelWindowFromColumn(const QString& screenId) override;
     /// delta -1 = towards the strip's start, +1 = towards its end (niri consume-or-expel-window-left/right).
-    void consumeOrExpelWindow(int delta, const QString& screenId);
-    void centerColumn(const QString& screenId);
-    void toggleColumnTabbed(const QString& screenId);
+    void consumeOrExpelWindow(int delta, const QString& screenId) override;
+    void centerColumn(const QString& screenId) override;
+    void toggleColumnTabbed(const QString& screenId) override;
     /// Windowed fullscreen (niri toggle-windowed-fullscreen) on the active
     /// window: layout-neutral per-tile flag, see Tile::windowedFullscreen.
-    void toggleWindowedFullscreen(const QString& screenId);
+    void toggleWindowedFullscreen(const QString& screenId) override;
     /// Compositor-driven: hold a strip tile for its OWN fullscreen (@p floating true) or end the
     /// hold. The wire name predates the seated hold. The tile keeps its column, its width and its
     /// place, so no other column moves while the window covers its output (#1266). The engine
@@ -301,12 +301,12 @@ public:
     /// did not take, or of one whose window left the strip during it. The end of the hold re-runs
     /// the oversized verdict before the strip is laid out: a window whose minimum or committed
     /// floor no longer fits the work area floats, as it would at open.
-    bool setWindowFullscreenFloat(const QString& windowId, bool floating, const QString& screenId);
+    bool setWindowFullscreenFloat(const QString& windowId, bool floating, const QString& screenId) override;
     /// True while the compositor's hold stands, and for a window that CLOSED mid-hold until
     /// WindowTracking.windowClosed has taken its capture (forgetClosedFullscreenHold). The daemon
     /// reads it to treat the window's frame, the output rect, as a suspension and never as free
     /// geometry.
-    bool isFullscreenHeld(const QString& windowId) const;
+    bool isFullscreenHeld(const QString& windowId) const override;
     /// Whether the strip holds @p windowId in windowed fullscreen (toggleWindowedFullscreen):
     /// KWin's fullscreen state that the strip imposes at the column rect. False for a window no
     /// strip holds. The daemon reads it to tell that state from a fullscreen the client asked for.
@@ -323,7 +323,7 @@ public:
     /// tracked. Also true for each window of a shared column, for which isMaximizedToEdges() is false.
     /// False for a window no strip holds. A compositor asks before it calls toggleMaximizeToEdges(),
     /// because the tiles of a layout can miss a window that is fullscreen.
-    bool isInColumnMaximizedToEdges(const QString& windowId) const;
+    bool isInColumnMaximizedToEdges(const QString& windowId) const override;
 
     /// Open @p windowId as a column of its own, maximized to the edges, when a
     /// strip of this engine next takes it in. For a window that another
@@ -367,12 +367,12 @@ public:
     /// nothing else reclaims it while the daemon runs. After a live release that also takes it from
     /// the float-back refusal, which then rests on the daemon's record of the frame the window
     /// settled at under management.
-    void forgetClosedFullscreenHold(const QString& windowId);
+    void forgetClosedFullscreenHold(const QString& windowId) override;
     /// Compositor-driven reconciliation: the client left fullscreen on its own.
-    void clearWindowedFullscreen(const QString& windowId);
+    void clearWindowedFullscreen(const QString& windowId) override;
     /// Compositor-driven repair: the compositor moved this window behind the engine's back (KWin's fullscreen-exit
     /// restore), so evict its emit-gate memory and relayout its screen to re-emit the true rect.
-    void reapplyWindowGeometry(const QString& windowId);
+    void reapplyWindowGeometry(const QString& windowId) override;
     /// Compositor-driven: the size a client settled on when offered its tile rect, reported when it is not the
     /// offer (engine_committed.cpp). Only an answer to the tile's WHOLE resolved rect counts, and only while
     /// minimum sizes are respected; a peek clamped at the screen edge or a stack tile clamped across the strip
@@ -418,17 +418,17 @@ public:
     /// survivals), and also drops when its stack can no longer hold it and when the tile's offer along the
     /// strip moves off its premise, since a client that picks its cross extent from its width may answer the
     /// new width differently and would otherwise be held to an answer it gave another width.
-    void reportCommittedSize(const QString& windowId, const QSize& offered, const QSize& committed);
+    void reportCommittedSize(const QString& windowId, const QSize& offered, const QSize& committed) override;
     /// delta -1/+1 through the preset width list.
-    void cycleColumnPresetWidth(int delta, const QString& screenId);
+    void cycleColumnPresetWidth(int delta, const QString& screenId) override;
     /// deltaPercent of the work area's MAIN extent (e.g. +10 / -10).
-    void adjustColumnWidth(qreal deltaPercent, const QString& screenId);
+    void adjustColumnWidth(qreal deltaPercent, const QString& screenId) override;
     /// Toggle the maximized state of a column on @p screenId. An empty @p windowId
     /// targets the ACTIVE column; a named window targets the column owning it and
     /// refuses when the strip does not hold it. Answers whether the strip CHANGED, like
     /// its twin below. A pure width verb: it moves no maximize bit (only the twin's
     /// declared state is mirrored onto KWin's).
-    bool toggleMaximizeColumn(const QString& screenId, const QString& windowId = QString());
+    bool toggleMaximizeColumn(const QString& screenId, const QString& windowId = QString()) override;
     /// Toggle a column's maximize-to-edges state (full raw work area on both
     /// axes, gap-free; niri maximize-window-to-edges generalized to the
     /// column). Addressing and return as toggleMaximizeColumn. A named window
@@ -437,43 +437,43 @@ public:
     /// focus with it. Any other tile leaves the focus where it is. This is the verb the compositor's maximize
     /// interception dispatches, and the KWin maximize bit mirrors THIS state alone: false means no batch is coming, so
     /// the effect puts KWin's bit back.
-    bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId = QString());
-    void expandColumnToAvailableWidth(const QString& screenId);
+    bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId = QString()) override;
+    void expandColumnToAvailableWidth(const QString& screenId) override;
     /// Equal shares of the viewport for every column intersecting it, clipped
     /// ones included (Karousel equalize; ScrollStrip carries the contract).
     /// Refuses with fewer than two.
-    void equalizeVisibleColumnWidths(const QString& screenId);
+    void equalizeVisibleColumnWidths(const QString& screenId) override;
     /// Equalize the widths of the active column's linked group across the
     /// viewport.
-    void equalizeGroupColumnWidths(const QString& screenId);
+    void equalizeGroupColumnWidths(const QString& screenId) override;
     /// Link the active column's group with the adjacent column or group in
     /// @p delta direction (-1 previous, +1 next).
-    void linkActiveColumn(int delta, const QString& screenId);
+    void linkActiveColumn(int delta, const QString& screenId) override;
     /// Remove the active column from its linked group.
-    void unlinkActiveColumn(const QString& screenId);
+    void unlinkActiveColumn(const QString& screenId) override;
     /// Dissolve the linked group containing the active column.
-    void dissolveActiveColumnGroup(const QString& screenId);
+    void dissolveActiveColumnGroup(const QString& screenId) override;
     /// Script and D-Bus entry point: link the column holding @p windowId (or
     /// the active column when @p windowId is empty) with its neighbor in
     /// @p delta direction (-1 or +1). Returns true when the strip changed.
-    bool linkColumnForWindow(const QString& windowId, int delta, const QString& screenId = QString());
+    bool linkColumnForWindow(const QString& windowId, int delta, const QString& screenId = QString()) override;
     /// Script and D-Bus entry point: unlink the column holding @p windowId (or
     /// the active column when @p windowId is empty) from its group. Returns
     /// true when the strip changed.
-    bool unlinkColumnForWindow(const QString& windowId, const QString& screenId = QString());
+    bool unlinkColumnForWindow(const QString& windowId, const QString& screenId = QString()) override;
     /// Number of linked-column groups currently active on @p screenId.
-    int linkedGroupCount(const QString& screenId) const;
+    int linkedGroupCount(const QString& screenId) const override;
     /// Number of columns that take a place on the strip of @p screenId
     /// (current context): parked and off-screen ones count, and a column whose
     /// tiles are all minimized does not. VisibleTile::columnNumber counts up
     /// to it.
-    int columnCount(const QString& screenId) const;
+    int columnCount(const QString& screenId) const override;
     /// The focused column at the smallest preset (Karousel minimize-width).
     /// The strip falls back to the engine floor when the vocabulary is
     /// empty, an arm only a test or an embedder handing the strip bare
     /// params can reach: every in-tree producer of the preset list
     /// substitutes a non-empty fallback for an empty one.
-    void minimizeColumnWidth(const QString& screenId);
+    void minimizeColumnWidth(const QString& screenId) override;
     /// Every column on the screen back to the context's default width and
     /// display, every window back to the even split: the scrolling half of
     /// the mode-neutral Retile shortcut. Either extent is left as it is when
@@ -486,26 +486,26 @@ public:
     /// reportCommittedSize) stays at that floor, since neither is an intent
     /// the reset could write.
     void resetStripToDefaults(const QString& screenId);
-    void cycleWindowPresetHeight(int delta, const QString& screenId);
-    void adjustWindowHeight(qreal deltaPercent, const QString& screenId);
+    void cycleWindowPresetHeight(int delta, const QString& screenId) override;
+    void adjustWindowHeight(qreal deltaPercent, const QString& screenId) override;
     /// Toggle the focused window between filling its column and the even
     /// split (the height twin of toggleMaximizeColumn). Unlike that one this
     /// keeps no pre-maximize slot; ScrollStrip::toggleMaximizeActiveWindowHeight
     /// documents why.
-    void maximizeWindowHeight(const QString& screenId);
+    void maximizeWindowHeight(const QString& screenId) override;
     /// The focused window at the shortest preset height (the height twin of
     /// minimizeColumnWidth).
-    void minimizeWindowHeight(const QString& screenId);
+    void minimizeWindowHeight(const QString& screenId) override;
     /// Grow the focused window into the empty space left in its column (the
     /// height twin of expandColumnToAvailableWidth). A column holding an Auto
     /// window has no empty space to claim, since that window already absorbs
     /// it.
-    void expandWindowToAvailableHeight(const QString& screenId);
+    void expandWindowToAvailableHeight(const QString& screenId) override;
     /// An equal share of the focused column for each of its windows (the
     /// height twin of equalizeVisibleColumnWidths).
-    void equalizeWindowHeights(const QString& screenId);
+    void equalizeWindowHeights(const QString& screenId) override;
     /// Center the span of fully visible columns (niri center-visible-columns).
-    void centerVisibleColumns(const QString& screenId);
+    void centerVisibleColumns(const QString& screenId) override;
     /// Scroll the view along the strip by @p percent of the work area's MAIN
     /// extent WITHOUT changing focus (Karousel scroll-left/right and its page
     /// variants; niri has no equivalent). Positive is forward along the strip,
@@ -517,7 +517,7 @@ public:
     /// is asked to move toward reports no_target. The OSD names the two
     /// refusals differently. Takes a percent rather than pixels because
     /// the work area is resolved here and nowhere the shortcut layer can see.
-    void scrollViewByPercent(qreal percent, const QString& screenId);
+    void scrollViewByPercent(qreal percent, const QString& screenId) override;
     /// The pixel twin of scrollViewByPercent, for a caller that already holds
     /// a distance along the strip (the placement map's drag pan,
     /// through ScrollingService::scrollViewByPx). Same detachment and
@@ -529,11 +529,11 @@ public:
     /// included. @p px is bounded to a million pixels either way, the band
     /// the percent verb and the D-Bus adaptor use; that only trims a pan the
     /// strip would clamp at its end anyway.
-    void scrollViewByPx(int px, const QString& screenId);
+    void scrollViewByPx(int px, const QString& screenId) override;
     /// Commit an interactive touchpad pan on @p screenId using release velocity
     /// and snap to the nearest column alignment without changing focus or
     /// raising the navigation OSD.
-    void commitScrollPan(double deltaPx, double velocityPxPerSec, const QString& screenId);
+    void commitScrollPan(double deltaPx, double velocityPxPerSec, const QString& screenId) override;
     /// Focus the column at strip index @p index (ScrollStrip::focusColumn),
     /// re-anchoring the view under the same centering policy every other
     /// focus verb applies, then activating the column's active window. An
@@ -543,7 +543,7 @@ public:
     /// answers no_target like the other focus verbs, unless its active tile
     /// is minimized and another tile of it shows. That tile then gets the
     /// focus.
-    void focusColumnAtIndex(int index, const QString& screenId);
+    void focusColumnAtIndex(int index, const QString& screenId) override;
     /// Move the column at strip index @p from to strip index @p to
     /// (ScrollStrip::moveColumnTo), leaving the moved column active and
     /// re-anchoring the view the way the other move verbs do, then
@@ -551,45 +551,45 @@ public:
     /// like focusColumnAtIndex's; an index past the end, or from == to,
     /// answers no_target since there is no such column to move (from is not
     /// clamped, unlike a focus index).
-    void moveColumnToIndex(int from, int to, const QString& screenId);
+    void moveColumnToIndex(int from, int to, const QString& screenId) override;
     /// Move @p rawWindowId into the column at strip index @p targetColumn on
     /// @p screenId as a tab, switching that column to tabbed presentation.
     /// Returns true only when the strip actually changed.
-    bool moveWindowToColumnAsTab(const QString& rawWindowId, int targetColumn, const QString& screenId);
+    bool moveWindowToColumnAsTab(const QString& rawWindowId, int targetColumn, const QString& screenId) override;
     /// First/last non-minimized tile of the active column (niri
     /// focus-window-top/bottom).
-    void focusWindowTop(const QString& screenId);
-    void focusWindowBottom(const QString& screenId);
+    void focusWindowTop(const QString& screenId) override;
+    void focusWindowBottom(const QString& screenId) override;
     /// Plain adjacent-column focus that stops at the strip edge (niri
     /// focus-column-left/right). delta -1/+1. The generic focusInDirection
     /// crosses monitors instead; this is the opt-in edge-stop variant.
-    void focusColumnPlain(int delta, const QString& screenId);
+    void focusColumnPlain(int delta, const QString& screenId) override;
     /// Adjacent-column focus that wraps to the far end at the strip edge
     /// (niri focus-column-left-or-last / right-or-first). delta -1/+1.
-    void focusColumnWrap(int delta, const QString& screenId);
+    void focusColumnWrap(int delta, const QString& screenId) override;
     /// Cycle the active column's tabs, wrapping at either end. delta -1/+1.
     /// The stack twin of focusColumnWrap: the generic directional focus
     /// crosses onto the neighboring output at the stack edge, and this is
     /// the opt-in variant that stays inside the column. Acts on the tiles of
     /// a stacked column too — they are the same tiles the column shows as
     /// tabs once it is flipped.
-    void cycleTab(int delta, const QString& screenId);
+    void cycleTab(int delta, const QString& screenId) override;
     /// Focus the active column's @p ordinal'th tab, 1-based, counting the
     /// column's non-minimized tiles — which are the tabs its indicator draws
     /// when the column is tabbed. Like cycleTab it is NOT gated on the
     /// display mode, so it addresses a stacked column's windows the same way
     /// and resolves even when no indicator is drawn at all. An ordinal past
     /// the column's tab count answers no_target feedback.
-    void focusTab(int ordinal, const QString& screenId);
+    void focusTab(int ordinal, const QString& screenId) override;
     /// Explicit float / re-tile of the focused window (niri
     /// move-window-to-floating / move-window-to-tiling); already-there
     /// presses answer with no_target feedback.
-    void moveFocusedToFloating(const QString& screenId);
-    void moveFocusedToTiling(const QString& screenId);
+    void moveFocusedToFloating(const QString& screenId) override;
+    void moveFocusedToTiling(const QString& screenId) override;
     /// Absolute width/height intents (niri set-column-width/set-window-height
     /// with an absolute value). D-Bus surface; no shortcut carries a value.
-    void setColumnWidth(const ColumnWidth& width, const QString& screenId);
-    void setWindowHeight(const WindowHeight& height, const QString& screenId);
+    void setColumnWidth(const ColumnWidth& width, const QString& screenId) override;
+    void setWindowHeight(const WindowHeight& height, const QString& screenId) override;
 
     /// Which way @p screenId's strip runs, resolved live.
     ///
@@ -604,7 +604,7 @@ public:
     /// signal, so answering from a snapshot taken at the last relayout would
     /// hand out the PRE-rotation axis at exactly the moment a rotation makes
     /// someone ask.
-    StripAxis stripAxisForScreen(const QString& screenId) const;
+    StripAxis stripAxisForScreen(const QString& screenId) const override;
 
     /// Focus the previous/next column ALONG THE STRIP, for callers holding a
     /// strip-relative intent rather than a physical direction. The wheel is
@@ -617,15 +617,15 @@ public:
     /// through focusColumnPlain: that verb stops at the strip edge, and the
     /// wheel's documented contract is that a notch at the edge crosses onto
     /// the adjacent output.
-    void focusColumnByDelta(int delta, const QString& screenId);
+    void focusColumnByDelta(int delta, const QString& screenId) override;
     /// Strip-axis-relative column move: resolves @p delta (-1/+1) against the
     /// target screen's strip axis so horizontal and vertical strips move the
     /// column along the strip.
-    void moveColumnByDelta(int delta, const QString& screenId);
+    void moveColumnByDelta(int delta, const QString& screenId) override;
     /// Strip-axis-relative column swap along the target screen's strip axis.
-    void swapColumnByDelta(int delta, const QString& screenId);
+    void swapColumnByDelta(int delta, const QString& screenId) override;
     /// Strip-axis-relative tile focus across the target screen's stack axis.
-    void focusWindowByCrossDelta(int delta, const QString& screenId);
+    void focusWindowByCrossDelta(int delta, const QString& screenId) override;
 
     // ═══════════════════════════════════════════════════════════════════════
     // State access / ordering / tracking
@@ -637,38 +637,8 @@ public:
     /// desktop answers the pinned state.
     const PhosphorEngine::IPlacementState* stateForContext(const QString& screenId, int desktop,
                                                            const QString& activity) const override;
-    /// Why focusedColumnWindows answered empty, so the caller can tell the
-    /// user which of the distinct situations it hit.
-    enum class FocusedColumnRefusal : quint8 {
-        None, ///< Not refused: the answer names the column.
-        NotScrolling, ///< @p screenId is not a screen this engine scrolls (exact id, see below).
-        NoColumn, ///< The screen scrolls but its current strip has no active column.
-        FloatFocused, ///< A floating window holds focus, so no column is the one in front of the user.
-    };
-    /// The focused column of @p screenId's current strip, in tile order, for
-    /// a verb that relocates the column as a whole (the dynamic-workspaces
-    /// move-column-to-workspace verb).
-    ///
-    /// @p screenId must be the EXACT screen this engine keys the strip by,
-    /// the virtual "<phys>/vs:N" id on a subdivided monitor. There is no
-    /// physical-to-virtual resolution and no active-screen fallback: a
-    /// monitor split into several scrolling sub-screens has no single answer
-    /// for its physical id, and any guess would relocate a column the user
-    /// never addressed.
-    ///
-    /// Refuses under float focus, the same refusal the column verbs give
-    /// (refuseUnderFloatFocus): the strip's active column is then the one
-    /// behind the float, not the one the user is looking at.
-    ///
-    /// The answer includes the column's HIDDEN members: a window of a shared
-    /// column that is out of the strip because it is minimized or held for
-    /// its own fullscreen, placed at the slot it will return to. Those are
-    /// part of the column and travel with it. A window the user floated is
-    /// not, and is left out. Minimized is read from the window registry's
-    /// tri-state answer, and an unknown state is treated as not minimized.
-    ///
     /// @p reason, when given, says why the answer is empty (None otherwise).
-    QStringList focusedColumnWindows(const QString& screenId, FocusedColumnRefusal* reason = nullptr) const;
+    QStringList focusedColumnWindows(const QString& screenId, FocusedColumnRefusal* reason = nullptr) const override;
     /// The column-preserving half of the move-column-to-workspace verb.
     ///
     /// The verb moves each window to @p targetDesktop one by one, and each
@@ -698,7 +668,7 @@ public:
     /// none of @p windowIds is on its current strip, or the destination
     /// context is the current one (a sticky-pinned screen keys every desktop
     /// by its pin, so the windows would arrive back in the strip they left).
-    bool stashColumnForDesktopMove(const QString& screenId, const QStringList& windowIds, int targetDesktop);
+    bool stashColumnForDesktopMove(const QString& screenId, const QStringList& windowIds, int targetDesktop) override;
     /// The column-preserving half of the move-workspace-to-monitor verb.
     ///
     /// That verb keeps the workspace's desktop and moves its windows to
@@ -730,7 +700,7 @@ public:
     /// ids, a desktop below 1, no strip state for the source, or no listed
     /// window on it.
     bool stashStripForOutputMove(const QString& sourceStripScreenId, const QString& targetStripScreenId, int desktop,
-                                 const QStringList& windowIds);
+                                 const QStringList& windowIds) override;
     /// The tab-indicator geometry @p screenId resolves to: the configured
     /// values with any per-screen rule override layered on per property.
     ///
@@ -783,7 +753,7 @@ public:
     /// The window is the daemon's ~400ms geometry debounce plus the queued
     /// hop; it is self-healing (the next apply re-anchors) and reaches the
     /// settings poll, the OSD preview and a digit press landing inside it.
-    QVector<VisibleTile> visibleTiles(const QString& screenId) const;
+    QVector<VisibleTile> visibleTiles(const QString& screenId) const override;
     /// The rects of visibleTiles — the plain absolute-pixel projection, in
     /// the same order. Convenience only, and with no production caller today:
     /// every consumer wants the zone number alongside the rect, so they walk
@@ -839,7 +809,8 @@ public:
     /// detached — any other id is silently ignored while a preview owns the
     /// screen). See the snapshot type's index contract in
     /// ScrollEngineTypes.h. Implemented in engine_snapshot.cpp.
-    ScrollStripSnapshot stripSnapshot(const QString& screenId, const QString& excludeWindowId = QString()) const;
+    ScrollStripSnapshot stripSnapshot(const QString& screenId,
+                                      const QString& excludeWindowId = QString()) const override;
 
     /// visibleTiles and visibleTileRectsRelative in a single resolve.
     ///
@@ -850,7 +821,7 @@ public:
     /// the Monitors state view is open, so that doubling is a recurring cost
     /// rather than a one-off. It also removes the count-mismatch guard the
     /// paired reads needed: one walk cannot disagree with itself.
-    QVector<VisibleTileWithRect> visibleTilesWithRects(const QString& screenId) const;
+    QVector<VisibleTileWithRect> visibleTilesWithRects(const QString& screenId) const override;
 
     /// The whole strip of @p screenId's current context as a strip MAP reads
     /// it (ScrollStripModel): every column, on and off screen, with its strip
@@ -863,7 +834,7 @@ public:
     /// carrying the screen's resolved axis and viewport, so a consumer can
     /// draw an empty strip; an unknown screen with no resolvable work area
     /// answers the default-constructed model.
-    ScrollStripModel stripModelForScreen(const QString& screenId) const;
+    ScrollStripModel stripModelForScreen(const QString& screenId) const override;
 
     /// Every tile of the strip of @p desktop on @p screenId at its place on
     /// the strip, for a picture of a whole desktop. @p desktop can be out of
@@ -883,7 +854,7 @@ public:
     /// them, because the view can depend on it. It has no effect on the strip in
     /// view.
     QVector<ScrollStripPlacedTile> stripTilesForDesktop(const QString& screenId, int desktop,
-                                                        const QStringList& leftOut = {}) const;
+                                                        const QStringList& leftOut = {}) const override;
 
     void setInitialWindowOrder(const QString& screenId, const QStringList& windowIds) override;
     QString managedFocusedWindow(const QString& screenId) const override;
@@ -926,8 +897,8 @@ public:
     /// settings list. Wholesale replacement, never a merge — see
     /// ScrollPerScreenKeys. Public for D-Bus/introspection consumers
     /// (ScrollingAdaptor::presetVocabularyJson).
-    QList<qreal> effectivePresetColumnWidths(const QString& screenId) const;
-    QList<qreal> effectivePresetWindowHeights(const QString& screenId) const;
+    QList<qreal> effectivePresetColumnWidths(const QString& screenId) const override;
+    QList<qreal> effectivePresetWindowHeights(const QString& screenId) const override;
 
     /// How far this screen's CURRENT context has worked through its template
     /// blueprint. Public for the same reason as the preset readers above: it
@@ -939,7 +910,7 @@ public:
     /// visibleStripJson — a sibling desktop's strip has its own progress and
     /// is not what a screen readout means. A screen with no blueprint, no
     /// state yet, or one this engine does not own reports {0, 0}.
-    ScrollBlueprintProgress blueprintProgressForScreen(const QString& screenId) const;
+    ScrollBlueprintProgress blueprintProgressForScreen(const QString& screenId) const override;
 
     // ═══════════════════════════════════════════════════════════════════════
     // Cross-engine handoff
@@ -969,7 +940,7 @@ public:
 
     using PresetListProvider = std::function<QList<PhosphorEngine::PlacementModePreset>(const QString& screenId)>;
     using PresetApplyHandler = std::function<bool(const QString& screenId, const QString& presetId, bool sessionOnly)>;
-    void setPresetHandlers(PresetListProvider listProvider, PresetApplyHandler applyHandler)
+    void setPresetHandlers(PresetListProvider listProvider, PresetApplyHandler applyHandler) override
     {
         m_presetListProvider = std::move(listProvider);
         m_presetApplyHandler = std::move(applyHandler);
@@ -1018,7 +989,7 @@ public:
     /// back empty. Fully minimized columns are skipped rather than measured:
     /// they hold no strip extent, so the centering arms would answer about
     /// nothing, and their tiles are not focus targets under a pointer.
-    QStringList windowsBeyondFocusScrollLimit(const QString& screenId, int maxScrollPercent) const;
+    QStringList windowsBeyondFocusScrollLimit(const QString& screenId, int maxScrollPercent) const override;
 
     // ═══════════════════════════════════════════════════════════════════════
     // Drag-insert (trigger-held window drag re-inserts into the strip)
@@ -1187,7 +1158,7 @@ public:
 
     void saveState() override;
     void loadState() override;
-    void setPersistenceDelegate(std::function<void()> saveFn, std::function<void()> loadFn)
+    void setPersistenceDelegate(std::function<void()> saveFn, std::function<void()> loadFn) override
     {
         m_persistSaveFn = std::move(saveFn);
         m_persistLoadFn = std::move(loadFn);
@@ -1200,17 +1171,17 @@ public:
     /// together with whether that anchor was an explicit pan (the detach latch) instead of one default column per
     /// window. Per-tile height intents ride along; per-window minimum sizes do not — the client re-reports those.
     /// (engine_serialize.cpp)
-    QJsonObject serializeStripState() const;
+    QJsonObject serializeStripState() const override;
     /// Load a serializeStripState blob into the stash so the EXISTING arrival-restore path (restoreFromStripStash)
     /// rebuilds each strip as its windows are announced. Additive and conservative: keys that already have a stash
     /// entry or a live populated state are skipped, so a second load cannot re-stage stale structure over adopted
     /// windows.
-    void restoreStripState(const QJsonObject& state);
+    void restoreStripState(const QJsonObject& state) override;
     /// The start-up renumber when KWin's first desktop list lands after windows did (F1045): only the entries
     /// restoreStripState staged that no live window has touched since move through @p remap, onto a key it would
     /// have staged them on. Strips, in-session stashes and every other context map keep the live numbering.
     /// (engine_desktopremap.cpp)
-    void remapRestoredStripStash(const PhosphorEngine::DesktopRemap& remap);
+    void remapRestoredStripStash(const PhosphorEngine::DesktopRemap& remap) override;
     /// TEST SEAM: shorten (or lengthen) the cross-session fuzzy-claim grace
     /// window — the period after a stash is staged, or its screen re-enters
     /// scrolling, during which an appId-only claim may take a dead sibling's
@@ -1243,7 +1214,7 @@ public:
     /// derive Mode, without which a rule pairing either with Float is silently
     /// inert even though the rules editor offers that pairing.
     using FloatPredicate = std::function<bool(const QString& windowId, const QString& screenId)>;
-    void setFloatPredicate(FloatPredicate predicate)
+    void setFloatPredicate(FloatPredicate predicate) override
     {
         m_floatPredicate = std::move(predicate);
     }
@@ -1256,7 +1227,7 @@ public:
     /// RestorePosition rule); unset (tests / no daemon) means the move
     /// always fires, preserving historical behavior.
     using RestorePositionPredicate = std::function<bool(const QString& windowId)>;
-    void setRestorePositionPredicate(RestorePositionPredicate predicate)
+    void setRestorePositionPredicate(RestorePositionPredicate predicate) override
     {
         m_restorePositionPredicate = std::move(predicate);
     }
@@ -1268,7 +1239,7 @@ public:
     /// window metadata carries neither, so this path is the one that can
     /// supply them.
     using OpenParamsResolver = std::function<ScrollOpenParams(const QString& windowId, const QString& screenId)>;
-    void setOpenParamsResolver(OpenParamsResolver resolver)
+    void setOpenParamsResolver(OpenParamsResolver resolver) override
     {
         m_openParamsResolver = std::move(resolver);
     }
@@ -1285,7 +1256,7 @@ public:
     /// claims), readoptParked of a context not in view, which gets nothing back once it stopped scrolling
     /// (unset: every context still scrolls), and handoffReceive of a background desktop it receives into, on the
     /// same terms as readoptParked.
-    void setScrollingModeResolver(ModeResolver resolver)
+    void setScrollingModeResolver(ModeResolver resolver) override
     {
         m_scrollingModeResolver = std::move(resolver);
     }
@@ -1328,7 +1299,7 @@ public:
         m_allScreenGeometriesProvider = std::move(allScreenGeometries);
     }
 
-    void setContextGapProvider(ContextGapProvider provider)
+    void setContextGapProvider(ContextGapProvider provider) override
     {
         m_contextGapProvider = std::move(provider);
     }
@@ -1357,86 +1328,9 @@ public:
         return overridesForScreen(screenId);
     }
 
-Q_SIGNALS:
-    /// Batch of absolute pixel rects for the KWin effect, same JSON contract
-    /// as AutotileEngine::windowsTiled. The field list and semantics live
-    /// in the comment of PhosphorProtocol::TileRequestEntry,
-    /// which is the single source: an inline copy here named a handful of
-    /// the fields actually emitted and drifted every time one was added,
-    /// which is why no count is repeated here. Float transitions go out on the
-    /// two float signals; this batch never carries release entries.
-    void windowsTiled(const QString& tileRequestsJson);
-    /// The layout of a strip that is not in view, which the daemon is about to
-    /// show (prepareReveal). Same JSON form as windowsTiled, with only the
-    /// window, the screen and the rect in each entry. The compositor commits
-    /// these frames before the context shows. The batch changes no engine
-    /// memory: the forced batch after the switch is the strip's own.
-    void hiddenWindowsTiled(const QString& tileRequestsJson);
-    /// Scrolling twin of autotileScreensChanged, with the same
-    /// identical-set re-emit contract on desktop/activity switches.
-    void scrollingScreensChanged(const QStringList& screenIds, bool isDesktopSwitch);
-    /// The identity of the strip @p screenId is now showing has changed.
-    ///
-    /// @p epoch is OPAQUE. It is derived from the same context key that keys
-    /// strip storage, and a consumer may only compare it for equality with the
-    /// last one it saw. It must never be parsed, ordered, or reconciled against
-    /// the compositor's own notion of the current desktop or activity: a screen
-    /// under a sticky pin resolves to the PINNED desktop, deliberately not the
-    /// live one, so anything derived from KWin's current desktop disagrees with
-    /// this engine forever on exactly those screens.
-    ///
-    /// @p debugLabel is for logging and nothing else. Branching on it is the
-    /// same mistake as parsing the epoch, wearing a different hat.
-    ///
-    /// Announced INDEPENDENTLY of any geometry batch, which is the whole point:
-    /// applyLayout emits on change only, so a switch onto a strip nobody
-    /// touched produces no batch, and identity carried as a batch field would
-    /// be silent in precisely the case a consumer most needs it.
-    ///
-    /// Announced from setActiveScreens, for every screen in the resulting set;
-    /// from the sticky-pin RELEASE path, which moves a screen's key without
-    /// going through that push; and from applyDesktopRemap, for a screen whose
-    /// strip a desktop-list change re-keyed. A pin ACQUIRE announces nothing
-    /// because it pins to the desktop the key already resolves to. Desktop and
-    /// activity switches therefore reach a consumer by way of the daemon's
-    /// screen push rather than by the setters themselves: a key change with no
-    /// such push behind it is not announced.
-    ///
-    /// announcedStripEpochs() is the bring-up seed. A consumer that attaches
-    /// after a screen was announced reads the epoch from it. A consumer that
-    /// holds no epoch for a screen treats its first announcement as a record
-    /// rather than a comparison.
-    ///
-    /// The value is deterministic across processes — the one-argument qHash
-    /// seeds at 0 and never consults Qt's per-process hash seed — so a
-    /// restarted daemon announces the same epoch for the same context. A
-    /// consumer must not read a change out of a restart, nor assume one.
-    void stripContextChanged(const QString& screenId, const QString& epoch, const QString& debugLabel);
-    void enabledChanged(bool enabled);
-    /// Tab-indicator model for @p screenId, emitted when the resolved model
-    /// changes (a relayout that produces an identical payload stays silent): a
-    /// JSON array with one entry per tabbed column that actually resolves an
-    /// indicator and is in view, or was in view before this batch's view slide
-    /// (a DEPARTING column keeps its pills for the length of the outgoing
-    /// leg) —
-    /// {x, y, width, height (the INDICATOR's absolute px rect, not the
-    /// column's), position (TabIndicatorPosition), activeIndex,
-    /// tabs: [windowId, ...]}.
-    ///
-    /// A column still in view whose every emitted tile parked is left out,
-    /// since nothing it labels is on screen. Columns whose indicator is
-    /// suppressed (the master switch off, or a
-    /// single-tab column under hideWhenSingleTab) are simply absent, so a
-    /// consumer never re-tests those conditions and cannot disagree with the
-    /// relayout that sized the column around them. An empty array clears the
-    /// screen's indicators. The daemon only relays this payload; the
-    /// compositor enriches the window ids with titles and urgency and paints
-    /// the pills itself.
-    void tabStripsChanged(const QString& screenId, const QString& stripsJson);
-    /// Linked-column group geometry payload for @p screenId (D10), encoded as a
-    /// compact JSON array using PhosphorProtocol::Service::ScrollColumnGroupKey.
-    /// An empty array ("[]") clears the screen's groups.
-    void columnGroupsChanged(const QString& screenId, const QString& groupsJson);
+    // Signals (windowsTiled, hiddenWindowsTiled, scrollingScreensChanged,
+    // stripContextChanged, enabledChanged, tabStripsChanged, columnGroupsChanged)
+    // are inherited from PhosphorEngine::ScrollEngineBase.
 
 private:
     // engine_core.cpp

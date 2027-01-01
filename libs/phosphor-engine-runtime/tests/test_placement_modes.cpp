@@ -989,6 +989,7 @@ private Q_SLOTS:
     {
         using namespace PlacementModesTest;
         QList<std::shared_ptr<IPlacementModePlugin>> plugins = EngineRuntime::defaultBuiltInModePlugins();
+        plugins.append(std::make_shared<PhosphorScrollEngine::ScrollModePlugin>());
         plugins.append(std::make_shared<MonocleModePlugin>());
 
         World world(std::move(plugins));
@@ -1173,7 +1174,10 @@ private Q_SLOTS:
         QCOMPARE(scrollDesc.layoutIdPrefix, QStringLiteral("scrolling:"));
         QCOMPARE(scrollDesc.dragModel, PlacementModeDragModel::DragInsert);
 
-        World world(EngineRuntime::defaultBuiltInModePlugins());
+        auto plugins = EngineRuntime::defaultBuiltInModePlugins();
+        QCOMPARE(plugins.size(), 2);
+        plugins.append(std::make_shared<PhosphorScrollEngine::ScrollModePlugin>());
+        World world(std::move(plugins));
         QVERIFY(world.start());
 
         auto* snap = world.runtime->snapEngine();
@@ -1361,7 +1365,9 @@ private Q_SLOTS:
         platform.physicalScreens = std::make_unique<OneScreenSource>();
         platform.desktops = std::make_unique<FixedDesktopBackend>(3);
         platform.useGeometrySensors = false;
-        platform.modePlugins = EngineRuntime::defaultBuiltInModePlugins();
+        auto plugins = EngineRuntime::defaultBuiltInModePlugins();
+        plugins.append(std::make_shared<PhosphorScrollEngine::ScrollModePlugin>());
+        platform.modePlugins = std::move(plugins);
         EngineRuntime runtime(std::move(platform));
 
         // First init() followed by stop() without start() must tear down cleanly.

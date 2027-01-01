@@ -89,6 +89,7 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/CenteredResize.h
     include/PhosphorEngine/DesktopRemap.h
     include/PhosphorEngine/IPlacementModePlugin.h
+    include/PhosphorEngine/IScrollSettings.h
     include/PhosphorEngine/PlacementEngineBase.h
     include/PhosphorEngine/PlacementModeDescriptor.h
     include/PhosphorEngine/PlacementModePluginLoader.h
@@ -101,9 +102,12 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/OwnWorkspaceHoldLookup.h
     include/PhosphorEngine/PerScreenStates.h
     include/PhosphorEngine/PlacementDecorationPaths.h
+    include/PhosphorEngine/ScrollContractTypes.h
+    include/PhosphorEngine/ScrollEngineBase.h
     include/PhosphorEngine/SnapAssistSizing.h
     include/PhosphorEngine/ScreenContextTracker.h
     include/PhosphorEngine/ScreenRename.h
+    include/PhosphorEngine/StripAxis.h
     include/PhosphorEngine/TouchpadGestures.h
     include/PhosphorEngine/WindowMetadata.h
     include/PhosphorEngine/WindowPlacement.h
@@ -117,6 +121,7 @@ add_library(PhosphorEngine SHARED
     src/PlacementModePluginLoader.cpp
     src/PlacementModeRegistry.cpp
     src/ScreenContextTracker.cpp
+    src/ScrollEngineBase.cpp
     src/TouchpadGestures.cpp
     src/WindowPlacementStore.cpp
     src/WindowPlacementStore_serialize.cpp
@@ -221,8 +226,16 @@ write_basic_package_version_file(
 phosphor_install_devel(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/PhosphorEngineConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/PhosphorEngineConfigVersion.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/PhosphorPlacementModePlugin.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/PhosphorEngineFirewalls.cmake"
     DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/PhosphorEngine
 )
+if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorLinkFirewall.cmake")
+    phosphor_install_devel(FILES
+        "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorLinkFirewall.cmake"
+        DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/PhosphorEngine
+    )
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Tests

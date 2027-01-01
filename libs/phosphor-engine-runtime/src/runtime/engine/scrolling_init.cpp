@@ -26,7 +26,7 @@
 #include <PhosphorEngineRuntime/ShortcutManager.h>
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
 
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorZones/AssignmentEntry.h>
 
 #include <functional>
@@ -40,10 +40,9 @@ namespace {
 /// nullptr when the focused screen is not in scrolling mode (the shortcut is
 /// then a quiet no-op, matching the master-op handlers' behavior off
 /// autotile).
-PhosphorScrollEngine::ScrollEngine* scrollTargetFor(PhosphorScreens::ScreenManager* screenManager, WindowTracker* wta,
-                                                    ScreenModeRouter* router,
-                                                    PhosphorEngine::PlacementEngineBase* engineBase,
-                                                    QString* outScreenId)
+PhosphorEngine::ScrollEngineBase* scrollTargetFor(PhosphorScreens::ScreenManager* screenManager, WindowTracker* wta,
+                                                  ScreenModeRouter* router,
+                                                  PhosphorEngine::PlacementEngineBase* engineBase, QString* outScreenId)
 {
     if (!router || !engineBase) {
         return nullptr;
@@ -52,7 +51,7 @@ PhosphorScrollEngine::ScrollEngine* scrollTargetFor(PhosphorScreens::ScreenManag
     if (screenId.isEmpty() || !router->isScrollingMode(screenId)) {
         return nullptr;
     }
-    auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(engineBase);
+    auto* scroll = qobject_cast<PhosphorEngine::ScrollEngineBase*>(engineBase);
     if (scroll && outScreenId) {
         // The out-param feeds the caller's context-disable gate; writing it
         // is not an engine-state mutation — the active-screen hint is
@@ -81,7 +80,7 @@ void EngineRuntime::connectScrollingShortcuts()
     m_scrollingShortcutConnections.clear();
     // One resolver shared by every verb below: focused-screen + mode gate +
     // context-disable gate, then the concrete engine.
-    const auto engineFor = [this](QString* outScreenId) -> PhosphorScrollEngine::ScrollEngine* {
+    const auto engineFor = [this](QString* outScreenId) -> PhosphorEngine::ScrollEngineBase* {
         QString screenId;
         auto* scroll = scrollTargetFor(m_screenManager.get(), m_windowTracker, m_screenModeRouter.get(), scrollEngine(),
                                        &screenId);
@@ -113,7 +112,7 @@ void EngineRuntime::connectScrollingShortcuts()
     // resolve+gate half is written once per SIGNAL ARITY and each connect
     // carries only the engine call. With the boilerplate gone, the list reads
     // as the verb table it is, and a verb missing from it is visible.
-    using Scroll = PhosphorScrollEngine::ScrollEngine;
+    using Scroll = PhosphorEngine::ScrollEngineBase;
     const auto plainVerb = [engineFor](std::function<void(Scroll*, const QString&)> verb) {
         return [engineFor, verb = std::move(verb)]() {
             QString screenId;

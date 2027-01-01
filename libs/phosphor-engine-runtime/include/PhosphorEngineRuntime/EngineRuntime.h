@@ -132,8 +132,8 @@ public:
         /// window returns to the tiles (AutotileEngine::setLiveMinSizeReports()).
         bool liveMinSizeReports = false;
         /// Optional placement mode plugin override. When std::nullopt, init()
-        /// registers the three built-in modes (snapping, autotile, scrolling)
-        /// unless discoverModePlugins is true.
+        /// registers the built-in modes (snapping, autotile) unless
+        /// discoverModePlugins is true.
         std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> modePlugins = std::nullopt;
         /// Capabilities advertised by the host (for example "zones", "tiling",
         /// "scrolling", "drag-insert", "overview"). Used to vet plugin metadata
@@ -152,7 +152,7 @@ public:
         bool discoverModePlugins = false;
     };
 
-    /// Built-in placement mode plugins (snapping, autotile, scrolling).
+    /// Built-in placement mode plugins (snapping, autotile).
     static QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> defaultBuiltInModePlugins();
 
     explicit EngineRuntime(Platform platform, QObject* parent = nullptr);

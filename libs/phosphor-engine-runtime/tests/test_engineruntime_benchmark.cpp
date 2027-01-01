@@ -31,7 +31,7 @@
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollEngineTypes.h>
+#include <PhosphorEngine/ScrollContractTypes.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/Zone.h>
@@ -134,19 +134,19 @@ QVector<PhosphorLayout::LayoutPreview> makeSamplePreviews()
     return previews;
 }
 
-PhosphorScrollEngine::ScrollStripSnapshot makeSampleStripSnapshot()
+PhosphorEngine::ScrollStripSnapshot makeSampleStripSnapshot()
 {
-    PhosphorScrollEngine::ScrollStripSnapshot snap;
+    PhosphorEngine::ScrollStripSnapshot snap;
     snap.activeColumnIndex = 2;
     snap.columns.reserve(8);
     for (int c = 0; c < 8; ++c) {
-        PhosphorScrollEngine::ScrollStripSnapshotColumn col;
+        PhosphorEngine::ScrollStripSnapshotColumn col;
         col.tabbed = (c % 3 == 0);
         col.widthFraction = 0.25 + 0.1 * (c % 4);
         const int tileCount = 1 + (c % 3);
         col.tiles.reserve(tileCount);
         for (int t = 0; t < tileCount; ++t) {
-            PhosphorScrollEngine::ScrollStripSnapshotTile tile;
+            PhosphorEngine::ScrollStripSnapshotTile tile;
             tile.windowId = QStringLiteral("win-%1-%2").arg(c).arg(t);
             tile.relRect = QRectF(0.0, static_cast<qreal>(t) / tileCount, 1.0, 1.0 / tileCount);
             tile.activeTab = (t == 0);
@@ -432,7 +432,7 @@ private Q_SLOTS:
     void serializeLayoutPreviewAndStripCards()
     {
         const QVector<PhosphorLayout::LayoutPreview> previews = makeSamplePreviews();
-        const PhosphorScrollEngine::ScrollStripSnapshot snapshot = makeSampleStripSnapshot();
+        const PhosphorEngine::ScrollStripSnapshot snapshot = makeSampleStripSnapshot();
         const QVariantList prebuiltColumns = stripColumnsToVariantList(snapshot);
 
         int sink = 0;

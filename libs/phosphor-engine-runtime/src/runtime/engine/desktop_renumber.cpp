@@ -30,7 +30,7 @@
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorRules/RuleStore.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
@@ -195,7 +195,7 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
                 placements->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
             }
         }
-        if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine())) {
+        if (auto* scroll = qobject_cast<PhosphorEngine::ScrollEngineBase*>(scrollEngine())) {
             scroll->remapRestoredStripStash(remap);
         }
         if (!m_reclaimLayoutChangesPending) {

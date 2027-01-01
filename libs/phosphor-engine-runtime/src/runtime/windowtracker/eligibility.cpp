@@ -16,7 +16,7 @@
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorRules/WindowQuery.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
 #include <QHash>

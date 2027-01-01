@@ -17,7 +17,6 @@
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/TouchpadGestures.h>
 #include <PhosphorLayoutApi/LayoutId.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 

@@ -12,7 +12,6 @@
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollModePlugin.h>
 #include <PhosphorSnapEngine/SnapModePlugin.h>
 #include <PhosphorTileEngine/AutotileModePlugin.h>
 #include <PhosphorTiles/ITileAlgorithmRegistry.h>
@@ -27,7 +26,6 @@ QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> defaultBuiltInModeP
     return {
         std::make_shared<PhosphorSnapEngine::SnapModePlugin>(),
         std::make_shared<PhosphorTileEngine::AutotileModePlugin>(),
-        std::make_shared<PhosphorScrollEngine::ScrollModePlugin>(),
     };
 }
 

@@ -21,7 +21,7 @@
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
@@ -223,7 +223,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     }
     m_cachedSnapEngine = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine);
     m_cachedAutotileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine);
-    m_cachedScrollEngine = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine);
+    m_cachedScrollEngine = qobject_cast<PhosphorEngine::ScrollEngineBase*>(scrollEngine);
 
     // The float-back refusal's (M) arm for frames the tiling engines manage:
     // the rect each last emitted for the window, which they keep past a float,
@@ -752,8 +752,8 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
                 return shouldRestoreFloatedPosition(windowId, PhosphorZones::AssignmentEntry::Mode::Scrolling);
             });
             scroll->setOpenParamsResolver(
-                [this](const QString& windowId, const QString& screenId) -> PhosphorScrollEngine::ScrollOpenParams {
-                    PhosphorScrollEngine::ScrollOpenParams params;
+                [this](const QString& windowId, const QString& screenId) -> PhosphorEngine::ScrollOpenParams {
+                    PhosphorEngine::ScrollOpenParams params;
                     const QVariantMap raw = scrollOpenRuleParams(windowId, screenId);
                     if (const auto it = raw.constFind(ScrollOpenKeys::widthFraction()); it != raw.constEnd()) {
                         params.widthFraction = it->toDouble();

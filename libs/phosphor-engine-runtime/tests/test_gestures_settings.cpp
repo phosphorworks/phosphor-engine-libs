@@ -18,6 +18,7 @@
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorScrollEngine/ScrollModePlugin.h>
 #include <PhosphorScrollEngine/ScrollState.h>
 #include <PhosphorScrollEngine/ScrollStrip.h>
 
@@ -356,6 +357,9 @@ private Q_SLOTS:
         platform.physicalScreens =
             std::make_unique<StubPhysicalScreenSource>(QVector<PhosphorScreens::PhysicalScreen>{scr});
         platform.useGeometrySensors = false;
+        auto modePlugins = EngineRuntime::defaultBuiltInModePlugins();
+        modePlugins.append(std::make_shared<PhosphorScrollEngine::ScrollModePlugin>());
+        platform.modePlugins = std::move(modePlugins);
 
         EngineRuntime runtime(std::move(platform));
         QVERIFY(runtime.init());

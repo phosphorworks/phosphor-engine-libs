@@ -14,8 +14,8 @@
 
 #include <functional>
 
-namespace PhosphorScrollEngine {
-class ScrollEngine;
+namespace PhosphorEngine {
+class ScrollEngineBase;
 }
 
 namespace PhosphorEngineRuntime {
@@ -68,7 +68,7 @@ class PHOSPHORENGINERUNTIME_EXPORT ScrollingService : public QObject
     Q_PROPERTY(QVariantMap stripEpochs READ stripEpochs)
 
 public:
-    explicit ScrollingService(PhosphorScrollEngine::ScrollEngine* engine, QObject* parent = nullptr);
+    explicit ScrollingService(PhosphorEngine::ScrollEngineBase* engine, QObject* parent = nullptr);
     ~ScrollingService() override = default;
 
     /// The scrolling screen set, sorted so a property read and a signal
@@ -821,7 +821,7 @@ Q_SIGNALS:
     void scrollColumnGroupsChanged(const QString& screenId, const QString& groupsJson);
 
 private:
-    PhosphorScrollEngine::ScrollEngine* m_engine = nullptr;
+    PhosphorEngine::ScrollEngineBase* m_engine = nullptr;
     /// scrollView's step reader (setViewScrollStepProvider).
     std::function<int()> m_viewScrollStep;
     /// The per-context disable gate (setContextGateProvider).

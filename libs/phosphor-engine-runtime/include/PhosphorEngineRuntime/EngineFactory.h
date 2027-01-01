@@ -75,7 +75,8 @@ struct ModePluginConfig
 };
 
 /// Build the default list of built-in placement mode plugins
-/// (snapping, autotile, scrolling).
+/// (snapping, autotile). Scrolling loads dynamically on the `placement-engine`
+/// plugin seam or via explicit registration.
 PHOSPHORENGINERUNTIME_EXPORT QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> defaultBuiltInModePlugins();
 
 /// Construct a PlacementModeRegistry populated with @p modePlugins (or the

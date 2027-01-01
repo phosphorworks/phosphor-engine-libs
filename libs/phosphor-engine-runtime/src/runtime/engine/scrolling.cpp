@@ -33,7 +33,7 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
 #include <algorithm>
@@ -266,54 +266,47 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         const PhosphorZones::ContextScrollingParams params =
             m_layoutManager->resolveContextScrollingParams(screenId, desktop, activity);
         if (params.centerFocusedColumn) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::centerFocusedColumn(),
-                             *params.centerFocusedColumn);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::centerFocusedColumn(), *params.centerFocusedColumn);
         }
         if (params.defaultColumnWidth) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::defaultColumnWidth(),
-                             *params.defaultColumnWidth);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::defaultColumnWidth(), *params.defaultColumnWidth);
         }
         if (params.defaultColumnDisplay) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::defaultColumnDisplay(),
-                             *params.defaultColumnDisplay);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::defaultColumnDisplay(), *params.defaultColumnDisplay);
         }
         if (params.insertPosition) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::insertPosition(), *params.insertPosition);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::insertPosition(), *params.insertPosition);
         }
         if (params.defaultWindowHeight) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::defaultWindowHeight(),
-                             *params.defaultWindowHeight);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::defaultWindowHeight(), *params.defaultWindowHeight);
         }
         // Behavior toggles — rules-only keys (the per-screen settings store
         // writes none of them), so an absent key leaves the engine on the
         // global config value via its effective* readers.
         if (params.alwaysCenterSingleColumn) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::alwaysCenterSingleColumn(),
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::alwaysCenterSingleColumn(),
                              *params.alwaysCenterSingleColumn);
         }
         if (params.centerShortColumns) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::centerShortColumns(),
-                             *params.centerShortColumns);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::centerShortColumns(), *params.centerShortColumns);
         }
         if (params.respectMinimumSize) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::respectMinimumSize(),
-                             *params.respectMinimumSize);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::respectMinimumSize(), *params.respectMinimumSize);
         }
         if (params.cropStraddlers) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::cropStraddlers(), *params.cropStraddlers);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::cropStraddlers(), *params.cropStraddlers);
         }
         if (params.focusNewWindows) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::focusNewWindows(), *params.focusNewWindows);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::focusNewWindows(), *params.focusNewWindows);
         }
         if (params.smartGaps) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::smartGaps(), *params.smartGaps);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::smartGaps(), *params.smartGaps);
         }
         if (params.dropSideLinks) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::dropSideLinks(), *params.dropSideLinks);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::dropSideLinks(), *params.dropSideLinks);
         }
         if (params.stickyWindowHandling) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::stickyWindowHandling(),
-                             *params.stickyWindowHandling);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::stickyWindowHandling(), *params.stickyWindowHandling);
         }
         // The strip axis shares its key with the settings channel (the seed
         // above may already carry it from the per-screen store), so this
@@ -322,7 +315,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // effect resolves through the engine's merged map, so the rule's
         // verdict reaches the compositor with no channel of its own.
         if (params.stripAxis) {
-            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::stripAxis(), *params.stripAxis);
+            overrides.insert(PhosphorEngine::ScrollPerScreenKeys::stripAxis(), *params.stripAxis);
         }
         // The effect-owned pair, resolved to a verdict here rather than
         // forwarded as an override: `rule ?? config`, so the compositor gets
@@ -383,7 +376,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         const PhosphorZones::ScrollingTemplate templ =
             m_layoutManager->scrollingTemplateForContext(screenId, desktop, activity);
         if (templ.isValid()) {
-            namespace SPK = PhosphorScrollEngine::ScrollPerScreenKeys;
+            namespace SPK = PhosphorEngine::ScrollPerScreenKeys;
             const auto fractionList = [](const QList<qreal>& values) {
                 QVariantList list;
                 for (qreal v : values) {
@@ -433,10 +426,10 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
             // that shape to Proportion, so this only catches a template that
             // reached us without normalizing.
             const bool presetWidthsUsable = !templ.presetColumnWidths.isEmpty();
-            if (templ.defaultColumnWidthKind == static_cast<int>(PhosphorScrollEngine::DefaultWidthKind::Preset)
+            if (templ.defaultColumnWidthKind == static_cast<int>(PhosphorEngine::DefaultWidthKind::Preset)
                 && !presetWidthsUsable) {
                 overrides.insert(SPK::defaultColumnWidthKind(),
-                                 static_cast<int>(PhosphorScrollEngine::DefaultWidthKind::Proportion));
+                                 static_cast<int>(PhosphorEngine::DefaultWidthKind::Proportion));
             } else {
                 overrides.insert(SPK::defaultColumnWidthKind(), templ.defaultColumnWidthKind);
             }
@@ -454,7 +447,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // and handed to the KWin effect through the Tiling adaptor instead
         // (see IScrollSettings for the split).
         {
-            namespace K = PhosphorScrollEngine::ScrollPerScreenKeys;
+            namespace K = PhosphorEngine::ScrollPerScreenKeys;
             if (params.tabIndicatorEnabled) {
                 overrides.insert(K::tabIndicatorEnabled(), *params.tabIndicatorEnabled);
             }
@@ -653,7 +646,7 @@ QStringList EngineRuntime::scrollFocusScrollBlockedWindows() const
     if (m_scrollFfmMaxScrollPercent.isEmpty() || !sEngine) {
         return {};
     }
-    const auto* scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(sEngine);
+    const auto* scroll = qobject_cast<const PhosphorEngine::ScrollEngineBase*>(sEngine);
     if (!scroll) {
         return {};
     }

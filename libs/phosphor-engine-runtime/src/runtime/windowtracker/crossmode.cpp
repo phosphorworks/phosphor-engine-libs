@@ -26,7 +26,7 @@
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorScreens/ScreenIdentity.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/AssignmentEntry.h>
@@ -372,7 +372,7 @@ bool WindowTracker::refusesWorkspaceMove(const QString& windowId) const
 bool WindowTracker::stashScrollColumnForWorkspaceMove(const QString& stripScreenId, const QStringList& windowIds,
                                                       int targetDesktop)
 {
-    auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.data());
+    auto* const scroll = qobject_cast<PhosphorEngine::ScrollEngineBase*>(m_scrollEngine.data());
     if (!scroll || stripScreenId.isEmpty() || targetDesktop < 1) {
         return false;
     }
@@ -396,7 +396,7 @@ bool WindowTracker::stashScrollColumnForWorkspaceMove(const QString& stripScreen
 void WindowTracker::stashScrollStripsForWorkspaceMove(const QStringList& rawWindowIds, const QString& targetScreenId,
                                                       int targetDesktop)
 {
-    auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.data());
+    auto* const scroll = qobject_cast<PhosphorEngine::ScrollEngineBase*>(m_scrollEngine.data());
     if (!scroll || targetScreenId.isEmpty() || targetDesktop < 1 || rawWindowIds.isEmpty() || !m_layoutManager) {
         return;
     }

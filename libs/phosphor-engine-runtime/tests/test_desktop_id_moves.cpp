@@ -46,6 +46,7 @@
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorScrollEngine/ScrollModePlugin.h>
 #include <PhosphorSnapEngine/PlacementDirective.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
@@ -487,6 +488,9 @@ struct World
         activities = activityService.get();
         platform.activities = std::move(activityService);
         platform.useGeometrySensors = false;
+        auto modePlugins = EngineRuntime::defaultBuiltInModePlugins();
+        modePlugins.append(std::make_shared<PhosphorScrollEngine::ScrollModePlugin>());
+        platform.modePlugins = std::move(modePlugins);
         runtime = std::make_unique<EngineRuntime>(std::move(platform));
         liveRuntimes().append(runtime.get());
     }

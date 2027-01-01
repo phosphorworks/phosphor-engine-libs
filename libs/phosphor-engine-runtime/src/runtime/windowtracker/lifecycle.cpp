@@ -18,7 +18,7 @@
 #include <PhosphorEngineRuntime/Utils.h>
 
 #include <PhosphorIdentity/WindowId.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorEngine/WindowRegistry.h>

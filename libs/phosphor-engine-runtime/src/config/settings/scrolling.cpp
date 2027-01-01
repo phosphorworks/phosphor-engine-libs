@@ -12,7 +12,7 @@
 
 // For the bidirectional default asserts below: the interface names the four
 // edge auto-scroll defaults, so both sides are compared rather than copied.
-#include <PhosphorScrollEngine/IScrollSettings.h>
+#include <PhosphorEngine/IScrollSettings.h>
 
 #include <QSignalBlocker>
 

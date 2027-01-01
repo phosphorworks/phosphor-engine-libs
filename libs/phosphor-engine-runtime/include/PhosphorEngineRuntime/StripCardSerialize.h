@@ -27,14 +27,14 @@
 
 #include "phosphorengineruntime_export.h"
 
-#include <PhosphorScrollEngine/ScrollEngineTypes.h>
+#include <PhosphorEngine/ScrollContractTypes.h>
 
 #include <QVariantList>
 
 namespace PhosphorEngineRuntime {
 
 PHOSPHORENGINERUNTIME_EXPORT QVariantList
-stripColumnsToVariantList(const PhosphorScrollEngine::ScrollStripSnapshot& snapshot);
+stripColumnsToVariantList(const PhosphorEngine::ScrollStripSnapshot& snapshot);
 
 /// The widthFraction column of a serialized card list, in card order —
 /// the input computeZoneSelectorLayout's variable-width bar math and the

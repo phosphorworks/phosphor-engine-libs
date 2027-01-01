@@ -1,11 +1,45 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# The two firewalls of this tree, on phosphor-libs' phosphor_link_firewall
-# (PhosphorLinkFirewall.cmake, which the caller includes first). The root
-# CMakeLists.txt applies them to the libraries of the tree, and
-# tests/firewalls applies them to fixture targets, so the tests check the rules
-# that the tree uses.
+# The two firewalls of this tree, on phosphor-libs' phosphor_link_firewall.
+# If phosphor_link_firewall is not yet defined, this module includes
+# PhosphorLinkFirewall.cmake from CMAKE_CURRENT_LIST_DIR first (installed
+# package layout), then from PHOSPHOR_LIBS_CMAKE_DIR (in-tree layout). The root
+# CMakeLists.txt applies them to the libraries of the tree, and tests/firewalls
+# applies them to fixture targets, so the tests check the rules that the tree
+# uses.
+
+include_guard(GLOBAL)
+if(NOT COMMAND phosphor_link_firewall)
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/PhosphorLinkFirewall.cmake")
+        include("${CMAKE_CURRENT_LIST_DIR}/PhosphorLinkFirewall.cmake")
+    elseif(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorLinkFirewall.cmake")
+        include("${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorLinkFirewall.cmake")
+    endif()
+endif()
+
+# _phosphor_engine_unique_firewall_name(<base_name> <out_var>)
+#
+# Returns <base_name> when no firewall with that name is registered yet.
+# Otherwise returns <base_name>-1, <base_name>-2, ... so multiple trees in one
+# configure (for example CPM or superbuilds) can each apply the shared helpers.
+function(_phosphor_engine_unique_firewall_name base_name out_var)
+    get_property(_defined GLOBAL PROPERTY "_PHOSPHOR_LINK_FIREWALL_${base_name}_TARGETS" SET)
+    if(NOT _defined)
+        set(${out_var} "${base_name}" PARENT_SCOPE)
+        return()
+    endif()
+    set(_idx 1)
+    while(TRUE)
+        set(_candidate "${base_name}-${_idx}")
+        get_property(_defined GLOBAL PROPERTY "_PHOSPHOR_LINK_FIREWALL_${_candidate}_TARGETS" SET)
+        if(NOT _defined)
+            set(${out_var} "${_candidate}" PARENT_SCOPE)
+            return()
+        endif()
+        math(EXPR _idx "${_idx} + 1")
+    endwhile()
+endfunction()
 
 # phosphor_engine_qml_firewall(<target>...)
 #
@@ -23,7 +57,13 @@
 # engine through PhosphorEngine -> PhosphorLayoutApi -> PhosphorRegistry, so
 # the engines compiled with QT_QML_LIB while the check reported them clean.
 function(phosphor_engine_qml_firewall)
-    phosphor_link_firewall(engine-qml
+    if(NOT COMMAND phosphor_link_firewall)
+        message(FATAL_ERROR "phosphor_engine_qml_firewall: PhosphorLinkFirewall.cmake could not be found. "
+                            "Include PhosphorLinkFirewall.cmake, install it beside PhosphorEngineFirewalls.cmake, "
+                            "or set PHOSPHOR_LIBS_CMAKE_DIR.")
+    endif()
+    _phosphor_engine_unique_firewall_name("engine-qml" _fw_name)
+    phosphor_link_firewall(${_fw_name}
         TARGETS ${ARGN}
         FORBID "^Qt6?::(Qml|Quick)(Private)?$"
         REASON "Engine libraries must stay free of the QML engine (cmake/PhosphorEngineFirewalls.cmake gives \
@@ -40,7 +80,13 @@ endfunction()
 # they compile with no include directory of that app. An app passes what is
 # its own through the module's context at run time.
 function(phosphor_placement_module_firewall)
-    phosphor_link_firewall(placement-module
+    if(NOT COMMAND phosphor_link_firewall)
+        message(FATAL_ERROR "phosphor_placement_module_firewall: PhosphorLinkFirewall.cmake could not be found. "
+                            "Include PhosphorLinkFirewall.cmake, install it beside PhosphorEngineFirewalls.cmake, "
+                            "or set PHOSPHOR_LIBS_CMAKE_DIR.")
+    endif()
+    _phosphor_engine_unique_firewall_name("placement-module" _fw_name)
+    phosphor_link_firewall(${_fw_name}
         TARGETS ${ARGN}
         NO_APP
         REASON "A settings module plugin and the libraries that it builds on must not depend on an app \

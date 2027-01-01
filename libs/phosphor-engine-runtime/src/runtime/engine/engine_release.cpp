@@ -24,7 +24,7 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorZones/AssignmentEntry.h>
@@ -619,7 +619,7 @@ void EngineRuntime::layOutHiddenAssignmentChanges()
     if (auto* const tileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine())) {
         tileEngine->dropGrantsOutsideMode();
     }
-    if (auto* const sEngine = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine())) {
+    if (auto* const sEngine = qobject_cast<PhosphorEngine::ScrollEngineBase*>(scrollEngine())) {
         sEngine->dropGrantsOutsideMode();
     }
 }

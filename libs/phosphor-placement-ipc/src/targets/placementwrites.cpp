@@ -27,7 +27,7 @@
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/Zone.h>
@@ -558,10 +558,10 @@ Outcome<ScreenMode> toggleTiling(const EngineRuntime& engine, const QString& scr
 
 namespace {
 
-PhosphorScrollEngine::ScrollStripModel stripOf(const EngineRuntime& engine, const QString& screen)
+PhosphorEngine::ScrollStripModel stripOf(const EngineRuntime& engine, const QString& screen)
 {
-    const auto* const scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(engine.scrollEngine());
-    return scroll ? scroll->stripModelForScreen(screen) : PhosphorScrollEngine::ScrollStripModel();
+    const auto* const scroll = qobject_cast<const PhosphorEngine::ScrollEngineBase*>(engine.scrollEngine());
+    return scroll ? scroll->stripModelForScreen(screen) : PhosphorEngine::ScrollStripModel();
 }
 
 Outcome<void> checkColumn(const EngineRuntime& engine, int column, const QString& screen)
@@ -622,7 +622,7 @@ Outcome<void> focusColumn(const EngineRuntime& engine, int column, const QString
     const auto strip = stripOf(engine, screen);
     if (strip.activeColumn == column) {
         // The focus can be on another screen, or on a floating window.
-        const PhosphorScrollEngine::ScrollStripModelColumn& active = strip.columns.at(column);
+        const PhosphorEngine::ScrollStripModelColumn& active = strip.columns.at(column);
         const QString window = active.tiles.value(active.activeTile).windowId;
         if (!isMinimized(engine, window)) {
             engine.windowTracker()->activateWindow(window);

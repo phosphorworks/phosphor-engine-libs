@@ -20,7 +20,6 @@
 #include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorRules/RuleStore.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
