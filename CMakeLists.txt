@@ -252,6 +252,7 @@ endif()
 # PHOSPHOR_ENGINE_LIBS_DATA_DIR names the source tree, for an app's tests and
 # checks that read the bundled files.
 
+set(PHOSPHOR_ENGINE_LIBS_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake" CACHE INTERNAL "")
 set(PHOSPHOR_ENGINE_LIBS_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data" CACHE INTERNAL "")
 
 if(NOT PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)

@@ -18,8 +18,8 @@
 // StripEmptyState component (an axis arrow and a caption naming the actual
 // cause), so a caller with no tiles renders that instead of asking for zones.
 
+#include <PhosphorEngine/ScrollContractTypes.h>
 #include <PhosphorProtocol/ServiceConstants.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
 
 #include <QLatin1String>
 #include <QRect>
@@ -32,7 +32,7 @@
 
 namespace PhosphorEngineRuntime::StripZones {
 
-using VisibleTile = PhosphorScrollEngine::ScrollEngine::VisibleTile;
+using VisibleTile = PhosphorEngine::ScrollVisibleTile;
 
 /// The zone maps the layout-OSD renderer consumes for a LIVE strip.
 ///

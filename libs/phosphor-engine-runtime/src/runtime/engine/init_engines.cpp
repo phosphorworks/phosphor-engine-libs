@@ -42,13 +42,13 @@
 #include <PhosphorZones/LayoutComputeService.h>
 #include <PhosphorZones/ZoneDetector.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorContext/ContextResolver.h>
 #include <PhosphorScreens/Swapper.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ExclusionRules.h>
 #include <PhosphorRules/RuleAction.h>
@@ -183,7 +183,7 @@ void EngineRuntime::initEnginesAndWiring()
 
     auto* autotileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(this->autotileEngine());
     auto* snapEngine = qobject_cast<PhosphorSnapEngine::SnapEngine*>(this->snapEngine());
-    auto* scrollEngine = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(this->scrollEngine());
+    auto* scrollEngine = qobject_cast<PhosphorEngine::ScrollEngineBase*>(this->scrollEngine());
 
     if (autotileEngine) {
         autotileEngine->setLiveMinSizeReports(m_liveMinSizeReports);
@@ -951,9 +951,9 @@ void EngineRuntime::initEnginesAndWiring()
     }
 
     if (scrollEngine) {
-        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::windowsTiled, m_tilingService,
+        connect(scrollEngine, &PhosphorEngine::ScrollEngineBase::windowsTiled, m_tilingService,
                 &TilingService::relayTileRequestsJson);
-        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::hiddenWindowsTiled, m_tilingService,
+        connect(scrollEngine, &PhosphorEngine::ScrollEngineBase::hiddenWindowsTiled, m_tilingService,
                 &TilingService::relayHiddenTileRequestsJson);
         connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::placementChanged, m_tilingService,
                 [this, scrollEngine](const QString& screenId) {
@@ -991,11 +991,11 @@ void EngineRuntime::initEnginesAndWiring()
                 });
         connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::windowFloatingStateSynced, this,
                 &EngineRuntime::syncScrollFloatStatePassive);
-        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::scrollingScreensChanged, m_tilingService,
+        connect(scrollEngine, &PhosphorEngine::ScrollEngineBase::scrollingScreensChanged, m_tilingService,
                 [adaptor = m_tilingService](const QStringList&, bool isDesktopSwitch) {
                     adaptor->notifyEngineScreensChanged(isDesktopSwitch);
                 });
-        connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::tabStripsChanged, m_tilingService,
+        connect(scrollEngine, &PhosphorEngine::ScrollEngineBase::tabStripsChanged, m_tilingService,
                 [adaptor = m_tilingService](const QString& screenId, const QString& stripsJson) {
                     adaptor->relayScrollTabStrips(screenId, stripsJson);
                 });

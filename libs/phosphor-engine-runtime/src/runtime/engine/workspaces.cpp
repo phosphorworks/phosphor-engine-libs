@@ -37,7 +37,7 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorRules/RuleStore.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -376,9 +376,9 @@ void EngineRuntime::initializeWorkspaces()
                 // is a "<phys>/vs:N" virtual screen. The strip id is asked for
                 // exactly; the controller's verb needs the physical one.
                 const QString stripScreen = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
-                using Refusal = PhosphorScrollEngine::ScrollEngine::FocusedColumnRefusal;
+                using Refusal = PhosphorEngine::ScrollEngineBase::FocusedColumnRefusal;
                 Refusal reason = Refusal::NotScrolling;
-                auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine());
+                auto* scroll = qobject_cast<PhosphorEngine::ScrollEngineBase*>(scrollEngine());
                 const QStringList column = scroll ? scroll->focusedColumnWindows(stripScreen, &reason) : QStringList();
                 if (column.isEmpty()) {
                     QString text;

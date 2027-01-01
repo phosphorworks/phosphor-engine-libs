@@ -24,7 +24,6 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorLayoutApi/LayoutPreview.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorZones/ScrollingTemplateSource.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/AutotilePreviewRender.h>

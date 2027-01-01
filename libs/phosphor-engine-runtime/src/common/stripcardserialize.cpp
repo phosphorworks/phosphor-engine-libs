@@ -45,7 +45,7 @@ QList<qreal> stripFractionsFromColumns(const QVariantList& columns)
     return fractions;
 }
 
-QVariantList stripColumnsToVariantList(const PhosphorScrollEngine::ScrollStripSnapshot& snapshot)
+QVariantList stripColumnsToVariantList(const PhosphorEngine::ScrollStripSnapshot& snapshot)
 {
     static const QString kX = QString(K::X);
     static const QString kY = QString(K::Y);
@@ -61,10 +61,10 @@ QVariantList stripColumnsToVariantList(const PhosphorScrollEngine::ScrollStripSn
     QVariantList columns;
     columns.reserve(snapshot.columns.size());
     for (int ci = 0; ci < snapshot.columns.size(); ++ci) {
-        const PhosphorScrollEngine::ScrollStripSnapshotColumn& column = snapshot.columns.at(ci);
+        const PhosphorEngine::ScrollStripSnapshotColumn& column = snapshot.columns.at(ci);
         QVariantList tiles;
         tiles.reserve(column.tiles.size());
-        for (const PhosphorScrollEngine::ScrollStripSnapshotTile& tile : column.tiles) {
+        for (const PhosphorEngine::ScrollStripSnapshotTile& tile : column.tiles) {
             QVariantMap tileMap;
             tileMap.insert(kX, tile.relRect.x());
             tileMap.insert(kY, tile.relRect.y());

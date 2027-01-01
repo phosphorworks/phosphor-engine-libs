@@ -14,7 +14,7 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 

@@ -493,6 +493,14 @@ protected Q_SLOTS:
         platform.activities = std::move(activities);
         platform.useGeometrySensors = false;
         platform.presentation = presentation();
+        platform.discoverModePlugins = true;
+        platform.hostCapabilities = {QStringLiteral("zones"), QStringLiteral("tiling"), QStringLiteral("scrolling"),
+                                     QStringLiteral("drag-insert")};
+#ifdef PHOSPHOR_CORE_MODE_PLUGIN_DIR
+        platform.pluginSearchDirs = {QStringLiteral(PHOSPHOR_CORE_MODE_PLUGIN_DIR)};
+#else
+        platform.modePlugins = EngineRuntime::defaultBuiltInModePlugins();
+#endif
         m_runtime = std::make_unique<EngineRuntime>(std::move(platform));
         m_workspaceHost = {};
         m_runtime->setWorkspaceHost(&m_workspaceHost);

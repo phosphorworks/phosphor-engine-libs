@@ -11,9 +11,9 @@
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/ScrollContractTypes.h>
 #include <PhosphorProtocol/ScrollAxisEnum.h>
 #include <PhosphorEngineRules/ActionParams.h>
-#include <PhosphorScrollEngine/ScrollTypes.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Enums.h>
@@ -51,58 +51,50 @@ static_assert(ConfigDefaults::scrollingZoneSelectorPosition() == static_cast<int
 static_assert(ConfigDefaults::scrollingZoneSelectorSizeMode() == static_cast<int>(ZoneSelectorSizeMode::Auto),
               "strip-selector default size mode drifted from ZoneSelectorSizeMode::Auto");
 static_assert(ConfigDefaults::scrollingCenterFocusedColumnNever()
-                  == static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Never),
+                  == static_cast<int>(PhosphorEngine::CenterFocusedColumn::Never),
               "CenterFocusedColumn::Never wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingCenterFocusedColumnAlways()
-                  == static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always),
+                  == static_cast<int>(PhosphorEngine::CenterFocusedColumn::Always),
               "CenterFocusedColumn::Always wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingCenterFocusedColumnOnOverflow()
-                  == static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::OnOverflow),
+                  == static_cast<int>(PhosphorEngine::CenterFocusedColumn::OnOverflow),
               "CenterFocusedColumn::OnOverflow wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingColumnDisplayNormal()
-                  == static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Normal),
+static_assert(ConfigDefaults::scrollingColumnDisplayNormal() == static_cast<int>(PhosphorEngine::ColumnDisplay::Normal),
               "ColumnDisplay::Normal wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingColumnDisplayTabbed()
-                  == static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Tabbed),
+static_assert(ConfigDefaults::scrollingColumnDisplayTabbed() == static_cast<int>(PhosphorEngine::ColumnDisplay::Tabbed),
               "ColumnDisplay::Tabbed wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingWidthKindProportion()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultWidthKind::Proportion),
+                  == static_cast<int>(PhosphorEngine::DefaultWidthKind::Proportion),
               "DefaultWidthKind::Proportion wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingWidthKindFixed()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultWidthKind::Fixed),
+static_assert(ConfigDefaults::scrollingWidthKindFixed() == static_cast<int>(PhosphorEngine::DefaultWidthKind::Fixed),
               "DefaultWidthKind::Fixed wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingWidthKindClientDecides()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultWidthKind::ClientDecides),
+                  == static_cast<int>(PhosphorEngine::DefaultWidthKind::ClientDecides),
               "DefaultWidthKind::ClientDecides wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingWidthKindPreset()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultWidthKind::Preset),
+static_assert(ConfigDefaults::scrollingWidthKindPreset() == static_cast<int>(PhosphorEngine::DefaultWidthKind::Preset),
               "DefaultWidthKind::Preset wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingHeightKindAuto()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultHeightKind::Auto),
+static_assert(ConfigDefaults::scrollingHeightKindAuto() == static_cast<int>(PhosphorEngine::DefaultHeightKind::Auto),
               "DefaultHeightKind::Auto wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingHeightKindFixed()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultHeightKind::Fixed),
+static_assert(ConfigDefaults::scrollingHeightKindFixed() == static_cast<int>(PhosphorEngine::DefaultHeightKind::Fixed),
               "DefaultHeightKind::Fixed wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingHeightKindPreset()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultHeightKind::Preset),
+                  == static_cast<int>(PhosphorEngine::DefaultHeightKind::Preset),
               "DefaultHeightKind::Preset wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingHeightKindClientDecides()
-                  == static_cast<int>(PhosphorScrollEngine::DefaultHeightKind::ClientDecides),
+                  == static_cast<int>(PhosphorEngine::DefaultHeightKind::ClientDecides),
               "DefaultHeightKind::ClientDecides wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingInsertRightOfActive()
-                  == static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::RightOfActive),
+                  == static_cast<int>(PhosphorEngine::ScrollInsertPosition::RightOfActive),
               "ScrollInsertPosition::RightOfActive wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingInsertLeftOfActive()
-                  == static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::LeftOfActive),
+                  == static_cast<int>(PhosphorEngine::ScrollInsertPosition::LeftOfActive),
               "ScrollInsertPosition::LeftOfActive wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingInsertFirst()
-                  == static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::First),
+static_assert(ConfigDefaults::scrollingInsertFirst() == static_cast<int>(PhosphorEngine::ScrollInsertPosition::First),
               "ScrollInsertPosition::First wire value drifted from ConfigDefaults");
-static_assert(ConfigDefaults::scrollingInsertLast()
-                  == static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::Last),
+static_assert(ConfigDefaults::scrollingInsertLast() == static_cast<int>(PhosphorEngine::ScrollInsertPosition::Last),
               "ScrollInsertPosition::Last wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingInsertIntoActiveColumn()
-                  == static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::IntoActiveColumn),
+                  == static_cast<int>(PhosphorEngine::ScrollInsertPosition::IntoActiveColumn),
               "ScrollInsertPosition::IntoActiveColumn wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingStickyTreatAsNormal()
                   == static_cast<int>(PhosphorEngine::StickyWindowHandling::TreatAsNormal),
@@ -118,16 +110,16 @@ static_assert(ConfigDefaults::scrollingStickyIgnoreAll()
 // place the indicator on the wrong edge rather than failing to build. Two
 // comments already CLAIMED this pinning existed before it did.
 static_assert(ConfigDefaults::scrollingTabIndicatorPositionLeft()
-                  == static_cast<int>(PhosphorScrollEngine::TabIndicatorPosition::Left),
+                  == static_cast<int>(PhosphorEngine::TabIndicatorPosition::Left),
               "TabIndicatorPosition::Left wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingTabIndicatorPositionRight()
-                  == static_cast<int>(PhosphorScrollEngine::TabIndicatorPosition::Right),
+                  == static_cast<int>(PhosphorEngine::TabIndicatorPosition::Right),
               "TabIndicatorPosition::Right wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingTabIndicatorPositionTop()
-                  == static_cast<int>(PhosphorScrollEngine::TabIndicatorPosition::Top),
+                  == static_cast<int>(PhosphorEngine::TabIndicatorPosition::Top),
               "TabIndicatorPosition::Top wire value drifted from ConfigDefaults");
 static_assert(ConfigDefaults::scrollingTabIndicatorPositionBottom()
-                  == static_cast<int>(PhosphorScrollEngine::TabIndicatorPosition::Bottom),
+                  == static_cast<int>(PhosphorEngine::TabIndicatorPosition::Bottom),
               "TabIndicatorPosition::Bottom wire value drifted from ConfigDefaults");
 
 // The strip axis is the one enum here that must NOT line up with its engine
@@ -146,16 +138,15 @@ static_assert(ConfigDefaults::scrollingStripAxisHorizontal()
 static_assert(ConfigDefaults::scrollingPresetIndexMax() == SchemaValidators::kMaxPresetEntries - 1,
               "scrollingPresetIndexMax drifted from the preset-list length cap in settingsschema_p.h");
 // The config layer's proportion FLOOR is hand-mirrored from the engine's own
-// (ScrollTypes.h), which the config headers cannot include: the KWin effect
-// includes those headers but does not link PhosphorScrollEngine. This
+// (ScrollContractTypes.h), which the config headers cannot include: the KWin effect
+// includes those headers but does not link PhosphorEngine. This
 // translation unit does see both, so the pair is pinned here. The engine keeps
 // the height floor as its own constant deliberately, so it gets its own
 // assertion — note the CONFIG side currently delegates height to width, so a
 // height-only retune of the engine needs a config-side split first.
-static_assert(ConfigDefaults::scrollingDefaultColumnWidthProportionMin()
-                  == PhosphorScrollEngine::MinColumnWidthFraction,
+static_assert(ConfigDefaults::scrollingDefaultColumnWidthProportionMin() == PhosphorEngine::MinColumnWidthFraction,
               "Config and engine disagree on the minimum column-width fraction");
-static_assert(ConfigDefaults::scrollingWindowHeightProportionMin() == PhosphorScrollEngine::MinWindowHeightFraction,
+static_assert(ConfigDefaults::scrollingWindowHeightProportionMin() == PhosphorEngine::MinWindowHeightFraction,
               "Config and engine disagree on the minimum window-height fraction");
 
 // ─── Scrolling (Scrolling) ───────────────────────────────────────────
@@ -183,13 +174,13 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("When the strip re-centers on the focused column. Never leaves the strip still until the "
                         "column would leave the screen, always parks it in the middle, and on overflow centers it only "
                         "once the strip runs past the edge of the screen."),
-         validIntOr({static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Never),
-                     static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always),
-                     static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::OnOverflow)},
+         validIntOr({static_cast<int>(PhosphorEngine::CenterFocusedColumn::Never),
+                     static_cast<int>(PhosphorEngine::CenterFocusedColumn::Always),
+                     static_cast<int>(PhosphorEngine::CenterFocusedColumn::OnOverflow)},
                     CD::scrollingCenterFocusedColumn()),
-         intChoices({{static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Never), "never"_L1},
-                     {static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always), "always"_L1},
-                     {static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::OnOverflow), "onOverflow"_L1}})},
+         intChoices({{static_cast<int>(PhosphorEngine::CenterFocusedColumn::Never), "never"_L1},
+                     {static_cast<int>(PhosphorEngine::CenterFocusedColumn::Always), "always"_L1},
+                     {static_cast<int>(PhosphorEngine::CenterFocusedColumn::OnOverflow), "onOverflow"_L1}})},
         // StripAxis. Spelled from the ConfigDefaults accessors rather than an
         // engine enum, because this is the INTENT space and its Auto has no
         // engine enumerator — PhosphorProtocol::ScrollAxis is two-valued and
@@ -239,11 +230,11 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("How a new column shows its windows. Normal stacks them above each other, tabbed shows one at "
                         "a time behind a tab strip. A screen with a layout template of its own takes this from the "
                         "template instead."),
-         validIntOr({static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Normal),
-                     static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Tabbed)},
+         validIntOr({static_cast<int>(PhosphorEngine::ColumnDisplay::Normal),
+                     static_cast<int>(PhosphorEngine::ColumnDisplay::Tabbed)},
                     CD::scrollingDefaultColumnDisplay()),
-         intChoices({{static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Normal), "normal"_L1},
-                     {static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Tabbed), "tabbed"_L1}})},
+         intChoices({{static_cast<int>(PhosphorEngine::ColumnDisplay::Normal), "normal"_L1},
+                     {static_cast<int>(PhosphorEngine::ColumnDisplay::Tabbed), "tabbed"_L1}})},
         // Numeric canonicalizer, not the plain comma-list: entries must be
         // proportions the engine will actually honor, or it silently drops
         // the whole list and falls back to its built-ins while the page keeps

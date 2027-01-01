@@ -19,6 +19,9 @@ set(_phosphor_engine_firewall_cases
     module_app_link        "Firewall placement-module: fixture_runtime reaches app_core, which is a target of the app"
     module_app_include     "Firewall placement-module: fixture_runtime compiles with the include directory .*/fixture/app-include, which is a directory of the app"
     module_app_inherited   "Firewall placement-module: fixture_runtime compiles with the include directory .*/fixture/app-include, which is a directory of the app"
+    multi_clean            ""
+    multi_engine_qml       "Firewall engine-qml-1: fixture_engine_second reaches Qt6::Qml, which matches the forbidden pattern"
+    multi_module_app_link  "Firewall placement-module-1: fixture_runtime_second reaches app_core, which is a target of the app"
 )
 while(_phosphor_engine_firewall_cases)
     list(POP_FRONT _phosphor_engine_firewall_cases _case _expected)

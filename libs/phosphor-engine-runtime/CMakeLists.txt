@@ -84,9 +84,6 @@ endif()
 if(NOT TARGET PhosphorScreens::PhosphorScreens)
     find_package(PhosphorScreens CONFIG REQUIRED)
 endif()
-if(NOT TARGET PhosphorScrollEngine::PhosphorScrollEngine)
-    find_package(PhosphorScrollEngine CONFIG REQUIRED)
-endif()
 if(NOT TARGET PhosphorShaders::PhosphorShaders)
     find_package(PhosphorShaders CONFIG REQUIRED)
 endif()
@@ -575,7 +572,6 @@ target_link_libraries(PhosphorEngineRuntime
         # root with the runtime (registerAllActions).
         PhosphorEngineRules::PhosphorEngineRules
         PhosphorScreens::PhosphorScreens
-        PhosphorScrollEngine::PhosphorScrollEngine
         PhosphorShaders::PhosphorShaders
         PhosphorSnapEngine::PhosphorSnapEngine
         PhosphorSurface::PhosphorSurface

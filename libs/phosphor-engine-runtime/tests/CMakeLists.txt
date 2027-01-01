@@ -3,6 +3,10 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
+if(NOT TARGET PhosphorScrollEngine::PhosphorScrollEngine)
+    find_package(PhosphorScrollEngine CONFIG REQUIRED)
+endif()
+
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe
 # open and hangs ctest after the test itself passed) plus a per-target XDG
@@ -117,6 +121,7 @@ target_compile_definitions(test_engine_policy
 phosphorengineruntime_add_parted_test(test_desktop_id_moves 12
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
 target_link_libraries(test_desktop_id_moves PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
+                                                    PhosphorScrollEngine::PhosphorScrollEngine
                                                     PhosphorSnapEngine::PhosphorSnapEngine)
 target_compile_definitions(test_desktop_id_moves
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
@@ -260,7 +265,6 @@ target_link_libraries(test_engineruntime_dod
         PhosphorPaths::PhosphorPaths
         PhosphorRules::PhosphorRules
         PhosphorScreens::PhosphorScreens
-        PhosphorScrollEngine::PhosphorScrollEngine
         PhosphorZones::PhosphorZones
         Qt6::Quick
 )
@@ -276,11 +280,25 @@ target_link_libraries(test_engineruntime_benchmark
         PhosphorPaths::PhosphorPaths
         PhosphorRules::PhosphorRules
         PhosphorScreens::PhosphorScreens
-        PhosphorScrollEngine::PhosphorScrollEngine
         PhosphorZones::PhosphorZones
         Qt6::Quick
 )
 set_property(TEST test_engineruntime_benchmark APPEND PROPERTY LABELS "benchmark")
+
+if(TARGET PhosphorScrollModePlugin)
+    foreach(_scroll_plugin_test IN ITEMS
+        test_config_autoreload
+        test_engine_placement_transport
+        test_engine_policy
+        test_tiled_count_context)
+        target_compile_definitions(${_scroll_plugin_test}
+            PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorScrollModePlugin>\"")
+        add_dependencies(${_scroll_plugin_test}
+            PhosphorSnapModePlugin
+            PhosphorAutotileModePlugin
+            PhosphorScrollModePlugin)
+    endforeach()
+endif()
 
 # Each text of the overlays sets a weight of the type scale. The check belongs
 # to the source tree of phosphor-components, beside the scale. A build of this

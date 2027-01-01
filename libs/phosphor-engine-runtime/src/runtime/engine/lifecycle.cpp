@@ -53,7 +53,7 @@
 #include <PhosphorContext/ContextResolver.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 
 #include <QGuiApplication>
 #include <QSignalBlocker>
@@ -727,7 +727,7 @@ void EngineRuntime::stop()
         concreteAutotile->setPersistenceDelegate({}, {});
         concreteAutotile->setWindowRegistry(nullptr);
     }
-    if (auto* concreteScroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(scrollEngine())) {
+    if (auto* concreteScroll = qobject_cast<PhosphorEngine::ScrollEngineBase*>(scrollEngine())) {
         concreteScroll->setContextGapProvider({});
         concreteScroll->setScrollingModeResolver({});
         concreteScroll->setPresetHandlers({}, {});

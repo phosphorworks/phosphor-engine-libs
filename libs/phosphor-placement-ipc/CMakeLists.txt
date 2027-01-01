@@ -60,9 +60,6 @@ else()
     if(NOT TARGET PhosphorRules::PhosphorRules)
         find_package(PhosphorRules CONFIG REQUIRED)
     endif()
-    if(NOT TARGET PhosphorScrollEngine::PhosphorScrollEngine)
-        find_package(PhosphorScrollEngine CONFIG REQUIRED)
-    endif()
     if(NOT TARGET PhosphorScreens::PhosphorScreens)
         find_package(PhosphorScreens CONFIG REQUIRED)
     endif()
@@ -227,7 +224,6 @@ if(NOT PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
             PhosphorLayoutApi::PhosphorLayoutApi
             PhosphorRules::PhosphorRules
             PhosphorScreens::PhosphorScreens
-            PhosphorScrollEngine::PhosphorScrollEngine
             PhosphorWorkspaces::PhosphorWorkspaces
             PhosphorZones::PhosphorZones
     )

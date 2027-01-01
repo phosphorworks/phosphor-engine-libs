@@ -29,7 +29,7 @@ constexpr int kDragScrollMaxSpeedCeiling = PhosphorEngine::IScrollSettings::kDra
 
 ScrollEngine::ScrollEngine(PhosphorEngine::IWindowTrackingService* windowTracker,
                            PhosphorScreens::ScreenManager* screenManager, QObject* parent)
-    : PhosphorEngine::PlacementEngineBase(parent)
+    : PhosphorEngine::ScrollEngineBase(parent)
     , m_windowTracker(windowTracker)
     , m_screenManager(screenManager)
     // Seeded here rather than in-class: kFuzzyClaimGraceMs lives in the

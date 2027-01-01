@@ -9,7 +9,7 @@
 
 #include <PhosphorEngineRuntime/StripZones.h>
 
-#include <PhosphorScrollEngine/ScrollEngineTypes.h>
+#include <PhosphorEngine/ScrollContractTypes.h>
 
 #include <QtTest>
 

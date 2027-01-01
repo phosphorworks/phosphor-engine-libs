@@ -10,8 +10,8 @@
 #include <cmath>
 
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/ScrollEngineBase.h>
 #include <PhosphorProtocol/ServiceConstants.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorZones/ZoneJsonKeys.h>
 
 #include <QJsonArray>
@@ -48,7 +48,7 @@ inline QLatin1String blueprintUsedKey()
 }
 } // namespace
 
-ScrollingService::ScrollingService(PhosphorScrollEngine::ScrollEngine* engine, QObject* parent)
+ScrollingService::ScrollingService(PhosphorEngine::ScrollEngineBase* engine, QObject* parent)
     : QObject(parent)
     , m_engine(engine)
 {
@@ -64,7 +64,7 @@ ScrollingService::ScrollingService(PhosphorScrollEngine::ScrollEngine* engine, Q
         qCWarning(lcDbusScrolling) << "ScrollingService created with null engine";
         return;
     }
-    connect(m_engine, &PhosphorScrollEngine::ScrollEngine::scrollingScreensChanged, this,
+    connect(m_engine, &PhosphorEngine::ScrollEngineBase::scrollingScreensChanged, this,
             [this](const QStringList& screenIds, bool isDesktopSwitch) {
                 // Change-gated: the engine's identical-set desktop-switch
                 // re-emit exists for the TILING channel's catch-scan, so an
@@ -91,7 +91,7 @@ ScrollingService::ScrollingService(PhosphorScrollEngine::ScrollEngine* engine, Q
     // relay above: the engine already announces this on change only, and a
     // second gate here could only ever swallow a real switch. The whole value
     // of the signal is that it fires when no geometry batch does.
-    connect(m_engine, &PhosphorScrollEngine::ScrollEngine::stripContextChanged, this,
+    connect(m_engine, &PhosphorEngine::ScrollEngineBase::stripContextChanged, this,
             [this](const QString& screenId, const QString& epoch, const QString& debugLabel) {
                 Q_EMIT stripContextChanged(screenId, epoch, debugLabel);
             });
@@ -122,7 +122,7 @@ ScrollingService::ScrollingService(PhosphorScrollEngine::ScrollEngine* engine, Q
         }
         Q_EMIT stripChanged(screenId);
     });
-    connect(m_engine, &PhosphorScrollEngine::ScrollEngine::columnGroupsChanged, this,
+    connect(m_engine, &PhosphorEngine::ScrollEngineBase::columnGroupsChanged, this,
             [this](const QString& screenId, const QString& groupsJson) {
                 if (screenId.isEmpty()) {
                     return;
@@ -373,7 +373,7 @@ void ScrollingService::setColumnWidthProportion(const QString& screenId, double 
           && proportion <= ConfigDefaults::scrollingDefaultColumnWidthProportionMax())) {
         return;
     }
-    m_engine->setColumnWidth(PhosphorScrollEngine::ColumnWidth::makeProportion(proportion), screenId);
+    m_engine->setColumnWidth(PhosphorEngine::ColumnWidth::makeProportion(proportion), screenId);
 }
 
 void ScrollingService::setColumnWidthPixels(const QString& screenId, int px)
@@ -385,7 +385,7 @@ void ScrollingService::setColumnWidthPixels(const QString& screenId, int px)
         || px > ConfigDefaults::scrollingDefaultColumnWidthFixedMax()) {
         return;
     }
-    m_engine->setColumnWidth(PhosphorScrollEngine::ColumnWidth::makeFixed(px), screenId);
+    m_engine->setColumnWidth(PhosphorEngine::ColumnWidth::makeFixed(px), screenId);
 }
 
 void ScrollingService::setWindowHeightProportion(const QString& screenId, double proportion)
@@ -401,7 +401,7 @@ void ScrollingService::setWindowHeightProportion(const QString& screenId, double
           && proportion <= ConfigDefaults::scrollingWindowHeightProportionMax())) {
         return;
     }
-    m_engine->setWindowHeight(PhosphorScrollEngine::WindowHeight::makePreset(proportion), screenId);
+    m_engine->setWindowHeight(PhosphorEngine::WindowHeight::makePreset(proportion), screenId);
 }
 
 void ScrollingService::setWindowHeightPixels(const QString& screenId, int px)
@@ -413,7 +413,7 @@ void ScrollingService::setWindowHeightPixels(const QString& screenId, int px)
         || px > ConfigDefaults::scrollingDefaultWindowHeightMax()) {
         return;
     }
-    m_engine->setWindowHeight(PhosphorScrollEngine::WindowHeight::makeFixed(px), screenId);
+    m_engine->setWindowHeight(PhosphorEngine::WindowHeight::makeFixed(px), screenId);
 }
 
 bool ScrollingService::toggleMaximizeColumn(const QString& screenId, const QString& windowId)
@@ -614,7 +614,7 @@ QString ScrollingService::visibleStripJson(const QString& screenId) const
     // on a live timer while its Monitors state view is open. The paired reads
     // also needed a count-mismatch guard between them, which a single walk
     // makes structurally impossible rather than merely unlikely.
-    const QVector<PhosphorScrollEngine::ScrollEngine::VisibleTileWithRect> tiles =
+    const QVector<PhosphorEngine::ScrollEngineBase::VisibleTileWithRect> tiles =
         m_engine->visibleTilesWithRects(screenId);
     QJsonArray arr;
     for (const auto& entry : tiles) {
@@ -661,7 +661,7 @@ QString ScrollingService::stripModelJson(const QString& screenId) const
         return QStringLiteral("{}");
     }
     namespace Key = PhosphorProtocol::Service::StripModelKey;
-    const PhosphorScrollEngine::ScrollStripModel model = m_engine->stripModelForScreen(screenId);
+    const PhosphorEngine::ScrollStripModel model = m_engine->stripModelForScreen(screenId);
     QJsonObject obj;
     obj[Key::Axis] = model.axis.isVertical() ? 1 : 0;
     obj[Key::ViewOffsetPx] = model.viewOffsetPx;
@@ -669,7 +669,7 @@ QString ScrollingService::stripModelJson(const QString& screenId) const
     obj[Key::StripExtentPx] = model.stripExtentPx;
     obj[Key::ActiveColumn] = model.activeColumn;
     QJsonArray columns;
-    for (const PhosphorScrollEngine::ScrollStripModelColumn& column : model.columns) {
+    for (const PhosphorEngine::ScrollStripModelColumn& column : model.columns) {
         QJsonObject col;
         col[Key::Index] = column.index;
         col[Key::StripPosPx] = column.stripPosPx;
@@ -679,7 +679,7 @@ QString ScrollingService::stripModelJson(const QString& screenId) const
         col[Key::Maximized] = column.maximized;
         col[Key::Link] = column.linkId;
         QJsonArray tiles;
-        for (const PhosphorScrollEngine::ScrollStripModelTile& tile : column.tiles) {
+        for (const PhosphorEngine::ScrollStripModelTile& tile : column.tiles) {
             QJsonObject t;
             t[Key::WindowId] = tile.windowId;
             t[Key::CrossPx] = tile.crossPx;
@@ -723,7 +723,7 @@ QString ScrollingService::blueprintProgressJson(const QString& screenId) const
     if (!m_engine || screenId.isEmpty() || !m_engine->isActiveOnScreen(screenId)) {
         return QStringLiteral("{}");
     }
-    const PhosphorScrollEngine::ScrollBlueprintProgress progress = m_engine->blueprintProgressForScreen(screenId);
+    const PhosphorEngine::ScrollBlueprintProgress progress = m_engine->blueprintProgressForScreen(screenId);
     QJsonObject obj;
     obj[blueprintTotalKey()] = progress.total;
     obj[blueprintUsedKey()] = progress.used;
@@ -733,7 +733,7 @@ QString ScrollingService::blueprintProgressJson(const QString& screenId) const
 void ScrollingService::clearEngine()
 {
     if (m_engine) {
-        disconnect(m_engine, &PhosphorScrollEngine::ScrollEngine::scrollingScreensChanged, this, nullptr);
+        disconnect(m_engine, &PhosphorEngine::ScrollEngineBase::scrollingScreensChanged, this, nullptr);
         // Three relays are wired in the constructor and all three die here: a
         // detached adaptor must not keep putting a dead engine's state on the
         // bus. Two of them are load-bearing, because their lambdas test no
@@ -744,9 +744,9 @@ void ScrollingService::clearEngine()
         // forward. The third, placementChanged, is defense in depth — its
         // lambda's own `!m_engine` conjunct already makes a surviving
         // connection inert rather than fatal.
-        disconnect(m_engine, &PhosphorScrollEngine::ScrollEngine::stripContextChanged, this, nullptr);
+        disconnect(m_engine, &PhosphorEngine::ScrollEngineBase::stripContextChanged, this, nullptr);
         disconnect(m_engine, &PhosphorEngine::PlacementEngineBase::placementChanged, this, nullptr);
-        disconnect(m_engine, &PhosphorScrollEngine::ScrollEngine::columnGroupsChanged, this, nullptr);
+        disconnect(m_engine, &PhosphorEngine::ScrollEngineBase::columnGroupsChanged, this, nullptr);
         m_engine = nullptr;
     }
     // Object-state consistency, NOT gate correctness. clearEngine is terminal
