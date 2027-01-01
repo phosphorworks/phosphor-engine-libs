@@ -232,6 +232,100 @@ private Q_SLOTS:
         QVERIFY(!clear->isVisible());
     }
 
+    void theNamesHaveRoomInTheDialog_data()
+    {
+        QTest::addColumn<bool>("isDialog");
+        QTest::addColumn<bool>("isGrouped");
+        QTest::newRow("other editors") << false << false;
+        QTest::newRow("other editors, in a group") << false << true;
+        QTest::newRow("dialog") << true << false;
+        QTest::newRow("dialog, in a group") << true << true;
+    }
+
+    // The dialog keeps the place of the reset button free and has shorter tracks. The other editors keep their look.
+    void theNamesHaveRoomInTheDialog()
+    {
+        QFETCH(bool, isDialog);
+        QFETCH(bool, isGrouped);
+        // The rows of a group of parameters are 24 narrower.
+        QByteArray body = R"(
+SettingGroup { width: 500
+PlacementShaderParamsEditor {
+    objectName: "editor"
+    width: %3
+    %2
+    enableImage: true
+    effectId: "pack"
+    parameters: [
+        { %4"id": "audio", "name": "Audio Reactivity", "type": "float", "min": 0, "max": 2, "default": 1 },
+        { %4"id": "scale", "name": "Terrain Scale", "type": "float", "min": 0, "max": 2, "default": 1 },
+        { %4"id": "top", "name": "Max Height", "type": "float", "min": 0, "max": 2, "default": 1 },
+        { %4"id": "camera", "name": "Camera Height", "type": "float", "min": 0, "max": 2, "default": 1 },
+        { %4"id": "count", "name": "Count", "type": "int", "min": 0, "max": 9, "default": 3 },
+        { %4"id": "mode", "name": "Mode", "type": "enum", "enumOptions": ["soft", "hard"], "default": "soft" },
+        { %4"id": "glow", "name": "Glow", "type": "bool", "default": false },
+        { %4"id": "tint", "name": "Tint", "type": "color", "default": "#FF102030" },
+        { %4"id": "mask", "name": "Mask", "type": "image", "default": "" }
+    ]
+    currentValues: ({})
+}
+}
+)";
+        body.replace("%2", isDialog ? "reservesReset: true; trackWidth: 130" : "");
+        body.replace("%3", isGrouped ? "400" : "376");
+        body.replace("%4", isGrouped ? "\"group\": \"Look\", " : "");
+        Scene s(body);
+        QVERIFY(s.ready());
+        QQuickItem* const editor = s.item("editor");
+        const auto* const track = s.item("paramSlider_audio")->property("background").value<QQuickItem*>();
+        QVERIFY(track != nullptr);
+        QCOMPARE(track->width(), isDialog ? 130.0 : 190.0);
+        const auto label = [](QQuickItem* row) -> QQuickItem* {
+            const auto items = row->childItems();
+            for (QQuickItem* child : items) {
+                if (child->property("elide").isValid() && child->property("text") == row->property("text")) {
+                    return child;
+                }
+            }
+            return nullptr;
+        };
+        const QStringList ids = {QStringLiteral("audio"),  QStringLiteral("scale"), QStringLiteral("top"),
+                                 QStringLiteral("camera"), QStringLiteral("count"), QStringLiteral("mode"),
+                                 QStringLiteral("glow"),   QStringLiteral("tint"),  QStringLiteral("mask")};
+        QHash<QString, qreal> widths;
+        for (const QString& id : ids) {
+            QQuickItem* const row = s.item(qPrintable(QStringLiteral("paramRow_") + id));
+            QVERIFY2(row != nullptr, qPrintable(id));
+            QCOMPARE(row->property("modified").toBool(), false);
+            QVERIFY2(label(row) != nullptr, qPrintable(id));
+            widths[id] = label(row)->width();
+        }
+        editor->setProperty("currentValues",
+                            QVariantMap{{QStringLiteral("audio"), 0.139},
+                                        {QStringLiteral("scale"), 0.139},
+                                        {QStringLiteral("top"), 0.139},
+                                        {QStringLiteral("camera"), 0.139},
+                                        {QStringLiteral("count"), 7},
+                                        {QStringLiteral("mode"), QStringLiteral("hard")},
+                                        {QStringLiteral("glow"), true},
+                                        {QStringLiteral("tint"), QStringLiteral("#FF405060")},
+                                        {QStringLiteral("mask"), QStringLiteral("/packs/star.png")}});
+        QTest::qWait(50);
+        for (const QString& id : ids) {
+            QQuickItem* const row = s.item(qPrintable(QStringLiteral("paramRow_") + id));
+            QCOMPARE(row->property("modified").toBool(), true);
+            if (!isDialog) {
+                QVERIFY2(label(row)->width() < widths[id], qPrintable(id));
+                continue;
+            }
+            // The button of the image has the name of the file, so its width changes with the value.
+            if (id != QLatin1String("mask")) {
+                QCOMPARE(label(row)->width(), widths[id]);
+            }
+            QVERIFY2(!label(row)->property("truncated").toBool(), qPrintable(id));
+        }
+    }
+
     void resetKeepsALockedValue()
     {
         Scene scene(kEditor);

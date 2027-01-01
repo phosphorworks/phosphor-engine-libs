@@ -28,6 +28,10 @@ Column {
     property bool enableGroups: true
     property bool subjectMissing: false
     property bool compact: true
+    // For an editor with little space for the names: the places of the reset button and of the longest number stay
+    // free, and the tracks are shorter.
+    property bool reservesReset: false
+    property real trackWidth: 190
     property int expandedGroupIndex: 0
 
     property bool _syncingSpinBoxes: false
@@ -109,6 +113,8 @@ Column {
         return isFinite(n) ? n : fallback;
     }
 
+    readonly property int _maxDecimals: 3
+
     // The number of decimals that shows a number in full, up to a limit.
     function _decimalsOf(number: real, limit: int): int {
         for (let decimals = 0; decimals < limit; ++decimals) {
@@ -122,8 +128,8 @@ Column {
     // The steps start at the minimum, so its decimals count. The value counts too, because the user
     // can have a value between two steps.
     function _sliderDecimals(step: real, from: real, value: real): int {
-        const forStep = isFinite(step) && step > 0 ? root._decimalsOf(step, 3) : 2;
-        return Math.max(forStep, root._decimalsOf(from, 3), root._decimalsOf(value, 3));
+        const forStep = isFinite(step) && step > 0 ? root._decimalsOf(step, root._maxDecimals) : 2;
+        return Math.max(forStep, root._decimalsOf(from, root._maxDecimals), root._decimalsOf(value, root._maxDecimals));
     }
 
     function _paramValue(param: var): var {
@@ -487,6 +493,7 @@ Column {
             text: flatRow._pName
             lockable: root.enableLocking && flatRow._pType !== "image"
             modified: root._isRowModified(flatRow.modelData)
+            reservesReset: root.reservesReset
             Accessible.description: [String(flatRow.modelData?.description ?? ""), root._inheritedHint(flatRow.modelData)].filter(part => part !== "").join(" ")
             onLockToggled: root._toggleLock(flatRow._pId)
             onReset: root._resetSingleParam(flatRow.modelData)
@@ -581,6 +588,7 @@ Column {
                     text: groupedRow._pName
                     lockable: root.enableLocking && groupedRow._pType !== "image"
                     modified: root._isRowModified(groupedRow.modelData)
+                    reservesReset: root.reservesReset
                     Accessible.description: [String(groupedRow.modelData?.description ?? ""), root._inheritedHint(groupedRow.modelData)].filter(part => part !== "").join(" ")
                     onLockToggled: root._toggleLock(groupedRow._pId)
                     onReset: root._resetSingleParam(groupedRow.modelData)
@@ -636,6 +644,8 @@ Column {
             readonly property string paramName: parent ? parent.paramName : ""
 
             objectName: "paramSlider_" + paramId
+            // The number of the value is in the inset at the end of the track.
+            implicitWidth: root.trackWidth + leftInset + rightInset
             from: root._numberOr(paramData ? paramData.min : 0, 0)
             to: root._numberOr(paramData ? paramData.max : 1, 1)
             stepSize: root._numberOr(paramData ? paramData.step : 0.01, 0.01)
@@ -660,6 +670,18 @@ Column {
                 value: root._sliderDecimals(paramFloatSlider.stepSize, paramFloatSlider.from, paramFloatSlider.value)
                 when: !paramFloatSlider.pressed
                 restoreMode: Binding.RestoreNone
+            }
+
+            // A drag can give a value with the most decimals. The SettingGroup also counts the number of a hidden
+            // slider, so the name does not get shorter then.
+            Loader {
+                active: root.reservesReset
+                visible: false
+                sourceComponent: Style.Slider {
+                    from: paramFloatSlider.from
+                    to: paramFloatSlider.to
+                    decimals: root._maxDecimals
+                }
             }
         }
     }

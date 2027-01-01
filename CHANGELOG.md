@@ -450,6 +450,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the names of the parameters in the details of a shader pack have more room. The
+  sliders are shorter, and the reset button no longer takes its place from the name after a change.
+  ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
 - `phosphor-placement-settings`: a row that you drag in a priority list hides the rows below it. Before, their text showed
   through it. The page scrolls when you hold the row at the edge of the view. The keyboard does not move a row during
   the drag. Before, the release could then move the wrong row.
