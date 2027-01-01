@@ -258,7 +258,7 @@ PlacementShaderParamsEditor {
     effectId: "pack"
     parameters: [
         { %4"id": "audio", "name": "Audio Reactivity", "type": "float", "min": 0, "max": 2, "default": 1 },
-        { %4"id": "scale", "name": "Terrain Scale", "type": "float", "min": 0, "max": 2, "default": 1 },
+        { %4"id": "scale", "name": "Terrain Scale", "type": "float", "min": 0, "max": 2, "step": 0.05, "default": 1 },
         { %4"id": "top", "name": "Max Height", "type": "float", "min": 0, "max": 2, "default": 1 },
         { %4"id": "camera", "name": "Camera Height", "type": "float", "min": 0, "max": 2, "default": 1 },
         { %4"id": "count", "name": "Count", "type": "int", "min": 0, "max": 9, "default": 3 },
@@ -375,6 +375,74 @@ PlacementShaderParamsEditor {
         QCOMPARE(decimals(1, 3, 0.5), 1);
         QCOMPARE(decimals(0.01, 0.015, 0.005), 3);
         QCOMPARE(decimals(0.01, 0.006), 3);
+    }
+
+    void aSliderWithoutAStepFitsItsRange_data()
+    {
+        QTest::addColumn<double>("from");
+        QTest::addColumn<double>("to");
+        QTest::addColumn<double>("value");
+        QTest::addColumn<double>("step");
+        QTest::addColumn<int>("decimals");
+        QTest::newRow("0.002 to 0.015") << 0.002 << 0.015 << 0.0071234 << 0.0001 << 4;
+        QTest::newRow("0 to 0.5") << 0.0 << 0.5 << 0.1387 << 0.005 << 3;
+        QTest::newRow("0 to 1") << 0.0 << 1.0 << 0.1387 << 0.01 << 2;
+        QTest::newRow("0.1 to 1.1") << 0.1 << 1.1 << 0.1387 << 0.01 << 2;
+        QTest::newRow("0 to 1.5") << 0.0 << 1.5 << 0.1387 << 0.01 << 2;
+        QTest::newRow("0 to 2") << 0.0 << 2.0 << 0.1387 << 0.02 << 2;
+        QTest::newRow("0 to 5") << 0.0 << 5.0 << 0.1387 << 0.05 << 2;
+        QTest::newRow("0 to 9.99") << 0.0 << 9.99 << 0.1387 << 0.05 << 2;
+        QTest::newRow("0 to 10") << 0.0 << 10.0 << 0.1387 << 0.1 << 1;
+        QTest::newRow("0 to 2000") << 0.0 << 2000.0 << 12.5 << 20.0 << 0;
+        QTest::newRow("-1 to 1") << -1.0 << 1.0 << -0.1387 << 0.02 << 2;
+        QTest::newRow("-5 to -3") << -5.0 << -3.0 << -4.1387 << 0.02 << 2;
+        QTest::newRow("empty") << 1.0 << 1.0 << 1.0 << 0.0 << 0;
+    }
+
+    /// Two steps never show the same number. The value of the file stays as it is until the user moves the slider.
+    void aSliderWithoutAStepFitsItsRange()
+    {
+        QFETCH(double, from);
+        QFETCH(double, to);
+        QFETCH(double, value);
+        QFETCH(double, step);
+        QFETCH(int, decimals);
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QQuickItem* const editor = scene.item("editor");
+        const QString id = QStringLiteral("speed");
+        editor->setProperty("parameters",
+                            QVariantList{QVariantMap{{QStringLiteral("id"), id},
+                                                     {QStringLiteral("type"), QStringLiteral("float")},
+                                                     {QStringLiteral("min"), from},
+                                                     {QStringLiteral("max"), to}}});
+        editor->setProperty("currentValues", QVariantMap{{id, value}});
+        QQuickItem* slider = nullptr;
+        QTRY_VERIFY((slider = scene.item("paramSlider_speed")) != nullptr);
+        QCOMPARE(slider->property("stepSize").toDouble(), step);
+        QCOMPARE(slider->property("decimals").toInt(), decimals);
+        QCOMPARE(slider->property("value").toDouble(), value);
+        QCOMPARE(editor->property("changedId").toString(), QString());
+        if (to > from) {
+            const auto shown = [&](int count) {
+                return QString::number(from + count * step, 'f', decimals);
+            };
+            for (int count = 0; count < 200; ++count) {
+                QVERIFY2(shown(count) != shown(count + 1), qPrintable(shown(count)));
+            }
+            // The last step ends at the maximum, also when it is shorter.
+            editor->setProperty("currentValues", QVariantMap{{id, to - step / 3}});
+            QVERIFY(QMetaObject::invokeMethod(slider, "accessibleIncreaseAction"));
+            QCOMPARE(editor->property("changedId").toString(), id);
+            QCOMPARE(editor->property("changedValue").toDouble(), to);
+        }
+    }
+
+    void aWholeNumberHasAStepOfOne()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QCOMPARE(scene.item("paramSpin_count")->property("stepSize").toInt(), 1);
     }
 
     /// The width of the track depends on the decimals, so a drag keeps them.
