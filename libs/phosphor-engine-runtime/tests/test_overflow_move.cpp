@@ -7146,6 +7146,9 @@ private Q_SLOTS:
             world.openAutotileWindow(window, kScreenA);
         }
         QVERIFY(tileOver(now));
+        // Turning scrolling off keeps the Scrolling rule, so layoutForScreen() falls back to defaultLayout().
+        // Set the default layout to now so the layout directory watcher cannot reorder the fallback to older.
+        world.runtime->settings()->setDefaultLayoutId(now->id().toString());
         world.runtime->settings()->setAutoAssignAllLayouts(true);
         QCoreApplication::processEvents();
         if (how == QStringLiteral("key") && isScrolling) {
