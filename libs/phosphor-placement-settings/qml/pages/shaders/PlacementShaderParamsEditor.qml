@@ -132,6 +132,35 @@ Column {
         return Math.max(forStep, root._decimalsOf(from, root._maxDecimals), root._decimalsOf(value, root._maxDecimals));
     }
 
+    // A pack can leave out the step of a number. The range then has at least 100 steps, see _rangeStep().
+    function _hasStep(param: var): bool {
+        return root._numberOr(param ? param.step : 0, 0) > 0;
+    }
+
+    function _sliderStep(param: var, from: real, to: real): real {
+        return root._hasStep(param) ? Number(param.step) : root._rangeStep(Math.abs(to - from));
+    }
+
+    // A hundredth of the range, rounded down to 1, 2 or 5 times a power of ten.
+    function _rangeStep(range: real): real {
+        if (!(range > 0))
+            return 0;
+        // A range such as 1.1 - 0.1 can be a little below its real value.
+        const hundredth = range / 100 * (1 + 1e-9);
+        const exponent = Math.floor(Math.log10(hundredth));
+        const lead = hundredth / Math.pow(10, exponent);
+        const digit = lead >= 5 ? 5 : lead >= 2 ? 2 : 1;
+        return exponent < 0 ? digit / Math.pow(10, -exponent) : digit * Math.pow(10, exponent);
+    }
+
+    // For a slider without a step from the pack: two steps never show the same number. A value between two steps shows
+    // rounded, so the number has the same width at each value.
+    function _rangeDecimals(step: real, from: real): int {
+        // Qt 6.12 compiles Math.max() with three numbers wrong: 0, -1 and 0 give -1.
+        const forStep = step > 0 ? Math.max(0, Math.ceil(-Math.log10(step) - 1e-9)) : 0;
+        return Math.max(Math.min(forStep, 6), root._decimalsOf(from, root._maxDecimals));
+    }
+
     function _paramValue(param: var): var {
         if (!param)
             return undefined;
@@ -648,7 +677,7 @@ Column {
             implicitWidth: root.trackWidth + leftInset + rightInset
             from: root._numberOr(paramData ? paramData.min : 0, 0)
             to: root._numberOr(paramData ? paramData.max : 1, 1)
-            stepSize: root._numberOr(paramData ? paramData.step : 0.01, 0.01)
+            stepSize: root._sliderStep(paramData, from, to)
             Accessible.name: paramName
             onMoved: root.valueChanged(root.effectId, paramId, value)
 
@@ -667,15 +696,15 @@ Column {
             Binding {
                 target: paramFloatSlider
                 property: "decimals"
-                value: root._sliderDecimals(paramFloatSlider.stepSize, paramFloatSlider.from, paramFloatSlider.value)
+                value: root._hasStep(paramFloatSlider.paramData) ? root._sliderDecimals(paramFloatSlider.stepSize, paramFloatSlider.from, paramFloatSlider.value) : root._rangeDecimals(paramFloatSlider.stepSize, paramFloatSlider.from)
                 when: !paramFloatSlider.pressed
                 restoreMode: Binding.RestoreNone
             }
 
-            // A drag can give a value with the most decimals. The SettingGroup also counts the number of a hidden
-            // slider, so the name does not get shorter then.
+            // A drag can give a value between the steps of the pack, which has more decimals. The SettingGroup also
+            // counts the number of a hidden slider, so the name does not get shorter then.
             Loader {
-                active: root.reservesReset
+                active: root.reservesReset && root._hasStep(paramFloatSlider.paramData)
                 visible: false
                 sourceComponent: Style.Slider {
                     from: paramFloatSlider.from
