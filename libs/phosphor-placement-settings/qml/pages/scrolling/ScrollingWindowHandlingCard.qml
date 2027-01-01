@@ -16,6 +16,7 @@ SettingSection {
 
     readonly property string searchAnchor: "scrollingWindowHandling"
     readonly property QtObject _values: card.controller ? card.controller.values : null
+    readonly property bool _hasStandaloneScrollingModule: Boolean(card.controller && card.controller.hasStandaloneScrollingModule)
     readonly property var _newWindowPlacementOptions: card.controller ? card.controller.options("scrollingNewWindowPlacement") : []
     readonly property var _stickyOptions: card.controller ? card.controller.options("scrollingStickyWindows") : []
     property int _rev: 0
@@ -266,6 +267,7 @@ SettingSection {
 
         SwitchRow {
             anchor: "scrollingGroupSameAppAsTabs"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Group windows of the same application as tabs")
             accessibleName: PlacementI18n.i18n("Group windows of the same application as tabs")
         }
@@ -284,6 +286,7 @@ SettingSection {
 
         SwitchRow {
             anchor: "scrollingCenterShortColumns"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Center short columns")
             accessibleName: PlacementI18n.i18n("Center short columns")
         }
@@ -315,18 +318,21 @@ SettingSection {
 
         IntPercentRow {
             anchor: "scrollingColumnWidthStep"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Width adjustment step")
             accessibleName: PlacementI18n.i18n("Column width adjustment step")
         }
 
         IntPercentRow {
             anchor: "scrollingWindowHeightStep"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Height adjustment step")
             accessibleName: PlacementI18n.i18n("Window height adjustment step")
         }
 
         IntPercentRow {
             anchor: "scrollingViewScrollStep"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("View scroll step")
             accessibleName: PlacementI18n.i18n("View scroll step")
         }

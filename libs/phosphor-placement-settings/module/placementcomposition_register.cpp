@@ -83,7 +83,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // remaining legacy snapping pages (window behavior, overlay behavior, drag
     // selector, priority, quick shortcuts) reachable until Phase 5d moves them
     // to shared pages.
-    const bool snappingModulePresent = context.moduleIds().contains(QStringLiteral("placement-snapping"));
+    const bool snappingModulePresent = m_hasStandaloneSnappingModule;
     if (snappingModulePresent) {
         for (const QString& superseded : {QStringLiteral("snapping-simple"), QStringLiteral("snapping-layouts")}) {
             context.omitPage(superseded);
@@ -96,7 +96,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // toggle, and tiling algorithm search entries. Keep the transition pages
     // (window behavior, priority, quick shortcuts) reachable until Phase 5d
     // moves them to shared pages.
-    const bool tilingModulePresent = context.moduleIds().contains(QStringLiteral("placement-tiling"));
+    const bool tilingModulePresent = m_hasStandaloneTilingModule;
     if (tilingModulePresent) {
         for (const QString& superseded :
              {QStringLiteral("tiling-simple"), QStringLiteral("tiling-algorithm"), QStringLiteral("tiling-library")}) {
@@ -111,7 +111,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // entries. Keep the remaining legacy scrolling pages (window, strip
     // selector, priority, quick shortcuts) reachable until Phase 5d moves them
     // to shared pages.
-    const bool scrollingModulePresent = context.moduleIds().contains(QStringLiteral("placement-scrolling"));
+    const bool scrollingModulePresent = m_hasStandaloneScrollingModule;
     if (scrollingModulePresent) {
         for (const QString& superseded : {QStringLiteral("scrolling-simple"), QStringLiteral("scrolling-columns"),
                                           QStringLiteral("scrolling-templates"), QStringLiteral("scrolling-tabs")}) {
@@ -179,6 +179,10 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
                 &PhosphorControl::SearchProviderNotifier::entriesChanged);
     }
     context.registerSearchProvider(m_profilesSearch.get(), profilesNotifier);
+
+    m_fallbackModeSearch =
+        std::make_unique<FallbackModeSearchProvider>(!snappingModulePresent, !scrollingModulePresent);
+    context.registerSearchProvider(m_fallbackModeSearch.get());
 
     // The chrome, and the toasts of the domain controllers and the profile
     // store, which can come while another page is shown.

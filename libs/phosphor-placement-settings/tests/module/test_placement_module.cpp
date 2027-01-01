@@ -11,9 +11,11 @@
 #include "helpers/TestHost.h"
 #include "qmlsource.h"
 
+#include <PhosphorControl/ISearchProvider.h>
 #include <PhosphorControl/ModuleMetadata.h>
 #include <PhosphorControl/PageController.h>
 #include <PhosphorControl/PageRegistry.h>
+#include <PhosphorControl/SearchEntry.h>
 #include <PhosphorControl/StagingDomain.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorSurface/SurfacePackLocation.h>
@@ -193,13 +195,26 @@ private Q_SLOTS:
         const auto metadata = h.host->metadata(ModuleHarness::moduleId());
         QVERIFY(metadata.has_value());
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
-        QCOMPARE(metadata->search.size(), 431);
+        QCOMPARE(metadata->search.size(), 401);
         // A named extension point for the rows of a host on the Focused card.
         QCOMPARE(metadata->extensionPoints.size(), 1);
         QCOMPARE(metadata->extensionPoints.first().page, QStringLiteral("animations-windows"));
         QCOMPARE(metadata->extensionPoints.first().id, QStringLiteral("focused-event"));
         QVERIFY(source.value(QLatin1String("SearchProviders")).toBool());
-        QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 3);
+        QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 4);
+        // Without standalone mode modules, the fallback mode search provider
+        // supplies the 30 legacy snapping/scrolling entries so every visible
+        // fallback row stays searchable.
+        int fallbackEntries = 0;
+        for (const PhosphorControl::ISearchProvider* provider : h.host->searchProviders(ModuleHarness::moduleId())) {
+            for (const PhosphorControl::SearchEntry& entry : provider->searchEntries()) {
+                if (entry.kind == PhosphorControl::SearchEntry::Kind::Section
+                    || entry.kind == PhosphorControl::SearchEntry::Kind::Setting) {
+                    ++fallbackEntries;
+                }
+            }
+        }
+        QCOMPARE(fallbackEntries, 30);
         for (const PhosphorControl::ModulePageMetadata& page : metadata->pages) {
             QVERIFY2(!page.icon.isEmpty(), qPrintable(page.id));
             if (page.group) {

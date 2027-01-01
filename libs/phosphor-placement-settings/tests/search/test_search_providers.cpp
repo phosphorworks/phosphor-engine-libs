@@ -72,6 +72,7 @@ private Q_SLOTS:
         static_assert(std::is_base_of_v<QObject, LayoutsSearchProvider>);
         static_assert(std::is_base_of_v<QObject, RulesSearchProvider>);
         static_assert(std::is_base_of_v<QObject, ProfilesSearchProvider>);
+        static_assert(std::is_base_of_v<QObject, FallbackModeSearchProvider>);
         // The host finds the QObject through the interface (ModuleContext).
         RuleController rules{scopedPageId(QStringLiteral("rules"))};
         const RulesSearchProvider provider(&rules);
@@ -165,6 +166,69 @@ private Q_SLOTS:
             }
         }
         QVERIFY(found);
+    }
+
+    /// FallbackModeSearchProvider emits legacy snapping and scrolling search
+    /// entries independently based on which standalone mode modules are absent,
+    /// and adjusts scrolling-window#scrollingFocus between "Focus and view" and
+    /// "Focus".
+    void fallbackModeSearch_emitsEntriesIndependentlyPerMode()
+    {
+        const FallbackModeSearchProvider both(true, true);
+        const FallbackModeSearchProvider scrollingOnly(false, true);
+        const FallbackModeSearchProvider snappingOnly(true, false);
+        const FallbackModeSearchProvider neither(false, false);
+
+        const auto bothEntries = both.searchEntries();
+        const auto scrollingEntries = scrollingOnly.searchEntries();
+        const auto snappingEntries = snappingOnly.searchEntries();
+        const auto noneEntries = neither.searchEntries();
+
+        QCOMPARE(snappingEntries.size(), 11);
+        QCOMPARE(scrollingEntries.size(), 20);
+        QCOMPARE(bothEntries.size(), 30);
+        QCOMPARE(noneEntries.size(), 1);
+
+        QCOMPARE(noneEntries.at(0).kind, PhosphorControl::SearchEntry::Kind::Section);
+        QCOMPARE(noneEntries.at(0).pageId, QStringLiteral("placement:scrolling-window"));
+        QCOMPARE(noneEntries.at(0).anchor, QStringLiteral("scrollingFocus"));
+        QCOMPARE(noneEntries.at(0).title, QStringLiteral("Focus"));
+        QVERIFY(noneEntries.at(0).keywords.isEmpty());
+
+        int snappingModeEntries = 0;
+        int snappingFocusSections = 0;
+        for (const auto& entry : snappingEntries) {
+            QVERIFY(!entry.anchor.isEmpty());
+            QVERIFY(!entry.title.isEmpty());
+            if (entry.anchor == QLatin1String("scrollingFocus")) {
+                QCOMPARE(entry.kind, PhosphorControl::SearchEntry::Kind::Section);
+                QCOMPARE(entry.pageId, QStringLiteral("placement:scrolling-window"));
+                QCOMPARE(entry.title, QStringLiteral("Focus"));
+                QVERIFY(entry.keywords.isEmpty());
+                ++snappingFocusSections;
+            } else {
+                QVERIFY2(entry.pageId == QLatin1String("placement:snapping-overlay-behavior")
+                             || entry.pageId == QLatin1String("placement:snapping-window-behavior"),
+                         qPrintable(entry.pageId));
+                ++snappingModeEntries;
+            }
+        }
+        QCOMPARE(snappingModeEntries, 10);
+        QCOMPARE(snappingFocusSections, 1);
+
+        int scrollingFocusSections = 0;
+        for (const auto& entry : scrollingEntries) {
+            QCOMPARE(entry.pageId, QStringLiteral("placement:scrolling-window"));
+            QVERIFY(!entry.anchor.isEmpty());
+            QVERIFY(!entry.title.isEmpty());
+            if (entry.anchor == QLatin1String("scrollingFocus")) {
+                QCOMPARE(entry.kind, PhosphorControl::SearchEntry::Kind::Section);
+                QCOMPARE(entry.title, QStringLiteral("Focus and view"));
+                QVERIFY(entry.keywords.isEmpty());
+                ++scrollingFocusSections;
+            }
+        }
+        QCOMPARE(scrollingFocusSections, 1);
     }
 };
 

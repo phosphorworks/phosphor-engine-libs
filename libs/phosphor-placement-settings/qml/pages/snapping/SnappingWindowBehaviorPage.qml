@@ -19,6 +19,7 @@ Item {
     readonly property Item _overlay: T.Overlay.overlay
     readonly property QtObject _values: root.controller ? root.controller.values : null
     readonly property QtObject _triggersPart: root.controller && root.controller.parts ? root.controller.parts.triggers : null
+    readonly property bool _hasStandaloneSnappingModule: Boolean(root.controller && root.controller.hasStandaloneSnappingModule)
     readonly property int _modifierFilter: Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier
 
     property int _rev: 0
@@ -48,6 +49,10 @@ Item {
     }
     on_AlwaysShowAfterSnappingChanged: {
         if (root._alwaysShowAfterSnapping && root._capturingIndex >= 0)
+            root._cancelCapture();
+    }
+    on_HasStandaloneSnappingModuleChanged: {
+        if (root._hasStandaloneSnappingModule && root._capturingIndex >= 0)
             root._cancelCapture();
     }
     onVisibleChanged: {
@@ -210,7 +215,7 @@ Item {
         root._capturingIndex = -1;
         if (snapAssistCapturePopup.opened)
             snapAssistCapturePopup.close();
-        if (restoreTarget && root.visible && root._snapAssistOn && !root._alwaysShowAfterSnapping)
+        if (restoreTarget && root.visible && root._snapAssistOn && !root._alwaysShowAfterSnapping && !root._hasStandaloneSnappingModule && restoreTarget.visible)
             restoreTarget.forceActiveFocus();
     }
 
@@ -302,6 +307,9 @@ Item {
                     id: snapAssistSwitch
 
                     objectName: "snapAssistSwitch"
+                    visible: !root._hasStandaloneSnappingModule
+                    width: visible ? implicitWidth : 0
+                    height: visible ? implicitHeight : 0
                     Accessible.name: PlacementI18n.i18n("Snap Assist")
                     onToggled: root._setValue("snapAssist", checked)
 
@@ -325,6 +333,7 @@ Item {
                         readonly property string searchAnchor: "alwaysShowAfterSnapping"
 
                         objectName: "row_alwaysShowAfterSnapping"
+                        visible: !root._hasStandaloneSnappingModule
                         text: PlacementI18n.i18n("Always show after snapping")
                         modified: root._isModified(searchAnchor)
                         onReset: root._reset(searchAnchor)
@@ -354,6 +363,7 @@ Item {
                         readonly property string searchAnchor: "holdToEnable"
 
                         objectName: "row_holdToEnable"
+                        visible: !root._hasStandaloneSnappingModule
                         enabled: !root._alwaysShowAfterSnapping
                         text: PlacementI18n.i18n("Hold to enable")
                         modified: !root._triggersEqual(root._snapAssistTriggers, root._defaultSnapAssistTriggers)

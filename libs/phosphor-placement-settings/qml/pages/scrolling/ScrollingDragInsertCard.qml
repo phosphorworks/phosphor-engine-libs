@@ -20,6 +20,7 @@ SettingSection {
     readonly property string searchAnchor: "scrollingTriggers"
     readonly property QtObject _values: card.controller ? card.controller.values : null
     readonly property QtObject _triggersPart: card.controller && card.controller.parts ? card.controller.parts.triggers : null
+    readonly property bool _hasStandaloneScrollingModule: Boolean(card.controller && card.controller.hasStandaloneScrollingModule)
     readonly property Item _overlay: T.Overlay.overlay
     readonly property int _modifierFilter: Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier
 
@@ -537,6 +538,7 @@ SettingSection {
             readonly property string searchAnchor: "scrollingDropSideLinks"
 
             objectName: "row_scrollingDropSideLinks"
+            visible: !card._hasStandaloneScrollingModule
             text: PlacementI18n.i18n("Link columns on side drop")
             modified: card._isModified(searchAnchor)
             onReset: card._reset(searchAnchor)

@@ -21,6 +21,7 @@
 #include <PhosphorControl/PageController.h>
 #include <PhosphorControl/PageRegistry.h>
 #include <PhosphorControl/PageToggle.h>
+#include <PhosphorControl/SearchController.h>
 #include <PhosphorControl/SearchEntry.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
@@ -1139,6 +1140,344 @@ private Q_SLOTS:
         QCOMPARE(legacyWindow->values()->value(flippedAnchor).toBool(), origBool);
         app.discardAll();
         QTRY_VERIFY(!app.isDirty());
+    }
+
+    void coexistence_legacyScrollingWindowHidesDuplicatesAndFallbackShowsThem()
+    {
+        auto findItem = [](QQuickItem* root, const QString& objectName) -> QQuickItem* {
+            QQuickItem* found = nullptr;
+            auto walk = [&](auto& self, QQuickItem* node) -> void {
+                if (node == nullptr || found != nullptr) {
+                    return;
+                }
+                if (node->objectName() == objectName) {
+                    found = node;
+                    return;
+                }
+                for (QQuickItem* child : node->childItems()) {
+                    self(self, child);
+                }
+            };
+            walk(walk, root);
+            return found;
+        };
+
+        auto loadPageInWindow = [](QQmlEngine& engine, const QUrl& pageUrl, QObject* controller,
+                                   PhosphorControl::ApplicationController* app, QQuickWindow& window) -> QQuickItem* {
+            QQmlComponent wrapper(&engine);
+            wrapper.setData(QByteArrayLiteral(R"(
+                import QtQuick
+                import Phosphor.Design
+                Item {
+                    id: host
+                    required property url pageSource
+                    required property QtObject pageController
+                    required property QtObject settingsApp
+                    property alias loadedItem: loader.item
+                    width: 1000
+                    height: 820
+                    Component.onCompleted: {
+                        Motion.reduced = true;
+                        Theme.followDesktop = false;
+                        Theme.scheme = "dark";
+                    }
+                    Loader {
+                        id: loader
+                        anchors.fill: parent
+                        Component.onCompleted: {
+                            setSource(host.pageSource, {
+                                "controller": host.pageController,
+                                "settingsApp": host.settingsApp
+                            });
+                        }
+                    }
+                }
+            )"),
+                            QUrl(QStringLiteral("qrc:/test/ScrollingDedupHost.qml")));
+            if (!wrapper.isReady()) {
+                qWarning().noquote() << wrapper.errorString();
+                return nullptr;
+            }
+            QVariantMap initProps{
+                {QStringLiteral("pageSource"), pageUrl},
+                {QStringLiteral("pageController"), QVariant::fromValue(controller)},
+                {QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(app)},
+            };
+            std::unique_ptr<QObject> obj(wrapper.createWithInitialProperties(initProps));
+            auto* item = qobject_cast<QQuickItem*>(obj.get());
+            if (item == nullptr) {
+                return nullptr;
+            }
+            item->setParent(&window);
+            obj.release();
+            window.resize(1000, 820);
+            item->setParentItem(window.contentItem());
+            window.show();
+            if (!QTest::qWaitForWindowExposed(&window)) {
+                return nullptr;
+            }
+            QTest::qWait(80);
+            return item->property("loadedItem").value<QQuickItem*>();
+        };
+
+        // 1. Coexistence: placement.so + placement-scrolling.so (no snapping/tiling).
+        {
+            const QString modulesDir = stagedCoexistenceDir();
+            QVERIFY(!modulesDir.isEmpty());
+            QTemporaryDir root(stagingTemplate(QStringLiteral("scrolling-dedup-on")));
+            QVERIFY(root.isValid());
+
+            PhosphorControl::ApplicationController app;
+            PhosphorControl::SearchController search(&app);
+            search.setLimit(-1);
+            PhosphorControl::ModuleHost host(&app);
+            host.setSearchController(&search);
+            host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+            host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+            host.setConfigRedirect(root.filePath(QStringLiteral("config")));
+            host.setLiveReload(false);
+            host.setLocale(QLocale::c());
+            host.setPrimaryModule(QStringLiteral("placement"));
+            host.start();
+
+            QString error;
+            QVERIFY2(host.loadModule(QStringLiteral("placement"), &error), qPrintable(error));
+            QVERIFY2(host.loadModule(QStringLiteral("placement-scrolling"), &error), qPrintable(error));
+
+            auto* legacyWindow = app.registry()->controller(QStringLiteral("placement:scrolling-window"));
+            auto* legacySnapping = app.registry()->controller(QStringLiteral("placement:snapping-overlay-behavior"));
+            QVERIFY(legacyWindow != nullptr);
+            QVERIFY(legacySnapping != nullptr);
+
+            // Module presence flags are independent per mode.
+            QCOMPARE(legacyWindow->property("hasStandaloneScrollingModule").toBool(), true);
+            QCOMPARE(legacyWindow->property("hasStandaloneSnappingModule").toBool(), false);
+            QCOMPARE(legacyWindow->property("hasStandaloneTilingModule").toBool(), false);
+            QCOMPARE(legacySnapping->property("hasStandaloneScrollingModule").toBool(), true);
+            QCOMPARE(legacySnapping->property("hasStandaloneSnappingModule").toBool(), false);
+
+            // Search providers omit scrolling fallback entries when placement-scrolling is present
+            // (emitting only the trimmed "Focus" section header for scrollingFocus), while keeping
+            // snapping fallback entries (since placement-snapping is absent).
+            int snappingFallbackCount = 0;
+            int scrollingWindowProviderCount = 0;
+            for (const PhosphorControl::ISearchProvider* provider : host.searchProviders(QStringLiteral("placement"))) {
+                for (const PhosphorControl::SearchEntry& entry : provider->searchEntries()) {
+                    if (entry.pageId == QLatin1String("placement:scrolling-window")) {
+                        QCOMPARE(entry.anchor, QStringLiteral("scrollingFocus"));
+                        QCOMPARE(entry.kind, PhosphorControl::SearchEntry::Kind::Section);
+                        QCOMPARE(entry.title, QStringLiteral("Focus"));
+                        QVERIFY(entry.keywords.isEmpty());
+                        ++scrollingWindowProviderCount;
+                    }
+                    if (entry.pageId == QLatin1String("placement:snapping-overlay-behavior")
+                        || entry.pageId == QLatin1String("placement:snapping-window-behavior")) {
+                        ++snappingFallbackCount;
+                    }
+                }
+            }
+            QCOMPARE(scrollingWindowProviderCount, 1);
+            QCOMPARE(snappingFallbackCount, 10);
+
+            // Combined static + dynamic SearchController index yields zero duplicate
+            // hits for scrolling fallback entries while exposing scrollingFocus as "Focus".
+            auto searchHitsFor = [&](const QString& query, const QString& pageId, const QString& anchor,
+                                     QString* matchedTitle = nullptr) {
+                search.setQuery(query);
+                int hits = 0;
+                for (const QVariant& v : search.results()) {
+                    const QVariantMap m = v.toMap();
+                    if (m.value(QStringLiteral("pageId")).toString() == pageId
+                        && m.value(QStringLiteral("anchor")).toString() == anchor) {
+                        if (matchedTitle != nullptr) {
+                            *matchedTitle = m.value(QStringLiteral("title")).toString();
+                        }
+                        ++hits;
+                    }
+                }
+                return hits;
+            };
+            QCOMPARE(searchHitsFor(QStringLiteral("Link columns on side drop"),
+                                   QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingDropSideLinks")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Trigger width"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingDragScrollTriggerWidth")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Center short columns"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingCenterShortColumns")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("View scroll step"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingViewScrollStep")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Strip direction"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("stripDirection")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Scroll the strip with the mouse wheel"),
+                                   QStringLiteral("placement:scrolling-window"), QStringLiteral("wheelFocusEnabled")),
+                     0);
+            QCOMPARE(searchHitsFor(QStringLiteral("Focus and view"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingFocus")),
+                     0);
+            QString focusTitle;
+            QCOMPARE(searchHitsFor(QStringLiteral("Focus"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingFocus"), &focusTitle),
+                     1);
+            QCOMPARE(focusTitle, QStringLiteral("Focus"));
+            QCOMPARE(searchHitsFor(QStringLiteral("Focus new windows"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingFocusNewWindows")),
+                     1);
+
+            QQmlEngine engine;
+            QQuickWindow win;
+            QQuickItem* page =
+                loadPageInWindow(engine, app.registry()->entry(QStringLiteral("placement:scrolling-window")).qmlSource,
+                                 legacyWindow, &app, win);
+            QVERIFY(page != nullptr);
+
+            // Whole duplicated cards and individual duplicated rows are hidden.
+            for (const QString& hidden :
+                 {QStringLiteral("row_scrollingDropSideLinks"), QStringLiteral("sectionScrollingDragScroll"),
+                  QStringLiteral("row_scrollingGroupSameAppAsTabs"), QStringLiteral("row_scrollingCenterShortColumns"),
+                  QStringLiteral("row_scrollingColumnWidthStep"), QStringLiteral("row_scrollingWindowHeightStep"),
+                  QStringLiteral("row_scrollingViewScrollStep"), QStringLiteral("sectionStripDirection"),
+                  QStringLiteral("row_centerFocusedColumn"), QStringLiteral("row_alwaysCenterSingleColumn"),
+                  QStringLiteral("row_cropStraddlers"), QStringLiteral("row_wheelFocusEnabled"),
+                  QStringLiteral("wheelCollisionMessage"), QStringLiteral("row_wheelFocusTriggers"),
+                  QStringLiteral("row_wheelViewTriggers"), QStringLiteral("row_wheelFocusInverted")}) {
+                QQuickItem* item = findItem(page, hidden);
+                QVERIFY2(item != nullptr, qPrintable(hidden));
+                QVERIFY2(!item->isVisible(), qPrintable(QStringLiteral("Expected hidden: ") + hidden));
+            }
+
+            // Non-duplicated cards and rows stay visible and non-empty.
+            for (const QString& shown :
+                 {QStringLiteral("sectionScrollingTriggers"), QStringLiteral("row_scrollingAlwaysReinsertOnDrag"),
+                  QStringLiteral("row_scrollingHoldToReinsert"), QStringLiteral("row_scrollingTriggersToggleMode"),
+                  QStringLiteral("row_scrollingReleaseGracePeriod"), QStringLiteral("sectionScrollingDropIndicator"),
+                  QStringLiteral("sectionScrollingWindowHandling"), QStringLiteral("row_scrollingNewWindowPlacement"),
+                  QStringLiteral("row_scrollingSmartGaps"), QStringLiteral("row_scrollingRespectMinimumSize"),
+                  QStringLiteral("row_scrollingRestoreStripsOnLogin"),
+                  QStringLiteral("row_scrollingRestoreFloatedOnLogin"),
+                  QStringLiteral("row_scrollingKeepFloatingAbove"), QStringLiteral("row_scrollingStickyWindows"),
+                  QStringLiteral("sectionScrollingFocus"), QStringLiteral("row_scrollingFocusNewWindows"),
+                  QStringLiteral("row_scrollingFocusFollowsMouse"),
+                  QStringLiteral("row_scrollingFocusFollowsMouseMaxScroll")}) {
+                QQuickItem* item = findItem(page, shown);
+                QVERIFY2(item != nullptr, qPrintable(shown));
+                QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("Expected visible: ") + shown));
+                QVERIFY2(item->height() > 0.0, qPrintable(QStringLiteral("Expected non-empty height: ") + shown));
+            }
+
+            // First visible rows in trimmed cards sit at y == 0 (no stray top divider).
+            QQuickItem* focusSection = findItem(page, QStringLiteral("sectionScrollingFocus"));
+            QVERIFY(focusSection != nullptr);
+            QCOMPARE(focusSection->property("text").toString(), QStringLiteral("Focus"));
+            QQuickItem* focusNewRow = findItem(page, QStringLiteral("row_scrollingFocusNewWindows"));
+            QVERIFY(focusNewRow != nullptr);
+            QCOMPARE(focusNewRow->y(), 0.0);
+            QQuickItem* newWinRow = findItem(page, QStringLiteral("row_scrollingNewWindowPlacement"));
+            QVERIFY(newWinRow != nullptr);
+            QCOMPARE(newWinRow->y(), 0.0);
+            win.hide();
+        }
+
+        // 2. Fallback: placement.so alone (no placement-scrolling.so).
+        {
+            QTemporaryDir stagingDir(stagingTemplate(QStringLiteral("scrolling-dedup-off-mod")));
+            QVERIFY(stagingDir.isValid());
+            const QString controlDir = stagingDir.filePath(QStringLiteral("control"));
+            QVERIFY(QDir().mkpath(controlDir));
+            QVERIFY(stagePlugin(QStringLiteral(P_MODULE_PLUGIN), controlDir + QStringLiteral("/placement.so")));
+
+            QTemporaryDir root(stagingTemplate(QStringLiteral("scrolling-dedup-off")));
+            QVERIFY(root.isValid());
+
+            PhosphorControl::ApplicationController app;
+            PhosphorControl::SearchController search(&app);
+            search.setLimit(-1);
+            PhosphorControl::ModuleHost host(&app);
+            host.setSearchController(&search);
+            host.setSearchPaths({{controlDir, PhosphorRegistry::PluginOrigin::Development}});
+            host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+            host.setConfigRedirect(root.filePath(QStringLiteral("config")));
+            host.setLiveReload(false);
+            host.setLocale(QLocale::c());
+            host.setPrimaryModule(QStringLiteral("placement"));
+            host.start();
+
+            QString error;
+            QVERIFY2(host.loadModule(QStringLiteral("placement"), &error), qPrintable(error));
+
+            auto* legacyWindow = app.registry()->controller(QStringLiteral("placement:scrolling-window"));
+            QVERIFY(legacyWindow != nullptr);
+            QCOMPARE(legacyWindow->property("hasStandaloneScrollingModule").toBool(), false);
+
+            auto searchHitsFor = [&](const QString& query, const QString& pageId, const QString& anchor,
+                                     QString* matchedTitle = nullptr) {
+                search.setQuery(query);
+                int hits = 0;
+                for (const QVariant& v : search.results()) {
+                    const QVariantMap m = v.toMap();
+                    if (m.value(QStringLiteral("pageId")).toString() == pageId
+                        && m.value(QStringLiteral("anchor")).toString() == anchor) {
+                        if (matchedTitle != nullptr) {
+                            *matchedTitle = m.value(QStringLiteral("title")).toString();
+                        }
+                        ++hits;
+                    }
+                }
+                return hits;
+            };
+            QCOMPARE(searchHitsFor(QStringLiteral("Link columns on side drop"),
+                                   QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingDropSideLinks")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Trigger width"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingDragScrollTriggerWidth")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Center short columns"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingCenterShortColumns")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Strip direction"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("stripDirection")),
+                     1);
+            QCOMPARE(searchHitsFor(QStringLiteral("Scroll the strip with the mouse wheel"),
+                                   QStringLiteral("placement:scrolling-window"), QStringLiteral("wheelFocusEnabled")),
+                     1);
+            QString focusAndViewTitle;
+            QCOMPARE(searchHitsFor(QStringLiteral("Focus and view"), QStringLiteral("placement:scrolling-window"),
+                                   QStringLiteral("scrollingFocus"), &focusAndViewTitle),
+                     1);
+            QCOMPARE(focusAndViewTitle, QStringLiteral("Focus and view"));
+
+            QQmlEngine engine;
+            QQuickWindow win;
+            QQuickItem* page =
+                loadPageInWindow(engine, app.registry()->entry(QStringLiteral("placement:scrolling-window")).qmlSource,
+                                 legacyWindow, &app, win);
+            QVERIFY(page != nullptr);
+
+            for (const QString& shown :
+                 {QStringLiteral("row_scrollingDropSideLinks"), QStringLiteral("sectionScrollingDragScroll"),
+                  QStringLiteral("row_scrollingDragScrollTriggerWidth"),
+                  QStringLiteral("row_scrollingDragScrollDelayMs"), QStringLiteral("row_scrollingDragScrollMaxSpeed"),
+                  QStringLiteral("row_scrollingGroupSameAppAsTabs"), QStringLiteral("row_scrollingCenterShortColumns"),
+                  QStringLiteral("row_scrollingColumnWidthStep"), QStringLiteral("row_scrollingWindowHeightStep"),
+                  QStringLiteral("row_scrollingViewScrollStep"), QStringLiteral("sectionStripDirection"),
+                  QStringLiteral("row_stripAxis"), QStringLiteral("row_centerFocusedColumn"),
+                  QStringLiteral("row_alwaysCenterSingleColumn"), QStringLiteral("row_cropStraddlers"),
+                  QStringLiteral("row_wheelFocusEnabled"), QStringLiteral("row_wheelFocusTriggers"),
+                  QStringLiteral("row_wheelViewTriggers"), QStringLiteral("row_wheelFocusInverted")}) {
+                QQuickItem* item = findItem(page, shown);
+                QVERIFY2(item != nullptr, qPrintable(shown));
+                QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("Expected fallback visible: ") + shown));
+            }
+            QQuickItem* focusSection = findItem(page, QStringLiteral("sectionScrollingFocus"));
+            QVERIFY(focusSection != nullptr);
+            QCOMPARE(focusSection->property("text").toString(), QStringLiteral("Focus and view"));
+            win.hide();
+        }
     }
 
     void coexistence_scrollingLoadedBeforePlacementAndSimultaneousControllers()

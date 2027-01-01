@@ -17,6 +17,7 @@ Item {
 
     readonly property QtObject _values: root.controller ? root.controller.values : null
     readonly property QtObject _triggersPart: root.controller && root.controller.parts ? root.controller.parts.triggers : null
+    readonly property bool _hasStandaloneSnappingModule: Boolean(root.controller && root.controller.hasStandaloneSnappingModule)
     property int _rev: 0
     property bool _syncingSpinBoxes: false
 
@@ -278,6 +279,7 @@ Item {
                 readonly property string searchAnchor: "display"
 
                 objectName: "sectionDisplay"
+                visible: !root._hasStandaloneSnappingModule
                 text: PlacementI18n.i18n("Display")
 
                 Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, displaySection)

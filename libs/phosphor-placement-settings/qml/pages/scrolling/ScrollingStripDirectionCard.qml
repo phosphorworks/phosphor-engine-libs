@@ -18,6 +18,7 @@ SettingSection {
 
     readonly property string searchAnchor: "stripDirection"
     readonly property QtObject _values: stripDirectionCard.controller ? stripDirectionCard.controller.values : null
+    readonly property bool _hasStandaloneScrollingModule: Boolean(stripDirectionCard.controller && stripDirectionCard.controller.hasStandaloneScrollingModule)
     readonly property QtObject _scope: stripDirectionCard.controller && stripDirectionCard.controller.parts ? stripDirectionCard.controller.parts.scope : null
     readonly property QtObject _overrides: stripDirectionCard.controller && stripDirectionCard.controller.parts ? stripDirectionCard.controller.parts.overrides : null
     readonly property var _stripAxisOptions: stripDirectionCard.controller ? stripDirectionCard.controller.options("stripAxis") : []
@@ -39,6 +40,7 @@ SettingSection {
     }
 
     objectName: "sectionStripDirection"
+    visible: !stripDirectionCard._hasStandaloneScrollingModule
     text: PlacementI18n.i18n("Strip direction")
 
     trailing: ScreenBar {

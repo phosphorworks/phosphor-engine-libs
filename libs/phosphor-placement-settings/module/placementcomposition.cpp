@@ -86,6 +86,7 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QStandardPaths>
+#include <QStringList>
 
 #include <algorithm>
 #include <memory>
@@ -152,6 +153,10 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
     , m_pagesOwner(std::make_unique<QObject>())
     , m_context(std::make_unique<QObject>())
 {
+    const QStringList moduleIds = context.moduleIds();
+    m_hasStandaloneSnappingModule = moduleIds.contains(QStringLiteral("placement-snapping"));
+    m_hasStandaloneTilingModule = moduleIds.contains(QStringLiteral("placement-tiling"));
+    m_hasStandaloneScrollingModule = moduleIds.contains(QStringLiteral("placement-scrolling"));
     // The screen-id resolver goes in before Settings loads, so the first load
     // turns connector names in per-screen keys into screen ids.
     ensureScreenIdResolver();
@@ -255,6 +260,7 @@ void PlacementComposition::detachFrom(QObject* application)
                           qObjectOf(m_layoutsSearch),
                           qObjectOf(m_rulesSearch),
                           qObjectOf(m_profilesSearch),
+                          qObjectOf(m_fallbackModeSearch),
                           qObjectOf(m_chrome),
                           qObjectOf(m_context)}) {
         if (root != nullptr) {
@@ -289,6 +295,21 @@ bool PlacementComposition::isBound() const
     const auto it = m_pageSlots.constFind(QStringLiteral("general"));
     return it != m_pageSlots.constEnd() && it->controller != nullptr
         && m_app->registry()->controller(scopedPageId(QStringLiteral("general"))) == it->controller;
+}
+
+bool PlacementComposition::hasStandaloneSnappingModule() const
+{
+    return m_hasStandaloneSnappingModule;
+}
+
+bool PlacementComposition::hasStandaloneTilingModule() const
+{
+    return m_hasStandaloneTilingModule;
+}
+
+bool PlacementComposition::hasStandaloneScrollingModule() const
+{
+    return m_hasStandaloneScrollingModule;
 }
 
 void PlacementComposition::build()
@@ -625,7 +646,10 @@ void PlacementComposition::build()
 ConfigPage* PlacementComposition::makePage(const QString& localId, const QList<PhosphorControl::ConfigEntry>& entries,
                                            const QVariantMap& parts)
 {
-    return new ConfigPage(scopedPageId(localId), *m_settingsValues, entries, parts, m_pagesOwner.get());
+    auto* page = new ConfigPage(scopedPageId(localId), *m_settingsValues, entries, parts, m_pagesOwner.get());
+    page->setStandaloneModules(m_hasStandaloneSnappingModule, m_hasStandaloneTilingModule,
+                               m_hasStandaloneScrollingModule);
+    return page;
 }
 
 void PlacementComposition::addPage(const QString& localId, PhosphorControl::PageController* controller,

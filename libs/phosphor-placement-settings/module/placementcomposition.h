@@ -59,6 +59,7 @@ class ConfigPage;
 class DecorationPageController;
 class DirtyState;
 class EditActions;
+class FallbackModeSearchProvider;
 class LayoutLibrary;
 class LayoutStore;
 class LayoutsSearchProvider;
@@ -113,6 +114,13 @@ public:
     /// the host refused, which no host asks anything of.
     bool isBound() const;
 
+    /// Whether each sibling standalone mode module is present in the host's
+    /// module catalog (`placement-snapping`, `placement-tiling`,
+    /// `placement-scrolling`), checked independently.
+    bool hasStandaloneSnappingModule() const;
+    bool hasStandaloneTilingModule() const;
+    bool hasStandaloneScrollingModule() const;
+
     /// Install the Settings of this composition as the one that the QML of
     /// the pages reads (PlacementContext). The value is one for the process.
     void installSettings();
@@ -138,6 +146,9 @@ private:
                          const QVariantMap& parts = {});
 
     QPointer<PhosphorControl::ApplicationController> m_app;
+    bool m_hasStandaloneSnappingModule = false;
+    bool m_hasStandaloneTilingModule = false;
+    bool m_hasStandaloneScrollingModule = false;
 
     // ── Lifetime order: each member outlives the ones below it. ──
 
@@ -217,6 +228,7 @@ private:
     std::unique_ptr<LayoutsSearchProvider> m_layoutsSearch;
     std::unique_ptr<RulesSearchProvider> m_rulesSearch;
     std::unique_ptr<ProfilesSearchProvider> m_profilesSearch;
+    std::unique_ptr<FallbackModeSearchProvider> m_fallbackModeSearch;
 
     // The toggles, notices and notifications of the module in the window.
     std::unique_ptr<PlacementChrome> m_chrome;
