@@ -106,6 +106,24 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             const auto first = std::ranges::find_if(screensNow, isOnMonitor);
             return isOnMonitor(under) ? under : first != screensNow.cend() ? *first : releasedOn;
         };
+        // When a split or unsplit replaced a screen in releasedScreenIds on the
+        // same physical monitor, find the dead screen in releasedScreenIds that
+        // @p screenId replaced. Returns empty when @p screenId is not a live
+        // replacement for a dead released screen.
+        const auto replacedDeadScreenFor = [&](const QString& screenId) -> QString {
+            if (screenId.isEmpty() || !screensNow.contains(screenId)) {
+                return {};
+            }
+            QString matched;
+            for (const QString& r : releasedScreenIds) {
+                if (!screensNow.contains(r) && PhosphorIdentity::VirtualScreenId::samePhysical(screenId, r)) {
+                    if (matched.isEmpty() || r < matched) {
+                        matched = r;
+                    }
+                }
+            }
+            return matched;
+        };
         QHash<PhosphorEngine::PlacementStateKey, QSet<QUuid>> taken;
         for (const QString& windowId : windowIds) {
             // A window parked off an output that went away is not handed back
@@ -122,8 +140,19 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // screen (e.g., dragged from autotile VS to snap VS and resnapped)
             // is no longer on the releasing screen — its state on the current
             // screen must not be disturbed.
+            //
+            // On a split or unsplit, virtual-screen migration already rewrote
+            // SnapState's screen assignment from the dead screen to its live
+            // replacement on the same physical monitor. A window snapped to
+            // surviving zones there still skips (resnapForVirtualScreenReconfigure
+            // places it), while a SnapState-resident float has no surviving
+            // zones and must proceed to restore its float geometry.
             const QString windowScreen = wts->screenForWindow(windowId);
-            if (!windowScreen.isEmpty() && !releasedScreenIds.contains(windowScreen)) {
+            const QString replacedDead = !windowScreen.isEmpty() && !releasedScreenIds.contains(windowScreen)
+                ? replacedDeadScreenFor(windowScreen)
+                : QString();
+            const bool isMigratedSnapFloat = !replacedDead.isEmpty() && wts->zonesForWindow(windowId).isEmpty();
+            if (!windowScreen.isEmpty() && !releasedScreenIds.contains(windowScreen) && !isMigratedSnapFloat) {
                 // Window is on a different screen — do NOT touch its state.
                 // It may be on another autotile screen (flag still valid, and
                 // floatsLeft has it) or a snap screen. A split gives a window
@@ -140,7 +169,14 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             if (!snapEngine())
                 continue;
             const auto known = wts->placementStore().peekExact(windowId);
-            const QString releasedOn = windowScreen.isEmpty() && known ? known->screenId : windowScreen;
+            QString releasedOn = !replacedDead.isEmpty()
+                ? replacedDead
+                : (windowScreen.isEmpty() && known ? known->screenId : windowScreen);
+            if (!releasedOn.isEmpty() && !releasedScreenIds.contains(releasedOn)) {
+                if (const QString dead = replacedDeadScreenFor(releasedOn); !dead.isEmpty()) {
+                    releasedOn = dead;
+                }
+            }
             bool otherEngineClaims = false;
             if (!releasedOn.isEmpty()) {
                 if (m_updateEngineScreensInProgress) {
@@ -205,17 +241,18 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             }
             // Snapping can hold the window on other desktops only. A write that names no desktop goes to one of those.
             auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine());
+            const QString replacementScreen = screenNowFor(windowId, releasedOn);
             const PhosphorEngine::DesktopContext restored{
-                releasedDesktop > 0 ? releasedDesktop : currentDesktopForScreen(releasedOn), currentActivity()};
-            const PhosphorEngine::PlacementStateKey restoredKey{releasedOn, restored.desktop, restored.activity};
+                releasedDesktop > 0 ? releasedDesktop : currentDesktopForScreen(replacementScreen), currentActivity()};
+            const PhosphorEngine::PlacementStateKey restoredKey{replacementScreen, restored.desktop, restored.activity};
             const bool isHeldBeside = snap && snap->holdsOnlyBeside(windowId, restoredKey);
             const int restoreOn = isHeldBeside ? restored.desktop : releasedDesktop;
             // A screen released into the tiling opt-out ("autotile:none") runs
             // no engine, and no float is owned there (user decision
             // autotile_none_float_owner): the snap float the record and snap's
             // stores kept from before the screen tiled goes, not restored.
-            const bool optOut = WindowTrackingInternal::isOptOutContext(*m_windowTracker, releasedOn, releasedDesktop,
-                                                                        currentActivity());
+            const bool optOut = WindowTrackingInternal::isOptOutContext(*m_windowTracker, replacementScreen,
+                                                                        releasedDesktop, currentActivity());
             // The same as for a parked window above, when another engine has the place on the monitor that is away. A
             // tile or a column does not stay where it is.
             if (!optOut && wasAutotileFloated && known && !known->waiting.isEmpty()) {
@@ -226,9 +263,9 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             if (snap && known && !m_releasedContext
                 && (isHeldBeside || known->slotFor(snap->engineId()).placeIn(restored))) {
                 const auto* const here = static_cast<const PhosphorSnapEngine::SnapState*>(
-                    std::as_const(*snap).stateForContext(releasedOn, restored.desktop, restored.activity));
+                    std::as_const(*snap).stateForContext(replacementScreen, restored.desktop, restored.activity));
                 if (!here || !snap->holdsWindowInState(windowId, here)) {
-                    m_screensToAdoptOn.insert(releasedOn);
+                    m_screensToAdoptOn.insert(replacementScreen);
                 }
             }
             if (wasAutotileFloated && !m_releasedContext && !isHeldBeside) {
@@ -252,7 +289,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             const PhosphorEngine::EngineSlot snapSlot =
                 rec && known ? known->snapSlotIn(restored) : PhosphorEngine::EngineSlot{};
             if (optOut) {
-                WindowTrackingInternal::dropOptOutFloat(*m_windowTracker, windowId, releasedOn);
+                WindowTrackingInternal::dropOptOutFloat(*m_windowTracker, windowId, replacementScreen);
             }
             // A strip window lands on screen there: nothing adopts it, and the
             // drain below holds every restore an opt-out screen would get. It
@@ -260,8 +297,9 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // had, as on a return to snapping, else onto the screen at its size.
             if (optOut && releasingModeId == PhosphorLayout::ModeId::Scrolling) {
                 const bool hadFreeSpot = rec && snapSlot.state != PhosphorEngine::WindowPlacement::stateSnapped();
-                WindowTrackingInternal::placeReleasedOnOptOut(*m_windowTracker, windowId, releasedOn,
-                                                              hadFreeSpot ? rec->freeGeometryFor(releasedOn) : QRect());
+                WindowTrackingInternal::placeReleasedOnOptOut(*m_windowTracker, windowId, replacementScreen,
+                                                              hadFreeSpot ? rec->freeGeometryFor(replacementScreen)
+                                                                          : QRect());
                 continue;
             }
             const bool wasMinimized =
@@ -274,8 +312,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                         != PhosphorEngine::WindowPlacement::stateFloating());
             bool isPlacedAsNew = false;
             if (!optOut && snap && m_updateEngineScreensInProgress && (!known || known->isNewToSnapping(restored))) {
-                const PhosphorEngine::PlacementStateKey newKey{screenNowFor(windowId, releasedOn), restored.desktop,
-                                                               restored.activity};
+                const PhosphorEngine::PlacementStateKey newKey{replacementScreen, restored.desktop, restored.activity};
                 const std::optional<PhosphorEngine::SnapResult> found = snap->calculateSnapForNewcomer(
                     windowId, newKey, taken.value(newKey), m_zonesBeforeTileOrder.has_value());
                 isPlacedAsNew = found && leavesTile;
@@ -320,14 +357,20 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             // rect before anything resnaps it.
             const bool snapSnapped = (wasAutotileFloated || wasMinimized)
                 && snapSlot.state == PhosphorEngine::WindowPlacement::stateSnapped() && !snapSlot.zoneIds.isEmpty();
+            auto resolveRestoreTargetScreen = [&]() -> QString {
+                const QString screen = !replacedDead.isEmpty() ? QString() : wts->screenForWindow(windowId);
+                const QString restoreScreen =
+                    screen.isEmpty() ? (!rec->screenId.isEmpty() ? rec->screenId : releasedOn) : screen;
+                return screenNowFor(windowId, restoreScreen);
+            };
             if (snapFloat) {
                 qCInfo(lcDaemon) << "windowsReleased: restoring snap-float for" << windowId;
-                const QString screen = wts->screenForWindow(windowId);
+                const QString targetScreen = resolveRestoreTargetScreen();
                 // Per-screen rect only. anyFreeGeometry() would return a rect
                 // remembered for a DIFFERENT monitor and teleport the window
                 // there on multi-monitor; with no rect for this screen the
                 // window simply stays where it is.
-                QRect g = rec->freeGeometryFor(screen.isEmpty() ? rec->screenId : screen);
+                QRect g = rec->freeGeometryFor(targetScreen);
                 // A prune-origin release (monitor unplug) of a window the park
                 // above did not catch resolves the free geometry against the
                 // screen that just went away, so the rect can sit entirely on
@@ -349,11 +392,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 // moved. The ZoneAssignmentEntry below would then carry a
                 // targetGeometry on one screen while targetScreenId names
                 // another, which is what the explicit check exists to stop.
-                if (const QString restoreScreen = screen.isEmpty() ? rec->screenId : screen; g.isValid()
-                    && m_windowTracker && m_windowTracker->service()
-                    && !m_windowTracker->service()->geometryBelongsToScreen(g, restoreScreen)) {
+                if (g.isValid() && m_windowTracker && m_windowTracker->service()
+                    && !m_windowTracker->service()->geometryBelongsToScreen(g, targetScreen)) {
                     qCInfo(lcDaemon) << "windowsReleased: dropping snap-float restore for" << windowId << "geo=" << g
-                                     << "— does not lie on" << restoreScreen;
+                                     << "— does not lie on" << targetScreen;
                     g = QRect();
                 }
                 if (g.isValid()) {
@@ -368,7 +410,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     // float entry was unscreened, so the hold never bit and the
                     // restore replayed into the live strip/grid (dolphin popping
                     // to its float rect mid-flip into scrolling).
-                    entry.targetScreenId = screen.isEmpty() ? rec->screenId : screen;
+                    entry.targetScreenId = targetScreen;
                     entry.virtualDesktop = restoreOn;
                     m_pendingSnapFloatRestores.append(entry);
                 }
@@ -378,7 +420,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 if (!m_releasedContext || (outOfView && !g.isValid())) {
                     if (isHeldBeside) {
                         // The membership pass gives the window its recorded float on this desktop.
-                        m_windowTracker->relayWindowFloatingChanged(windowId, true, releasedOn);
+                        m_windowTracker->relayWindowFloatingChanged(windowId, true, replacementScreen);
                     } else {
                         m_windowTracker->syncWindowFloating(windowId, true);
                         // The end of the float above can have ended the choice of the user in the record.
@@ -390,8 +432,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     m_enteredFloats.append(windowId);
                 }
             } else if (snapSnapped) {
-                const QString screen = wts->screenForWindow(windowId);
-                const QString restoreScreen = screen.isEmpty() ? rec->screenId : screen;
+                const QString targetScreen = resolveRestoreTargetScreen();
                 // The remembered zone has to sit in the layout the returning
                 // context runs NOW: the layout may have been switched while
                 // the screen was tiling, and resolveZoneGeometry answers for
@@ -399,18 +440,17 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 // zone leaves the window to the buffer resnap / free path.
                 const int restoreDesktop = snapSlot.placeIn(restored) ? restored.desktop
                     : rec->virtualDesktop > 0                         ? rec->virtualDesktop
-                                              : m_layoutManager->currentVirtualDesktopForScreen(restoreScreen);
+                                              : m_layoutManager->currentVirtualDesktopForScreen(targetScreen);
                 const bool layoutHoldsZones = PhosphorZones::LayoutUtils::contextLayoutHoldsZones(
-                    m_layoutManager.get(), restoreScreen, restoreDesktop, currentActivity(), snapSlot.zoneIds);
-                const QRect geo =
-                    layoutHoldsZones ? wts->resolveZoneGeometry(snapSlot.zoneIds, restoreScreen) : QRect();
+                    m_layoutManager.get(), targetScreen, restoreDesktop, currentActivity(), snapSlot.zoneIds);
+                const QRect geo = layoutHoldsZones ? wts->resolveZoneGeometry(snapSlot.zoneIds, targetScreen) : QRect();
                 if (!layoutHoldsZones) {
                     qCInfo(lcDaemon) << "windowsReleased: not restoring snap-zone for" << windowId
                                      << "zones=" << snapSlot.zoneIds << "— not in the layout desktop" << restoreDesktop
-                                     << "of" << restoreScreen << "runs";
+                                     << "of" << targetScreen << "runs";
                 } else if (geo.isValid()) {
                     qCInfo(lcDaemon) << "windowsReleased: restoring snap-zone for" << windowId
-                                     << "zones=" << snapSlot.zoneIds << "screen=" << restoreScreen;
+                                     << "zones=" << snapSlot.zoneIds << "screen=" << targetScreen;
                     // Float is already cleared above for autotile-floated windows; this
                     // window returns to its snapped state, not floating. Multiple windows
                     // may legitimately share a zone, so no cross-window zone dedup here.
@@ -419,7 +459,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     entry.targetZoneId = snapSlot.zoneIds.first();
                     entry.targetZoneIds = snapSlot.zoneIds;
                     entry.targetGeometry = geo;
-                    entry.targetScreenId = restoreScreen;
+                    entry.targetScreenId = targetScreen;
                     // The durable record knows which desktop this snap
                     // belongs to; carry it so the batch commit doesn't
                     // re-stamp the window onto the current desktop.
@@ -443,9 +483,8 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 // reads the same source in buildAutotileRestoreEntries, which
                 // leaves a window alone that has its position from here. A
                 // window that floated in autotile is where the user has it.
-                const QString screen = wts->screenForWindow(windowId);
-                const QString restoreScreen = screen.isEmpty() ? rec->screenId : screen;
-                QRect g = rec->freeGeometryFor(restoreScreen);
+                const QString targetScreen = resolveRestoreTargetScreen();
+                QRect g = rec->freeGeometryFor(targetScreen);
                 // Same dead-output guard as the snap-float branch: a rect on no
                 // live screen would push the window off every output.
                 if (g.isValid() && !intersectsAnyLiveScreen(g)) {
@@ -454,20 +493,20 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     g = QRect();
                 }
                 // Same screen check as the snap-float branch: a rect of another monitor would take the window there.
-                if (g.isValid() && !wts->geometryBelongsToScreen(g, restoreScreen)) {
+                if (g.isValid() && !wts->geometryBelongsToScreen(g, targetScreen)) {
                     qCInfo(lcDaemon) << "windowsReleased: dropping free-geometry restore for" << windowId << "geo=" << g
-                                     << "— does not lie on" << restoreScreen;
+                                     << "— does not lie on" << targetScreen;
                     g = QRect();
                 }
                 if (g.isValid()) {
                     qCInfo(lcDaemon) << "windowsReleased: restoring free geometry for" << windowId << "geo=" << g
-                                     << "screen=" << restoreScreen;
+                                     << "screen=" << targetScreen;
                     ZoneAssignmentEntry entry;
                     entry.windowId = windowId;
                     entry.targetZoneId = RestoreSentinel;
                     entry.targetGeometry = g;
                     // Drain-gate stamp — see the snap-float branch above.
-                    entry.targetScreenId = restoreScreen;
+                    entry.targetScreenId = targetScreen;
                     entry.virtualDesktop = restoreOn;
                     m_pendingSnapFloatRestores.append(entry);
                 }

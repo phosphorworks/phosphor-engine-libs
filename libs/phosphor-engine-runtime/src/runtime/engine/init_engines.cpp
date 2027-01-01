@@ -187,6 +187,7 @@ void EngineRuntime::initEnginesAndWiring()
 
     if (autotileEngine) {
         autotileEngine->setLiveMinSizeReports(m_liveMinSizeReports);
+        autotileEngine->setHostDrivenVirtualScreens(true);
     }
 
     if (scrollEngine) {

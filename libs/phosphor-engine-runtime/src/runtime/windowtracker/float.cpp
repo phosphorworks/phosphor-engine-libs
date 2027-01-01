@@ -22,6 +22,8 @@
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorScreens/Manager.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorZones/AssignmentEntry.h>
@@ -87,17 +89,24 @@ void WindowTrackingInternal::dropOptOutFloat(WindowTracker& adaptor, const QStri
         }
     }
     // A floating snap slot the record keeps for an opt-out context would float
-    // the window again at its next open there.
+    // the window again at its next open there. When a split or unsplit replaced
+    // the record's screen on the same physical monitor, judge against the live
+    // replacement screenId passed by the caller. Keep rec->screenId when it is
+    // still a live sibling virtual screen on the same physical monitor.
     const auto rec = service->placementStore().peekExact(service->canonicalizeForLookup(windowId));
+    const bool recScreenReplaced = rec && !screenId.isEmpty()
+        && PhosphorIdentity::VirtualScreenId::samePhysical(rec->screenId, screenId) && service->screenManager()
+        && !service->screenManager()->effectiveScreenIds().contains(rec->screenId);
+    const QString optOutScreen = recScreenReplaced ? screenId : (rec ? rec->screenId : QString());
     if (rec && rec->slotFor(WindowPlacement::snapEngineId()).state == WindowPlacement::stateFloating()
-        && isOptOutContext(adaptor, rec->screenId, rec->virtualDesktop, rec->activity)) {
+        && isOptOutContext(adaptor, optOutScreen, rec->virtualDesktop, rec->activity)) {
         service->releaseSlotKeepingPlaces(windowId, WindowPlacement::snapEngineId());
         dropped = true;
     }
     if (rec) {
         service->forgetUserFloats(windowId, WindowPlacement::snapEngineId(),
                                   [&](const PhosphorEngine::DesktopContext& context) {
-                                      return isOptOutContext(adaptor, rec->screenId, context.desktop, context.activity);
+                                      return isOptOutContext(adaptor, optOutScreen, context.desktop, context.activity);
                                   });
     }
     if (dropped) {

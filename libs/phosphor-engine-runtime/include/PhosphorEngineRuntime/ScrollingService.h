@@ -273,7 +273,7 @@ public Q_SLOTS:
      *
      * The map draws the whole strip (stripModelJson) and lets the user click
      * a column; this is the verb behind that click. Routed to
-     * ScrollEngine::focusColumnAtIndex, which re-anchors the view under the
+     * ScrollEngineBase::focusColumnAtIndex, which re-anchors the view under the
      * same centering policy every other focus verb applies and activates the
      * column's active window afterwards. Same silent gates as focusColumn
      * (engine, empty screen id, ownership, per-context), plus a negative
@@ -295,7 +295,7 @@ public Q_SLOTS:
      *
      * The structural twin of focusColumnAt: the map lets the user drag a
      * column past its neighbors, and this commits where it was dropped.
-     * Routed to ScrollEngine::moveColumnToIndex, which leaves the moved
+     * Routed to ScrollEngineBase::moveColumnToIndex, which leaves the moved
      * column active, re-anchors the view like the keyboard move verbs and
      * raises the navigation OSD for the move. Same silent gates as
      * focusColumnAt (engine, empty screen id, ownership, per-context) plus
@@ -406,7 +406,7 @@ public Q_SLOTS:
      * shows a pinned desktop rather than the current one. The Scrolling
      * maximize column shortcut reaches the engine IN-PROCESS and never
      * crosses this boundary, and the empty spelling exists for external
-     * scripting. It is deliberately routed to the SAME ScrollEngine entry
+     * scripting. It is deliberately routed to the SAME ScrollEngineBase entry
      * point the shortcut drives rather than a parallel one.
      *
      * It still answers the same boolean toggleMaximizeToEdges does: the two are
@@ -565,7 +565,7 @@ public Q_SLOTS:
      * floats the window instead. A later shorter answer gives the floor along
      * the strip back, a parked tile's matched answer ends the peek memory a
      * wider answer left, and nothing is learned unless minimum sizes are
-     * respected. ScrollEngine::reportCommittedSize carries
+     * respected. ScrollEngineBase::reportCommittedSize carries
      * the whole contract. Same
      * wire-boundary policy as clearWindowedFullscreen: neither ownership- nor
      * context-gated, since it reports what the client has already done.
@@ -596,7 +596,7 @@ public Q_SLOTS:
      * leaves fullscreen. The name predates the current hold, which does not
      * float the window: the tile keeps its column, width and place, so no
      * other column moves while the window covers its output, and nothing is
-     * announced (ScrollEngine::setWindowFullscreenFloat). An end of the hold
+     * announced (ScrollEngineBase::setWindowFullscreenFloat). An end of the hold
      * whose window now outgrows the work area (declared minimum or learned
      * committed floor) still answers true and the window is then floated on
      * the ordinary channel, the oversized-window policy. A hold of a window
@@ -648,7 +648,7 @@ public Q_SLOTS:
      * than dropped, with no minimum-visibility threshold, so an arbitrarily
      * thin sliver still carries its number — and a barely-visible column
      * parked below its peek floor keeps its number too, which is what makes
-     * a digit press for it work (see ScrollEngine.h).
+     * a digit press for it work (see ScrollEngineBase.h).
      *
      * The settings app renders it where the other modes show a layout
      * thumbnail. Empty array when the screen has no strip or is not
@@ -667,7 +667,7 @@ public Q_SLOTS:
      * resize, the answer is the span the column is centered in, and the effect
      * moves the other edge of a one-edge drag by the same distance during the
      * drag (PhosphorEngine::CenteredResize). See
-     * PhosphorScrollEngine::ScrollEngine::centeredResizeSpan for the
+     * PhosphorEngine::ScrollEngineBase::centeredResizeSpan for the
      * condition.
      *
      * A read, so no ownership or context gate: the engine answers for the
@@ -682,7 +682,7 @@ public Q_SLOTS:
     /**
      * @brief The whole strip as a placement map draws it
      *
-     * Returns a JSON object serializing ScrollEngine::stripModelForScreen:
+     * Returns a JSON object serializing ScrollEngineBase::stripModelForScreen:
      * {axis, viewOffsetPx, viewportPx, stripExtentPx, activeColumn,
      * columns[{index, stripPosPx, extentPx, display, activeTile, maximized,
      * tiles[{windowId, crossPx, minimized}]}]}, keyed by

@@ -68,13 +68,12 @@ foreach(name IN ITEMS Host Writes Edits Layouts Settings Bridge)
     )
     target_compile_definitions(${test}
         PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
-    if(TARGET PhosphorScrollModePlugin)
+    if(TARGET PhosphorSnapModePlugin)
         target_compile_definitions(${test}
-            PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorScrollModePlugin>\"")
+            PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorSnapModePlugin>\"")
         add_dependencies(${test}
             PhosphorSnapModePlugin
-            PhosphorAutotileModePlugin
-            PhosphorScrollModePlugin)
+            PhosphorAutotileModePlugin)
     endif()
     set_target_properties(${test} PROPERTIES AUTOMOC ON)
     add_test(NAME PhosphorPlacementIpc::${name} COMMAND ${test})

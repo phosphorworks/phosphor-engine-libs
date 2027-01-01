@@ -15,7 +15,7 @@
 // Inherits PhosphorLayout::ILayoutSourceRegistry so concrete registries
 // (LayoutManager) carry the unified `contentsChanged` signal that
 // ZonesLayoutSource subscribes to - matching the pattern every other
-// provider library (phosphor-tiles, phosphor-scroll-engine, …)
+// provider library (phosphor-tiles, scrolling mode plugins, …)
 // follows. Inheriting QObject via the unified base rather than
 // directly keeps ILayoutManager's non-virtual multi-inheritance safe:
 // every path through ILayoutManager reaches QObject exactly once, so

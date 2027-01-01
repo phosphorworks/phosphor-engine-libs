@@ -3,10 +3,6 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
-if(NOT TARGET PhosphorScrollEngine::PhosphorScrollEngine)
-    find_package(PhosphorScrollEngine CONFIG REQUIRED)
-endif()
-
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe
 # open and hangs ctest after the test itself passed) plus a per-target XDG
@@ -121,14 +117,12 @@ target_compile_definitions(test_engine_policy
 phosphorengineruntime_add_parted_test(test_desktop_id_moves 12
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
 target_link_libraries(test_desktop_id_moves PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
-                                                    PhosphorScrollEngine::PhosphorScrollEngine
                                                     PhosphorSnapEngine::PhosphorSnapEngine)
 target_compile_definitions(test_desktop_id_moves
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
 phosphorengineruntime_add_parted_test(test_overflow_move 5
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
 target_link_libraries(test_overflow_move PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
-                                                 PhosphorScrollEngine::PhosphorScrollEngine
                                                  PhosphorSnapEngine::PhosphorSnapEngine
                                                  PhosphorTileEngine::PhosphorTileEngine PhosphorTiles::PhosphorTiles
                                                  PhosphorZones::PhosphorZones)
@@ -152,7 +146,6 @@ target_link_libraries(test_placement_modes
         PhosphorProtocol::Types
         PhosphorRules::PhosphorRules
         PhosphorScreens::PhosphorScreens
-        PhosphorScrollEngine::PhosphorScrollEngine
         PhosphorShortcuts::PhosphorShortcuts
         PhosphorSnapEngine::PhosphorSnapEngine
         PhosphorTileEngine::PhosphorTileEngine
@@ -165,8 +158,7 @@ phosphorengineruntime_add_test(test_conversion_elsewhere)
 target_link_libraries(test_conversion_elsewhere PRIVATE PhosphorEngineRules::PhosphorEngineRules
                                                         PhosphorRules::PhosphorRules PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_interactive_resize)
-target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine
-                                                      PhosphorScrollEngine::PhosphorScrollEngine)
+target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine)
 target_compile_definitions(test_interactive_resize
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
 phosphorengineruntime_add_test(test_known_desktops_save)
@@ -251,7 +243,6 @@ target_link_libraries(test_gestures_settings
         PhosphorPaths::PhosphorPaths
         PhosphorProtocol::PhosphorProtocol
         PhosphorScreens::PhosphorScreens
-        PhosphorScrollEngine::PhosphorScrollEngine
 )
 
 phosphorengineruntime_add_test(test_engineruntime_dod)
@@ -285,18 +276,17 @@ target_link_libraries(test_engineruntime_benchmark
 )
 set_property(TEST test_engineruntime_benchmark APPEND PROPERTY LABELS "benchmark")
 
-if(TARGET PhosphorScrollModePlugin)
-    foreach(_scroll_plugin_test IN ITEMS
+if(TARGET PhosphorSnapModePlugin)
+    foreach(_core_plugin_test IN ITEMS
         test_config_autoreload
         test_engine_placement_transport
         test_engine_policy
         test_tiled_count_context)
-        target_compile_definitions(${_scroll_plugin_test}
-            PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorScrollModePlugin>\"")
-        add_dependencies(${_scroll_plugin_test}
+        target_compile_definitions(${_core_plugin_test}
+            PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorSnapModePlugin>\"")
+        add_dependencies(${_core_plugin_test}
             PhosphorSnapModePlugin
-            PhosphorAutotileModePlugin
-            PhosphorScrollModePlugin)
+            PhosphorAutotileModePlugin)
     endforeach()
 endif()
 

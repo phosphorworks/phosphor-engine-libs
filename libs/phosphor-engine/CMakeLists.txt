@@ -4,10 +4,10 @@
 # PhosphorEngine — Unified placement engine contracts + base class.
 #
 # Shared library providing IPlacementEngine, IPlacementState,
-# NavigationContext, LayerFocusSwitch, and PlacementEngineBase. All three
-# placement engines (phosphor-snap-engine, phosphor-tile-engine,
-# phosphor-scroll-engine) inherit PlacementEngineBase so daemons and
-# compositor plugins get the shared placement-engine plumbing
+# NavigationContext, LayerFocusSwitch, and PlacementEngineBase. Placement
+# engines (in-tree phosphor-snap-engine and phosphor-tile-engine, plus
+# out-of-tree mode plugins such as scrolling) inherit PlacementEngineBase so
+# daemons and compositor plugins get the shared placement-engine plumbing
 # (settings injection, stale-window pruning, common signals) for free.
 #
 # Depends on Qt6::Core (QString, QStringList, QRect, QJsonObject, QObject).

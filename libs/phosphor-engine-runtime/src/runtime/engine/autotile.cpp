@@ -40,6 +40,7 @@
 #include <QGuiApplication>
 #include <QScopedValueRollback>
 #include <QScreen>
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -211,6 +212,8 @@ void EngineRuntime::updateEngineScreens()
     m_updateEngineScreensInProgress = true;
     const auto latchReset = qScopeGuard([this]() {
         m_updateEngineScreensInProgress = false;
+        m_floatsBeforeRelease.clear();
+        m_screensWithSameContext.clear();
     });
     if (!m_contextResolver) {
         return;
@@ -265,6 +268,22 @@ void EngineRuntime::updateEngineScreens()
             if (runningModeId == PhosphorLayout::ModeId::Autotile && !algoId.isEmpty()) {
                 screenAlgorithms[screenId] = algoId;
             }
+        }
+    }
+    // A split or its end replaces a screen id on the same physical monitor
+    // without switching desktops: mark the replaced screen as staying on the
+    // same context so a released tile restores its free geometry when the new
+    // screen snaps.
+    for (auto it = contextsBefore.constBegin(); it != contextsBefore.constEnd(); ++it) {
+        if (m_contextsInView.contains(it.key())) {
+            continue;
+        }
+        const bool samePhysicalContext = std::ranges::any_of(effectiveIds, [&](const QString& screenId) {
+            return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, it.key())
+                && m_contextsInView.value(screenId) == it.value();
+        });
+        if (samePhysicalContext) {
+            m_screensWithSameContext.insert(it.key());
         }
     }
 

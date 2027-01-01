@@ -584,27 +584,6 @@ private Q_SLOTS:
         QVERIFY(!placement("moveToZone", {window, 1}).isError());
     }
 
-    // The next column can be on the next monitor.
-    void focusOnTheNextMonitor()
-    {
-        useMode(kScreenA, Mode::Scrolling);
-        useMode(kScreenB, Mode::Scrolling);
-        const QString first = addWindow(1, kScreenA);
-        const QString second = addWindow(2, kScreenB);
-        QTRY_COMPARE(columnCount(kScreenB), 1);
-        m_runtime->windowTracker()->windowActivated(first, kScreenA);
-        IpcReply reply = strip("focusStep", {1, kScreenA});
-        QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-        QCOMPARE(reply.result.toObject().value(QLatin1StringView("screen")), QJsonValue(kScreenB));
-        QCOMPARE(columnOf(reply), 0);
-
-        // The column is the active one of its strip, and the focus is on the other screen.
-        QSignalSpy spy(m_runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::activateWindowRequested);
-        QCOMPARE(columnOf(strip("focus", {0, kScreenB})), 0);
-        QCOMPARE(spy.size(), 1);
-        QCOMPARE(spy.at(0).at(0).toString(), second);
-    }
-
     void focusDirection()
     {
         useMode(kScreenA, Mode::Autotile);
@@ -638,15 +617,15 @@ private Q_SLOTS:
                 static_cast<int>(PhosphorProtocol::WindowType::Normal), {{QStringLiteral("isMinimized"), minimized}});
         };
         useMode(kScreenA, Mode::Autotile);
-        useMode(kScreenB, Mode::Scrolling);
+        useMode(kScreenB, Mode::Autotile);
         const QString first = addWindow(1, kScreenA);
         const QString second = addWindow(2, kScreenA);
-        const QString column = addWindow(3, kScreenB);
+        const QString other = addWindow(3, kScreenB);
         QTRY_COMPARE(m_runtime->autotileEngine()->managedWindowOrder(kScreenA).size(), 2);
-        QTRY_COMPARE(columnCount(kScreenB), 1);
+        QTRY_COMPARE(m_runtime->autotileEngine()->managedWindowOrder(kScreenB).size(), 1);
         auto* const tracker = m_runtime->windowTracker();
         tracker->windowActivated(first, kScreenA);
-        tracker->windowActivated(column, kScreenB);
+        tracker->windowActivated(other, kScreenB);
         const auto enter = [this]() {
             return placement("focusDirection", {QStringLiteral("left"), kScreenA});
         };
@@ -655,29 +634,6 @@ private Q_SLOTS:
         QCOMPARE(windowOf(enter()), second);
         setMinimized(second, true);
         QCOMPARE(codeOf(enter()), QStringLiteral("NO_TARGET"));
-
-        tracker->windowActivated(first, kScreenA);
-        setMinimized(column, true);
-        QSignalSpy spy(tracker, &PhosphorEngineRuntime::WindowTracker::activateWindowRequested);
-        QVERIFY(strip("focus", {0, kScreenB}).isError());
-        QCOMPARE(spy.size(), 0);
-        setMinimized(column, false);
-        QVERIFY(!strip("focus", {0, kScreenB}).isError());
-        QCOMPARE(spy.size(), 1);
-
-        // The active tile of the column is minimized, and the other one is not.
-        const QString below = addWindow(4, kScreenB);
-        QCOMPARE(windowOf(strip("moveToTab", {below, 0})), below);
-        QCOMPARE(columnCount(kScreenB), 1);
-        // The engine asked for the focus of each new window, so the first report of a window is only the answer.
-        for (const QString& window : {column, below, column}) {
-            m_runtime->tilingService()->notifyWindowFocused(window, kScreenB);
-        }
-        setMinimized(column, true);
-        QSignalSpy focusSpy(m_runtime->scrollEngine(), &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
-        QVERIFY(!strip("focus", {0, kScreenB}).isError());
-        QCOMPARE(focusSpy.size(), 1);
-        QCOMPARE(focusSpy.last().first().toString(), below);
     }
 
     void resizeStep()
@@ -792,132 +748,16 @@ private Q_SLOTS:
         useZones(kScreenA);
         m_runtime->settings()->setAutotileEnabled(true);
         m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
-        m_runtime->settings()->setScrollingEnabled(true);
         const PhosphorEngineRuntime::ScreenModeRouter* const router = m_runtime->screenModeRouter();
-        for (const Mode mode : {Mode::Snapping, Mode::Scrolling}) {
-            PhosphorZones::AssignmentEntry entry;
-            entry.mode = mode;
-            m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
-            QCoreApplication::processEvents();
-            QCOMPARE(router->modeFor(kScreenA), mode);
-            QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("no_layout"));
-            QCOMPARE(router->modeFor(kScreenA), Mode::Snapping);
-            m_runtime->layoutManager()->clearAssignment(
-                kScreenA, m_runtime->layoutService()->getCurrentVirtualDesktop(), m_activities->currentActivity());
-        }
-    }
-
-    // The windows of the strip go back to their zones, because the screen snaps.
-    void toggleTilingWithoutAnAlgorithmSnapsTheStrip()
-    {
-        const QStringList zones = useZones(kScreenA);
-        const QString window = addWindow(1, kScreenA);
-        placement("moveToZone", {window, 2});
-        QCOMPARE(zonesOf(window), QStringList{zones.at(1)});
-        const QString layout = m_runtime->layoutManager()->snappingLayoutForScreen(kScreenA, 1, QString());
-        m_runtime->settings()->setDefaultLayoutId(layout);
-        m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
         PhosphorZones::AssignmentEntry entry;
-        entry.mode = Mode::Scrolling;
-        entry.snappingLayout = layout;
+        entry.mode = Mode::Snapping;
         m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
         QCoreApplication::processEvents();
-        QCOMPARE(m_runtime->screenModeRouter()->modeFor(kScreenA), Mode::Scrolling);
-        QTest::qWait(100);
-        QSignalSpy batches(m_runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        QCOMPARE(router->modeFor(kScreenA), Mode::Snapping);
         QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("no_layout"));
-        const auto isSnapped = [&] {
-            return std::ranges::any_of(std::as_const(batches), [&](const QList<QVariant>& batch) {
-                const auto entries = batch.at(0).value<PhosphorProtocol::WindowGeometryList>();
-                return std::ranges::contains(entries, window, &PhosphorProtocol::WindowGeometryEntry::windowId);
-            });
-        };
-        QTRY_VERIFY(isSnapped());
-        QCOMPARE(zonesOf(window), QStringList{zones.at(1)});
-    }
-
-    void columns()
-    {
-        useMode(kScreenA, Mode::Scrolling);
-        QStringList windows;
-        for (int i = 1; i <= 4; ++i) {
-            windows.append(addWindow(i, kScreenA));
-        }
-        QTRY_COMPARE(columnCount(kScreenA), 4);
-        QCOMPARE(columnOf(strip("focus", {0, kScreenA})), 0);
-        QCOMPARE(activeColumn(), 0);
-        // It has the focus already.
-        QCOMPARE(columnOf(strip("focus", {0, kScreenA})), 0);
-        QCOMPARE(columnOf(strip("focusStep", {1, kScreenA})), 1);
-        QCOMPARE(activeColumn(), 1);
-        for (const int column : {-1, 4}) {
-            QCOMPARE(codeOf(strip("focus", {column, kScreenA})), QStringLiteral("NO_COLUMN"));
-            QCOMPARE(codeOf(strip("moveColumn", {0, column, kScreenA})), QStringLiteral("NO_COLUMN"));
-            QCOMPARE(codeOf(strip("moveToTab", {windows.at(0), column})), QStringLiteral("NO_COLUMN"));
-        }
-        for (const char* const name : {"focusStep", "scroll"}) {
-            QCOMPARE(codeOf(strip(name, {2, kScreenA})), QStringLiteral("INVALID_ARG"));
-            QCOMPARE(codeOf(strip(name, {1, kScreenB})), QStringLiteral("WRONG_MODE"));
-        }
-
-        const QString moved = windowInColumn(0);
-        QVERIFY(!strip("moveColumn", {0, 2, kScreenA}).isError());
-        QCOMPARE(windowInColumn(2), moved);
-        QVERIFY(!strip("moveColumn", {2, 2, kScreenA}).isError());
-
-        QVERIFY(!strip("focus", {0, kScreenA}).isError());
-        QCOMPARE(codeOf(strip("focusStep", {-1, kScreenA})), QStringLiteral("NO_TARGET"));
-        const int before = viewOffset();
-        IpcReply reply = strip("scrollPixels", {200, kScreenA});
-        QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-        QVERIFY(viewOffset() > before);
-        reply = strip("scroll", {1, kScreenA});
-        QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-        QCOMPARE(activeColumn(), 0);
-        QCOMPARE(codeOf(strip("scrollPixels", {0, kScreenA})), QStringLiteral("NO_TARGET"));
-
-        QCOMPARE(windowOf(strip("moveToTab", {moved, 0})), moved);
-        QCOMPARE(columnCount(kScreenA), 3);
-        // It is there already.
-        QCOMPARE(reasonOf(strip("moveToTab", {moved, 0})), QStringLiteral("not_changed"));
-    }
-
-    void columnOfAWindow()
-    {
-        useMode(kScreenA, Mode::Scrolling);
-        const QString first = addWindow(1, kScreenA);
-        addWindow(2, kScreenA);
-        QTRY_COMPARE(columnCount(kScreenA), 2);
-        const auto column = [&] {
-            const QJsonArray columns = model().value(QLatin1StringView("columns")).toArray();
-            for (const QJsonValue& entry : columns) {
-                const QJsonArray tiles = entry.toObject().value(QLatin1StringView("tiles")).toArray();
-                if (tiles.at(0).toObject().value(QLatin1StringView("windowId")).toString() == first) {
-                    return entry.toObject();
-                }
-            }
-            return QJsonObject();
-        };
-        const int width = column().value(QLatin1StringView("extentPx")).toInt();
-        QCOMPARE(windowOf(strip("toggleMaximizeColumn", {first})), first);
-        QVERIFY(column().value(QLatin1StringView("extentPx")).toInt() > width);
-        QCOMPARE(column().value(QLatin1StringView("maximized")), QJsonValue(false));
-        QVERIFY(!strip("toggleMaximizeColumn", {first}).isError());
-        QCOMPARE(column().value(QLatin1StringView("extentPx")).toInt(), width);
-
-        QCOMPARE(windowOf(strip("toggleMaximizeToEdges", {first})), first);
-        QCOMPARE(column().value(QLatin1StringView("maximized")), QJsonValue(true));
-        QVERIFY(!strip("toggleMaximizeToEdges", {first}).isError());
-        QCOMPARE(column().value(QLatin1StringView("maximized")), QJsonValue(false));
-
-        const int delta = column().value(QLatin1StringView("index")).toInt() == 0 ? 1 : -1;
-        QCOMPARE(reasonOf(strip("unlink", {first})), QStringLiteral("not_changed"));
-        QCOMPARE(codeOf(strip("link", {first, 0})), QStringLiteral("INVALID_ARG"));
-        QCOMPARE(reasonOf(strip("link", {first, -delta})), QStringLiteral("not_changed"));
-        QVERIFY(!strip("link", {first, delta}).isError());
-        QVERIFY(column().value(QLatin1StringView("link")).toInt() != 0);
-        QVERIFY(!strip("unlink", {first}).isError());
-        QCOMPARE(column().value(QLatin1StringView("link")).toInt(), 0);
+        QCOMPARE(router->modeFor(kScreenA), Mode::Snapping);
+        m_runtime->layoutManager()->clearAssignment(kScreenA, m_runtime->layoutService()->getCurrentVirtualDesktop(),
+                                                    m_activities->currentActivity());
     }
 
     // A drop proxy belongs to its connection.
@@ -1493,10 +1333,6 @@ private:
         return reply.isError() ? reply.errorCode + QLatin1Char(' ') + reply.errorMessage
                                : reply.result.toObject().value(QLatin1StringView("windowId")).toString();
     }
-    static int columnOf(const IpcReply& reply)
-    {
-        return reply.result.toObject().value(QLatin1StringView("column")).toInt(-2);
-    }
     /// Empty for another error than REFUSED.
     static QString reasonOf(const IpcReply& reply)
     {
@@ -1505,35 +1341,6 @@ private:
     QStringList zonesOf(const QString& window)
     {
         return m_runtime->windowTracker()->getMultiZoneForWindow(window);
-    }
-    QJsonObject model()
-    {
-        return call(Target::Strip, QStringLiteral("get"), {kScreenA})
-            .result.toObject()
-            .value(QLatin1StringView("model"))
-            .toObject();
-    }
-    int activeColumn()
-    {
-        return model().value(QLatin1StringView("activeColumn")).toInt(-2);
-    }
-    int viewOffset()
-    {
-        return model().value(QLatin1StringView("viewOffsetPx")).toInt();
-    }
-    QString windowInColumn(int column)
-    {
-        return model()
-            .value(QLatin1StringView("columns"))
-            .toArray()
-            .at(column)
-            .toObject()
-            .value(QLatin1StringView("tiles"))
-            .toArray()
-            .at(0)
-            .toObject()
-            .value(QLatin1StringView("windowId"))
-            .toString();
     }
     void pushMetadata(const QString& window, const QVariantMap& extended)
     {

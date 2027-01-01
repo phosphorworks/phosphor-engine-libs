@@ -333,6 +333,9 @@ struct World
     int shownCount() const
     {
         for (PhosphorEngine::PlacementEngineBase* engine : {runtime->autotileEngine(), runtime->scrollEngine()}) {
+            if (!engine) {
+                continue;
+            }
             const PhosphorEngine::IPlacementState* state =
                 engine->isActiveOnScreen(kScreen) ? engine->stateForScreen(kScreen) : nullptr;
             if (state) {
@@ -404,7 +407,6 @@ private Q_SLOTS:
     {
         QTest::addColumn<int>("mode");
         QTest::newRow("tiling") << int(Mode::Autotile);
-        QTest::newRow("scrolling") << int(Mode::Scrolling);
     }
 
     void ruleUsesTheCountOfTheDesktopItIsAskedAbout()
@@ -441,28 +443,18 @@ private Q_SLOTS:
     void modeChangeToTilingKeepsTheFocusedWindow_data()
     {
         QTest::addColumn<int>("from");
-        QTest::addColumn<bool>("floating");
-        QTest::newRow("from snapping") << int(Mode::Snapping) << false;
-        QTest::newRow("from scrolling") << int(Mode::Scrolling) << false;
-        QTest::newRow("from scrolling, a floating window") << int(Mode::Scrolling) << true;
+        QTest::newRow("from snapping") << int(Mode::Snapping);
     }
 
     void modeChangeToTilingKeepsTheFocusedWindow()
     {
         QFETCH(int, from);
-        QFETCH(bool, floating);
         World world;
         QVERIFY(world.start());
         world.assign(0, Mode(from));
         const QString first = world.open(QStringLiteral("w1"), 1);
         const QString second = world.open(QStringLiteral("w2"), 1);
         const QString third = world.open(QStringLiteral("w3"), 1);
-        if (floating) {
-            // The strip keeps a column as its active one.
-            world.runtime->scrollEngine()->setWindowFloat(second, true);
-        } else if (Mode(from) == Mode::Scrolling) {
-            world.runtime->tilingService()->notifyWindowFocused(second, kScreen);
-        }
         world.runtime->windowTracker()->windowActivated(second, kScreen);
         QCoreApplication::processEvents();
 
@@ -498,67 +490,6 @@ private Q_SLOTS:
         QVERIFY(!world.runtime->autotileEngine()->stateForContext(kScreen, 2, QString()));
         QCOMPARE(world.mode(2), Mode::Snapping);
         QCOMPARE(world.algorithm(2), kFewTiles);
-    }
-
-    void ruleOnTheCountThatChoosesTheModeStaysOnAHiddenDesktop()
-    {
-        World world;
-        QVERIFY(world.start());
-        world.assign(0, Mode::Autotile);
-        world.assign(2, Mode::Scrolling);
-        world.show(2);
-        world.open(QStringLiteral("w1"), 2);
-        world.open(QStringLiteral("w2"), 2);
-        QCOMPARE(world.shownCount(), 2);
-        // Only the rule keeps desktop 2 on scrolling now, and it needs the
-        // count of the scrolling engine for that.
-        QVERIFY(world.addRuleForTwoTiles(PhosphorEngineRules::ActionType::SetEngineMode,
-                                         PhosphorEngineRules::ActionParam::Mode, QStringLiteral("scrolling")));
-        world.assign(2, Mode::Autotile);
-        QCOMPARE(world.mode(2), Mode::Scrolling);
-        QCOMPARE(world.shownCount(), 2);
-
-        world.show(1);
-        QCOMPARE(world.mode(1), Mode::Autotile);
-        QCOMPARE(world.mode(2), Mode::Scrolling);
-    }
-
-    // The count goes with the engine that lets the desktop go, but the desktop
-    // leaves for the mode that the rule gave it. The windows wait for the
-    // scrolling engine, so none of them goes back to its free position.
-    void ruleOnTheCountTakesAHiddenDesktopToScrolling()
-    {
-        World world;
-        QVERIFY(world.start());
-        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
-        world.assign(0, Mode::Snapping);
-        world.show(2);
-        QStringList ids;
-        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2")}) {
-            ids.append(world.open(name, 2));
-            tracker->setWindowFloatingForScreen(ids.constLast(), kScreen, true);
-            tracker->service()->recordFreeGeometry(ids.constLast(), kScreen, QRect(100, 100, 800, 600), true);
-        }
-        world.assign(2, Mode::Autotile);
-        for (const QString& id : std::as_const(ids)) {
-            world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
-            tracker->setWindowFloating(id, false);
-        }
-        QCoreApplication::processEvents();
-        QCOMPARE(world.shownCount(), 2);
-        world.show(1);
-        QVERIFY(world.runtime->autotileEngine()->stateForContext(kScreen, 2, QString()));
-
-        const QSignalSpy moves(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
-        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
-        const QSignalSpy floats(tracker, &PhosphorEngineRuntime::WindowTracker::windowFloatingChanged);
-        QVERIFY(world.addRuleForTwoTiles(PhosphorEngineRules::ActionType::SetEngineMode,
-                                         PhosphorEngineRules::ActionParam::Mode, QStringLiteral("scrolling")));
-        QTest::qWait(50);
-        QVERIFY(!world.runtime->autotileEngine()->stateForContext(kScreen, 2, QString()));
-        QCOMPARE(moves.count(), 0);
-        QCOMPARE(batches.count(), 0);
-        QCOMPARE(floats.count(), 0);
     }
 
     // Snap Assist opens after a "resnap", but these windows are out of view.
@@ -731,9 +662,9 @@ private Q_SLOTS:
         const auto name = [](Mode mode) {
             return mode == Mode::Snapping ? "snaps" : mode == Mode::Autotile ? "tiles" : "scrolls";
         };
-        for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
-            for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
-                for (const Mode after : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+        for (const Mode shown : {Mode::Snapping, Mode::Autotile}) {
+            for (const Mode before : {Mode::Autotile}) {
+                for (const Mode after : {Mode::Snapping}) {
                     if (after != before) {
                         QTest::addRow("%s, then %s, behind one that %s", name(before), name(after), name(shown))
                             << int(shown) << int(before) << int(after);
@@ -755,10 +686,7 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         world.assign(1, Mode(shown), home);
         world.assign(1, Mode(before), work);
-        PhosphorEngine::PlacementEngineBase* const tiling = world.runtime->autotileEngine();
-        PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
-        PhosphorEngine::PlacementEngineBase* const old = Mode(before) == Mode::Autotile ? tiling : scrolling;
-        PhosphorEngine::PlacementEngineBase* const other = Mode(before) == Mode::Autotile ? scrolling : tiling;
+        PhosphorEngine::PlacementEngineBase* const old = world.runtime->autotileEngine();
         QStringList windows;
         for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
             windows.append(world.open(name, 1, work));
@@ -776,14 +704,6 @@ private Q_SLOTS:
         QTest::qWait(50);
         QVERIFY(!old->stateForContext(kScreen, 1, work));
         QCOMPARE(released.count(), 1);
-        if (Mode(after) != Mode::Snapping) {
-            // The compositor announces the released windows again, in an order of its own.
-            for (const QString& windowId : {order.at(2), order.at(0), order.at(1)}) {
-                world.runtime->tilingService()->windowOpened(windowId, kScreen, 0, 0);
-            }
-            QCoreApplication::processEvents();
-            QCOMPARE(other->managedWindowOrder(kScreen), order);
-        }
     }
 
     // As above, for a window that had a place of its own before its desktop tiled.
@@ -796,8 +716,8 @@ private Q_SLOTS:
         QTest::addColumn<bool>("everyActivity");
         for (const bool floating : {true, false}) {
             const char* const kind = floating ? "floating" : "free";
-            for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
-                for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
+            for (const Mode shown : {Mode::Snapping, Mode::Autotile}) {
+                for (const Mode before : {Mode::Autotile}) {
                     QTest::addRow("%s, %d behind %d", kind, int(before), int(shown))
                         << int(shown) << int(before) << floating << 1 << false;
                     QTest::addRow("%s, %d behind %d, on every desktop", kind, int(before), int(shown))
@@ -891,8 +811,8 @@ private Q_SLOTS:
         QTest::addColumn<int>("before");
         QTest::addColumn<int>("desktop");
         QTest::addColumn<bool>("everyActivity");
-        for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
-            for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
+        for (const Mode shown : {Mode::Snapping, Mode::Autotile}) {
+            for (const Mode before : {Mode::Autotile}) {
                 QTest::addRow("%d behind %d", int(before), int(shown)) << int(shown) << int(before) << 1 << false;
                 QTest::addRow("%d behind %d, on every desktop", int(before), int(shown))
                     << int(shown) << int(before) << 0 << false;
@@ -1016,8 +936,8 @@ private Q_SLOTS:
         QTest::addColumn<int>("shown");
         QTest::addColumn<int>("before");
         QTest::addColumn<bool>("everyActivity");
-        for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
-            for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
+        for (const Mode shown : {Mode::Snapping, Mode::Autotile}) {
+            for (const Mode before : {Mode::Autotile}) {
                 QTest::addRow("%d behind %d", int(before), int(shown)) << int(shown) << int(before) << false;
                 QTest::addRow("%d behind %d, on every activity", int(before), int(shown))
                     << int(shown) << int(before) << true;
@@ -1067,55 +987,6 @@ private Q_SLOTS:
         QCOMPARE(batches.count() + moves.count(), 0);
     }
 
-    // More than one pass runs before the compositor announces the windows.
-    void modeChangeToScrollingKeepsTheFocusedColumn()
-    {
-        World world;
-        QVERIFY(world.start());
-        world.assign(1, Mode::Autotile);
-        QStringList windows;
-        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
-            windows.append(world.open(name, 1));
-        }
-        world.runtime->tilingService()->notifyWindowFocused(windows.at(1), kScreen);
-        QCoreApplication::processEvents();
-        QCOMPARE(world.runtime->autotileEngine()->managedFocusedWindow(kScreen), windows.at(1));
-        world.assign(1, Mode::Scrolling);
-        QTest::qWait(50);
-        PhosphorProtocol::WindowOpenedList announced;
-        for (const QString& windowId : std::as_const(windows)) {
-            announced.append({.windowId = windowId, .screenId = kScreen});
-        }
-        world.runtime->tilingService()->windowsOpenedBatch(announced);
-        QTest::qWait(50);
-        QCOMPARE(world.runtime->scrollEngine()->managedFocusedWindow(kScreen), windows.at(1));
-    }
-
-    // The screen scrolls already when the desktop comes into view.
-    void stripFindsTheOrderOfTheTilesOnAScreenThatScrolls()
-    {
-        World world;
-        QVERIFY(world.start());
-        world.assign(1, Mode::Scrolling);
-        world.assign(2, Mode::Autotile);
-        world.show(2);
-        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
-            world.open(name, 2);
-        }
-        const QStringList tiles = world.runtime->autotileEngine()->managedWindowOrder(kScreen);
-        QCOMPARE(tiles.size(), 3);
-        world.show(1);
-        world.assign(2, Mode::Scrolling);
-        QTest::qWait(50);
-        world.show(2);
-        // The compositor announces them in an order of its own.
-        for (const QString& windowId : {tiles.at(2), tiles.at(0), tiles.at(1)}) {
-            world.runtime->tilingService()->windowOpened(windowId, kScreen, 0, 0);
-        }
-        QCoreApplication::processEvents();
-        QCOMPARE(world.runtime->scrollEngine()->managedWindowOrder(kScreen), tiles);
-    }
-
     void windowsOnEveryDesktopCountOnAHiddenDesktop()
     {
         World world;
@@ -1146,8 +1017,8 @@ private Q_SLOTS:
         QTest::addColumn<int>("minimizedOn");
         QTest::addColumn<int>("floatsOn");
         QTest::addColumn<bool>("isPolicy");
-        for (const Mode minimizedOn : {Mode::Autotile, Mode::Scrolling}) {
-            for (const Mode floatsOn : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+        for (const Mode minimizedOn : {Mode::Autotile}) {
+            for (const Mode floatsOn : {Mode::Snapping, Mode::Autotile}) {
                 for (const bool isPolicy : {false, true}) {
                     QTest::addRow("%d, floats in %d%s", int(minimizedOn), int(floatsOn), isPolicy ? ", policy" : "")
                         << int(minimizedOn) << int(floatsOn) << isPolicy;
@@ -1182,9 +1053,7 @@ private Q_SLOTS:
         const QString window = world.open(QStringLiteral("w1"), 1, work);
         push(false);
         QTest::qWait(50);
-        const PhosphorEngine::PlacementEngineBase* const engine = Mode(minimizedOn) == Mode::Autotile
-            ? static_cast<PhosphorEngine::PlacementEngineBase*>(world.runtime->autotileEngine())
-            : world.runtime->scrollEngine();
+        const PhosphorEngine::PlacementEngineBase* const engine = world.runtime->autotileEngine();
         const auto isTiled = [&] {
             const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, 1, work);
             return state && state->containsWindow(window) && !state->isFloating(window);

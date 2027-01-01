@@ -1717,7 +1717,7 @@ private Q_SLOTS:
         QTest::addColumn<bool>("scrolls");
         QTest::addColumn<int>("floated");
         QTest::addColumn<bool>("isSavedBefore");
-        for (const bool scrolls : {false, true}) {
+        for (const bool scrolls : {false}) {
             for (const int floated : {0, 1}) {
                 for (const bool isSavedBefore : {false, true}) {
                     QTest::addRow("%s, the %s window floats%s", scrolls ? "scrolls" : "tiles",
@@ -2211,11 +2211,11 @@ private Q_SLOTS:
         PhosphorEngineRuntime::Settings* const settings = runtime->settings();
         settings->setSnappingEnabled(true);
         settings->setAutotileEnabled(true);
-        settings->setScrollingEnabled(true);
         runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
         runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
         PhosphorZones::AssignmentEntry entry;
-        entry.mode = Mode::Scrolling;
+        entry.mode = Mode::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
 
         PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
@@ -2234,53 +2234,52 @@ private Q_SLOTS:
         const int desktop = stateOf(kScreenA).value(QLatin1String("virtualDesktop")).toInt();
         QVERIFY(desktop > 0);
         const QStringList off{kScreenA + QLatin1Char('/') + QString::number(desktop)};
-        QCOMPARE(modeOf(kScreenA), 2);
-        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop), 2);
+        QCOMPARE(modeOf(kScreenA), 1);
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop), 1);
 
         // Without its own mode the desktop snaps, as the engine does it.
         QTest::qWait(50);
-        QVERIFY(settings->setDisabledDesktops(Mode::Scrolling, off));
-        QCOMPARE(modeOf(kScreenA), 2);
+        QVERIFY(settings->setDisabledDesktops(Mode::Autotile, off));
+        QCOMPARE(modeOf(kScreenA), 1);
         QTest::qWait(50);
 
         QSignalSpy changed(layouts, &PhosphorEngineRuntime::LayoutService::screenStatesChanged);
         QVERIFY(settings->setDisabledDesktops(Mode::Snapping, off));
         QTRY_COMPARE(changed.count(), 1);
         QCOMPARE(modeOf(kScreenA), -1);
-        QCOMPARE(stateOf(kScreenA).value(QLatin1String("assignedMode")).toInt(-2), 2);
-        QCOMPARE(stateOf(kScreenA).value(QLatin1String("activeScrollingTemplateId")).toString(), QString());
+        QCOMPARE(stateOf(kScreenA).value(QLatin1String("assignedMode")).toInt(-2), 1);
         QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop), -1);
         // The other desktop and the other screen keep their modes.
-        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop + 1), 2);
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop + 1), 1);
         QCOMPARE(modeOf(kScreenB), 0);
         QCOMPARE(stateOf(kScreenB).value(QLatin1String("assignedMode")).toInt(-2), 0);
 
         QVERIFY(settings->setDisabledDesktops(Mode::Snapping, {}));
         QTRY_COMPARE(changed.count(), 2);
-        QCOMPARE(modeOf(kScreenA), 2);
+        QCOMPARE(modeOf(kScreenA), 1);
 
         // A desktop whose mode is off for each screen snaps, so the entry for snapping turns it off.
-        QVERIFY(settings->setDisabledDesktops(Mode::Scrolling, {}));
+        QVERIFY(settings->setDisabledDesktops(Mode::Autotile, {}));
         QVERIFY(settings->setDisabledDesktops(Mode::Snapping, off));
-        QCOMPARE(modeOf(kScreenA), 2);
-        settings->setScrollingEnabled(false);
+        QCOMPARE(modeOf(kScreenA), 1);
+        settings->setAutotileEnabled(false);
         QCOMPARE(modeOf(kScreenA), -1);
-        settings->setScrollingEnabled(true);
-        QCOMPARE(modeOf(kScreenA), 2);
+        settings->setAutotileEnabled(true);
+        QCOMPARE(modeOf(kScreenA), 1);
         QVERIFY(settings->setDisabledDesktops(Mode::Snapping, {}));
-        QVERIFY(settings->setDisabledDesktops(Mode::Scrolling, off));
+        QVERIFY(settings->setDisabledDesktops(Mode::Autotile, off));
 
         // A tiling desktop without an algorithm does not snap, so only the entry for tiling turns it off.
         PhosphorZones::AssignmentEntry noTiles;
         noTiles.mode = Mode::Autotile;
         noTiles.tilingAlgorithm = QString(PhosphorZones::NoTilingAlgorithm);
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), noTiles);
+        QVERIFY(settings->setDisabledDesktops(Mode::Autotile, {}));
         QVERIFY(settings->setDisabledDesktops(Mode::Snapping, off));
         QCOMPARE(modeOf(kScreenA), 1);
         QVERIFY(settings->setDisabledDesktops(Mode::Snapping, {}));
         QVERIFY(settings->setDisabledDesktops(Mode::Autotile, off));
         QCOMPARE(modeOf(kScreenA), -1);
-        QVERIFY(settings->setDisabledDesktops(Mode::Autotile, {}));
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
 
         // With snapping off for each screen, no mode is left when the own one is off.
@@ -2636,8 +2635,7 @@ private Q_SLOTS:
     {
         QTest::addColumn<int>("mode");
         QTest::newRow("another mode, snapping") << 0;
-        QTest::newRow("another mode, tiling") << 1;
-        QTest::newRow("the mode that it has, scrolling") << 2;
+        QTest::newRow("the mode that it has, tiling") << 1;
     }
 
     void choiceOfAModeTurnsTheDesktopOn()
@@ -2655,10 +2653,9 @@ private Q_SLOTS:
         PhosphorEngineRuntime::Settings* const settings = runtime->settings();
         settings->setSnappingEnabled(true);
         settings->setAutotileEnabled(true);
-        settings->setScrollingEnabled(true);
         runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
         PhosphorZones::AssignmentEntry entry;
-        entry.mode = Mode::Scrolling;
+        entry.mode = Mode::Autotile;
         entry.tilingAlgorithm = QStringLiteral("bsp");
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
         PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
@@ -2679,7 +2676,7 @@ private Q_SLOTS:
         QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 1), -1);
 
         // A write of the assignment alone leaves the desktop off.
-        for (const int written : {mode, 2}) {
+        for (const int written : {mode, 1}) {
             layouts->setAssignmentEntry(kScreenA, 1, QString(), written, QString(), QStringLiteral("bsp"));
             layouts->applyAssignmentChanges();
             QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 1), -1);
@@ -2726,7 +2723,7 @@ private Q_SLOTS:
         QVERIFY(layouts->chooseMode(kScreenA, 3, QString(), 1, QStringLiteral("bsp")));
         QCOMPARE(entryOf(3).tilingAlgorithm, QStringLiteral("bsp"));
         QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 3), 1);
-        for (int wrong = 0; wrong < 3; ++wrong) {
+        for (int wrong : {0, 1}) {
             done = layouts->chooseMode(kScreenA, 3, QString(), wrong, QStringLiteral("no such layout"));
             QVERIFY(!done);
             QCOMPARE(done.error(), Fault::WrongValue);
@@ -3456,12 +3453,6 @@ private Q_SLOTS:
             // The cycle goes past it to the next mode that is on, or keeps the mode.
             Q_EMIT runtime->shortcutManager()->toggleAutotileRequested();
             QCOMPARE(registry->modeForScreen(kScreenA, 1, activity), Mode::Snapping);
-            settings->setScrollingEnabled(true);
-            Q_EMIT runtime->shortcutManager()->toggleAutotileRequested();
-            QCOMPARE(registry->modeForScreen(kScreenA, 1, activity), Mode::Scrolling);
-            Q_EMIT runtime->shortcutManager()->toggleAutotileRequested();
-            QCOMPARE(registry->modeForScreen(kScreenA, 1, activity), Mode::Snapping);
-            settings->setScrollingEnabled(false);
             QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {}));
             QVERIFY(settings->setDisabledActivities(Mode::Autotile, {}));
             QVERIFY(runtime->controlService()->toggleAutotileForScreen(kScreenA));
@@ -3470,21 +3461,17 @@ private Q_SLOTS:
     }
 
     /// Without an algorithm the key saves tiling, but nothing tiles, and the key tells why. A desktop that is off comes
-    /// on with the same text. The text is also the only one where snapping, which then runs, is off.
+    /// on with the same text.
     void keyForTilingWithoutAnAlgorithm_data()
     {
         QTest::addColumn<bool>("isOff");
-        QTest::addColumn<bool>("isSnappingOff");
-        QTest::newRow("on") << false << false;
-        QTest::newRow("off") << true << false;
-        QTest::newRow("snapping is off for the screen") << false << true;
-        QTest::newRow("off, snapping is off for the screen") << true << true;
+        QTest::newRow("on") << false;
+        QTest::newRow("off") << true;
     }
     void keyForTilingWithoutAnAlgorithm()
     {
         using Mode = PhosphorZones::AssignmentEntry::Mode;
         QFETCH(const bool, isOff);
-        QFETCH(const bool, isSnappingOff);
         auto runtime = createHeadlessRuntime();
         QVERIFY(runtime->init());
         runtime->start();
@@ -3499,15 +3486,11 @@ private Q_SLOTS:
         settings->setSuppressDefaultLayoutAssignment(true);
         runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
         PhosphorZones::AssignmentEntry entry;
-        // The key leaves a screen alone where its present mode is off, so that case starts from scrolling.
-        entry.mode = isSnappingOff ? Mode::Scrolling : Mode::Snapping;
+        entry.mode = Mode::Snapping;
         entry.snappingLayout = installTwoZoneLayout(*runtime, kScreenA)->id().toString();
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
         if (isOff) {
             QVERIFY(settings->setDisabledDesktops(Mode::Autotile, {kScreenA + QStringLiteral("/1")}));
-        }
-        if (isSnappingOff) {
-            QVERIFY(settings->setDisabledMonitors(Mode::Snapping, {kScreenA}));
         }
         // One message, and it is the one with the reason.
         static QStringList messages;
@@ -3739,8 +3722,6 @@ private Q_SLOTS:
             << Mode::Snapping << Mode::Autotile << none << true << false;
         QTest::newRow("tiling to snapping") << Mode::Autotile << Mode::Snapping << bsp << true << false;
         QTest::newRow("tiling to snapping with no layout") << Mode::Autotile << Mode::Snapping << bsp << false << false;
-        QTest::newRow("scrolling to tiling") << Mode::Scrolling << Mode::Autotile << bsp << true << false;
-        QTest::newRow("cycle, tiling to scrolling") << Mode::Autotile << Mode::Scrolling << bsp << true << true;
     }
     void keyForTheModeKeepsTheModeAfterARefusedSave()
     {
@@ -4063,7 +4044,6 @@ private Q_SLOTS:
         QTest::addColumn<bool>("tilingFirst");
         const int snapping = PhosphorZones::AssignmentEntry::Snapping;
         const int tiling = PhosphorZones::AssignmentEntry::Autotile;
-        const int scrolling = PhosphorZones::AssignmentEntry::Scrolling;
         QTest::newRow("floating") << snapping << true << false << false;
         QTest::newRow("in a zone") << snapping << false << false << false;
         QTest::newRow("in a zone, the tiling service first") << snapping << false << false << true;
@@ -4071,7 +4051,6 @@ private Q_SLOTS:
         QTest::newRow("floating on a tiling desktop") << tiling << true << false << true;
         QTest::newRow("a tile") << tiling << false << false << true;
         QTest::newRow("a tile, the tracker only") << tiling << false << false << false;
-        QTest::newRow("floating on a strip") << scrolling << true << false << true;
     }
     void aHeldDialogTellsItsEnd()
     {
@@ -4108,9 +4087,6 @@ private Q_SLOTS:
             runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
             QCoreApplication::processEvents();
             auto* engine = runtime->autotileEngine();
-            if (mode == PhosphorZones::AssignmentEntry::Scrolling) {
-                engine = runtime->scrollEngine();
-            }
             engine->windowOpened(dialog, kScreenA, 0, 0);
             QVERIFY(engine->isWindowTracked(dialog));
         }
@@ -5467,67 +5443,6 @@ private Q_SLOTS:
         QVERIFY(splitVerdict.value(QStringLiteral("focusArrival")).toBool());
     }
 
-    // The window goes to the screen of the other engine before the first engine
-    // lets it go. Its float there is the one that counts.
-    void floatOnArrivalFromTheOtherEngineIsTold()
-    {
-        auto runtime = createHeadlessRuntime();
-        QVERIFY(runtime->init());
-        runtime->start();
-        const auto stopGuard = qScopeGuard([&runtime]() {
-            runtime->stop();
-        });
-        runtime->settings()->setAutotileEnabled(true);
-        runtime->settings()->setScrollingEnabled(true);
-        QVERIFY(resetRules(*runtime));
-        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
-        PhosphorEngineRuntime::TilingService* const tiling = runtime->tilingService();
-        tracker->seedScreenDesktop(kScreenA, 1);
-        tracker->seedScreenDesktop(kScreenB, 1);
-        PhosphorZones::AssignmentEntry entry;
-        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
-        entry.tilingAlgorithm = QStringLiteral("bsp");
-        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
-        entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
-        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 1, QString(), entry);
-        QCoreApplication::processEvents();
-
-        const QString appId = QStringLiteral("org.example.arrives");
-        const QString windowId = appId + QStringLiteral("|w1");
-        const auto place = [&](const QRect& frame) {
-            PhosphorEngine::WindowMetadata meta;
-            meta.appId = appId;
-            meta.title = appId;
-            meta.pid = 400;
-            meta.virtualDesktop = 1;
-            meta.windowType = PhosphorProtocol::WindowType::Normal;
-            meta.width = frame.width();
-            meta.height = frame.height();
-            meta.positionX = frame.x();
-            meta.positionY = frame.y();
-            meta.isResizable = true;
-            meta.isMovable = true;
-            runtime->windowRegistry()->upsert(QStringLiteral("w1"), meta);
-            tracker->setFrameGeometry(windowId, frame.x(), frame.y(), frame.width(), frame.height());
-        };
-        place(QRect(2660, 100, 800, 600));
-        tiling->windowOpened(windowId, kScreenB, 0, 0);
-        QCoreApplication::processEvents();
-        QVERIFY(runtime->scrollEngine()->isWindowTiled(windowId));
-
-        const QSignalSpy told(tracker, &PhosphorEngineRuntime::WindowTracker::windowFloatingChanged);
-        place(QRect(100, 100, 800, 600));
-        PhosphorEngine::PlacementEngineBase* const autotile = runtime->autotileEngine();
-        autotile->windowOpened(windowId, kScreenA, 0, 0);
-        QVERIFY(runtime->scrollEngine()->isWindowTracked(windowId));
-        autotile->setWindowFloat(windowId, true, kScreenA);
-        QCoreApplication::processEvents();
-        QVERIFY(autotile->stateForScreen(kScreenA)->isFloating(windowId));
-        QVERIFY(!told.isEmpty());
-        QCOMPARE(told.last().at(1).toBool(), true);
-        QVERIFY(!runtime->scrollEngine()->isWindowTracked(windowId));
-    }
-
     void desktopSwitchDemoteAndRestore()
     {
         auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/3);
@@ -5794,75 +5709,12 @@ private Q_SLOTS:
         tracker->setWindowFloating(win, false);
         QTRY_VERIFY(!tracker->isWindowFloating(win));
         QVERIFY(runtime->autotileEngine()->isWindowTiled(win));
-    }
 
-    /// Same race in scrolling mode and across an autotile -> scrolling desktop
-    /// switch, verifying both scrolling fullscreen exemption and target-desktop
-    /// placement exclusion rules are evaluated against the destination context.
-    void windowOpenedBeforeDesktopSwitchScrollAndCrossMode()
-    {
-        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/6);
-        QVERIFY(runtime->init());
-        runtime->start();
-        const auto stopGuard = qScopeGuard([&runtime]() {
-            runtime->stop();
-        });
-
-        runtime->settings()->setAutotileEnabled(true);
-        QVERIFY(resetRules(*runtime));
-        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
-        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
-
-        PhosphorZones::ScrollingTemplateStore* store = runtime->layoutManager()->scrollingTemplateStore();
-        QVERIFY(store != nullptr);
-        PhosphorZones::ScrollingTemplate templ;
-        templ.id = QUuid::createUuid();
-        templ.name = QStringLiteral("Test Scroll");
-        templ.columns = {{0.5, 0}, {0.5, 1}};
-        const QUuid templateId = store->saveTemplate(templ);
-        QVERIFY(!templateId.isNull());
-        runtime->settings()->setDefaultScrollingTemplate(templateId.toString());
-
-        PhosphorZones::AssignmentEntry scrollEntry;
-        scrollEntry.mode = PhosphorZones::AssignmentEntry::Scrolling;
-        scrollEntry.scrollingTemplateLayout = templateId.toString();
-        PhosphorZones::AssignmentEntry autotileEntry;
-        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
-        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
-
-        // Part A: Scrolling -> Scrolling on screen A (desktops 5 -> 6).
-        tracker->seedScreenDesktop(kScreenA, 5);
-        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 5, QString(), scrollEntry);
-        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 6, QString(), scrollEntry);
-        QCoreApplication::processEvents();
-
-        const QString scrollWin = QStringLiteral("org.example.scroll|sc-move");
-        pushWindow(*runtime, QStringLiteral("sc-move"), QStringLiteral("org.example.scroll"), QStringLiteral("Scroll"),
-                   QRect(100, 100, 800, 600), /*desktop=*/5);
-        tiling->windowOpened(scrollWin, kScreenA, 0, 0);
-        QTRY_VERIFY(runtime->scrollEngine()->isWindowTiled(scrollWin));
-
-        pushWindow(*runtime, QStringLiteral("sc-move"), QStringLiteral("org.example.scroll"), QStringLiteral("Scroll"),
-                   QRect(100, 100, 800, 600), /*desktop=*/6);
-        QCoreApplication::processEvents();
-        QVERIFY(!runtime->scrollEngine()->isWindowTracked(scrollWin));
-
-        tiling->windowOpened(scrollWin, kScreenA, 0, 0);
-        QCoreApplication::processEvents();
-        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
-        QVERIFY(!runtime->scrollEngine()->isWindowTracked(scrollWin));
-
-        tracker->screenDesktopChanged(kScreenA, 6);
-        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
-        QTRY_VERIFY(runtime->scrollEngine()->isWindowTiled(scrollWin));
-        QTRY_VERIFY(tiling->currentTilesJson(kScreenA).contains(scrollWin));
-
-        // Part B: Autotile (desktop 3) -> Scrolling (desktop 4) on screen B,
-        // with a normal window, a fullscreen window (exempt in scrolling) and a
-        // window excluded by a desktop-4 rule.
+        // 4. Destination-desktop ExcludePlacement rules are evaluated against
+        //    the target desktop when deferred off-context opens flush.
         tracker->seedScreenDesktop(kScreenB, 3);
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 3, QString(), autotileEntry);
-        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 4, QString(), scrollEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 4, QString(), autotileEntry);
 
         PhosphorRules::Rule desk4Exclude =
             makeExcludeRule(QStringLiteral("org.example.d4blocked"), PhosphorEngineRules::ActionType::ExcludePlacement);
@@ -5875,7 +5727,6 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
 
         const QString crossWin = QStringLiteral("org.example.cross|cross-1");
-        const QString fsWin = QStringLiteral("org.example.fs|fs-1");
         const QString blockedWin = QStringLiteral("org.example.d4blocked|blk-1");
 
         pushWindow(*runtime, QStringLiteral("cross-1"), QStringLiteral("org.example.cross"), QStringLiteral("Cross"),
@@ -5883,29 +5734,23 @@ private Q_SLOTS:
         tiling->windowOpened(crossWin, kScreenB, 0, 0);
         QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(crossWin));
 
-        // Move all three to desktop 4 while screen B is still on autotile desktop 3.
+        // Move both windows to desktop 4 while screen B is still on desktop 3.
         pushWindow(*runtime, QStringLiteral("cross-1"), QStringLiteral("org.example.cross"), QStringLiteral("Cross"),
                    QRect(2660, 100, 800, 600), /*desktop=*/4);
-        pushWindow(*runtime, QStringLiteral("fs-1"), QStringLiteral("org.example.fs"), QStringLiteral("FS"),
-                   QRect(2560, 0, 1920, 1080), /*desktop=*/4, WindowType::Normal,
-                   {{QString(MetaKey::IsFullscreen), true}});
         pushWindow(*runtime, QStringLiteral("blk-1"), QStringLiteral("org.example.d4blocked"),
                    QStringLiteral("Blocked"), QRect(2660, 100, 800, 600), /*desktop=*/4);
         QCoreApplication::processEvents();
 
         tiling->windowOpened(crossWin, kScreenB, 0, 0);
-        tiling->windowOpened(fsWin, kScreenB, 0, 0);
         tiling->windowOpened(blockedWin, kScreenB, 0, 0);
         QCoreApplication::processEvents();
-        QCOMPARE(tiling->pendingOffContextOpensCount(), 3);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 2);
         QVERIFY(!runtime->autotileEngine()->isWindowTracked(crossWin));
-        QVERIFY(!runtime->autotileEngine()->isWindowTracked(fsWin));
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(blockedWin));
 
         tracker->screenDesktopChanged(kScreenB, 4);
         QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
-        QTRY_VERIFY(runtime->scrollEngine()->isWindowTiled(crossWin));
-        QTRY_VERIFY(runtime->scrollEngine()->isWindowTracked(fsWin));
-        QVERIFY(!runtime->scrollEngine()->isWindowTracked(blockedWin));
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(crossWin));
         QVERIFY(!runtime->autotileEngine()->isWindowTracked(blockedWin));
     }
 

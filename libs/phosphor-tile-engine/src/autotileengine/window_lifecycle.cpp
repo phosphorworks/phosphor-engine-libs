@@ -23,6 +23,7 @@
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include "tileenginelogging.h"
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/VirtualScreen.h>
@@ -42,6 +43,7 @@
 #include <QVarLengthArray>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <initializer_list>
 #include <iterator>
 
@@ -707,11 +709,63 @@ bool AutotileEngine::releaseScreenStateForTeardown(const PhosphorEngine::TilingS
         // and its primary's state may already be gone earlier in the same
         // sweep (the orphaned-output teardown visits every context of a
         // screen).
-        const auto captureAll = [this, &key](const QStringList& wids) {
+        // When a virtual-screen split, unsplit or re-split replaced key.screenId
+        // with one or more live screens on the same physical monitor, migration
+        // has already moved existing placement records onto the live screen.
+        // Recording key.screenId verbatim would call moveToScreen(deadScreen) ->
+        // forgetPlaces() (wiping multi-desktop placeByContext / zonesByDesktop
+        // across all engines) and leave p.screenId pointing at the dead screen.
+        const QStringList effectiveScreens = m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList{};
+        QStringList samePhysicalLiveScreens;
+        if (m_screenManager && !effectiveScreens.contains(key.screenId)) {
+            for (const QString& sid : effectiveScreens) {
+                if (PhosphorIdentity::VirtualScreenId::samePhysical(sid, key.screenId)) {
+                    samePhysicalLiveScreens.append(sid);
+                }
+            }
+        }
+        const auto resolveReplacedScreen = [&](const QString& wid,
+                                               const std::optional<PhosphorEngine::WindowPlacement>& stored) {
+            const QString wtsScreen = m_windowTracker->screenForWindow(wid);
+            if (samePhysicalLiveScreens.contains(wtsScreen)) {
+                return wtsScreen;
+            }
+            if (stored) {
+                for (const QString& cand : std::as_const(samePhysicalLiveScreens)) {
+                    if (stored->freeGeometryByScreen.value(cand).isValid()) {
+                        return cand;
+                    }
+                }
+            }
+            if (PhosphorIdentity::VirtualScreenId::isVirtual(key.screenId) && samePhysicalLiveScreens.size() > 1) {
+                const int oldIdx = PhosphorIdentity::VirtualScreenId::extractIndex(key.screenId);
+                QString best = samePhysicalLiveScreens.constFirst();
+                int bestDist = std::abs(PhosphorIdentity::VirtualScreenId::extractIndex(best) - oldIdx);
+                for (const QString& cand : std::as_const(samePhysicalLiveScreens)) {
+                    const int dist = std::abs(PhosphorIdentity::VirtualScreenId::extractIndex(cand) - oldIdx);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        best = cand;
+                    }
+                }
+                return best;
+            }
+            return samePhysicalLiveScreens.constFirst();
+        };
+        const auto captureAll = [this, &key, &samePhysicalLiveScreens,
+                                 &resolveReplacedScreen](const QStringList& wids) {
             for (const QString& wid : wids) {
                 auto rec = capturePlacementForKey(wid, key);
                 if (!rec) {
                     continue;
+                }
+                if (!samePhysicalLiveScreens.isEmpty()) {
+                    const auto stored = m_windowTracker->placementStore().peekExact(wid);
+                    if (stored && samePhysicalLiveScreens.contains(stored->screenId)) {
+                        rec->screenId = stored->screenId;
+                    } else if (!stored || stored->screenId.isEmpty()) {
+                        rec->screenId = resolveReplacedScreen(wid, stored);
+                    }
                 }
                 m_windowTracker->recordPlacement(*rec);
             }

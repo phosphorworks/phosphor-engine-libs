@@ -692,16 +692,6 @@ protected:
         const QJsonArray args = filter.isEmpty() ? QJsonArray() : QJsonArray{filter};
         return listFromJson<WindowInfo>(call(Target::Placement, QStringLiteral("windows"), args).result.toArray());
     }
-    qsizetype columnCount(const QString& screen)
-    {
-        return call(Target::Strip, QStringLiteral("get"), {screen})
-            .result.toObject()
-            .value(QLatin1StringView("model"))
-            .toObject()
-            .value(QLatin1StringView("columns"))
-            .toArray()
-            .size();
-    }
     QList<WindowInfo> changedWindows(int event) const
     {
         return listFromJson<WindowInfo>(m_events.at(event).second.value(QLatin1StringView("changed")).toArray());

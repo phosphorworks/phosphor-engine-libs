@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
 {
-  description = "LGPL Qt 6 window-placement engines: snap, tile and scroll engines, zones, workspaces and the engine runtime";
+  description = "LGPL Qt 6 window-placement engines: snap and tile engines, engine contracts, zones, workspaces and the engine runtime";
 
   # The same nixpkgs as the flake.lock of the apps, so all build against one Qt.
   inputs = {

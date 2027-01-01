@@ -199,7 +199,7 @@ stdenv.mkDerivation {
   };
 
   meta = {
-    description = "LGPL Qt 6 window-placement engines: snap, tile and scroll engines, zones, workspaces and the engine runtime";
+    description = "LGPL Qt 6 window-placement engines: snap and tile engines, engine contracts, zones, workspaces and the engine runtime";
     homepage = "https://github.com/phosphorworks/phosphor-engine-libs";
     license = with lib.licenses; [
       lgpl21Plus

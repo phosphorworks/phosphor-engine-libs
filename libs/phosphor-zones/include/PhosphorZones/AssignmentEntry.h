@@ -215,11 +215,11 @@ struct AssignmentEntry
     enum Mode {
         Snapping = 0,
         Autotile = 1,
-        /// The niri-style scrolling engine (PhosphorScrollEngine): windows
+        /// The niri-style scrolling engine (PhosphorEngine::ScrollEngineBase): windows
         /// form columns on an endless strip per context (horizontal or
         /// vertical, resolved per screen).
         /// `ScreenModeRouter::engineFor` hands Scrolling screens to the
-        /// live ScrollEngine; the (Mode, Family) settings table here still
+        /// live ScrollEngineBase; the (Mode, Family) settings table here still
         /// drives all downstream config routing. Scrolling consumes no manual
         /// layout at all: its sizing comes from a native ScrollingTemplate
         /// (scrollingTemplateLayout below), its activeLayoutId() stays the

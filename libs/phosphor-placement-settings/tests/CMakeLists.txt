@@ -420,39 +420,6 @@ target_compile_definitions(test_placement_tiling_module_testhost PRIVATE
     "P_TILING_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementTilingModule>\""
 )
 
-phosphor_placement_settings_add_test(module/test_placement_scrolling_module.cpp MODULE)
-add_dependencies(test_placement_scrolling_module PhosphorPlacementScrollingModule)
-target_link_libraries(test_placement_scrolling_module
-    PRIVATE
-        PhosphorDesignQmlplugin
-        PhosphorStyleQmlplugin
-        PhosphorSettingsQmlplugin
-        PhosphorControlQmlplugin
-        PhosphorIpc::PhosphorIpcCore
-        PhosphorPlacementControlCore::PhosphorPlacementControlCore
-        PhosphorPlacementIpc::PhosphorPlacementIpc
-        PhosphorScreens::PhosphorScreens
-        Qt6::Quick
-        Qt6::QuickControls2
-)
-target_compile_definitions(test_placement_scrolling_module PRIVATE
-    "P_SCROLLING_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementScrollingModule>\""
-    "P_SCROLLING_MODULE_QML_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../scrolling-module/qml\""
-)
-phosphor_append_test_environment(test_placement_scrolling_module "QSG_RHI_BACKEND=software")
-
-phosphor_placement_settings_add_test(module/test_placement_scrolling_module_testhost.cpp MODULE)
-add_dependencies(test_placement_scrolling_module_testhost PhosphorPlacementScrollingModule)
-target_link_libraries(test_placement_scrolling_module_testhost
-    PRIVATE
-        PhosphorDesignQmlplugin
-        PhosphorStyleQmlplugin
-        PhosphorSettingsQmlplugin
-        PhosphorControlQmlplugin
-)
-target_compile_definitions(test_placement_scrolling_module_testhost PRIVATE
-    "P_SCROLLING_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementScrollingModule>\""
-)
 phosphor_placement_settings_add_test(pages/test_algorithm_tuning.cpp)
 phosphor_placement_settings_add_test(pages/test_animation_controller_pages.cpp)
 phosphor_placement_settings_add_test(pages/test_animation_page_scope.cpp)

@@ -210,10 +210,19 @@ private Q_SLOTS:
                                                      {QString(Interface::WindowDrag), m_runtime->dragResolver()},
                                                      {QString(Interface::WindowTracking), m_runtime->windowTracker()}};
         for (const BridgeSignal& declared : bridgeSignals()) {
+            const QObject* const sender = senders.value(QString(declared.interface));
+            if (declared.interface == Interface::Scrolling && !sender) {
+                QVERIFY2(!transport.observeSignal(QString(declared.interface), QString(declared.name),
+                                                  [](const QVariantList&) { }),
+                         declared.signature);
+                QVERIFY2(PhosphorEngineRuntime::ScrollingService::staticMetaObject.indexOfSignal(declared.signature)
+                             >= 0,
+                         declared.signature);
+                continue;
+            }
             QVERIFY2(transport.observeSignal(QString(declared.interface), QString(declared.name),
                                              [](const QVariantList&) { }),
                      declared.signature);
-            const QObject* const sender = senders.value(QString(declared.interface));
             QVERIFY2(sender, declared.signature);
             QVERIFY2(sender->metaObject()->indexOfSignal(declared.signature) >= 0, declared.signature);
         }

@@ -321,151 +321,18 @@ void AutotileEngine::connectSignals()
 
         // Virtual screen reconfiguration — retile new virtual screens and
         // clean up orphaned PhosphorTiles::TilingState entries for virtual screens that no longer exist.
+        // Suppressed when the host drives virtual-screen reconfiguration explicitly
+        // (setHostDrivenVirtualScreens) so orphaned VS teardown runs AFTER the host's
+        // layout recalculation, assignment migration, and setAutotileScreens() pass.
         connect(m_screenManager, &PhosphorScreens::ScreenManager::virtualScreensChanged, this,
                 [this](const QString& physicalScreenId) {
+                    if (m_hostDrivenVirtualScreens) {
+                        return;
+                    }
+                    pruneOrphanedVirtualScreens(physicalScreenId);
                     const QStringList newVsIds = m_screenManager->virtualScreenIdsFor(physicalScreenId);
-                    const QSet<QString> newVsSet(newVsIds.begin(), newVsIds.end());
-
-                    // Cancel an active drag-insert preview whose target or
-                    // prior screen is about to be orphaned — mirrors the
-                    // setAutotileScreens guard. Without this the preview
-                    // survives the state's deleteLater with dangling keys
-                    // (null-guarded, but commit/cancel would then silently
-                    // restore nothing or re-key a released window).
-                    if (m_dragInsertPreview) {
-                        const auto orphaned = [&](const QString& sid) {
-                            return PhosphorIdentity::VirtualScreenId::isVirtual(sid)
-                                && PhosphorIdentity::VirtualScreenId::extractPhysicalId(sid) == physicalScreenId
-                                && !newVsSet.contains(sid);
-                        };
-                        const QString targetScreen = m_dragInsertPreview->targetScreenId;
-                        const QString priorScreen =
-                            m_dragInsertPreview->hadPriorState ? m_dragInsertPreview->priorKey.screenId : QString();
-                        if (orphaned(targetScreen) || (!priorScreen.isEmpty() && orphaned(priorScreen))) {
-                            cancelDragInsertPreview();
-                        }
-                    }
-
-                    // Find and release orphaned virtual screen states for this physical screen
-                    QStringList releasedWindows;
-                    QSet<QString> orphanedVsIds;
-                    QSet<QString> placementChangedScreens;
-                    m_states.removeStatesIf(
-                        [&](const TilingStateKey& key, PhosphorTiles::TilingState*) {
-                            const QString& sid = key.screenId;
-                            return PhosphorIdentity::VirtualScreenId::isVirtual(sid)
-                                && PhosphorIdentity::VirtualScreenId::extractPhysicalId(sid) == physicalScreenId
-                                && !newVsSet.contains(sid);
-                        },
-                        [&](const TilingStateKey& key, PhosphorTiles::TilingState* state) {
-                            const QString sid = key.screenId;
-                            // This virtual screen no longer exists — release its
-                            // windows via the shared teardown body. Only the
-                            // IN-MEMORY layers are dropped here; the persisted
-                            // per-screen settings survive, exactly as on the
-                            // toggle-off path, because vs:N ids ARE recreated —
-                            // a later re-subdivision of the same physical
-                            // screen mints vs:0, vs:1... again and the user's
-                            // per-monitor configuration must come back with
-                            // them. The overflow marks go
-                            // in the per-screen loop below: this loop visits
-                            // EVERY desktop/activity context of the same VS id,
-                            // and capturePlacement needs the marks of each.
-                            orphanedVsIds.insert(sid);
-                            if (releaseScreenStateForTeardown(key, state, releasedWindows)) {
-                                placementChangedScreens.insert(sid);
-                            }
-                            m_configResolver->removeOverridesForScreen(sid);
-                            m_userTunedSplitRatio.remove(key);
-                            m_userTunedMasterCount.remove(key);
-                        });
-                    for (const QString& sid : std::as_const(orphanedVsIds)) {
-                        m_overflow.takeForScreen(sid);
-                        // Same per-screen scheduling cleanup the toggle-off
-                        // path runs — a stale deferred focus/retile keyed to
-                        // this vs:N id would fire against the RECREATED id of
-                        // a later re-subdivision.
-                        clearScreenScheduling(sid);
-                    }
-                    // Drop stashed bags for every orphaned VS id. Driven off the
-                    // same predicate the removal used rather than off
-                    // orphanedVsIds, because that set is built inside the removal
-                    // callback and so only holds ids that still had a live state.
-                    // A VS toggled off earlier has no state, would be missing from
-                    // it, and its bag would otherwise sit in the stash until
-                    // shutdown. Session-scoped manual-adjustment state; if a
-                    // re-subdivision recreates the id, the layout starts fresh.
-                    const auto isOrphanedVs = [&](const QString& sid) {
-                        return PhosphorIdentity::VirtualScreenId::isVirtual(sid)
-                            && PhosphorIdentity::VirtualScreenId::extractPhysicalId(sid) == physicalScreenId
-                            && !newVsSet.contains(sid);
-                    };
-                    std::erase_if(m_scriptStateStash, [&](const auto& entry) {
-                        return isOrphanedVs(entry.first.screenId);
-                    });
-                    if (m_evacueePark) {
-                        m_evacueePark->grants.removeIf([&](const auto& entry) {
-                            return isOrphanedVs(entry.key().screenId);
-                        });
-                        m_evacueePark->waitingShares.removeIf([&](const auto& entry) {
-                            return isOrphanedVs(entry.key().screenId);
-                        });
-                        m_evacueePark->appliedDepths.removeIf([&](const auto& entry) {
-                            return isOrphanedVs(entry.key().screenId);
-                        });
-                        m_evacueePark->stashedShares.removeIf([&](const auto& entry) {
-                            return isOrphanedVs(entry.key().screenId);
-                        });
-                        m_evacueePark->memoryResetEpoch.removeIf([&](const auto& entry) {
-                            return isOrphanedVs(entry.key().screenId);
-                        });
-                    }
-                    m_stashedOrders.removeIf([&](const auto& entry) {
-                        return isOrphanedVs(entry.key().screenId);
-                    });
-                    // The memberships on the orphaned outputs, not every
-                    // membership: a released window may hold a place on
-                    // another screen this teardown did not touch.
-                    m_states.removeWindowsIf([&orphanedVsIds](const QString&, const TilingStateKey& key) {
-                        return orphanedVsIds.contains(key.screenId);
-                    });
-                    m_dirtyBackgroundContexts.removeIf([&orphanedVsIds](const TilingStateKey& key) {
-                        return orphanedVsIds.contains(key.screenId);
-                    });
-                    m_changedBackgroundScreens.subtract(orphanedVsIds);
-                    if (!orphanedVsIds.isEmpty()) {
-                        cancelPendingOverflowMovesForRemovedScreens(orphanedVsIds);
-                    }
-                    if (!releasedWindows.isEmpty()) {
-                        Q_EMIT windowsReleased(releasedWindows, orphanedVsIds);
-                    }
-
-                    // The PERSISTED per-screen autotile settings are deliberately
-                    // NOT cleared for orphaned virtual screens. vs:N ids are
-                    // index-based and recreated by a later re-subdivision of the
-                    // same physical screen, so purging here permanently deleted
-                    // the user's per-monitor configuration on a simple
-                    // remove-then-re-add round trip. The groups are bounded by
-                    // the largest subdivision count the user has ever configured,
-                    // not unbounded growth.
-
-                    // Clean up per-screen desktop maps for removed virtual screens on this
-                    // physical screen — BOTH the sticky-pin override and the per-output-VD
-                    // map (#648). Use newVsSet (freshly-computed from
-                    // PhosphorScreens::ScreenManager) rather than m_autotileScreens which
-                    // reflects mode assignments and may not yet be updated for the new config.
-                    m_context.removeScreensIf([&](const QString& key) {
-                        return PhosphorIdentity::VirtualScreenId::isVirtual(key)
-                            && PhosphorIdentity::VirtualScreenId::extractPhysicalId(key) == physicalScreenId
-                            && !newVsSet.contains(key);
-                    });
-
-                    // Retile the new virtual screens
                     for (const QString& vsId : newVsIds) {
                         onScreenGeometryChanged(vsId);
-                    }
-                    for (const QString& sid : std::as_const(placementChangedScreens)) {
-                        Q_EMIT placementChanged(sid);
                     }
                 });
 
@@ -491,6 +358,177 @@ void AutotileEngine::connectSignals()
     //     connect(m_layoutManager, &PhosphorZones::LayoutRegistry::activeLayoutChanged,
     //             this, &AutotileEngine::onLayoutChanged);
     // }
+}
+
+void AutotileEngine::pruneOrphanedVirtualScreens(const QString& physicalScreenId)
+{
+    if (!m_screenManager || physicalScreenId.isEmpty()) {
+        return;
+    }
+
+    const QStringList newVsIds = m_screenManager->virtualScreenIdsFor(physicalScreenId);
+    const QSet<QString> newVsSet(newVsIds.begin(), newVsIds.end());
+    const auto isOrphanedVs = [&](const QString& sid) {
+        return PhosphorIdentity::VirtualScreenId::isVirtual(sid)
+            && PhosphorIdentity::VirtualScreenId::extractPhysicalId(sid) == physicalScreenId && !newVsSet.contains(sid);
+    };
+
+    // Cancel an active drag-insert preview whose target or prior screen is
+    // about to be orphaned — mirrors the setAutotileScreens guard. Without
+    // this the preview survives the state's deleteLater with dangling keys
+    // (null-guarded, but commit/cancel would then silently restore nothing or
+    // re-key a released window).
+    if (m_dragInsertPreview) {
+        const QString targetScreen = m_dragInsertPreview->targetScreenId;
+        const QString priorScreen =
+            m_dragInsertPreview->hadPriorState ? m_dragInsertPreview->priorKey.screenId : QString();
+        if (isOrphanedVs(targetScreen) || (!priorScreen.isEmpty() && isOrphanedVs(priorScreen))) {
+            cancelDragInsertPreview();
+        }
+    }
+
+    // Find and release orphaned virtual screen states for this physical screen.
+    QStringList releasedWindows;
+    QSet<QString> orphanedVsIds;
+    QSet<QString> placementChangedScreens;
+    m_states.removeStatesIf(
+        [&](const TilingStateKey& key, PhosphorTiles::TilingState*) {
+            return isOrphanedVs(key.screenId);
+        },
+        [&](const TilingStateKey& key, PhosphorTiles::TilingState* state) {
+            const QString sid = key.screenId;
+            // This virtual screen no longer exists — release its windows via
+            // the shared teardown body. Only the IN-MEMORY layers are dropped
+            // here; the persisted per-screen settings survive, exactly as on
+            // the toggle-off path, because vs:N ids ARE recreated — a later
+            // re-subdivision of the same physical screen mints vs:0, vs:1...
+            // again and the user's per-monitor configuration must come back
+            // with them. The overflow marks go in the per-screen loop below:
+            // this loop visits EVERY desktop/activity context of the same VS
+            // id, and capturePlacement needs the marks of each.
+            orphanedVsIds.insert(sid);
+            if (releaseScreenStateForTeardown(key, state, releasedWindows)) {
+                placementChangedScreens.insert(sid);
+            }
+            m_userTunedSplitRatio.remove(key);
+            m_userTunedMasterCount.remove(key);
+        });
+    m_configResolver->removeOverridesMatching(isOrphanedVs);
+    for (const QString& sid : std::as_const(orphanedVsIds)) {
+        m_overflow.takeForScreen(sid);
+        // Same per-screen scheduling cleanup the toggle-off path runs — a
+        // stale deferred focus/retile keyed to this vs:N id would fire against
+        // the RECREATED id of a later re-subdivision.
+        clearScreenScheduling(sid);
+    }
+    // Sweep stateless orphaned VS entries too — orphanedVsIds only holds ids
+    // that still had a live state (current-desktop states may already have been
+    // torn down by setAutotileScreens(), or a VS may have been seeded before
+    // any window arrived). Matches pruneStatesForRemovedScreen.
+    m_userTunedSplitRatio.removeIf([&](const TilingStateKey& key) {
+        return isOrphanedVs(key.screenId);
+    });
+    m_userTunedMasterCount.removeIf([&](const TilingStateKey& key) {
+        return isOrphanedVs(key.screenId);
+    });
+    m_minFitCaps.removeIf([&](const auto& entry) {
+        return isOrphanedVs(entry.key().screenId);
+    });
+    for (auto it = m_pendingInitialOrders.begin(); it != m_pendingInitialOrders.end();) {
+        if (isOrphanedVs(it.key())) {
+            m_pendingOrderGeneration.remove(it.key());
+            m_strictInitialOrderScreens.remove(it.key());
+            it = m_pendingInitialOrders.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    m_pendingInitialFocus.removeIf([&](const auto& entry) {
+        return isOrphanedVs(entry.key());
+    });
+    m_pendingFocusByScreen.removeIf([&](const auto& entry) {
+        return isOrphanedVs(entry.key());
+    });
+    m_pendingRetileScreens.removeIf(isOrphanedVs);
+    m_retileRetryScreens.removeIf(isOrphanedVs);
+    m_retileRetryCount.removeIf([&](const auto& entry) {
+        return isOrphanedVs(entry.key());
+    });
+    if (isOrphanedVs(m_activeScreen)) {
+        m_activeScreen.clear();
+    }
+    // Drop stashed bags for every orphaned VS id. Driven off the same
+    // predicate the removal used rather than off orphanedVsIds, because that
+    // set only holds ids that still had a live state (current-desktop states
+    // may already have been torn down by setAutotileScreens(), or a VS may
+    // have been toggled off earlier). Session-scoped manual-adjustment state;
+    // if a re-subdivision recreates the id, the layout starts fresh.
+    std::erase_if(m_scriptStateStash, [&](const auto& entry) {
+        return isOrphanedVs(entry.first.screenId);
+    });
+    if (m_evacueePark) {
+        m_evacueePark->grants.removeIf([&](const auto& entry) {
+            return isOrphanedVs(entry.key().screenId);
+        });
+        m_evacueePark->waitingShares.removeIf([&](const auto& entry) {
+            return isOrphanedVs(entry.key().screenId);
+        });
+        m_evacueePark->appliedDepths.removeIf([&](const auto& entry) {
+            return isOrphanedVs(entry.key().screenId);
+        });
+        m_evacueePark->stashedShares.removeIf([&](const auto& entry) {
+            return isOrphanedVs(entry.key().screenId);
+        });
+        m_evacueePark->memoryResetEpoch.removeIf([&](const auto& entry) {
+            return isOrphanedVs(entry.key().screenId);
+        });
+    }
+    m_stashedOrders.removeIf([&](const auto& entry) {
+        return isOrphanedVs(entry.key().screenId);
+    });
+    // The memberships on the orphaned outputs, not every membership: a
+    // released window may hold a place on another screen this teardown did not
+    // touch.
+    m_states.removeWindowsIf([&](const QString&, const TilingStateKey& key) {
+        return isOrphanedVs(key.screenId);
+    });
+    m_dirtyBackgroundContexts.removeIf([&](const TilingStateKey& key) {
+        return isOrphanedVs(key.screenId);
+    });
+    m_changedBackgroundScreens.removeIf(isOrphanedVs);
+    QSet<QString> orphanedOverflowScreens = orphanedVsIds;
+    for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
+        if (isOrphanedVs(pending.sourceScreenId)) {
+            orphanedOverflowScreens.insert(pending.sourceScreenId);
+        }
+        if (isOrphanedVs(pending.targetScreenId)) {
+            orphanedOverflowScreens.insert(pending.targetScreenId);
+        }
+    }
+    if (!orphanedOverflowScreens.isEmpty()) {
+        cancelPendingOverflowMovesForRemovedScreens(orphanedOverflowScreens);
+    }
+
+    // The PERSISTED per-screen autotile settings are deliberately NOT cleared
+    // for orphaned virtual screens. vs:N ids are index-based and recreated by
+    // a later re-subdivision of the same physical screen, so purging here
+    // permanently deleted the user's per-monitor configuration on a simple
+    // remove-then-re-add round trip. The groups are bounded by the largest
+    // subdivision count the user has ever configured, not unbounded growth.
+
+    // Clean up per-screen desktop maps for removed virtual screens on this
+    // physical screen — BOTH the sticky-pin override and the per-output-VD map
+    // (#648). Use newVsSet (freshly-computed from
+    // PhosphorScreens::ScreenManager) rather than m_autotileScreens which
+    // reflects mode assignments and may not yet be updated for the new config.
+    m_context.removeScreensIf(isOrphanedVs);
+
+    if (!releasedWindows.isEmpty()) {
+        Q_EMIT windowsReleased(releasedWindows, orphanedVsIds);
+    }
+    for (const QString& sid : std::as_const(placementChangedScreens)) {
+        Q_EMIT placementChanged(sid);
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

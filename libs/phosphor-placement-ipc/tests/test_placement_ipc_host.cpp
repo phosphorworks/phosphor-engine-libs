@@ -95,11 +95,13 @@ private Q_SLOTS:
                               QString(Target::Modes), QString(Target::Overlay), QString(Target::Placement),
                               QString(Target::Rules), QString(Target::Screens), QString(Target::Settings),
                               QString(Target::Strip)}));
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        QTRY_COMPARE(currentStatus()->scrollingScreens, QStringList{kScreenA});
         // The query of an event is a function of its target.
         for (const QString& target : std::as_const(targets)) {
             for (const PhosphorIpc::IpcEventInfo& event : m_router->eventInfo(target)) {
+                if (target == Target::Strip) {
+                    QCOMPARE(call(target, event.query).errorCode, QStringLiteral("WRONG_MODE"));
+                    continue;
+                }
                 QVERIFY2(!call(target, event.query).isError(), qPrintable(event.name));
             }
         }
@@ -108,11 +110,9 @@ private Q_SLOTS:
     // Each value and each end of a range in the table works, and one outside does not.
     void eachDescribedValueWorks()
     {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        QTRY_COMPARE(currentStatus()->scrollingScreens, QStringList{kScreenA});
+        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
         pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600));
         m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
-        QTRY_COMPARE(columnCount(kScreenA), 1);
         const QHash<QString, QJsonValue> usual{{QStringLiteral("windowId"), kWindow},
                                                {QStringLiteral("screen"), kScreenA},
                                                {QStringLiteral("activity"), QString()},
@@ -137,6 +137,9 @@ private Q_SLOTS:
         int checked = 0;
         const QStringList targets = m_router->listTargets();
         for (const QString& target : targets) {
+            if (target == Target::Strip) {
+                continue;
+            }
             const QList<PhosphorIpc::IpcFunctionInfo> table = m_router->functionInfo(target);
             for (const PhosphorIpc::IpcFunctionInfo& function : table) {
                 for (qsizetype i = 0; i < function.arguments.size(); ++i) {
@@ -165,7 +168,7 @@ private Q_SLOTS:
                         }
                         if ((target == Target::Assignments && function.name == QLatin1StringView("choose"))
                             || (target == Target::Modes && function.name == QLatin1StringView("setScreenMode"))) {
-                            args[0] = kScreenB; // The strip of the other screen stays for the tests below.
+                            args[0] = kScreenB; // Keep the other screen's assignment unchanged for the tests below.
                         }
                         args[i] = usual.value(argument.name).isArray() ? QJsonValue(QJsonArray{value}) : value;
                         return call(target, function.name, args);
@@ -187,7 +190,7 @@ private Q_SLOTS:
                 }
             }
         }
-        QVERIFY(checked > 30);
+        QVERIFY(checked > 20);
     }
 
     // A client warns before a change that stays. `assignments.apply`, `assignments.applySlot` and
@@ -253,16 +256,16 @@ private Q_SLOTS:
         QCOMPARE(status->capabilities, QStringList({QStringLiteral("activities"), QStringLiteral("virtualScreens")}));
         QCOMPARE(status->screens, QStringList({kScreenA, kScreenB}));
         QCOMPARE(status->tilingEnabled, m_runtime->tilingService()->enabled());
-        QCOMPARE(status->scrollingEnabled, m_runtime->settings()->scrollingEnabled());
+        QCOMPARE(status->scrollingEnabled, m_runtime->modeEnabled(PhosphorZones::AssignmentEntry::Scrolling));
     }
 
     void statusChanges()
     {
         subscribe(Target::Placement, Event::StatusChanged);
-        const bool enabled = !m_runtime->settings()->scrollingEnabled();
-        m_runtime->settings()->setScrollingEnabled(enabled);
+        const bool enabled = !m_runtime->settings()->autotileEnabled();
+        m_runtime->settings()->setAutotileEnabled(enabled);
         QTRY_COMPARE(m_events.size(), 1);
-        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("scrollingEnabled")).toBool(), enabled);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("tilingEnabled")).toBool(), enabled);
         // The focus alone sends nothing, and status() has it.
         m_runtime->windowTracker()->windowActivated(kWindow, kScreenB);
         QCOMPARE(currentStatus()->focusedWindow, kWindow);
@@ -276,15 +279,14 @@ private Q_SLOTS:
     void changeThatGoesBack()
     {
         subscribe(Target::Placement, Event::StatusChanged);
-        const bool enabled = m_runtime->settings()->scrollingEnabled();
-        const QLatin1StringView key("scrollingEnabled");
-        m_runtime->settings()->setScrollingEnabled(!enabled);
+        const QLatin1StringView key("locked");
+        m_host->setSessionLocked(true);
         const QVariant answer = m_router->invoke(QString(Target::Placement), QStringLiteral("status"), {});
-        QCOMPARE(answer.toJsonObject().value(key).toBool(), !enabled);
-        m_runtime->settings()->setScrollingEnabled(enabled);
+        QCOMPARE(answer.toJsonObject().value(key).toBool(), true);
+        m_host->setSessionLocked(false);
         QTRY_COMPARE(m_events.size(), 2);
-        QCOMPARE(m_events.at(0).second.value(key).toBool(), !enabled);
-        QCOMPARE(m_events.at(1).second.value(key).toBool(), enabled);
+        QCOMPARE(m_events.at(0).second.value(key).toBool(), true);
+        QCOMPARE(m_events.at(1).second.value(key).toBool(), false);
     }
 
     void focusOfAClosedWindow()
@@ -332,15 +334,6 @@ private Q_SLOTS:
         m_client->subscribe(QString(Target::Placement), QString(Event::FocusChanged), {});
         QTRY_COMPARE(m_events.size(), 1);
         QCOMPARE(m_events.at(0).second.value(QLatin1StringView("windowId")), QJsonValue(kWindow));
-    }
-
-    // `managedScreens` has the screens of both engines.
-    void statusOfAScrollingScreen()
-    {
-        useMode(kScreenB, PhosphorZones::AssignmentEntry::Scrolling);
-        QTRY_COMPARE(currentStatus()->scrollingScreens, QStringList{kScreenB});
-        QVERIFY(currentStatus()->managedScreens.contains(kScreenB));
-        QVERIFY(currentStatus()->tilingEnabled);
     }
 
     void lockedSession()
@@ -628,7 +621,6 @@ private Q_SLOTS:
         QTest::newRow("in a zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Snapped);
         QTest::newRow("a float") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Floating);
         QTest::newRow("tiling") << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Tiled);
-        QTest::newRow("scrolling") << int(PhosphorZones::AssignmentEntry::Scrolling) << QString(WindowState::Tiled);
     }
 
     // The host tells the monitor. The window has its state from before when the host stops to tell it.
@@ -703,13 +695,9 @@ private Q_SLOTS:
                                 << QString();
         QTest::newRow("a float on a tiling desktop")
             << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Floating) << QString();
-        QTest::newRow("scrolling") << int(PhosphorZones::AssignmentEntry::Scrolling) << QString(WindowState::Tiled)
-                                   << QString();
         for (const char* const what : {"rule", "rule, no taskbar"}) {
             QTest::addRow("a tiling float, %s", what) << int(PhosphorZones::AssignmentEntry::Autotile)
                                                       << QString(WindowState::Floating) << QString::fromLatin1(what);
-            QTest::addRow("a scrolling float, %s", what) << int(PhosphorZones::AssignmentEntry::Scrolling)
-                                                         << QString(WindowState::Floating) << QString::fromLatin1(what);
         }
     }
 
@@ -748,11 +736,7 @@ private Q_SLOTS:
                    {{skips, what.endsWith(QLatin1StringView("no taskbar"))}}, {}, PhosphorProtocol::WindowType::Dialog);
         if (!isSnapping) {
             // The service takes no dialog.
-            PhosphorEngine::PlacementEngineBase* engine = m_runtime->autotileEngine();
-            if (mode == PhosphorZones::AssignmentEntry::Scrolling) {
-                engine = m_runtime->scrollEngine();
-            }
-            engine->windowOpened(kWindow, kScreenB, 0, 0);
+            m_runtime->autotileEngine()->windowOpened(kWindow, kScreenB, 0, 0);
         } else if (!state.isEmpty()) {
             m_runtime->snapService()->windowSnapped(kWindow, zones.at(1), kScreenB);
         }
@@ -884,7 +868,7 @@ private Q_SLOTS:
                  QList<ShortcutInfo>{close});
     }
 
-    void strip()
+    void stripWithoutScrollingPlugin()
     {
         const auto get = [this](const QString& screen) {
             return call(Target::Strip, QStringLiteral("get"), {screen});
@@ -892,288 +876,18 @@ private Q_SLOTS:
         useZones(kScreenA);
         QCOMPARE(get(QStringLiteral("none")).errorCode, QStringLiteral("NO_SCREEN"));
         QCOMPARE(get(kScreenA).errorCode, QStringLiteral("WRONG_MODE"));
-        subscribe(Target::Strip, Event::Changed);
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-
-        pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600));
-        m_events.clear();
-        m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
-        QTRY_VERIFY(!m_events.isEmpty());
-        const QJsonObject strip = get(kScreenA).result.toObject();
-        const QJsonArray columns =
-            strip.value(QLatin1StringView("model")).toObject().value(QLatin1StringView("columns")).toArray();
-        QCOMPARE(columns.size(), 1);
-        QCOMPARE(strip.value(QLatin1StringView("visible")).toArray().size(), 1);
-        QVERIFY(strip.value(QLatin1StringView("blueprint")).toObject().contains(QLatin1StringView("total")));
-        QVERIFY(strip.value(QLatin1StringView("presets")).toObject().contains(QLatin1StringView("columnWidths")));
-        QVERIFY(strip.value(QLatin1StringView("groups")).isArray());
-
-        QCoreApplication::processEvents();
-        m_events.clear();
-        m_runtime->settings()->setScrollingPresetColumnWidths(QStringLiteral("0.2,0.4,0.8"));
-        QTRY_VERIFY(!m_events.isEmpty());
-        const auto widths = [&get] {
-            return get(kScreenA)
-                .result.toObject()
-                .value(QLatin1StringView("presets"))
-                .toObject()
-                .value(QLatin1StringView("columnWidths"))
-                .toArray();
-        };
-        QCOMPARE(widths(), QJsonArray({0.2, 0.4, 0.8}));
-
-        // Another desktop has a strip of its own.
-        QCoreApplication::processEvents();
-        m_events.clear();
-        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 2);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-        QVERIFY(get(kScreenA)
-                    .result.toObject()
-                    .value(QLatin1StringView("model"))
-                    .toObject()
-                    .value(QLatin1StringView("columns"))
-                    .toArray()
-                    .isEmpty());
-        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 1);
-
-        // The template of the screen has its own.
-        PhosphorZones::AssignmentEntry entry;
-        entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
-        entry.scrollingTemplateLayout = addTemplate(0, {0.3, 0.6});
-        QVERIFY(!entry.scrollingTemplateLayout.isEmpty());
-        QCoreApplication::processEvents();
-        m_events.clear();
-        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(widths(), QJsonArray({0.3, 0.6}));
-
-        // A rule of another process has another one.
-        const QString ruleTemplate = addTemplate(0, {0.25, 0.5});
-        QCoreApplication::processEvents();
-        m_events.clear();
-        const PhosphorRules::Rule columnsRule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
-            QStringLiteral("Columns"), kScreenA, 1, QString(), QStringLiteral("scrolling"), QString(), QString(), 1000,
-            ruleTemplate);
-        saveRuleOutside(columnsRule);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(widths(), QJsonArray({0.25, 0.5}));
-        QVERIFY(m_runtime->ruleService()->removeRule(columnsRule.id.toString()));
-        QTRY_COMPARE(widths(), QJsonArray({0.3, 0.6}));
-
-        m_host->setSessionLocked(true);
-        QVERIFY(!get(kScreenA).isError());
-        m_host->setSessionLocked(false);
-        QCoreApplication::processEvents();
-        m_events.clear();
-        useZones(kScreenA);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(get(kScreenA).errorCode, QStringLiteral("WRONG_MODE"));
-    }
-
-    // Another template with the same presets and one more column.
-    void stripOfAnotherTemplate()
-    {
-        const auto assign = [this](int columns) {
-            PhosphorZones::AssignmentEntry entry;
-            entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
-            entry.scrollingTemplateLayout = addTemplate(columns, {0.3, 0.6});
-            m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
-        };
-        const auto total = [this] {
-            return call(Target::Strip, QStringLiteral("get"), {kScreenA})
-                .result.toObject()
-                .value(QLatin1StringView("blueprint"))
-                .toObject()
-                .value(QLatin1StringView("total"))
-                .toInt();
-        };
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        assign(2);
-        QTRY_COMPARE(total(), 2);
-        QTest::qWait(50);
-        subscribe(Target::Strip, Event::Changed);
-        assign(3);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-        QCOMPARE(total(), 3);
-    }
-
-    // The monitor turns, and a rule gives it another template then.
-    void stripForAnotherShape()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        PhosphorRules::Rule rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
-            QStringLiteral("Portrait"), kScreenA, 1, QString(), QStringLiteral("scrolling"), QString(), QString(), 1000,
-            addTemplate(1, {0.25, 0.5}));
-        rule.match = PhosphorRules::MatchExpression::makeAll(
-            {rule.match,
-             PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::ScreenOrientation,
-                                                      PhosphorRules::Operator::Equals, QStringLiteral("portrait"))});
-        saveRuleOutside(rule);
-        const auto widths = [this] {
-            return call(Target::Strip, QStringLiteral("get"), {kScreenA})
-                .result.toObject()
-                .value(QLatin1StringView("presets"))
-                .toObject()
-                .value(QLatin1StringView("columnWidths"))
-                .toArray();
-        };
-        QTest::qWait(50);
-        QVERIFY(widths() != QJsonArray({0.25, 0.5}));
-        subscribe(Target::Strip, Event::Changed);
-        m_screens->resizeScreen(QStringLiteral("DP-1"), QRect(0, 0, 1440, 2560));
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(widths(), QJsonArray({0.25, 0.5}));
-    }
-
-    // A strip that scrolls changes at each step. The other strips are not read then.
-    void stepReadsOneStrip()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        useMode(kScreenB, PhosphorZones::AssignmentEntry::Scrolling);
-        QTRY_COMPARE(currentStatus()->scrollingScreens.size(), 2);
-        QTest::qWait(50);
-        subscribe(Target::Strip, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        ReadCounter reads;
-        Q_EMIT m_runtime->scrollingService()->stripChanged(kScreenA);
-        QTRY_COMPARE(m_events.size(), 1);
-        QTest::qWait(20);
-        QCOMPARE(reads.parts(), QStringList{QStringLiteral("strip")});
-        // The answer is the strip that the query read.
-        QVERIFY(!call(Target::Strip, QStringLiteral("get"), {kScreenB}).isError());
-        QCOMPARE(reads.parts(), QStringList(2, QStringLiteral("strip")));
-    }
-
-    // The query of one strip does not take the event of another one.
-    void queryKeepsTheOtherChange()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        useMode(kScreenB, PhosphorZones::AssignmentEntry::Scrolling);
-        QTRY_COMPARE(currentStatus()->scrollingScreens.size(), 2);
-        QTest::qWait(50);
-        subscribe(Target::Strip, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        ReadCounter reads;
-        // The strip changes directly before the function runs.
-        bool isChanged = false;
-        m_router->setAccessCheck([this, &isChanged](const IpcCallInfo& info) {
-            if (!std::exchange(isChanged, true)) {
-                Q_EMIT m_runtime->scrollingService()->stripChanged(kScreenA);
-            }
-            return m_host->checkAccess(info);
-        });
-        QVERIFY(!call(Target::Strip, QStringLiteral("get"), {kScreenB}).isError());
-        QTRY_COMPARE(m_events.size(), 1);
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-        QCOMPARE(reads.parts(), QStringList(2, QStringLiteral("strip")));
-        m_router->setAccessCheck({});
-    }
-
-    // A new subscriber gets the change that came before it, without a query.
-    void stripThatChangedBeforeTheSubscription()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        QTest::qWait(50);
-        readAll(Target::Strip);
-        Q_EMIT m_runtime->scrollingService()->stripChanged(kScreenA);
-        QTest::qWait(20);
-        m_client->subscribe(QString(Target::Strip), QString(Event::Changed), {});
-        QTRY_COMPARE(m_events.size(), 1);
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-    }
-
-    // The engine gives no signal of the strip for this.
-    void stripOfARemovedMonitor()
-    {
-        useMode(kScreenB, PhosphorZones::AssignmentEntry::Scrolling);
-        QTest::qWait(50);
-        subscribe(Target::Strip, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        m_screens->removeScreen(QStringLiteral("DP-2"));
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenB}}));
-    }
-
-    // The next desktop gets the number of the removed one, so the strip has the
-    // same screen and desktop as before, with other columns.
-    void stripOfARemovedDesktop()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 3);
-        QTest::qWait(50);
-        pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600), 3);
-        m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
-        QTRY_COMPARE(columnCount(kScreenA), 1);
-        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 2);
-        QTRY_COMPARE(columnCount(kScreenA), 0);
-        QTest::qWait(50);
-        subscribe(Target::Strip, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        m_desktops->removeDesktopNow(QStringLiteral("desktop-2"));
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-        QCOMPARE(columnCount(kScreenA), 1);
-    }
-
-    // All windows are on every desktop, so the screen keeps its strip in a switch.
-    // The template of the other desktop has other presets.
-    void stripThatStaysInASwitch()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
-        const QList<QJsonArray> presets{QJsonArray{0.3, 0.6}, QJsonArray{0.25, 0.5}};
-        for (int desktop = 1; desktop <= 2; ++desktop) {
-            PhosphorZones::AssignmentEntry entry;
-            entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
-            entry.scrollingTemplateLayout = addTemplate(0, presets.at(desktop - 1));
-            m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, desktop, QString(), entry);
-        }
-        pushWindow(QStringLiteral("All"), QRect(100, 100, 800, 600), 0);
-        m_runtime->windowTracker()->setWindowSticky(kWindow, true);
-        m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
-        QTRY_COMPARE(columnCount(kScreenA), 1);
-        const auto widths = [this] {
-            return call(Target::Strip, QStringLiteral("get"), {kScreenA})
-                .result.toObject()
-                .value(QLatin1StringView("presets"))
-                .toObject()
-                .value(QLatin1StringView("columnWidths"))
-                .toArray();
-        };
-        QTRY_COMPARE(widths(), presets.at(0));
-        QTest::qWait(50);
-        subscribe(Target::Strip, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        QSignalSpy contextChanged(m_runtime->scrollingService(),
-                                  &PhosphorEngineRuntime::ScrollingService::stripContextChanged);
-        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 2);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(contextChanged.size(), 0);
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-        QCOMPARE(widths(), presets.at(1));
-        QCOMPARE(columnCount(kScreenA), 1);
     }
 
     // A rule can depend on the color scheme.
     void colorSchemeIsReadAgain()
     {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
+        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
         subscribe(Target::Placement, Event::WindowsChanged);
-        subscribe(Target::Strip, Event::Changed);
         subscribe(Target::Assignments, Event::Changed);
         QTest::qWait(50);
         ReadCounter reads;
         Q_EMIT m_runtime->settings()->systemColorSchemeChanged();
         QTRY_VERIFY(reads.parts().contains(QStringLiteral("windows")));
-        QTRY_VERIFY(reads.parts().contains(QStringLiteral("strip")));
         QTRY_VERIFY(reads.parts().contains(QStringLiteral("assignments")));
     }
 
