@@ -842,9 +842,11 @@ void PlacementComposition::buildPages()
           {QStringLiteral("view"), part(m_view)},
           {QStringLiteral("appliesWindowAppearance"), m_controlSession->appliesWindowAppearance()}});
 
-    // General and Shaders. General hosts the host's own sections through its
-    // extension slots (GeneralPage.qml). Shaders hosts frame rate, audio
-    // spectrum and audio analysis (ShadersPage.qml).
+    // General, Shaders, and Compatibility. General hosts the host's own
+    // sections through its extension slots (GeneralPage.qml). Shaders hosts
+    // frame rate, audio spectrum and audio analysis (ShadersPage.qml).
+    // Compatibility hosts the Configuration reset row and extension tabs
+    // (CompatibilityPage.qml).
     auto* general = new GeneralPageController(parts);
     page(QStringLiteral("general"), QStringLiteral("GeneralPage.qml"), generalPageEntries(),
          {{QStringLiteral("general"), part(general)},
@@ -856,6 +858,8 @@ void PlacementComposition::buildPages()
          {{QStringLiteral("general"), part(general)},
           {QStringLiteral("view"), part(m_view)},
           {QStringLiteral("edits"), part(m_edits)}});
+    page(QStringLiteral("compatibility"), QStringLiteral("CompatibilityPage.qml"), {},
+         {{QStringLiteral("edits"), part(m_edits)}});
 
     // The pages of the shader domains, each over its domain controller. The
     // animation event pages and Animations > Presets edit the per-event

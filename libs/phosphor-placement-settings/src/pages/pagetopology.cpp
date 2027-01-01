@@ -446,6 +446,7 @@ const QSet<QString>& validPageNames()
             QStringLiteral("profiles"),
             QStringLiteral("editor"),
             QStringLiteral("general"),
+            QStringLiteral("compatibility"),
             QStringLiteral("about"),
             QStringLiteral("animations-simple"),
             QStringLiteral("animations-general"),

@@ -119,7 +119,7 @@ private Q_SLOTS:
         const QSet<QString> groups = localSet(h.groups());
         const QSet<QString> bound = localSet(h.host->boundPages(ModuleHarness::moduleId()));
         const QSet<QString> omitted = localSet(h.host->omittedPages(ModuleHarness::moduleId()));
-        QCOMPARE(declared.size(), 65);
+        QCOMPARE(declared.size(), 66);
 
         for (const QString& id : declared) {
             const int kinds = int(bound.contains(id)) + int(groups.contains(id)) + int(omitted.contains(id));
@@ -194,9 +194,9 @@ private Q_SLOTS:
         const auto metadata = h.host->metadata(ModuleHarness::moduleId());
         QVERIFY(metadata.has_value());
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
-        QCOMPARE(metadata->search.size(), 401);
+        QCOMPARE(metadata->search.size(), 400);
         // Named extension points for tabs, sections, and the Focused card.
-        QCOMPARE(metadata->extensionPoints.size(), 8);
+        QCOMPARE(metadata->extensionPoints.size(), 10);
         QSet<QString> extensionPointKeys;
         for (const PhosphorControl::ModuleExtensionPointMetadata& ep : metadata->extensionPoints) {
             extensionPointKeys.insert(ep.page + QLatin1Char('/') + ep.id);
@@ -207,6 +207,7 @@ private Q_SLOTS:
             QStringLiteral("workspaces/behavior"), QStringLiteral("rules/shell-surfaces"),
             QStringLiteral("shortcuts/tabs"),      QStringLiteral("gestures/tabs"),
             QStringLiteral("gestures/touchpad"),   QStringLiteral("animations-windows/focused-event"),
+            QStringLiteral("compatibility/tabs"),  QStringLiteral("compatibility/configuration"),
         };
         QCOMPARE(extensionPointKeys, expectedExtensionPoints);
 
@@ -280,6 +281,10 @@ private Q_SLOTS:
                  QStringLiteral("placement:shaders#shaderEffects"));
         QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:general#frameRate")),
                  QStringLiteral("placement:shaders#frameRate"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("general#resetDefaults")),
+                 QStringLiteral("placement:compatibility#resetDefaults"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:general#resetDefaults")),
+                 QStringLiteral("placement:compatibility#resetDefaults"));
         QCOMPARE(h.host->resolvePageAlias(QStringLiteral("editor")), QStringLiteral("placement:editor"));
         QVERIFY(source.value(QLatin1String("SearchProviders")).toBool());
         QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 5);

@@ -11,7 +11,9 @@
         {"Page": "shortcuts", "Id": "tabs", "Version": 1},
         {"Page": "gestures", "Id": "tabs", "Version": 1},
         {"Page": "gestures", "Id": "touchpad", "Version": 1},
-        {"Page": "animations-windows", "Id": "focused-event", "Version": 1}
+        {"Page": "animations-windows", "Id": "focused-event", "Version": 1},
+        {"Page": "compatibility", "Id": "tabs", "Version": 1},
+        {"Page": "compatibility", "Id": "configuration", "Version": 1}
     ],
     "PageAliases": {
         "overview": "placement:screens",
@@ -92,10 +94,12 @@
         "general#audioWaves": "placement:shaders#audioWaves",
         "placement:general#audioWaves": "placement:shaders#audioWaves",
         "general#audioInputSource": "placement:shaders#audioInputSource",
-        "placement:general#audioInputSource": "placement:shaders#audioInputSource"
+        "placement:general#audioInputSource": "placement:shaders#audioInputSource",
+        "general#resetDefaults": "placement:compatibility#resetDefaults",
+        "placement:general#resetDefaults": "placement:compatibility#resetDefaults"
     },
     "Pages": [
-        {"Id": "general", "Name": "General", "Icon": "tune", "Category": "window-management", "Order": 10, "Keywords": ["rendering", "vulkan", "gpu", "graphics card", "osd", "backup", "export", "import", "reset"], "Anchors": ["onScreenDisplay", "showOsd", "osdOnLayoutSwitch", "osdOnDesktopSwitch", "navigationOsd", "overlayDisplayMode", "layoutAssignment", "suppressDefaultLayoutAssignment", "sessionOnlyLayoutSwitches", "windowFiltering", "minimumWindowWidth", "minimumWindowHeight", "resetDefaults", "configuration", "backup", "restore"]},
+        {"Id": "general", "Name": "General", "Icon": "tune", "Category": "window-management", "Order": 10, "Keywords": ["rendering", "vulkan", "gpu", "graphics card", "osd", "backup", "export", "import"], "Anchors": ["onScreenDisplay", "showOsd", "osdOnLayoutSwitch", "osdOnDesktopSwitch", "navigationOsd", "overlayDisplayMode", "layoutAssignment", "suppressDefaultLayoutAssignment", "sessionOnlyLayoutSwitches", "windowFiltering", "minimumWindowWidth", "minimumWindowHeight", "configuration", "backup", "restore"]},
         {"Id": "screens", "Name": "Screens", "Icon": "screen", "Category": "window-management", "Order": 20, "Keywords": ["monitor", "display", "mode", "active layout", "overview", "virtual screens", "split", "subdivide", "region"], "Anchors": ["overview", "virtualScreens"]},
         {"Id": "workspaces", "Name": "Workspaces", "Icon": "tray", "Category": "window-management", "Order": 30, "Keywords": ["workspace", "virtual desktop", "dynamic workspaces", "per monitor", "enable workspaces", "per output", "niri", "named workspace", "pin", "persistent", "rename"], "Anchors": ["workspacesBehavior", "workspacesSnapBackOsdHint", "workspacesFullscreenOwnWorkspace", "workspacesBorderlessOwnWorkspace", "workspacesMaximizedOwnWorkspace", "workspacesNamedAdd", "workspacesNamedList"]},
         {"Id": "snapping", "Name": "Snapping", "Icon": "zones", "Category": "window-management", "Order": 51, "Group": true},
@@ -109,8 +113,9 @@
         {"Id": "animations", "Name": "Animations", "Icon": "play", "Category": "appearance", "Order": 70, "Group": true},
         {"Id": "shaders", "Name": "Shaders", "Icon": "tune", "Category": "appearance", "Order": 80, "Keywords": ["shader", "frame rate", "fps", "audio", "spectrum", "visualizer", "pipewire", "frequency", "monstercat"], "Anchors": ["shaderEffects", "frameRate", "audioSpectrum", "audioSpectrumEnabled", "spectrumBars", "audioAnalysis", "audioNoiseReduction", "audioExtraSmoothing", "audioAutosens", "audioSensitivity", "audioLowerCutoff", "audioHigherCutoff", "audioChannelMode", "audioReverse", "audioMonstercat", "audioWaves", "audioInputSource"]},
         {"Id": "shortcuts", "Name": "Shortcuts", "Icon": "key", "Category": "input", "Order": 10, "Keywords": ["shortcut", "hotkey", "keybind", "keyboard", "key", "quick slot", "quick shortcut", "workspace", "move window", "focus workspace", "layout", "algorithm", "template"], "Anchors": ["snappingQuickShortcuts", "tilingQuickShortcuts", "scrollingQuickShortcuts", "workspaceVerbShortcuts", "workspaceQuickShortcuts"]},
-        {"Id": "gestures", "Name": "Gestures", "Icon": "swap", "Category": "input", "Order": 40, "Keywords": ["gesture", "gestures", "touchpad", "trackpad", "swipe", "pinch", "pan", "natural scroll"], "Anchors": ["gesturesGeneral", "gesturesEnabled", "gesturesNaturalScroll", "gesturesSwipeThreshold", "gesturesAxisLockDeadzone", "gesturesPinchThreshold", "gesturesPanSensitivity", "gesturesScrolling", "gesturesAutotiling", "gesturesSnapping"]},
+        {"Id": "gestures", "Name": "Gestures", "Icon": "swap", "Category": "input", "Order": 40, "Keywords": ["gesture", "gestures", "touchpad", "trackpad", "swipe", "pinch", "pan", "natural scroll"], "Anchors": ["gesturesGeneral", "gesturesEnabled", "gesturesNaturalScroll", "gesturesSwipeThreshold", "gesturesPinchThreshold", "gesturesPanSensitivity", "gesturesScrolling", "gesturesAutotiling", "gesturesSnapping"]},
         {"Id": "editor", "Name": "Layout editor", "Icon": "edit", "Category": "apps", "Order": 20, "Keywords": ["editor", "layout", "design", "zones", "opacity", "background", "shortcut", "split", "duplicate", "grid", "snap", "fill"], "Anchors": ["editorShortcuts", "editorDuplicateShortcut", "editorSplitHorizontalShortcut", "editorSplitVerticalShortcut", "editorFillShortcut", "editorResetShortcuts", "editorSnapping", "editorGridSnapping", "editorEdgeSnapping", "editorSnapIntervalX", "editorSnapIntervalY", "editorSnapOverrideModifier", "editorFillOnDrop", "editorFillOnDropModifier", "editorAppearance", "editorBackgroundOpacity"]},
+        {"Id": "compatibility", "Name": "Compatibility", "Icon": "gpu", "Category": "system", "Order": 30, "Keywords": ["compatibility", "configuration", "reset", "defaults", "restore", "graphics", "gpu", "x11", "plugins"], "Anchors": ["resetDefaults"]},
         {"Id": "snapping-simple", "Name": "General", "Icon": "tune", "Parent": "snapping", "Visibility": "SimpleOnly", "DividerAfter": true, "Counterpart": "snapping-overlay-behavior", "Keywords": ["snap", "zones", "trigger", "magnet", "drag"], "Anchors": ["snappingSimple", "simpleActivateOnEveryDrag", "simpleHoldToActivate", "simpleReleaseGracePeriod", "simpleSnapAssist", "simpleAlwaysShowAfterSnapping", "zoneSpan", "spanModifier", "zoneSpanToggleMode", "zoneSpanReleaseGracePeriod", "edgeThreshold", "windowHandling", "reSnapOnResolutionChange", "openNewWindowsInLastUsedZone", "autoAssignNewWindowsAllLayouts", "snappingOverflowBehavior", "snappingOverflowFollowWindow", "restoreSizeOnUnsnap", "restoreWindowsToPreviousZone", "restoreUnsnappedWindowsPosition", "keepFloatingAbove", "unfloatToZoneFallback", "stickyWindows", "focus", "focusNewWindows", "focusFollowsMouse"]},
         {"Id": "snapping-layouts", "Name": "Layouts", "Icon": "zones", "Parent": "snapping", "DividerAfter": true, "Keywords": ["layout", "zone", "grid", "preset", "aspect ratio", "snap", "snapping", "import", "export"], "Anchors": ["manageLayouts"]},
         {"Id": "snapping-overlay-behavior", "Name": "Overlay", "Icon": "drop", "Parent": "snapping", "Visibility": "AdvancedOnly", "Counterpart": "snapping-simple", "Keywords": ["overlay", "trigger", "edge", "magnet", "snap"], "Anchors": ["triggers", "zoneSpan", "display", "activateOnEveryDrag", "holdToActivate", "triggersToggleMode", "releaseGracePeriod", "spanModifier", "zoneSpanToggleMode", "zoneSpanReleaseGracePeriod", "edgeThreshold", "showZonesOnAllMonitors", "filterByAspectRatio"]},
@@ -175,7 +180,6 @@
         {"Page": "gestures", "Anchor": "gesturesEnabled", "Title": "Enable touchpad gestures", "Keywords": ["touchpad", "trackpad", "swipe", "pinch"]},
         {"Page": "gestures", "Anchor": "gesturesNaturalScroll", "Title": "Natural scroll panning", "Keywords": ["touchpad", "scroll", "pan", "direction"]},
         {"Page": "gestures", "Anchor": "gesturesSwipeThreshold", "Title": "Swipe distance threshold", "Keywords": ["touchpad", "swipe", "sensitivity", "threshold"]},
-        {"Page": "gestures", "Anchor": "gesturesAxisLockDeadzone", "Title": "Axis-lock deadzone", "Keywords": ["touchpad", "swipe", "axis", "deadzone"]},
         {"Page": "gestures", "Anchor": "gesturesPinchThreshold", "Title": "Pinch scale threshold", "Keywords": ["touchpad", "pinch", "threshold"]},
         {"Page": "gestures", "Anchor": "gesturesPanSensitivity", "Title": "Pan sensitivity", "Keywords": ["touchpad", "pan", "speed", "sensitivity"]},
         {"Page": "gestures", "Anchor": "gesturesScrolling", "Kind": "Section", "Title": "Scrolling mode gestures"},
@@ -213,7 +217,7 @@
         {"Page": "general", "Anchor": "windowFiltering", "Kind": "Section", "Title": "Window filtering"},
         {"Page": "general", "Anchor": "minimumWindowWidth", "Title": "Minimum window width", "Keywords": ["threshold", "narrow", "size"]},
         {"Page": "general", "Anchor": "minimumWindowHeight", "Title": "Minimum window height", "Keywords": ["threshold", "short", "size"]},
-        {"Page": "general", "Anchor": "resetDefaults", "Title": "Reset", "Keywords": ["reset to defaults", "defaults", "restore"]},
+        {"Page": "compatibility", "Anchor": "resetDefaults", "Title": "Reset", "Keywords": ["reset to defaults", "defaults", "restore"]},
         {"Page": "snapping-overlay-behavior", "Anchor": "triggers", "Kind": "Section", "Title": "Triggers"},
         {"Page": "snapping-window-behavior", "Anchor": "windowHandling", "Kind": "Section", "Title": "Window handling"},
         {"Page": "snapping-window-behavior", "Anchor": "focus", "Kind": "Section", "Title": "Focus"},

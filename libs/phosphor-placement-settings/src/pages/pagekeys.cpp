@@ -45,7 +45,8 @@ bool isLibraryPage(const QString& page)
 bool isMarkOnlyPage(const QString& page)
 {
     return page == QLatin1String("rules") || page == QLatin1String("profiles") || page == QLatin1String("about")
-        || page == QLatin1String("overlays-sets") || page == QLatin1String("overlays-shaders");
+        || page == QLatin1String("compatibility") || page == QLatin1String("overlays-sets")
+        || page == QLatin1String("overlays-shaders");
 }
 
 // Every animation leaf shares the single AnimationsPageController staging domain

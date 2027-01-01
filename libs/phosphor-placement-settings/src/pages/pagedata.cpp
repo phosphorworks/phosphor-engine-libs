@@ -808,7 +808,8 @@ const QList<PhosphorControl::ConfigEntry>& gesturesPageEntries()
             {QStringLiteral("gesturesNaturalScroll"), group, CD::gesturesNaturalScrollKey(), general},
             {QStringLiteral("gesturesSwipeThreshold"), group, CD::gesturesSwipeThresholdKey(), general},
             {QStringLiteral("gesturesPinchThreshold"), group, CD::gesturesPinchThresholdKey(), general},
-            {QStringLiteral("gesturesAxisLockDeadzone"), group, CD::gesturesAxisLockDeadzoneKey(), general},
+            // File-only key with no UI row, kept here so per-page Reset and Discard cover it.
+            {QStringLiteral("gesturesAxisLockDeadzone"), group, CD::gesturesAxisLockDeadzoneKey()},
             {QStringLiteral("gesturesPanSensitivity"), group, CD::gesturesPanSensitivityKey(), general},
             // The binding list is edited through the gestures part (GestureBindingsPart).
             {QStringLiteral("gesturesBindings"), group, CD::gesturesBindingsKey()},
