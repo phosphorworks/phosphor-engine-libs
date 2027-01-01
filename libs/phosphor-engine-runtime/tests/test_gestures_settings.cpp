@@ -17,10 +17,6 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
-#include <PhosphorScrollEngine/ScrollModePlugin.h>
-#include <PhosphorScrollEngine/ScrollState.h>
-#include <PhosphorScrollEngine/ScrollStrip.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -281,44 +277,13 @@ private Q_SLOTS:
         QCOMPARE(calls, 1);
     }
 
-    void scrollingServiceCommitScrollPanUpdatesStripAndRejectsNonFinite()
+    void scrollingServiceNullEngineDegradesCleanly()
     {
-        PhosphorScrollEngine::ScrollEngine engine(nullptr, nullptr);
-        const QString screen = QStringLiteral("DP-1");
-        const auto geo = [](const QString&) {
-            return QRect(0, 0, 1200, 800);
-        };
-        engine.setScreenGeometryProviders(geo, geo);
-        engine.setActiveScreens(QSet<QString>{screen});
-        engine.windowOpened(QStringLiteral("w1"), screen);
-        engine.windowOpened(QStringLiteral("w2"), screen);
-        engine.windowOpened(QStringLiteral("w3"), screen);
-        engine.windowOpened(QStringLiteral("w4"), screen);
-
-        const auto* state = static_cast<const PhosphorScrollEngine::ScrollState*>(engine.stateForScreen(screen));
-        QVERIFY(state != nullptr);
-        PhosphorScrollEngine::ScrollLayoutParams params;
-        params.workArea = QRect(0, 0, 1200, 800);
-        const int offsetBefore = state->strip().viewOffsetFor(params);
-
-        ScrollingService svc(&engine);
-        svc.setContextGateProvider([](const QString&) {
-            return false;
-        });
-
-        // Non-finite and empty-screen inputs leave the strip unchanged.
-        svc.commitScrollPan(screen, std::numeric_limits<double>::quiet_NaN(), 0.0);
-        svc.commitScrollPan(screen, 100.0, std::numeric_limits<double>::infinity());
-        svc.commitScrollPan(QString(), 100.0, 200.0);
-        QCOMPARE(state->strip().viewOffsetFor(params), offsetBefore);
-
-        // Finite pan commit past half a column snaps the strip view offset left.
-        svc.commitScrollPan(screen, -400.0, 0.0);
-        QVERIFY(state->strip().viewOffsetFor(params) < offsetBefore);
-
         // Null engine degrades cleanly to a no-op.
         ScrollingService nullSvc(nullptr);
-        nullSvc.commitScrollPan(screen, 100.0, 0.0);
+        nullSvc.commitScrollPan(QStringLiteral("DP-1"), 100.0, 0.0);
+        nullSvc.commitScrollPan(QStringLiteral("DP-1"), std::numeric_limits<double>::quiet_NaN(), 0.0);
+        nullSvc.commitScrollPan(QString(), 100.0, 200.0);
     }
 
     void enginePlacementTransportDispatchesGestureMethods()
@@ -357,9 +322,7 @@ private Q_SLOTS:
         platform.physicalScreens =
             std::make_unique<StubPhysicalScreenSource>(QVector<PhosphorScreens::PhysicalScreen>{scr});
         platform.useGeometrySensors = false;
-        auto modePlugins = EngineRuntime::defaultBuiltInModePlugins();
-        modePlugins.append(std::make_shared<PhosphorScrollEngine::ScrollModePlugin>());
-        platform.modePlugins = std::move(modePlugins);
+        platform.modePlugins = EngineRuntime::defaultBuiltInModePlugins();
 
         EngineRuntime runtime(std::move(platform));
         QVERIFY(runtime.init());
@@ -397,7 +360,7 @@ private Q_SLOTS:
 
         QTRY_VERIFY(controlReplied && scrollReplied);
         QVERIFY(controlOk);
-        QVERIFY(scrollOk);
+        QVERIFY(!scrollOk);
         QCOMPARE(controlCalls, 1);
         QCOMPARE(controlScreen, QStringLiteral("Acme:DisplayA:1001"));
 

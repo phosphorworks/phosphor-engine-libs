@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Phosphor engine libraries: the window-placement engines (snap, tile,
-# scroll), their zone, tiling-algorithm and workspace models, placement state,
-# the zone overlays and the engine runtime a host embeds. They build on
-# phosphor-libs.
+# Phosphor engine libraries: the window-placement engines (snap, tile), the
+# placement-engine contracts, their zone, tiling-algorithm and workspace models,
+# placement state, the zone overlays and the engine runtime a host embeds. They
+# build on phosphor-libs.
 #
 # Two ways in:
 #
@@ -231,7 +231,6 @@ else()
     add_subdirectory(libs/phosphor-workspaces)       # virtual desktop / workspace management
     add_subdirectory(libs/phosphor-tile-engine)      # autotile placement engine (IAutotileSettings + engine code)
     add_subdirectory(libs/phosphor-snap-engine)      # zone-based snap placement engine
-    add_subdirectory(libs/phosphor-scroll-engine)    # niri-style scrolling placement engine (strip model + engine)
     add_subdirectory(libs/phosphor-placement)        # window placement state tracking
     add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones
     add_subdirectory(libs/phosphor-engine-runtime)   # the placement engine runtime a host embeds - depends on the engines, zones, screens, config, animation, layer/overlay/surfaces and zone rendering
@@ -306,8 +305,6 @@ else()
         PhosphorSnapModePlugin
         PhosphorTileEngine
         PhosphorAutotileModePlugin
-        PhosphorScrollEngine
-        PhosphorScrollModePlugin
         PhosphorEngine
         PhosphorWorkspaces
         PhosphorWorkspacesPlasma
@@ -331,8 +328,6 @@ else()
         PhosphorPlacementSnappingModule
         PhosphorPlacementTiling
         PhosphorPlacementTilingModule
-        PhosphorPlacementScrolling
-        PhosphorPlacementScrollingModule
     )
     if(TARGET PhosphorZoneRenderingQmlShared)
         list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)

@@ -15,7 +15,7 @@
 namespace PhosphorZones {
 
 /// Smallest fraction of the work area a template may express, mirroring the
-/// scroll engine's PhosphorScrollEngine::MinColumnWidthFraction (ScrollTypes.h).
+/// scroll engine's minimum column width fraction.
 /// The dependency runs the other way, so the value is repeated here the same
 /// way ConfigDefaults and PhosphorRules repeat it. Every place this library
 /// clamps or floors a template fraction reads this constant.
@@ -32,7 +32,7 @@ inline constexpr int MaxTemplateColumns = 16;
 
 /// The engine's DefaultWidthKind wire values, mirrored the same hand-written
 /// way MinTemplateFraction mirrors its floor: this library deliberately does
-/// not depend on phosphor-scroll-engine, so the vocabulary is repeated by
+/// not depend on a scrolling engine implementation, so the vocabulary is repeated by
 /// documented value and is append-only on both sides. Every site in this
 /// library that compares or coerces a default-width kind reads these rather
 /// than a bare integer.
@@ -65,7 +65,7 @@ struct PHOSPHORZONES_EXPORT ScrollingTemplateColumn
     /// Fraction of the work-area width (gap-aware, same contract as the
     /// engine's Proportion kind).
     qreal width = 0.5;
-    /// Mirrors PhosphorScrollEngine::ColumnDisplay: 0 Normal, 1 Tabbed.
+    /// Mirrors the scrolling engine's ColumnDisplay wire values: 0 Normal, 1 Tabbed.
     int display = 0;
 
     bool operator==(const ScrollingTemplateColumn&) const = default;
@@ -103,7 +103,7 @@ inline constexpr QLatin1String SourcePath{"sourcePath"};
  *   column (a template change affects only columns created after it — the
  *   niri principle that opening or configuring never reshapes what you
  *   have). The engine holds the consumption cursor; see
- *   PhosphorScrollEngine::ScrollState::blueprintCursor.
+ *   the scrolling engine's blueprint cursor state.
  * - The default width trio and @ref defaultColumnDisplay answer for columns
  *   BEYOND the blueprint. They mirror the engine's settings-channel wire
  *   values (DefaultWidthKind: 0 Proportion, 1 Fixed, 2 ClientDecides,

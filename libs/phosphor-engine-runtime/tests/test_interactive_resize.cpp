@@ -10,8 +10,6 @@
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
-#include <PhosphorScrollEngine/ScrollEngine.h>
-#include <PhosphorScrollEngine/ScrollState.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
@@ -37,7 +35,6 @@
 using namespace PhosphorEngine;
 using namespace PhosphorTiles;
 using namespace PhosphorTileEngine;
-using namespace PhosphorScrollEngine;
 
 namespace {
 
@@ -2298,12 +2295,6 @@ private Q_SLOTS:
     void windowTrackerRoutesSessionsAndKeyboardStep()
     {
         AutotileFixture tileFx(QRect(0, 0, 1200, 800));
-        ScrollEngine scrollEngine(nullptr, nullptr);
-        auto screenGeom = [](const QString&) {
-            return QRect(0, 0, 1200, 800);
-        };
-        scrollEngine.setScreenGeometryProviders(screenGeom, screenGeom);
-        scrollEngine.setActiveScreens({QStringLiteral("S2")});
 
         QTemporaryDir tmpDir;
         QVERIFY(tmpDir.isValid());
@@ -2314,14 +2305,11 @@ private Q_SLOTS:
 
         PhosphorEngineRuntime::WindowTracker tracker(&layoutRegistry, &zoneDetector, &tileFx.screenManager, &settings,
                                                      nullptr, nullptr);
-        tracker.setEngines(nullptr, &tileFx.engine, &scrollEngine);
+        tracker.setEngines(nullptr, &tileFx.engine, nullptr);
 
         // Populate autotile screen S1.
         tileFx.engine.windowOpened(QStringLiteral("t1"), QStringLiteral("S1"));
         tileFx.engine.windowOpened(QStringLiteral("t2"), QStringLiteral("S1"));
-        // Populate scroll screen S2.
-        scrollEngine.windowOpened(QStringLiteral("sc1"), QStringLiteral("S2"));
-        scrollEngine.windowOpened(QStringLiteral("sc2"), QStringLiteral("S2"));
         QCoreApplication::processEvents();
 
         // Route autotile session through WindowTracker.
@@ -2333,28 +2321,13 @@ private Q_SLOTS:
         QVERIFY(tp.frameFor(QStringLiteral("t1")).width() > 600);
         tracker.cancelInteractiveResize(*th);
 
-        // Route scroll session through WindowTracker.
-        auto sh = tracker.beginInteractiveResize(QStringLiteral("sc1"), ResizeEdge::Right);
-        QVERIFY(sh.has_value());
-        QCOMPARE(sh->tag(), ResizeEngineTag::Scroll);
-        const LayoutProposal sp = tracker.updateInteractiveResize(*sh, QPoint(120, 0));
-        QVERIFY(sp.valid);
-        QVERIFY(sp.frameFor(QStringLiteral("sc1")).width() > 600);
-        tracker.cancelInteractiveResize(*sh);
-
-        // Keyboard single-step helper runs begin -> update -> commit on both engines.
+        // Keyboard single-step helper runs begin -> update -> commit on autotile engine.
         auto* tState = static_cast<TilingState*>(tileFx.engine.stateForScreen(QStringLiteral("S1")));
         QVERIFY(tState != nullptr);
         const qreal ratioBefore = tState->splitTree()->root()->splitRatio;
         QVERIFY(tracker.resizeWindowInteractiveStep(QStringLiteral("t1"), ResizeEdge::Right, QPoint(80, 0)));
         QCoreApplication::processEvents();
         QVERIFY(tState->splitTree()->root()->splitRatio > ratioBefore);
-
-        QVERIFY(tracker.resizeWindowInteractiveStep(QStringLiteral("sc1"), ResizeEdge::Right, QPoint(80, 0)));
-        QCoreApplication::processEvents();
-        auto* scState = static_cast<ScrollState*>(scrollEngine.stateForScreen(QStringLiteral("S2")));
-        QVERIFY(scState != nullptr);
-        QCOMPARE(scState->strip().columns().at(0).width.kind, ColumnWidth::Fixed);
     }
 
     void scriptedTierBLiveNeighborReflowAndBspSplits()

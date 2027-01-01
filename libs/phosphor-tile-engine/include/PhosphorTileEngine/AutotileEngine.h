@@ -419,6 +419,31 @@ public:
     void pruneStatesForRemovedScreen(const QString& physicalScreenId) override;
 
     /**
+     * @brief Let the host coordinate virtual-screen reconfiguration explicitly.
+     *
+     * When enabled, the engine's direct ScreenManager::virtualScreensChanged
+     * handler is suppressed so orphaned virtual-screen teardown does not fire
+     * before the host recalculates layouts, migrates screen assignments, and
+     * runs setAutotileScreens(). The host calls pruneOrphanedVirtualScreens()
+     * after setAutotileScreens() to reap any remaining hidden-desktop states
+     * and metadata for removed virtual screens.
+     */
+    void setHostDrivenVirtualScreens(bool hostDriven) noexcept
+    {
+        m_hostDrivenVirtualScreens = hostDriven;
+    }
+
+    /**
+     * @brief Tear down orphaned virtual-screen states and metadata for @p physicalScreenId.
+     *
+     * Removes any remaining TilingStates (such as hidden-desktop contexts not
+     * covered by setAutotileScreens()), stashed bags, evacuee-park entries,
+     * overrides, and per-screen context entries for virtual screens of
+     * @p physicalScreenId that no longer exist in ScreenManager.
+     */
+    void pruneOrphanedVirtualScreens(const QString& physicalScreenId);
+
+    /**
      * @brief Re-file everything keyed on the output @p oldPhysicalId (its
      *        virtual screens too) under @p newPhysicalId.
      *
@@ -2535,6 +2560,7 @@ private:
     /// Window orders stashed when a parked or granted context changes away from
     /// autotile, consumed in insertWindow if the context switches back.
     QHash<PhosphorEngine::TilingStateKey, QStringList> m_stashedOrders;
+    bool m_hostDrivenVirtualScreens = false;
 
     bool tryOverflowMove(const QString& windowId, const QString& screenId);
     void cancelPendingOverflowMoveToFloat(const QString& windowId, const PendingOverflowMove& pending);

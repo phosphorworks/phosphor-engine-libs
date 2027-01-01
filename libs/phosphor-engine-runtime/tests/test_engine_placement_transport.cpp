@@ -525,7 +525,7 @@ private Q_SLOTS:
         // Unknown method returns !ok and isUnknownMethod() == true.
         TransportReply unknownMethod;
         bool unknownMethodCalled = false;
-        transport.callAsync(this, QString(Interface::Scrolling), QStringLiteral("noSuchMethod"), {},
+        transport.callAsync(this, QString(Interface::Autotile), QStringLiteral("noSuchMethod"), {},
                             [&unknownMethod, &unknownMethodCalled](const TransportReply& r) {
                                 unknownMethodCalled = true;
                                 unknownMethod = r;
@@ -594,7 +594,7 @@ private Q_SLOTS:
         QVERIFY(loadedValue.isValid());
         QVERIFY(!unknownCalled);
         QVERIFY(tilingEnabled.ok);
-        QVERIFY(scrollingScreens.ok);
+        QVERIFY(!scrollingScreens.ok);
         QVERIFY(autotileAlgo.ok);
         QVERIFY(!autotileAlgo.argAt<QString>(0).isEmpty());
 
@@ -1060,8 +1060,7 @@ private Q_SLOTS:
     void aScreenWithoutTilesHasAnEmptyList_data()
     {
         QTest::addColumn<QString>("step");
-        for (const char* const step :
-             {"next screen", "next screen scrolls", "floats on a screen with zones", "floats"}) {
+        for (const char* const step : {"next screen", "floats on a screen with zones", "floats"}) {
             QTest::newRow(step) << QString::fromLatin1(step);
         }
     }
@@ -1080,10 +1079,9 @@ private Q_SLOTS:
         const QString next = QStringLiteral("Acme:DisplayB:2002");
         auto* const layouts = fixture.runtime->layoutService();
         for (const QString& name : {screen, next}) {
-            const bool scrolls = name == next && step == QLatin1String("next screen scrolls");
             const bool snaps = name == next && step == QLatin1String("floats on a screen with zones");
-            layouts->setAssignmentEntry(name, 1, QString(), scrolls ? 2 : (snaps ? 0 : 1), QString(),
-                                        scrolls || snaps ? QString() : QStringLiteral("master-stack"));
+            layouts->setAssignmentEntry(name, 1, QString(), snaps ? 0 : 1, QString(),
+                                        snaps ? QString() : QStringLiteral("master-stack"));
         }
         layouts->applyAssignmentChanges();
         QCoreApplication::processEvents();
@@ -1100,12 +1098,6 @@ private Q_SLOTS:
         if (step == QLatin1String("next screen")) {
             QVERIFY(engine->beginDragInsertPreview(window, next));
             engine->commitDragInsertPreview();
-        } else if (step == QLatin1String("next screen scrolls")) {
-            PhosphorEngine::IPlacementEngine::HandoffContext handoff;
-            handoff.windowId = window;
-            handoff.toScreenId = next;
-            engine->handoffRelease(window);
-            fixture.runtime->scrollEngine()->handoffReceive(handoff);
         } else if (step == QLatin1String("floats on a screen with zones")) {
             fixture.runtime->windowTracker()->setWindowFloatingForScreen(window, next, true);
         } else {
@@ -1114,43 +1106,6 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QCOMPARE(has(next, window), step.startsWith(QLatin1String("next screen")));
         QCOMPARE(tiling->currentTilesJson(screen), QStringLiteral("[]"));
-    }
-
-    /// Scrolling takes the held column out of its strip until the drop. A picture that is drawn again keeps its cell.
-    void aHeldColumnStaysInTheListOfTiles()
-    {
-        auto fixture = createHeadlessRuntime();
-        QVERIFY(fixture.runtime->init());
-        fixture.runtime->start();
-        const auto stopGuard = qScopeGuard([&fixture]() {
-            fixture.runtime->stop();
-        });
-        const QString screen = QStringLiteral("Acme:DisplayA:1001");
-        auto* const layouts = fixture.runtime->layoutService();
-        layouts->setAssignmentEntry(screen, 1, QString(), 2, QString(), QString());
-        layouts->applyAssignmentChanges();
-        QCoreApplication::processEvents();
-        auto* const tiling = fixture.runtime->tilingService();
-        auto* const engine = fixture.runtime->scrollEngine();
-        const QString tag = QUuid::createUuid().toString(QUuid::Id128).left(8);
-        const QString first = QStringLiteral("win-column-%1-a").arg(tag);
-        const QString held = QStringLiteral("win-column-%1-b").arg(tag);
-        for (const QString& window : {first, held}) {
-            tiling->windowOpened(window, screen, 0, 0);
-        }
-        QCoreApplication::processEvents();
-        QVERIFY(tiling->currentTilesJson(screen).contains(held));
-
-        QSignalSpy batches(tiling, &PhosphorEngineRuntime::TilingService::windowsTileRequested);
-        engine->setInteractiveDragWindow(held);
-        fixture.runtime->windowTracker()->setInteractiveDragWindow(held);
-        QVERIFY(engine->beginDragInsertPreview(held, screen));
-        QCoreApplication::processEvents();
-        QVERIFY(batches.isEmpty());
-        QVERIFY(tiling->currentTilesJson(screen).contains(held));
-        engine->setInteractiveDragWindow(QString());
-        fixture.runtime->windowTracker()->setInteractiveDragWindow(QString());
-        engine->cancelDragInsertPreview();
     }
 
     /// The release gives the last position. The report before it can be missing or be from another place.
@@ -1334,7 +1289,6 @@ private Q_SLOTS:
         QTest::addColumn<bool>("isInserted");
         const int snapping = 0;
         const int tiling = 1;
-        const int scrolling = 2;
         const int shift = int(Qt::ShiftModifier);
         const QString always = QStringLiteral("always");
         const QString key = QStringLiteral("key");
@@ -1355,14 +1309,11 @@ private Q_SLOTS:
         row("tiling to tiling, no report", tiling, tiling, always, none, false, none, 0, true);
         row("tiling to tiling, reorder", tiling, tiling, reorder, none, false, report, 0, true);
         row("tiling to tiling, with the key", tiling, tiling, key, none, false, report, shift, true);
-        row("tiling to scrolling", tiling, scrolling, always, none, false, report, 0, true);
-        row("scrolling to tiling", scrolling, tiling, always, none, false, report, 0, true);
         row("snapping to tiling", snapping, tiling, always, none, false, report, 0, true);
         row("snapping to tiling, no report", snapping, tiling, always, none, false, none, 0, true);
         row("snapping to tiling, with the key", snapping, tiling, key, none, false, report, shift, true);
         row("snapping to tiling, with zones", snapping, tiling, always, always, false, report, 0, true);
         row("snapping to tiling, from a zone", snapping, tiling, always, none, true, report, 0, true);
-        row("snapping to scrolling", snapping, scrolling, always, none, false, report, 0, true);
         row("tiling and back over snapping", tiling, tiling, always, none, false, back, 0, true);
         // The proxy has a cell for the main window.
         row("snapping to tiling, on a proxy", snapping, tiling, none, none, true, proxy, 0, true);
@@ -1514,22 +1465,11 @@ private Q_SLOTS:
                         }
                     }
                 };
-                if (to == 2) {
-                    const QJsonArray columns =
-                        QJsonDocument::fromJson(fixture.runtime->scrollingService()->stripModelJson(target).toUtf8())
-                            .object()
-                            .value(QStringLiteral("columns"))
-                            .toArray();
-                    for (const QJsonValue& column : columns) {
-                        append(column.toObject().value(QStringLiteral("tiles")).toArray());
-                    }
-                } else {
-                    append(QJsonDocument::fromJson(
-                               call(QString(Interface::Tiling), QStringLiteral("currentTilesJson"), {target})
-                                   .argAt<QString>(0)
-                                   .toUtf8())
-                               .array());
-                }
+                append(QJsonDocument::fromJson(
+                           call(QString(Interface::Tiling), QStringLiteral("currentTilesJson"), {target})
+                               .argAt<QString>(0)
+                               .toUtf8())
+                           .array());
                 return ids;
             };
             QStringList others = order();
@@ -1648,13 +1588,6 @@ private Q_SLOTS:
         rows("tiling, floating, old zone", 1, "", "floating, old zone");
         rows("tiling, old float", 1, "", "old float");
         rows("tiling, floating, old float", 1, "", "floating, old float");
-        rows("scrolling", 2, "", "");
-        rows("scrolling, trigger", 2, "trigger", "");
-        rows("scrolling, floating", 2, "", "floating");
-        rows("scrolling, old zone", 2, "", "old zone");
-        rows("scrolling, floating, old zone", 2, "", "floating, old zone");
-        rows("scrolling, old float", 2, "", "old float");
-        rows("scrolling, floating, old float", 2, "", "floating, old float");
         rows("snapping, free", 0, "", "");
         rows("snapping, free, trigger", 0, "trigger", "");
         rows("snapping, zone", 0, "", "zone");
@@ -1879,15 +1812,6 @@ private Q_SLOTS:
                                    .argAt<QString>(0)
                                    .toUtf8())
                                .array());
-                } else if (from == 2) {
-                    const QJsonArray columns =
-                        QJsonDocument::fromJson(fixture.runtime->scrollingService()->stripModelJson(start).toUtf8())
-                            .object()
-                            .value(QStringLiteral("columns"))
-                            .toArray();
-                    for (const QJsonValue& column : columns) {
-                        append(column.toObject().value(QStringLiteral("tiles")).toArray());
-                    }
                 }
                 ids.sort();
                 return ids;
@@ -2418,99 +2342,6 @@ private Q_SLOTS:
         QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowClosed"), {t1}).ok);
         QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowClosed"), {t2}).ok);
         QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("unregisterDropProxy"), {screenA}).ok);
-
-        // 3. Scrolling mode drop proxy + Shift-drop tab creation + Scrolling.moveWindowToColumnAsTab
-        fixture.runtime->layoutService()->setAssignmentEntry(screenA, 1, QString(), 2, QString(), QString());
-        fixture.runtime->layoutService()->applyAssignmentChanges();
-        QCoreApplication::processEvents();
-
-        const QString s1 = QStringLiteral("win-scroll-%1-1").arg(runTag);
-        const QString s2 = QStringLiteral("win-scroll-%1-2").arg(runTag);
-        const QString s3 = QStringLiteral("win-scroll-%1-3").arg(runTag);
-        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {s1, screenA, 0, 0}).ok);
-        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {s2, screenA, 0, 0}).ok);
-        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {s3, screenA, 0, 0}).ok);
-
-        const auto readStripColumns = [&]() {
-            const QString json = fixture.runtime->scrollingService()->stripModelJson(screenA);
-            return QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("columns")).toArray();
-        };
-        const auto columnWindows = [](const QJsonObject& col) {
-            QStringList ids;
-            for (const QJsonValue& tileVal : col.value(QStringLiteral("tiles")).toArray()) {
-                ids.append(tileVal.toObject().value(QStringLiteral("windowId")).toString());
-            }
-            return ids;
-        };
-
-        QCOMPARE(readStripColumns().size(), 3);
-
-        // Non-Shift drop onto s3 reorders without tabbing.
-        const QString scrollProxy1 = makeProxyJson(
-            QRect(0, 0, 100, 50), {{s1, QRect(0, 0, 30, 50)}, {s2, QRect(35, 0, 30, 50)}, {s3, QRect(70, 0, 30, 50)}});
-        QVERIFY(
-            callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, scrollProxy1}).ok);
-
-        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
-                         {s1, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
-                    .ok);
-        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
-                         {s1, 85, 25, 0, int(Qt::LeftButton)})
-                    .ok);
-        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
-                         {s1, 85, 25, 0, int(Qt::LeftButton), false})
-                    .ok);
-
-        const QJsonArray afterReorder = readStripColumns();
-        QCOMPARE(afterReorder.size(), 3);
-        QCOMPARE(columnWindows(afterReorder.at(0).toObject()), QStringList{s2});
-        QCOMPARE(columnWindows(afterReorder.at(1).toObject()), QStringList{s3});
-        QCOMPARE(columnWindows(afterReorder.at(2).toObject()), QStringList{s1});
-        QCOMPARE(afterReorder.at(2).toObject().value(QStringLiteral("display")).toInt(), 0);
-
-        // Shift-drop s1 onto s2 creates a tabbed column containing both windows.
-        const QString scrollProxy2 = makeProxyJson(
-            QRect(0, 0, 100, 50), {{s2, QRect(0, 0, 30, 50)}, {s3, QRect(35, 0, 30, 50)}, {s1, QRect(70, 0, 30, 50)}});
-        QVERIFY(
-            callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, scrollProxy2}).ok);
-
-        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
-                         {s1, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
-                    .ok);
-        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
-                         {s1, 15, 25, int(Qt::ShiftModifier), int(Qt::LeftButton)})
-                    .ok);
-        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
-                         {s1, 15, 25, int(Qt::ShiftModifier), int(Qt::LeftButton), false})
-                    .ok);
-
-        const QJsonArray afterShiftTab = readStripColumns();
-        QCOMPARE(afterShiftTab.size(), 2);
-        QCOMPARE(afterShiftTab.at(0).toObject().value(QStringLiteral("display")).toInt(), 1);
-        const QStringList col0Wins = columnWindows(afterShiftTab.at(0).toObject());
-        QCOMPARE(col0Wins.size(), 2);
-        QVERIFY(col0Wins.contains(s2));
-        QVERIFY(col0Wins.contains(s1));
-
-        // Direct Scrolling.moveWindowToColumnAsTab joins s3 into column 0, and rejects same-column / OOB.
-        const auto tabOk =
-            callSync(QString(Interface::Scrolling), QStringLiteral("moveWindowToColumnAsTab"), {screenA, s3, 0});
-        QVERIFY(tabOk.ok);
-        QVERIFY(tabOk.argAt<bool>(0));
-        const QJsonArray afterDirectTab = readStripColumns();
-        QCOMPARE(afterDirectTab.size(), 1);
-        QCOMPARE(afterDirectTab.at(0).toObject().value(QStringLiteral("display")).toInt(), 1);
-        QCOMPARE(columnWindows(afterDirectTab.at(0).toObject()).size(), 3);
-
-        const auto sameCol =
-            callSync(QString(Interface::Scrolling), QStringLiteral("moveWindowToColumnAsTab"), {screenA, s3, 0});
-        QVERIFY(sameCol.ok);
-        QVERIFY(!sameCol.argAt<bool>(0));
-
-        const auto oobCol =
-            callSync(QString(Interface::Scrolling), QStringLiteral("moveWindowToColumnAsTab"), {screenA, s3, 5});
-        QVERIFY(oobCol.ok);
-        QVERIFY(!oobCol.argAt<bool>(0));
     }
 };
 

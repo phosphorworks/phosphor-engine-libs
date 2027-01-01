@@ -29,6 +29,7 @@
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
@@ -1258,6 +1259,13 @@ void EngineRuntime::onVirtualScreensReconfigured(const QString& physicalScreenId
     // reconfigure resnap below works off stored zone assignments and does not
     // consume the preserved snap-ZONE half, so emit it here.
     flushPendingSnapZoneRestores();
+    // Tear down any remaining orphaned virtual-screen state (hidden-desktop
+    // contexts, stashed bags, evacuee-park entries, per-screen context maps)
+    // AFTER updateEngineScreens() has released the in-view contexts and
+    // cleared m_updateEngineScreensInProgress / m_floatsBeforeRelease.
+    if (auto* const tileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine())) {
+        tileEngine->pruneOrphanedVirtualScreens(physicalScreenId);
+    }
 
     // Re-prime the active-assignment snapshot for the NEW virtual screen id
     // set — same rationale as the screenAdded / screenRemoved tails: a VS

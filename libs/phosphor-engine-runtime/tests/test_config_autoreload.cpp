@@ -2865,8 +2865,8 @@ private Q_SLOTS:
     /// the settings lay it out, once.
     void outsideModeSwitch_isLaidOutOnce_data()
     {
-        // The saved layout of the monitor: zones, tiling, scrolling, or none
-        // for the default.
+        // The saved layout of the monitor: zones, tiling, or none for the
+        // default.
         QTest::addColumn<QString>("saved");
         QTest::addColumn<QString>("change");
         QTest::addColumn<bool>("withRule");
@@ -2875,8 +2875,6 @@ private Q_SLOTS:
             QTest::addRow("tiling off%s", rule) << QStringLiteral("tiling") << QStringLiteral("tiling off") << withRule;
             QTest::addRow("tiling off, new default%s", rule)
                 << QStringLiteral("tiling") << QStringLiteral("tiling off, new default") << withRule;
-            QTest::addRow("scrolling off%s", rule)
-                << QStringLiteral("scrolling") << QStringLiteral("scrolling off") << withRule;
             QTest::addRow("snapping on%s", rule) << QString() << QStringLiteral("snapping on") << withRule;
             QTest::addRow("snapping on, new default%s", rule)
                 << QString() << QStringLiteral("snapping on, new default") << withRule;
@@ -2910,7 +2908,6 @@ private Q_SLOTS:
         }
         const QString layout = saved == QLatin1String("zones") ? f.first
             : saved == QLatin1String("tiling")                 ? QStringLiteral("autotile:bsp")
-            : saved == QLatin1String("scrolling")              ? QStringLiteral("scrolling:")
                                                                : QString();
         f.saveOutside(layout);
         QTest::qWait(150);
@@ -2928,8 +2925,6 @@ private Q_SLOTS:
         Settings writer;
         if (change.startsWith(QLatin1String("tiling off"))) {
             writer.setAutotileEnabled(false);
-        } else if (change == QLatin1String("scrolling off")) {
-            writer.setScrollingEnabled(false);
         } else {
             writer.setSnappingEnabled(!toTiling);
         }
@@ -2953,10 +2948,7 @@ private Q_SLOTS:
         if (toTiling) {
             return;
         }
-        // The assignment of a monitor that scrolled stays, and it shows the default.
-        if (change != QLatin1String("scrolling off")) {
-            QCOMPARE(f.current(), newDefault ? f.second : f.first);
-        }
+        QCOMPARE(f.current(), newDefault ? f.second : f.first);
         QCOMPARE(moves.value(f.window), 1);
         QCOMPARE(f.zoneOf(f.window), f.shownZone(f.screenId));
         // The other monitor tiled too when the default was tiling. Otherwise it

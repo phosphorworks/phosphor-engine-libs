@@ -228,6 +228,6 @@ The function table of the router has the arguments, the results and the errors, 
 - `PhosphorPlacementIpcBridge`: `PhosphorPlacementIpc`, `phosphor-compositor`, `phosphor-protocol`, and `Qt6::DBus` for
   the type of a file descriptor
 - `PhosphorPlacementIpcHost`: `PhosphorPlacementIpc`, `PhosphorPlacementIpcBridge`, `phosphor-engine-runtime`,
-  `phosphor-screens`, `phosphor-workspaces`, `phosphor-zones`, `phosphor-context-resolver`, `phosphor-scroll-engine`,
+  `phosphor-screens`, `phosphor-workspaces`, `phosphor-zones`, `phosphor-context-resolver`,
   `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `phosphor-rules`, `phosphor-protocol`, `Qt6::DBus`,
   `Qt6::Gui`, `Wayland::Client`
