@@ -328,12 +328,12 @@ QStringList surfaceMetadataLints(const QJsonObject& meta, const SurfaceShaderEff
     // author wrote, and `"multipass": 1` leaves the pack single-pass. The JSON
     // schema catches this for the bundled packs only; a user pack never meets it.
     {
-        static const QStringList kBoolKeys = {
-            QStringLiteral("multipass"),        QStringLiteral("needsBackdrop"),
-            QStringLiteral("animated"),         QStringLiteral("audio"),
-            QStringLiteral("bufferFeedback"),   QStringLiteral("depthBuffer"),
-            QStringLiteral("halfFloatBuffers"), QStringLiteral("interiorOpaque"),
-            QStringLiteral("providesBorder"),   QStringLiteral("providesOpacityTint")};
+        static const QStringList kBoolKeys = {QStringLiteral("multipass"),        QStringLiteral("needsBackdrop"),
+                                              QStringLiteral("animated"),         QStringLiteral("audio"),
+                                              QStringLiteral("bufferFeedback"),   QStringLiteral("depthBuffer"),
+                                              QStringLiteral("halfFloatBuffers"), QStringLiteral("interiorOpaque"),
+                                              QStringLiteral("providesBorder"),   QStringLiteral("providesOpacityTint"),
+                                              QStringLiteral("usesHighlights")};
         for (const QString& k : kBoolKeys) {
             const QJsonValue v = meta.value(k);
             if (!v.isUndefined() && !v.isNull() && !v.isBool()) {
