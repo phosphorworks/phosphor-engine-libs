@@ -177,6 +177,8 @@ Settings.SettingsFlickable {
                     property bool isDragging: false
                     // The row that the pointer moves, and the place of the pointer in the view of the page.
                     property Item draggedRow: null
+                    // The rows that are over the others: the dragged one, and each one on the way to its place.
+                    property int liftedRows: 0
                     property real pointerY: 0
                     property real grabY: 0
                     // The highest and the lowest place of the pointer in this drag.
@@ -221,7 +223,8 @@ Settings.SettingsFlickable {
                     width: Math.max(0, parent.width - 2 * Metrics.space8)
                     height: orderModel.count * rowHeight
                     visible: orderModel.count > 0
-                    clip: true
+                    // The focus ring is outside its row, so the list does not clip at rest.
+                    clip: liftedRows > 0
 
                     FrameAnimation {
                         objectName: "edgeScroll"
@@ -285,11 +288,17 @@ Settings.SettingsFlickable {
                             width: orderContainer.width
                             height: orderContainer.rowHeight
                             y: baseY + visualOffset
-                            z: isDraggingRow ? 2 : (isLifted ? 1 : 0)
+                            // The next row must not cover the focus ring.
+                            z: isDraggingRow ? 3 : (isLifted ? 2 : (visualFocus ? 1 : 0))
                             padding: 0
                             hoverEnabled: true
                             focusPolicy: Qt.StrongFocus
                             activeFocusOnTab: true
+                            onIsLiftedChanged: orderContainer.liftedRows += isLifted ? 1 : -1
+                            Component.onDestruction: {
+                                if (isLifted && orderContainer)
+                                    orderContainer.liftedRows -= 1;
+                            }
                             onYChanged: land()
                             // A row can be in its new place before its index changes. Then `y` does not change again.
                             onBaseYChanged: land()
