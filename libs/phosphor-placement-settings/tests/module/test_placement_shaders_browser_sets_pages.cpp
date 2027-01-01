@@ -994,6 +994,9 @@ private Q_SLOTS:
         QTRY_VERIFY((paramsEditor = findVisualChild(detailCard, QStringLiteral("detailParamsEditor"))) != nullptr);
         QTRY_VERIFY((presetRow = findVisualChild(detailCard, QStringLiteral("detailPresetRow"))) != nullptr);
         QVERIFY(paramsEditor != nullptr && presetRow != nullptr);
+        // The dialog is narrow, so its rows have more room for the names than those of the other editors.
+        QCOMPARE(paramsEditor->property("reservesReset").toBool(), true);
+        QCOMPARE(paramsEditor->property("trackWidth").toReal(), 130.0);
 
         // Select the bundled Calm Glow preset in PresetRow and verify liveParams + preset override reset.
         QQuickItem* presetCombo = findVisualChild(presetRow, QStringLiteral("presetPickerCombo"));

@@ -547,6 +547,8 @@ T.Popup {
                                     objectName: "detailParamsEditor"
                                     width: paramEditorLoader.width
                                     compact: true
+                                    reservesReset: true
+                                    trackWidth: 130
                                     effectId: root._effectId
                                     enableLocking: true
                                     enableRandomize: true
