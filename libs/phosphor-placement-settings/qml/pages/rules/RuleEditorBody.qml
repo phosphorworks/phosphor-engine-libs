@@ -10,8 +10,8 @@ import org.phosphor.placementsettings
  * @brief Reusable rule-authoring form: name / enabled / priority / WHEN
  *        match tree / THEN action list.
  *
- * Lives inside both the edit dialog (`RuleEditorSheet`) and the create wizard
- * (`AddRuleWizard`), so the actual editing UI is defined exactly once. The
+ * Lives inside both the inline detail pane (`RuleDetailPane`) and the create
+ * wizard (`AddRuleWizard`), so the actual editing UI is defined once. The
  * hosts scroll it.
  *
  * Owns the working-rule mutation: callers seed `workingRule`, the body emits
@@ -27,6 +27,10 @@ Column {
     /// editors so the picker-kind params (screen / activity / layout) can
     /// populate their dropdowns instead of showing raw ids.
     required property var appSettings
+    /// Show the enabled switch beside the Name field. Hosts that surface the
+    /// toggle in their own header (such as the split-view detail header) set
+    /// this to false to avoid duplicating the switch.
+    property bool showEnabledToggle: true
     /// Working copy of the rule being edited. Consumers BIND this to
     /// their staging state (e.g. `workingRule: sheet._workingRule`); the
     /// body emits `workingRuleEdited(next)` on every field change and
@@ -36,7 +40,7 @@ Column {
     ///
     /// The previous shape did `root.workingRule = next` inside `_patch`,
     /// which BROKE the binding on the first edit. Subsequent host
-    /// re-seeds (e.g. `RuleEditorSheet.openFor(...)` after a Save) then
+    /// re-seeds (for example when `RuleDetailPane` selects another rule) then
     /// failed to propagate, leaving the body stuck on the previously-
     /// edited rule. Signal-based propagation keeps the host as the
     /// single source of truth.
@@ -250,19 +254,35 @@ Column {
                 spacing: Metrics.space12
 
                 Style.TextField {
+                    id: ruleNameField
+
+                    function _commitName(): void {
+                        const stored = root.workingRule.name || "";
+                        if (text !== stored)
+                            root._patch("name", text);
+                    }
+
                     objectName: "ruleNameField"
                     width: 220
                     height: Metrics.controlHeight
-                    text: root.workingRule.name || ""
                     placeholderText: PlacementI18n.i18n("Optional rule name")
                     Accessible.name: PlacementI18n.i18n("Rule name")
-                    onEditingFinished: root._patch("name", text)
+                    onTextEdited: ruleNameField._commitName()
+                    onEditingFinished: ruleNameField._commitName()
+
+                    Binding {
+                        target: ruleNameField
+                        property: "text"
+                        value: root.workingRule.name || ""
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
 
                 Style.Switch {
                     id: enabledSwitch
 
                     objectName: "ruleEnabledSwitch"
+                    visible: root.showEnabledToggle
                     anchors.verticalCenter: parent.verticalCenter
                     Accessible.name: PlacementI18n.i18n("Rule enabled")
                     onToggled: root._patch("enabled", checked)

@@ -53,7 +53,6 @@ Style.ApplicationWindow {
         validationIssueCount: 0
         inertAnimationActionCount: 0
         priority: 599
-        sectionLabel: "Application"
     }
 }
 )";

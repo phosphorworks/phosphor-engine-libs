@@ -5,14 +5,13 @@
  * @file test_rule_row_width.cpp
  * @brief A rule row keeps each text and each control inside its own width.
  *
- * The row has the most badges that a rule can show, as a composite rule with
- * a category does. When the row is narrower than its parts prefer, the action
- * summary must give up width, and no part may reach past the right edge of the
- * row. A summary of a fixed width pushed the buttons of the row past its right
- * edge in a window of 940 px.
+ * The row enables drag reordering (`reorderingEnabled: true`) and shows the
+ * composite, warning, and inert badges. The test checks 220 px, 280 px, and
+ * 620 px widths. At each width, the title and action summary elide so no text
+ * or control reaches past the row edges.
  *
- * The match view of an open row keeps a long value inside its width too. The
- * value pill of a condition elides.
+ * The match view also keeps a long value inside its width. The value pill of a
+ * condition elides when the view is narrow.
  */
 
 #include <QQmlComponent>
@@ -52,7 +51,7 @@ Window {
         validationIssueCount: 1
         inertAnimationActionCount: 1
         priority: 599
-        sectionLabel: "Application"
+        reorderingEnabled: true
     }
 }
 )";
@@ -150,19 +149,15 @@ private Q_SLOTS:
 
     void everyPartStaysInsideTheRow_data()
     {
-        // The width of the row: wider than its parts prefer, as wide, or so
-        // narrow that the name column alone cannot give up the width. The
-        // widths come from the parts of the row, so the cases follow the
-        // style and the fonts.
-        QTest::addColumn<QString>("shape");
-        QTest::newRow("wider than its parts") << QStringLiteral("wide");
-        QTest::newRow("as wide as its parts") << QStringLiteral("exact");
-        QTest::newRow("narrower than its parts") << QStringLiteral("narrow");
+        QTest::addColumn<int>("width");
+        QTest::newRow("narrow sidebar") << 220;
+        QTest::newRow("standard sidebar") << 280;
+        QTest::newRow("wide single column") << 620;
     }
 
     void everyPartStaysInsideTheRow()
     {
-        QFETCH(QString, shape);
+        QFETCH(int, width);
         QQmlEngine engine;
         QQmlComponent component(&engine);
         component.setData(kScene, QUrl(QStringLiteral("file:///test_rule_row_width/Scene.qml")));
@@ -177,40 +172,17 @@ private Q_SLOTS:
         QVERIFY(row);
         QVERIFY(waitForFrame(window));
 
-        QQuickItem* const summary = findText(row, QStringLiteral("Excluded from placement and decorations"));
-        QVERIFY(summary);
         QQuickItem* const name = findText(row, QStringLiteral("Steam notifications and dialogs"));
         QVERIFY(name);
-        QQuickItem* const nameColumn = name->parentItem();
-        QVERIFY(nameColumn);
+        QQuickItem* const subtitle = findText(row, QStringLiteral("Excluded from placement and decorations"));
+        QVERIFY(subtitle);
 
-        const qreal summaryWidest = row->property("actionSummaryMaxWidth").toReal();
-        const qreal summaryNarrowest = row->property("actionSummaryMinWidth").toReal();
-        QVERIFY(summaryWidest > summaryNarrowest);
-        QVERIFY(summaryNarrowest > 0.0);
-        int width = qRound(row->implicitWidth());
-        if (shape == QLatin1String("wide")) {
-            width += 320;
-        } else if (shape == QLatin1String("narrow")) {
-            // All of the name column and half of what the summary can give.
-            width -= qRound(nameColumn->implicitWidth() + (summaryWidest - summaryNarrowest) / 2);
-        }
-        QVERIFY(width > 0);
         window->setWidth(width);
         QTRY_COMPARE(row->width(), qreal(width));
         QVERIFY(waitForFrame(window));
 
-        if (shape == QLatin1String("narrow")) {
-            QVERIFY2(summary->width() < summaryWidest - 0.5, qPrintable(QString::number(summary->width())));
-            QVERIFY2(summary->width() > summaryNarrowest - 0.5, qPrintable(QString::number(summary->width())));
-        } else {
-            QCOMPARE(qRound(summary->width()), qRound(summaryWidest));
-        }
-
         const qreal left = row->property("leftPadding").toReal();
         const qreal right = width - row->property("rightPadding").toReal();
-        // The parts of the row, inside its padding. The row itself is a
-        // control that fills the window.
         QStringList failures;
         const QList<QQuickItem*> parts = row->childItems();
         for (QQuickItem* part : parts) {

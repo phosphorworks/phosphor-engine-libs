@@ -32,7 +32,7 @@ ColumnLayout {
     /// The page controller, threaded into MatchLeafEditor so picker-kind
     /// leaves (screen / activity) can populate their dropdowns.
     required property QtObject appSettings
-    /// Cached `controller.matchFields()` from RuleEditorSheet.
+    /// Cached `controller.matchFields()` from `RuleEditorBody`.
     required property var matchFieldOptions
     /// Widest operator label in pixels, measured once in RuleEditorBody.
     required property real widestOperatorTextWidth
@@ -61,9 +61,49 @@ ColumnLayout {
     }
     readonly property var _children: matchEditor.node ? (matchEditor.node[matchEditor._compositeKind] || []) : []
     readonly property bool _canAddCondition: matchEditor.matchFieldOptions ? matchEditor.matchFieldOptions.length > 0 : false
+    readonly property var _conditionPickerItems: {
+        const list = (matchEditor.matchFieldOptions || []).filter(o => o && o.wire);
+        return list.map(o => ({
+                    "id": String(o.wire),
+                    "name": String(o.label || o.wire),
+                    "category": String(o.category || ""),
+                    "categoryOrder": (o.categoryOrder !== undefined && o.categoryOrder !== null && isFinite(Number(o.categoryOrder))) ? Number(o.categoryOrder) : Infinity,
+                    "description": String(o.description || "")
+                }));
+    }
+    property bool _pickerPromotesRoot: false
 
     signal nodeEdited(var updatedNode)
     signal removeRequested
+
+    function _seededLeafForField(fieldWire: string): var {
+        const list = matchEditor.matchFieldOptions || [];
+        let entry;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].wire === fieldWire) {
+                entry = list[i];
+                break;
+            }
+        }
+        const ops = entry !== undefined && matchEditor.controller ? matchEditor.controller.operatorsForField(entry.value) : [];
+        const opWire = ops.length > 0 ? String(ops[0].wire || "") : "";
+        const kind = entry !== undefined ? String(entry.valueKind || "string") : "string";
+        const seedValue = kind === "bool" ? false : (kind === "number" ? 0 : "");
+        return {
+            "field": fieldWire,
+            "op": opWire,
+            "value": seedValue
+        };
+    }
+
+    function _openAddConditionPicker(anchor: Item, promoteRoot: bool): void {
+        if (addConditionPicker.visible && addConditionPicker.anchorItem === anchor) {
+            addConditionPicker.close();
+            return;
+        }
+        matchEditor._pickerPromotesRoot = promoteRoot;
+        addConditionPicker.openAt(anchor);
+    }
 
     function _emitChildren(kind: string, children: var): void {
         const next = {};
@@ -91,9 +131,9 @@ ColumnLayout {
         };
     }
 
-    function _addLeafChild(): void {
+    function _addLeafChild(leafObj: var): void {
         const children = matchEditor._children.slice();
-        children.push(matchEditor._blankLeaf());
+        children.push(leafObj !== undefined ? leafObj : matchEditor._blankLeaf());
         matchEditor._emitChildren(matchEditor._compositeKind, children);
     }
 
@@ -165,13 +205,15 @@ ColumnLayout {
             }
 
             PushButton {
+                id: promoteAddButton
+
                 objectName: "promoteAddConditionButton"
                 text: PlacementI18n.i18n("Add condition")
                 icon.name: "plus"
                 flat: true
                 enabled: matchEditor._canAddCondition && matchEditor._canAddLeafHere
                 Accessible.name: PlacementI18n.i18n("Add a second condition, grouping it with this one")
-                onClicked: matchEditor._promoteRootToGroup(matchEditor._blankLeaf())
+                onClicked: matchEditor._openAddConditionPicker(promoteAddButton, true)
             }
 
             PushButton {
@@ -219,81 +261,36 @@ ColumnLayout {
                     Layout.preferredWidth: Metrics.iconSmall
                 }
 
-                Style.ComboBox {
-                    id: kindCombo
+                Segmented {
+                    id: kindSegmented
 
-                    readonly property var _options: [
+                    objectName: "matchGroupKindSegmented"
+                    label: PlacementI18n.i18n("Conditions to match")
+                    options: [
                         {
                             "value": "all",
-                            "label": PlacementI18n.i18nc("composite match where every child must match", "ALL of")
+                            "text": PlacementI18n.i18nc("composite match where every child must match", "All")
                         },
                         {
                             "value": "any",
-                            "label": PlacementI18n.i18nc("composite match where at least one child must match", "ANY of")
+                            "text": PlacementI18n.i18nc("composite match where at least one child must match", "Any")
                         },
                         {
                             "value": "none",
-                            "label": PlacementI18n.i18nc("composite match where no child may match", "NONE of")
+                            "text": PlacementI18n.i18nc("composite match where no child may match", "None")
                         }
                     ]
-
-                    function _kindIndex(): int {
-                        for (let i = 0; i < _options.length; ++i) {
-                            if (_options[i].value === matchEditor._compositeKind)
-                                return i;
-                        }
-                        return 0;
-                    }
-
-                    objectName: "matchGroupKindCombo"
-                    model: _options
-                    displayText: {
-                        const idx = kindCombo._kindIndex();
-                        return idx >= 0 && idx < _options.length ? _options[idx].label : "";
-                    }
-                    Accessible.name: PlacementI18n.i18n("Condition group type")
-                    onModelChanged: {
-                        if (!popup.visible)
-                            currentIndex = kindCombo._kindIndex();
-                    }
-                    onActivated: index => {
-                        if (index < 0 || index >= _options.length)
-                            return;
-                        const picked = _options[index].value;
-                        if (picked !== matchEditor._compositeKind)
-                            matchEditor._changeKind(picked);
+                    onPicked: pickedValue => {
+                        const chosen = String(pickedValue || "all");
+                        if (chosen !== matchEditor._compositeKind)
+                            matchEditor._changeKind(chosen);
                     }
 
                     Binding {
-                        target: kindCombo
-                        property: "currentIndex"
-                        value: kindCombo._kindIndex()
-                        when: !kindCombo.popup.visible
+                        target: kindSegmented
+                        property: "value"
+                        value: matchEditor._compositeKind
                         restoreMode: Binding.RestoreNone
-                    }
-
-                    Binding {
-                        target: kindCombo.popup
-                        property: "leftMargin"
-                        value: Metrics.space8
-                        restoreMode: Binding.RestoreNone
-                    }
-
-                    Binding {
-                        target: kindCombo.popup
-                        property: "rightMargin"
-                        value: Metrics.space8
-                        restoreMode: Binding.RestoreNone
-                    }
-
-                    delegate: Style.ItemDelegate {
-                        required property var modelData
-                        required property int index
-
-                        width: ListView.view ? ListView.view.width : kindCombo.popup.width
-                        text: String(modelData.label || "")
-                        font.pixelSize: kindCombo.font.pixelSize
-                        highlighted: kindCombo.highlightedIndex === index
                     }
                 }
 
@@ -386,13 +383,15 @@ ColumnLayout {
                         spacing: Metrics.space8
 
                         PushButton {
+                            id: groupAddConditionButton
+
                             objectName: "addConditionButton"
                             text: PlacementI18n.i18n("Add condition")
                             icon.name: "plus"
                             flat: true
                             enabled: matchEditor._canAddCondition && matchEditor._canAddLeafHere
                             Accessible.name: PlacementI18n.i18n("Add a condition to this group")
-                            onClicked: matchEditor._addLeafChild()
+                            onClicked: matchEditor._openAddConditionPicker(groupAddConditionButton, false)
                         }
 
                         PushButton {
@@ -407,6 +406,23 @@ ColumnLayout {
                     }
                 }
             }
+        }
+    }
+
+    RuleVocabularyPicker {
+        id: addConditionPicker
+
+        objectName: "addConditionPicker"
+        anchorItem: matchEditor
+        items: matchEditor._conditionPickerItems
+        searchPlaceholder: PlacementI18n.i18n("Search conditions")
+        emptyText: PlacementI18n.i18n("No matching conditions")
+        onPicked: fieldWire => {
+            const seeded = matchEditor._seededLeafForField(fieldWire);
+            if (matchEditor._pickerPromotesRoot)
+                matchEditor._promoteRootToGroup(seeded);
+            else
+                matchEditor._addLeafChild(seeded);
         }
     }
 }

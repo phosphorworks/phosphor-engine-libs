@@ -523,6 +523,7 @@ void PlacementComposition::build()
         m_session->reconcileRuleBackedDirty();
     };
     connect(m_rulesPage, &RuleController::dirtyChanged, ctx, reattributeRuleDirty);
+    connect(m_rulesPage, &RuleController::hasInvalidDraftChanged, ctx, reattributeRuleDirty);
     connect(m_rulesPage, &RuleController::rulesLoaded, ctx, [this] {
         m_session->reconcileRuleBackedDirty();
     });

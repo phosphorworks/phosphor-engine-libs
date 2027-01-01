@@ -45,14 +45,15 @@ GridLayout {
     readonly property var _operatorOptions: leaf._fieldEntry !== undefined ? leaf.controller.operatorsForField(leaf._fieldEntry.value) : []
     readonly property string _valueKind: leaf._fieldEntry !== undefined ? leaf._fieldEntry.valueKind : "string"
 
-    /// Sorted categorized field entries for the field picker combo.
+    /// Sorted categorized field entries for the grouped field picker.
     readonly property var _sortedFieldItems: {
         const list = (leaf.fieldOptions || []).filter(o => o && o.wire);
         const out = list.map(o => ({
                     "id": String(o.wire),
                     "name": String(o.label || o.wire),
                     "category": String(o.category || ""),
-                    "categoryOrder": (o.categoryOrder !== undefined && o.categoryOrder !== null && isFinite(Number(o.categoryOrder))) ? Number(o.categoryOrder) : Infinity
+                    "categoryOrder": (o.categoryOrder !== undefined && o.categoryOrder !== null && isFinite(Number(o.categoryOrder))) ? Number(o.categoryOrder) : Infinity,
+                    "description": String(o.description || "")
                 }));
         out.sort((a, b) => {
             if (a.categoryOrder !== b.categoryOrder)
@@ -245,7 +246,7 @@ GridLayout {
         }
     }
 
-    Style.ComboBox {
+    RuleVocabularyButton {
         id: fieldCombo
 
         readonly property string _placeholder: PlacementI18n.i18n("Choose…")
@@ -261,6 +262,10 @@ GridLayout {
         Layout.preferredWidth: leaf._fieldWidth
         Layout.maximumWidth: leaf._fieldWidth
         model: leaf._sortedFieldItems
+        currentIndex: fieldCombo._selectedIdx
+        placeholderActive: fieldCombo._selectedIdx < 0 && !leaf._hasField
+        searchPlaceholder: PlacementI18n.i18n("Search conditions")
+        emptyText: PlacementI18n.i18n("No matching conditions")
         displayText: {
             if (_selectedIdx >= 0 && _selectedIdx < leaf._sortedFieldItems.length)
                 return leaf._sortedFieldItems[_selectedIdx].name;
@@ -271,10 +276,6 @@ GridLayout {
         }
         Accessible.name: displayText
         Accessible.description: PlacementI18n.i18n("Match field")
-        onModelChanged: {
-            if (!popup.visible)
-                currentIndex = leaf._fieldItemIndex(leaf.node.field);
-        }
         onActivated: index => {
             if (index < 0 || index >= leaf._sortedFieldItems.length)
                 return;
@@ -299,60 +300,6 @@ GridLayout {
             const seedValue = newKind === "bool" ? false : (newKind === "number" ? 0 : "");
             leaf.clearEditorFocus();
             leaf._emit(value, carryOp, seedValue);
-        }
-
-        Binding {
-            target: fieldCombo
-            property: "currentIndex"
-            value: leaf._fieldItemIndex(leaf.node.field)
-            when: !fieldCombo.popup.visible
-            restoreMode: Binding.RestoreNone
-        }
-
-        Binding {
-            target: fieldCombo.popup
-            property: "width"
-            value: {
-                const winW = fieldCombo.Window.window ? fieldCombo.Window.window.width : 0;
-                const preferred = Math.max(fieldCombo.width, 280);
-                return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
-            }
-            restoreMode: Binding.RestoreNone
-        }
-
-        Binding {
-            target: fieldCombo.popup
-            property: "leftMargin"
-            value: Metrics.space8
-            restoreMode: Binding.RestoreNone
-        }
-
-        Binding {
-            target: fieldCombo.popup
-            property: "rightMargin"
-            value: Metrics.space8
-            restoreMode: Binding.RestoreNone
-        }
-
-        contentItem: Text {
-            text: fieldCombo.displayText
-            textFormat: Text.PlainText
-            font: fieldCombo.font
-            color: (fieldCombo._selectedIdx < 0 && !leaf._hasField) ? Theme.muted : Theme.text
-            elide: Text.ElideRight
-            verticalAlignment: Text.AlignVCenter
-        }
-
-        delegate: Style.ItemDelegate {
-            required property var modelData
-            required property int index
-
-            readonly property string _label: modelData.category ? (modelData.category + " / " + modelData.name) : modelData.name
-
-            width: ListView.view ? ListView.view.width : fieldCombo.popup.width
-            text: _label
-            font.pixelSize: fieldCombo.font.pixelSize
-            highlighted: fieldCombo.highlightedIndex === index
         }
     }
 

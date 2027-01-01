@@ -443,14 +443,16 @@ set(phosphorplacementsettings_QML
     qml/pages/rules/MatchExpressionEditor.qml
     qml/pages/rules/MatchExpressionView.qml
     qml/pages/rules/MatchLeafEditor.qml
-    qml/pages/rules/RuleDialog.qml
+    qml/pages/rules/RuleDetailPane.qml
     qml/pages/rules/RuleEditorBody.qml
-    qml/pages/rules/RuleEditorSheet.qml
     qml/pages/rules/RuleEditorStatusBar.qml
+    qml/pages/rules/RuleListPane.qml
     qml/pages/rules/RuleRow.qml
     qml/pages/rules/RuleSectionList.qml
     qml/pages/rules/RuleStartPicker.qml
     qml/pages/rules/RuleStartTile.qml
+    qml/pages/rules/RuleVocabularyButton.qml
+    qml/pages/rules/RuleVocabularyPicker.qml
     qml/pages/rules/RulesPage.qml
     qml/pages/screens/DisplayMap.qml
     qml/pages/screens/MonitorModePreviews.qml

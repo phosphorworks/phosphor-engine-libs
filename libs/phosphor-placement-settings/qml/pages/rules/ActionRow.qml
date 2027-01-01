@@ -42,6 +42,17 @@ ColumnLayout {
     }
     readonly property var _typeEntry: root._entryForType(root.action.type)
     readonly property var _params: root._typeEntry !== undefined ? root._typeEntry.params : []
+    readonly property bool _hasInlineParam: {
+        for (let i = 0; i < root._params.length; ++i) {
+            const kind = root._params[i].kind;
+            if (kind === "zoneNames")
+                continue;
+            if (kind === "shaderPreset" && root._shaderActionType.length === 0)
+                continue;
+            return true;
+        }
+        return false;
+    }
     readonly property string _paramHint: {
         const parts = [];
         for (let i = 0; i < root._params.length; ++i) {
@@ -91,6 +102,7 @@ ColumnLayout {
                 "name": String(o.label || o.value),
                 "category": String(o.category || ""),
                 "categoryOrder": (o.categoryOrder !== undefined && o.categoryOrder !== null && isFinite(Number(o.categoryOrder))) ? Number(o.categoryOrder) : Infinity,
+                "description": String(o.description || ""),
                 "dimmed": incompatible,
                 "dimReason": incompatible ? PlacementI18n.i18n("This action runs during context resolution and cannot match window properties. Remove the window conditions from the rule's match, or pick a different action.") : ""
             };
@@ -270,7 +282,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignVCenter
         }
 
-        Style.ComboBox {
+        RuleVocabularyButton {
             id: typeCombo
 
             readonly property int _selectedIdx: root._typeItemIndex(root.action.type)
@@ -282,6 +294,11 @@ ColumnLayout {
             Layout.preferredWidth: 224
             Layout.maximumWidth: 224
             model: root._sortedTypeItems
+            currentIndex: typeCombo._selectedIdx
+            placeholderActive: typeCombo._selectedIdx < 0 && !root.action.type
+            searchPlaceholder: PlacementI18n.i18n("Search actions")
+            emptyText: PlacementI18n.i18n("No matching actions")
+            popupWidth: 580
             displayText: {
                 if (_selectedIdx >= 0 && _selectedIdx < root._sortedTypeItems.length)
                     return root._sortedTypeItems[_selectedIdx].name;
@@ -292,10 +309,6 @@ ColumnLayout {
             }
             Accessible.name: displayText
             Accessible.description: PlacementI18n.i18n("Action type")
-            onModelChanged: {
-                if (!popup.visible)
-                    currentIndex = root._typeItemIndex(root.action.type);
-            }
             onActivated: index => {
                 if (index < 0 || index >= root._sortedTypeItems.length)
                     return;
@@ -304,92 +317,6 @@ ColumnLayout {
                     return;
                 root.clearEditorFocus();
                 root.actionEdited(root._payloadForType(value));
-            }
-
-            Binding {
-                target: typeCombo
-                property: "currentIndex"
-                value: root._typeItemIndex(root.action.type)
-                when: !typeCombo.popup.visible
-                restoreMode: Binding.RestoreNone
-            }
-
-            Binding {
-                target: typeCombo.popup
-                property: "width"
-                value: {
-                    const winW = typeCombo.Window.window ? typeCombo.Window.window.width : 0;
-                    const preferred = Math.max(typeCombo.width, 360);
-                    return winW > 0 ? Math.min(preferred, Math.max(0, winW - 2 * Metrics.space8)) : preferred;
-                }
-                restoreMode: Binding.RestoreNone
-            }
-
-            Binding {
-                target: typeCombo.popup
-                property: "leftMargin"
-                value: Metrics.space8
-                restoreMode: Binding.RestoreNone
-            }
-
-            Binding {
-                target: typeCombo.popup
-                property: "rightMargin"
-                value: Metrics.space8
-                restoreMode: Binding.RestoreNone
-            }
-
-            contentItem: Text {
-                text: typeCombo.displayText
-                textFormat: Text.PlainText
-                font: typeCombo.font
-                color: (typeCombo._selectedIdx < 0 && !root.action.type) ? Theme.muted : Theme.text
-                elide: Text.ElideRight
-                verticalAlignment: Text.AlignVCenter
-            }
-
-            delegate: Style.ItemDelegate {
-                id: typeDel
-
-                required property var modelData
-                required property int index
-
-                readonly property bool _dimmed: modelData.dimmed === true
-                readonly property string _reason: String(modelData.dimReason || "")
-
-                width: ListView.view ? ListView.view.width : typeCombo.popup.width
-                text: modelData.category ? (modelData.category + " / " + modelData.name) : modelData.name
-                opacity: _dimmed ? Theme.disabled : 1
-                highlighted: typeCombo.highlightedIndex === index
-                Accessible.description: _reason
-
-                Style.ToolTip {
-                    visible: typeCombo.popup.visible && typeDel.visible && typeDel._dimmed && typeDel.hovered && typeDel._reason !== ""
-                    text: typeDel._reason
-                    delay: 500
-                }
-
-                contentItem: RowLayout {
-                    spacing: Metrics.space6
-
-                    Icon {
-                        visible: typeDel._dimmed
-                        name: "warning"
-                        size: Metrics.iconSmall
-                        color: Theme.warning
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: typeDel.text
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        font: typeCombo.font
-                        color: Theme.text
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
             }
         }
 
@@ -552,6 +479,11 @@ ColumnLayout {
                     return paramEditors._stringParamEditor;
                 }
             }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            visible: !root._hasInlineParam
         }
 
         IconButton {

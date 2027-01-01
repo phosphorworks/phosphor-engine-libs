@@ -63,8 +63,6 @@ Window {
             return ruleController.rulesSnapshot();
         }
         controller: ruleController
-        matchFieldOptions: []
-        actionTypeOptions: []
         onToggleRequested: function (ruleId, enabled) {
             ruleController.setRuleEnabled(ruleId, enabled);
         }

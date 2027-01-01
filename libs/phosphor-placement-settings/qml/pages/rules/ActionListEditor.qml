@@ -10,7 +10,7 @@ import org.phosphor.placementsettings
  * @brief The "THEN" block: the editable action list of a rule.
  *
  * Holds a JS array of action JSON objects. Edits emit `actionsEdited(array)`;
- * the parent (RuleEditorSheet) owns the working rule.
+ * the parent (`RuleDetailPane` or `AddRuleWizard`) owns the working rule.
  */
 ColumnLayout {
     id: editor
@@ -33,6 +33,22 @@ ColumnLayout {
     /// entries with a warning tooltip. Threaded through to every ActionRow.
     required property bool matchIsContextOnly
 
+    readonly property var _actionPickerItems: {
+        const list = (editor.actionTypeOptions || []).filter(o => o && o.value);
+        return list.map(o => {
+            const incompatible = o.domain === "context" && !editor.matchIsContextOnly;
+            return {
+                "id": String(o.value),
+                "name": String(o.label || o.value),
+                "category": String(o.category || ""),
+                "categoryOrder": (o.categoryOrder !== undefined && o.categoryOrder !== null && isFinite(Number(o.categoryOrder))) ? Number(o.categoryOrder) : Infinity,
+                "description": String(o.description || ""),
+                "dimmed": incompatible,
+                "dimReason": incompatible ? PlacementI18n.i18n("This action runs during context resolution and cannot match window properties. Remove the window conditions from the rule's match, or pick a different action.") : ""
+            };
+        });
+    }
+
     signal actionsEdited(var updatedActions)
 
     function _replaceAt(index: int, updated: var): void {
@@ -47,13 +63,12 @@ ColumnLayout {
         editor.actionsEdited(next);
     }
 
-    function _append(): void {
-        // Append a type-less placeholder so the user must explicitly choose
-        // the action from the picker.
+    function _appendType(typeWire: string): void {
+        const payload = editor.controller ? editor.controller.defaultPayloadFor(typeWire) : ({
+                "type": typeWire
+            });
         const next = editor.actions.slice();
-        next.push({
-            "type": ""
-        });
+        next.push(payload);
         editor.actionsEdited(next);
     }
 
@@ -93,6 +108,8 @@ ColumnLayout {
     }
 
     PushButton {
+        id: addActionButton
+
         objectName: "addActionButton"
         text: PlacementI18n.i18n("Add action")
         icon.name: "plus"
@@ -101,6 +118,23 @@ ColumnLayout {
         // appending a hardcoded fallback type.
         enabled: editor.actionTypeOptions.length > 0
         Accessible.name: PlacementI18n.i18n("Add an action to this rule")
-        onClicked: editor._append()
+        onClicked: {
+            if (addActionPicker.visible && addActionPicker.anchorItem === addActionButton)
+                addActionPicker.close();
+            else
+                addActionPicker.openAt(addActionButton);
+        }
+    }
+
+    RuleVocabularyPicker {
+        id: addActionPicker
+
+        objectName: "addActionPicker"
+        anchorItem: addActionButton
+        items: editor._actionPickerItems
+        searchPlaceholder: PlacementI18n.i18n("Search actions")
+        emptyText: PlacementI18n.i18n("No matching actions")
+        preferredWidth: 580
+        onPicked: typeWire => editor._appendType(typeWire)
     }
 }

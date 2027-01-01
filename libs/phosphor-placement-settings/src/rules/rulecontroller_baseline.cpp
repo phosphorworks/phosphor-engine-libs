@@ -47,7 +47,7 @@ void RuleController::captureSavedSnapshot()
 
 bool RuleController::userRulesDirty() const
 {
-    return userSubset(m_model.rules()) != userSubset(m_savedRules);
+    return !m_invalidDraftRuleId.isEmpty() || userSubset(m_model.rules()) != userSubset(m_savedRules);
 }
 
 void RuleController::stageUserRules(const QList<PhosphorRules::Rule>& userRules)
@@ -110,10 +110,20 @@ void RuleController::stageUserRules(const QList<PhosphorRules::Rule>& userRules)
     // gates setAllRules on m_dirty and reload() overwrites the model whenever
     // m_dirty is false. Re-staging while already dirty still emits so reconcile
     // re-runs against the new model contents.
+    const bool hadInvalidDraft = !m_invalidDraftRuleId.isEmpty();
+    if (hadInvalidDraft) {
+        m_invalidDraftRuleId.clear();
+        m_invalidDraftMessage.clear();
+    }
+
     const bool wasDirty = m_dirty;
     const bool dirty = userRulesDirty() || m_daemonChangedWhileDirty;
-    setDirty(dirty);
-    if (wasDirty && dirty) {
+    const bool dirtyChangedNow = (m_dirty != dirty);
+    m_dirty = dirty;
+    if (hadInvalidDraft) {
+        Q_EMIT hasInvalidDraftChanged();
+    }
+    if (dirtyChangedNow || (wasDirty && dirty)) {
         Q_EMIT dirtyChanged();
     }
 }
