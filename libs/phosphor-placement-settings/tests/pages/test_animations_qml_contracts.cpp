@@ -15,9 +15,8 @@
  *     bridge calls);
  *   - every event path the simple Animations page hosts falls inside the C++
  *     page-scope roots, so a per-page Reset covers what the page shows;
- *   - the Override toggle's ON branch writes nothing, and its OFF branch closes
- *     the timing editor only when the clear was accepted. Both live entirely in
- *     QML and so cannot be observed by driving the controller from C++;
+ *   - `AnimationEventCard` exposes direct timing editing without an override
+ *     switch, and its Reset action clears both shader and timing overrides;
  *   - the shader browser's `typeCatalog` declares exactly the event-class
  *     vocabulary (every class present, the synthetic universal bucket absent,
  *     keying independent of declaration order).
@@ -183,157 +182,12 @@ private Q_SLOTS:
                                 .arg(unreachable.join(QStringLiteral(", ")))));
     }
 
-    // ─── Override toggle persistence ───────────────────────────────────────
+    // ─── No-override-switch direct-edit contracts ─────────────────────────
 
-    /// The ON branch stages an empty timing override, keeping inherited
-    /// duration and curve live while making the switch saveable.
-    ///
-    /// Scraped because a C++ slot driving the controller directly would not
-    /// prove that the switch calls it.
-    void overrideToggleArmsMatchTheirQmlOnlyContracts()
-    {
-        const QString qmlPath = QStringLiteral(P_MODULE_QML_DIR "/pages/animations/AnimationEventCard.qml");
-        const QString src = readFile(qmlPath);
-        QVERIFY2(!src.isEmpty(), qPrintable(QStringLiteral("could not read ") + qmlPath));
-
-        // Brace-COUNTED, not regex-captured. A lazy `\\{(.*?)\\}\\s*else\\s*\\{`
-        // stops at the first nested `} else {`, so a plain `if/else` inside the
-        // arm hides everything after it. A direct controller write past that
-        // point scans clean while `hasMatch()` still reports success.
-        // The handler's parameter name is CAPTURED and back-referenced rather
-        // than hardcoded, so renaming it (QML permits any name) does not redden
-        // the build for a refactor that changed nothing this slot cares about.
-        static const QRegularExpression headRe(
-            QStringLiteral("onToggleClicked\\s*:\\s*function\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)\\s*\\{\\s*"
-                           "if\\s*\\(\\s*\\1\\s*\\)\\s*\\{"));
-        const QRegularExpressionMatch head = headRe.match(src);
-        QVERIFY2(head.hasMatch(),
-                 "could not locate the onToggleClicked `if (checked) {` arm in AnimationEventCard.qml");
-
-        // Brace-count to the arm's closing `}`, then to the `else {` that
-        // follows it, then to the OFF arm's closing `}`. Both arms are scanned:
-        // the ON arm stages the empty override, and the OFF arm carries the
-        // refusal-gated `_editingTiming` reset, which is pure QML that no
-        // controller call can distinguish. Reverting it to an unconditional
-        // reset is invisible to every other test in the suite.
-        const auto scanBlock = [&src](int from, int* endOut) {
-            int depth = 1;
-            int i = from;
-            for (; i < src.size() && depth > 0; ++i) {
-                const QChar c = src.at(i);
-                if (c == QLatin1Char('{'))
-                    ++depth;
-                else if (c == QLatin1Char('}'))
-                    --depth;
-            }
-            *endOut = i;
-            return depth == 0 ? src.mid(from, i - 1 - from) : QString();
-        };
-
-        int onArmEnd = 0;
-        const QString arm = scanBlock(head.capturedEnd(), &onArmEnd);
-        QVERIFY2(!arm.isEmpty(), "unbalanced braces while scanning the onToggleClicked ON arm");
-
-        // Strip comments before comparing the handler's code.
-        //
-        // Trailing comments are stripped too, not just whole lines. A
-        // `// latch only` after the statement is a comment, and reddening the
-        // build for one would make this slot a nuisance rather than a guard.
-        // That is only safe while the arm holds no string or template literal,
-        // where a `//` would be content rather than a comment, so that is
-        // asserted rather than assumed. Block comments are deliberately NOT
-        // stripped: one could hide a statement, and the equality below would
-        // then fail loudly, which is the right direction to be wrong in.
-        static const QRegularExpression commentRe(QStringLiteral("(?<![:\"'])//[^\\n]*"));
-        QString code = QString(arm).remove(commentRe);
-        // Checked AFTER stripping, like the OFF arm's twin below. Checking BEFORE
-        // meant an ordinary apostrophe in an ON-arm comment ("the user's intent")
-        // failed the build claiming "the ON arm now contains a string literal",
-        // a message that was simply false about the code. Post-strip, a surviving
-        // quote of any kind really can only come from a literal.
-        QVERIFY2(!code.contains(QLatin1Char('"')) && !code.contains(QLatin1Char('\''))
-                     && !code.contains(QLatin1Char('`')),
-                 "the ON arm now contains a string literal — the comment stripper above is only sound without one");
-
-        // Pin the controller write and the editor latch together.
-        static const QRegularExpression wsRe(QStringLiteral("\\s+"));
-        code = code.replace(wsRe, QStringLiteral(" ")).trimmed();
-
-        QCOMPARE(code,
-                 QStringLiteral("if (root.shaders.engageOverridesUnder(root._writePaths)) "
-                                "root._editingTiming = true;"));
-
-        // ── OFF arm ────────────────────────────────────────────────────────
-        // Not an equality check: this arm legitimately carries several
-        // statements and will grow. What is pinned is the one property a
-        // controller-driven test cannot see: that closing the timing editor is
-        // GATED on the clear being accepted. Unconditional, a refusal during an
-        // async discard leaves the toggle visibly off beside a toast saying it
-        // could not be changed.
-        // Comments are allowed in the gap: a `// Turning the toggle off clears
-        // both axes.` between the arms is an ordinary edit and must not redden
-        // the build. `\G` anchors the match at the offset passed to match(),
-        // so a later `else {` elsewhere in the file cannot be picked up instead.
-        static const QRegularExpression elseRe(QStringLiteral("\\G(?:\\s|//[^\\n]*|/\\*.*?\\*/)*else\\s*\\{"),
-                                               QRegularExpression::DotMatchesEverythingOption);
-        const QRegularExpressionMatch elseHead = elseRe.match(src, onArmEnd);
-        QVERIFY2(elseHead.hasMatch(), "onToggleClicked's ON arm is no longer followed by an `else {`");
-
-        int offArmEnd = 0;
-        const QString offArm = scanBlock(elseHead.capturedEnd(), &offArmEnd);
-        QVERIFY2(!offArm.isEmpty(), "unbalanced braces while scanning the onToggleClicked OFF arm");
-        const QString offCode = QString(offArm).remove(commentRe);
-
-        // Same string-literal guard as the ON arm, and for the same reason:
-        // `console.log("root._editingTiming = false")` would be counted as a
-        // statement by the reset count below and fail correct code.
-        //
-        // Checked AFTER stripping, the same way the ON arm's guard is. Both arms'
-        // prose legitimately contains apostrophes, so a pre-strip check would
-        // reject ordinary comments; post-strip, a surviving quote can only come
-        // from a literal. The residual risk is a `//` inside a string literal,
-        // which would take the stripper past the closing quote. That is narrower than
-        // the case being guarded, and it fails loudly rather than passing.
-        QVERIFY2(!offCode.contains(QLatin1Char('"')) && !offCode.contains(QLatin1Char('\''))
-                     && !offCode.contains(QLatin1Char('`')),
-                 "the OFF arm now contains a string literal — the reset count below is only sound without one");
-
-        // Whitespace-tolerant, like the two regexes below. A hardcoded-space
-        // substring test would reject `_editingTiming=false;` and report that
-        // the arm no longer closes the editor, which would be a lie.
-        static const QRegularExpression anyResetRe(QStringLiteral("_editingTiming\\s*=\\s*false"));
-        const QString offFlat = QString(offCode).replace(wsRe, QStringLiteral(" "));
-        QVERIFY2(offFlat.contains(anyResetRe), "the OFF arm no longer closes the timing editor at all");
-        // Brace optional: `if (…) { root._editingTiming = false; }` is the same
-        // thing, and failing it would accuse the code of not gating when it does.
-        // Only a DIRECT reset is recognized. A helper that clears the flag
-        // indirectly is out of scope for a textual scrape and would read as
-        // "no reset at all".
-        static const QRegularExpression gatedResetRe(
-            QStringLiteral("if\\s*\\(\\s*root\\._clearOverrideOnAll\\(\\s*\\)\\s*\\)\\s*\\{?\\s*"
-                           "root\\._editingTiming\\s*=\\s*false\\s*;"));
-        QVERIFY2(gatedResetRe.match(offFlat).hasMatch(),
-                 "the OFF arm closes the timing editor WITHOUT gating on _clearOverrideOnAll's result — a refused "
-                 "clear would turn the toggle off while the controller toasts that it could not");
-
-        // Exactly one, not merely at-least-one. A gated reset plus a second
-        // UNGATED one elsewhere in the arm satisfies the match above while
-        // reintroducing the whole defect, and the brace-optional form widened
-        // that hole. Counting is what closes it.
-        QCOMPARE(offFlat.count(anyResetRe), 1);
-    }
-
-    // ─── Revert-latch and refresh-gate contracts (the PR's titled fix) ────
-
-    /// The three QML-only pieces of the "reverted value shows immediately
-    /// without collapsing the editor" fix, scraped because no controller-side
-    /// test can see them: (1) `_timingEditorOpen` is the disjunction of the
-    /// stored state and the session latch; (2) both per-field revert handlers
-    /// set the latch GATED on the clear being accepted; (3) refreshFromTree
-    /// drops the latch only on an EXTERNAL true→false transition
-    /// (`!selfDriven`). Reverting any of the three leaves every other test in
-    /// the suite green.
-    void revertLatchContractsHoldInTheEventCard()
+    /// Step 12 removes the per-event Override switch: timing controls are
+    /// always visible and directly editable, and a card with overrides exposes
+    /// a Reset button that clears both shader and timing overrides.
+    void eventCardHasNoOverrideSwitchAndDirectEditingContractsHold()
     {
         const QString qmlPath = QStringLiteral(P_MODULE_QML_DIR "/pages/animations/AnimationEventCard.qml");
         QString src = readFile(qmlPath);
@@ -342,25 +196,30 @@ private Q_SLOTS:
         static const QRegularExpression wsRe(QStringLiteral("\\s+"));
         const QString flat = QString(src).replace(wsRe, QStringLiteral(" "));
 
-        // (1) The derived open-state is exactly stored-or-latched.
-        QVERIFY2(flat.contains(QStringLiteral(
-                     "readonly property bool _timingEditorOpen: root.overrideEnabled || root._editingTiming")),
-                 "_timingEditorOpen is no longer the overrideEnabled || _editingTiming disjunction");
+        // (1) Override switch and its latch machinery are absent.
+        QVERIFY2(!flat.contains(QLatin1String("overrideSwitch")), "overrideSwitch must stay removed");
+        QVERIFY2(!flat.contains(QLatin1String("engageOverridesUnder")), "card must not call engageOverridesUnder");
+        QVERIFY2(!flat.contains(QLatin1String("_editingTiming")), "_editingTiming latch must stay removed");
+        QVERIFY2(!flat.contains(QLatin1String("_timingEditorOpen")), "_timingEditorOpen must stay removed");
 
-        // (2) Both revert handlers latch the editor open, gated on the clear
-        // being ACCEPTED (a refused clear must not latch anything).
-        QVERIFY2(flat.contains(QStringLiteral(
-                     "onCurveRevertRequested: { if (root._clearFieldOnAll(\"curve\")) root._editingTiming = true; }")),
-                 "the curve revert no longer latches _editingTiming gated on the clear's return");
-        QVERIFY2(
-            flat.contains(QStringLiteral(
-                "onDurationRevertRequested: { if (root._clearFieldOnAll(\"duration\")) root._editingTiming = true; }")),
-            "the duration revert no longer latches _editingTiming gated on the clear's return");
+        // (2) Timing section is always shown and edits commit directly.
+        QVERIFY2(flat.contains(QLatin1String("showTimingSection: true")),
+                 "AnimationProfileEditor must keep showTimingSection: true");
+        QVERIFY2(flat.contains(QLatin1String("onDurationEdited: root.commitDurationOverride()")),
+                 "onDurationEdited must commit directly");
+        QVERIFY2(flat.contains(QLatin1String("onCurveEdited: root.commitCurveOverride()")),
+                 "onCurveEdited must commit directly");
+        QVERIFY2(flat.contains(QLatin1String("onCurveRevertRequested: root._clearFieldOnAll(\"curve\")")),
+                 "onCurveRevertRequested must clear curve directly");
+        QVERIFY2(flat.contains(QLatin1String("onDurationRevertRequested: root._clearFieldOnAll(\"duration\")")),
+                 "onDurationRevertRequested must clear duration directly");
 
-        // (3) The refresh path clears the latch only for an EXTERNAL clear.
-        QVERIFY2(flat.contains(QStringLiteral(
-                     "if (wasEnabled && !root.overrideEnabled && !selfDriven) root._editingTiming = false;")),
-                 "refreshFromTree's latch reset is no longer transition- and selfDriven-gated");
+        // (3) Reset button clears both shader and timing overrides.
+        QVERIFY2(flat.contains(QLatin1String("objectName: \"resetOverrideButton\"")),
+                 "card must expose resetOverrideButton");
+        QVERIFY2(flat.contains(QLatin1String("if (root._anyWritePathSupportsShaderLeg()) "
+                                             "root._clearShaderOverrideOnAll(); root._clearOverrideOnAll();")),
+                 "resetOverrides must clear both shader and timing overrides");
     }
 
     /// The shader-ownership contracts that live ONLY in QML.
@@ -727,8 +586,8 @@ private Q_SLOTS:
     /// unreachable by that page's Reset and invisible to its dirty walk.
     ///
     /// An explicit table rather than a directory glob, deliberately: page ids are
-    /// not derivable from filenames (AnimationsWindowMotionPage →
-    /// "animations-window-motion", AnimationsSidePanelsPage → "animations-side-panels"),
+    /// not derivable from filenames (AnimationsTransitionsPage →
+    /// "animations-transitions", AnimationsMotionPage → "animations-motion"),
     /// and the library pages resolve to WholeTree/ConfigOnly scopes where the
     /// subtree assertion would be meaningless. Add a row when a surface page is
     /// added; the floor below catches a regex that stopped matching.
@@ -741,32 +600,10 @@ private Q_SLOTS:
             // The page's real card count, so a regex that half-matched is caught
             // rather than passing over a truncated list.
             int minCards;
-            // Prefix of the one path family a page is KNOWN to display without
-            // owning in its scope, or nullptr when the scope owns every card.
-            // Scoped to the family rather than the whole page, so the page's
-            // other cards stay covered.
-            const char* scopeExemptPrefix;
         };
         static const PageUnderTest pages[] = {
-            {"AnimationsWindowsPage.qml", "animations-windows", 5, nullptr},
-            {"AnimationsOsdsPage.qml", "animations-osds", 4, nullptr},
-            {"AnimationsDesktopsPage.qml", "animations-desktops", 3, nullptr},
-            {"AnimationsSidePanelsPage.qml", "animations-side-panels", 5, nullptr},
-            // Widgets hosts two `cursor.*` cards as well as its own `widget.*`
-            // ones, and NO page scope names `cursor`. So those two overrides can
-            // be set here but are reached by no page's Reset and seen by no page's
-            // dirty walk, only by the whole-tree library pages. That is a real gap
-            // and it predates this table; it is recorded here rather than papered
-            // over. Exempting only the `cursor.` prefix keeps the page's twenty
-            // `widget.*` cards under the scope check, and the exemption goes away
-            // the day `cursor` gains an owner.
-            {"AnimationsWidgetsPage.qml", "animations-widgets", 22, "cursor."},
-            // The remaining three surface pages. Each one's cards sit wholly
-            // inside its own scope (`popup`, `editor`, `scrolling`), so none
-            // needs the exemption Widgets does.
-            {"AnimationsOverlaysPage.qml", "animations-overlays", 9, nullptr},
-            {"AnimationsEditorPage.qml", "animations-editor", 4, nullptr},
-            {"AnimationsScrollingPage.qml", "animations-scrolling", 2, nullptr},
+            {"AnimationsTransitionsPage.qml", "animations-transitions", 24},
+            {"AnimationsMotionPage.qml", "animations-motion", 38},
         };
 
         static const QRegularExpression re(QStringLiteral("\"eventPath\"\\s*:\\s*\"([^\"]+)\""));
@@ -797,8 +634,7 @@ private Q_SLOTS:
                     problems.append(QLatin1String(page.qmlFile) + QLatin1String(": ") + path
                                     + QLatin1String(" is not a built-in path"));
                 }
-                const bool exempt = page.scopeExemptPrefix && path.startsWith(QLatin1String(page.scopeExemptPrefix));
-                if (!exempt && !animationPathInScope(path, scope)) {
+                if (!animationPathInScope(path, scope)) {
                     problems.append(QLatin1String(page.qmlFile) + QLatin1String(": ") + path
                                     + QLatin1String(" is outside the ") + QLatin1String(page.pageId)
                                     + QLatin1String(" scope"));

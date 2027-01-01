@@ -113,6 +113,7 @@ Column {
     property bool enableReset: enableRandomize
     property bool enableImage: false
     property bool shaderSectionExpanded: false
+    property bool previewActive: true
     property QtObject shaderPreviewController: null
     required property QtObject shaderPresetBridge
     property bool shaderSupportsPresets: true
@@ -419,7 +420,7 @@ Column {
         Item {
             width: parent.width
             visible: root.timingMode === CurvePresets.timingModeSpring
-            implicitHeight: visible ? springHintText.implicitHeight + Metrics.space16 : 0
+            implicitHeight: springHintText.implicitHeight + Metrics.space16
 
             Rectangle {
                 width: parent.width
@@ -498,7 +499,7 @@ Column {
         Item {
             width: parent.width
             visible: root.showOverrideStatus && (root.timingMode === CurvePresets.timingModeEasing || root.durationOverridden)
-            implicitHeight: visible ? Math.max(durationStatusText.implicitHeight, durationRevertLink.implicitHeight) + Metrics.space8 : 0
+            implicitHeight: Math.max(durationStatusText.implicitHeight, durationRevertLink.implicitHeight) + Metrics.space8
 
             Text {
                 id: durationStatusText
@@ -541,7 +542,7 @@ Column {
     Item {
         width: parent.width
         visible: root.shaderLegSupported && root.shaderEffectId.length === 0
-        implicitHeight: visible ? Math.max(emptyShaderText.implicitHeight, emptyShaderRevertLink.implicitHeight) + Metrics.space16 : 0
+        implicitHeight: Math.max(emptyShaderText.implicitHeight, emptyShaderRevertLink.implicitHeight) + Metrics.space16
 
         Text {
             id: emptyShaderText
@@ -581,7 +582,7 @@ Column {
 
         width: parent.width
         visible: root.shaderLegSupported && root.shaderEffectId.length > 0
-        implicitHeight: visible ? Math.max(Metrics.rowHeight, shaderMetaCol.implicitHeight + Metrics.space16) : 0
+        implicitHeight: Math.max(Metrics.rowHeight, shaderMetaCol.implicitHeight + Metrics.space16)
 
         T.AbstractButton {
             id: shaderHeaderButton
@@ -772,7 +773,7 @@ Column {
                 enableImage: root.enableImage
                 previewKind: "animation"
                 previewController: root.shaderPreviewController
-                previewActive: shaderExpansionClip.effectiveExpanded
+                previewActive: root.previewActive && shaderExpansionClip.effectiveExpanded
                 presetBridge: root.shaderPresetBridge
                 supportsPresets: root.shaderSupportsPresets
                 presetId: root.shaderPresetId

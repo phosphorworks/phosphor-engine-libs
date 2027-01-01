@@ -74,13 +74,18 @@ inline QStringList moduleLeavesUnder(const QString& parent)
     return leaves;
 }
 
-/// The pages that show the animations controller: the events of
-/// Transitions and Motion, and the presets of the library.
+/// The pages that show the animations controller: the consolidated Transitions
+/// and Motion tabbed pages, and the presets of the library.
 inline QStringList moduleAnimationControllerPages()
 {
-    QStringList ids = moduleChildrenOf(QStringLiteral("animations-transitions"))
-        + moduleChildrenOf(QStringLiteral("animations-motion"));
-    ids.append(QStringLiteral("animations-presets"));
+    QStringList ids;
+    const QStringList nonGroups = modulePagesWhereGroupIs(false);
+    for (const QString& id : {QStringLiteral("animations-transitions"), QStringLiteral("animations-motion"),
+                              QStringLiteral("animations-presets")}) {
+        if (nonGroups.contains(id)) {
+            ids.append(id);
+        }
+    }
     return ids;
 }
 

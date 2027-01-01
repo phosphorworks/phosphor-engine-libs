@@ -6,17 +6,12 @@
  * @brief Animation page→event-root scoping behind per-page Reset/Discard/dirty.
  *
  * Pins the pure logic the composition root's animation branches dispatch
- * through (animationpagescope.{h,cpp}): the page→roots mapping, the
- * include/exclude membership test, the built-in path filter, and the
- * scope-limited tree diff.
+ * through (animationpagescope.{h,cpp}): the page→roots mapping, the segment-aware
+ * membership test, the built-in path filter, and the scope-limited tree diff.
  *
- * The load-bearing case is the ONE carve-out in the taxonomy: Window Motion
- * owns `window.movement` but NOT `window.movement.move`, which the Window
- * Dragging page owns. Getting that wrong cross-wires two pages' Reset and
- * Discard. A Motion reset would silently wipe the drag effect, and a
- * Dragging edit would light Motion's dirty badge. A prefix off-by-one would
- * do the same across unrelated roots ("window.movementX" leaking into
- * "window.movement").
+ * Transitions and Motion partition the animation event roots cleanly without
+ * overlap, and prefix matching is segment-aware so sibling prefixes such as
+ * "window.movementX" or "shellfish" never leak into a scope.
  */
 
 #include <QTest>
@@ -50,7 +45,6 @@ private Q_SLOTS:
         const AnimationPageScope scope = animationPageScope(QStringLiteral("animations-general"));
         QCOMPARE(scope.kind, AnimationPageScope::ConfigOnly);
         QVERIFY(scope.include.isEmpty());
-        QVERIFY(scope.exclude.isEmpty());
     }
 
     void libraryLeavesAreWholeTree()
@@ -75,10 +69,9 @@ private Q_SLOTS:
         // (osd / popup / panel / widget / editor), which is silent data loss.
         const AnimationPageScope simple = animationPageScope(QStringLiteral("animations-simple"));
         QCOMPARE(simple.kind, AnimationPageScope::EventSubtree);
-        QVERIFY(simple.exclude.isEmpty());
 
         // Every card the page binds is in scope, including the movement parent
-        // and the .move leaf it shows alongside it (no carve-out here).
+        // and the .move leaf it shows alongside it.
         // window.movement.placeIn rides the parent card, as intended.
         for (const auto* path :
              {"window.appearance.open", "window.appearance.close", "window.appearance.minimize", "window.movement",
@@ -95,88 +88,49 @@ private Q_SLOTS:
         }
     }
 
-    void surfaceLeavesOwnOneRoot()
+    void transitionsPageOwnsAllFiveTransitionSubtrees()
     {
-        const AnimationPageScope windows = animationPageScope(QStringLiteral("animations-windows"));
-        QCOMPARE(windows.kind, AnimationPageScope::EventSubtree);
-        QCOMPARE(windows.include, QStringList{QStringLiteral("window.appearance")});
-        QVERIFY(windows.exclude.isEmpty());
+        const AnimationPageScope transitions = animationPageScope(QStringLiteral("animations-transitions"));
+        QCOMPARE(transitions.kind, AnimationPageScope::EventSubtree);
+        QCOMPARE(transitions.include,
+                 (QStringList{QStringLiteral("window.appearance"), QStringLiteral("osd"), QStringLiteral("popup"),
+                              QStringLiteral("desktop"), QStringLiteral("shell")}));
 
-        const AnimationPageScope osds = animationPageScope(QStringLiteral("animations-osds"));
-        QCOMPARE(osds.include, QStringList{QStringLiteral("osd")});
-    }
-
-    void shellOwnsItsSubtreeAndNothingElse()
-    {
-        // Pinned because the failure is silent and total: with no entry in the
-        // table, animationPageScope falls through to the WholeTree branch, and a
-        // Reset on the Shell page would then clear every animation override in
-        // the tree rather than the three rows the page shows.
-        const AnimationPageScope shell = animationPageScope(QStringLiteral("animations-shell"));
-        QCOMPARE(shell.kind, AnimationPageScope::EventSubtree);
-        QCOMPARE(shell.include, QStringList{QStringLiteral("shell")});
-        QVERIFY(shell.exclude.isEmpty());
-
-        // The cascade parent the page's "All Shell Surfaces" row writes to, and
-        // both legs, are in scope. So Reset reaches what the page can set.
-        QVERIFY(animationPathInScope(QStringLiteral("shell"), shell));
-        QVERIFY(animationPathInScope(QStringLiteral("shell.appletPopup"), shell));
-        QVERIFY(animationPathInScope(QStringLiteral("shell.appletPopup.show"), shell));
-        QVERIFY(animationPathInScope(QStringLiteral("shell.appletPopup.hide"), shell));
-
-        // And nothing outside it. `global` matters most: the shell shader subtree
-        // is isolated from that node, so a Shell Reset reaching it would clear a
-        // pack the page never had any part in.
         for (const char* path :
-             {"global", "window.appearance.open", "panel.slideIn", "osd.show", "shellfish", "shellfish.show"}) {
-            QVERIFY2(!animationPathInScope(QLatin1String(path), shell), path);
+             {"window.appearance", "window.appearance.open", "window.appearance.focus", "osd", "osd.show", "osd.pop",
+              "popup", "popup.zoneSelector.show", "popup.cheatsheet.hide", "desktop", "desktop.switch", "desktop.peek",
+              "shell", "shell.appletPopup", "shell.appletPopup.show", "shell.appletPopup.hide"}) {
+            QVERIFY2(animationPathInScope(QLatin1String(path), transitions), path);
+        }
+
+        // Motion subtrees and global remain outside Transitions.
+        for (const char* path :
+             {"global", "window.movement", "window.movement.placeIn", "window.movement.move", "scrolling.view",
+              "panel.slideIn", "widget.hover", "cursor.hover", "editor.snapIn", "shellfish", "shellfish.show"}) {
+            QVERIFY2(!animationPathInScope(QLatin1String(path), transitions), path);
         }
     }
 
-    void scrollingOwnsItsRootDespiteShowingNoCardForIt()
+    void motionPageOwnsAllSixMotionSubtreesIncludingCursorAndDragging()
     {
-        // The one page whose scope is WIDER than the rows it displays.
-        // AnimationsScrollingPage lists `scrolling.view` and
-        // `scrolling.tabSwitch` but no row for the bare `scrolling` root,
-        // because a cascade parent card over so few children is noise (the Desktop
-        // page states the same rule). The scope still covers the bare root so
-        // this page's Reset can clear an override a motion set or preset
-        // wrote there, which no other page would reach.
-        //
-        // Pinned because the obvious "fix" for the asymmetry is to exclude the
-        // root, and that would silently empty the page: the exclude list is
-        // subtree-matched, so it would take both leaf rows with it.
-        const AnimationPageScope scrolling = animationPageScope(QStringLiteral("animations-scrolling"));
-        QCOMPARE(scrolling.kind, AnimationPageScope::EventSubtree);
-        QCOMPARE(scrolling.include, QStringList{QStringLiteral("scrolling")});
-        QVERIFY(scrolling.exclude.isEmpty());
+        const AnimationPageScope motion = animationPageScope(QStringLiteral("animations-motion"));
+        QCOMPARE(motion.kind, AnimationPageScope::EventSubtree);
+        QCOMPARE(motion.include,
+                 (QStringList{QStringLiteral("window.movement"), QStringLiteral("scrolling"), QStringLiteral("panel"),
+                              QStringLiteral("widget"), QStringLiteral("cursor"), QStringLiteral("editor")}));
 
-        QVERIFY(animationPathInScope(QStringLiteral("scrolling"), scrolling));
-        QVERIFY(animationPathInScope(QStringLiteral("scrolling.view"), scrolling));
-        QVERIFY(animationPathInScope(QStringLiteral("scrolling.tabSwitch"), scrolling));
-        // And it claims nothing outside its own subtree.
-        QVERIFY(!animationPathInScope(QStringLiteral("window.movement"), scrolling));
-        QVERIFY(!animationPathInScope(QStringLiteral("desktop.switch"), scrolling));
-    }
+        for (const char* path :
+             {"window.movement", "window.movement.placeIn", "window.movement.placeOut", "window.movement.layoutSwitch",
+              "window.movement.move", "scrolling", "scrolling.view", "scrolling.tabSwitch", "panel", "panel.slideIn",
+              "widget", "widget.hover", "cursor", "cursor.hover", "cursor.click", "editor", "editor.snapIn"}) {
+            QVERIFY2(animationPathInScope(QLatin1String(path), motion), path);
+        }
 
-    void motionExcludesTheDragCarveOut()
-    {
-        // THE fragile case: Motion owns window.movement minus .move, and
-        // Dragging owns exactly .move. Neither may claim the other's paths.
-        const AnimationPageScope motion = animationPageScope(QStringLiteral("animations-window-motion"));
-        QCOMPARE(motion.include, QStringList{QStringLiteral("window.movement")});
-        QCOMPARE(motion.exclude, QStringList{QStringLiteral("window.movement.move")});
-
-        QVERIFY(animationPathInScope(QStringLiteral("window.movement"), motion));
-        QVERIFY(animationPathInScope(QStringLiteral("window.movement.placeOut"), motion));
-        QVERIFY(animationPathInScope(QStringLiteral("window.movement.placeIn"), motion));
-        QVERIFY(!animationPathInScope(QStringLiteral("window.movement.move"), motion));
-
-        const AnimationPageScope dragging = animationPageScope(QStringLiteral("animations-window-dragging"));
-        QVERIFY(animationPathInScope(QStringLiteral("window.movement.move"), dragging));
-        QVERIFY(!animationPathInScope(QStringLiteral("window.movement.placeOut"), dragging));
-        // The parent itself belongs to Motion, never to Dragging.
-        QVERIFY(!animationPathInScope(QStringLiteral("window.movement"), dragging));
+        // Transitions subtrees and global remain outside Motion.
+        for (const char* path : {"global", "window.appearance", "window.appearance.open", "osd.show",
+                                 "popup.snapAssist.show", "desktop.switch", "shell.appletPopup.show"}) {
+            QVERIFY2(!animationPathInScope(QLatin1String(path), motion), path);
+        }
     }
 
     void prefixMatchIsSegmentAware()
@@ -191,42 +145,51 @@ private Q_SLOTS:
         QVERIFY(!animationPathUnderAny(QStringLiteral("window.movement"), QStringList{}));
     }
 
-    void scopedBuiltInPathsRespectTheCarveOut()
+    void scopedBuiltInPathsPartitionTransitionsAndMotion()
     {
-        const QStringList motion =
-            animationScopedBuiltInPaths(animationPageScope(QStringLiteral("animations-window-motion")));
+        const QStringList transitions =
+            animationScopedBuiltInPaths(animationPageScope(QStringLiteral("animations-transitions")));
+        const QStringList motion = animationScopedBuiltInPaths(animationPageScope(QStringLiteral("animations-motion")));
+        QVERIFY(!transitions.isEmpty());
         QVERIFY(!motion.isEmpty());
-        QVERIFY(motion.contains(QStringLiteral("window.movement.placeIn")));
-        QVERIFY(!motion.contains(QStringLiteral("window.movement.move")));
-        for (const QString& path : motion) {
-            QVERIFY2(path.startsWith(QStringLiteral("window.movement")), qPrintable(path));
-        }
 
-        const QStringList dragging =
-            animationScopedBuiltInPaths(animationPageScope(QStringLiteral("animations-window-dragging")));
-        QCOMPARE(dragging, QStringList{QStringLiteral("window.movement.move")});
+        QVERIFY(transitions.contains(QStringLiteral("window.appearance.open")));
+        QVERIFY(transitions.contains(QStringLiteral("osd.show")));
+        QVERIFY(transitions.contains(QStringLiteral("popup.zoneSelector.show")));
+        QVERIFY(transitions.contains(QStringLiteral("desktop.switch")));
+        QVERIFY(transitions.contains(QStringLiteral("shell.appletPopup.show")));
+
+        QVERIFY(motion.contains(QStringLiteral("window.movement.placeIn")));
+        QVERIFY(motion.contains(QStringLiteral("window.movement.move")));
+        QVERIFY(motion.contains(QStringLiteral("scrolling.view")));
+        QVERIFY(motion.contains(QStringLiteral("panel.slideIn")));
+        QVERIFY(motion.contains(QStringLiteral("widget.hover")));
+        QVERIFY(motion.contains(QStringLiteral("cursor.hover")));
+        QVERIFY(motion.contains(QStringLiteral("editor.snapIn")));
+
+        // Transitions and Motion scopes are completely disjoint.
+        for (const QString& path : transitions) {
+            QVERIFY2(!motion.contains(path), qPrintable(path));
+        }
     }
 
     void treeDiffSeesOnlyItsOwnScope()
     {
-        const AnimationPageScope motion = animationPageScope(QStringLiteral("animations-window-motion"));
+        const AnimationPageScope transitions = animationPageScope(QStringLiteral("animations-transitions"));
+        const AnimationPageScope motion = animationPageScope(QStringLiteral("animations-motion"));
         ShaderProfileTree baseline;
         ShaderProfileTree current;
 
         // Identical trees never differ.
         QVERIFY(!shaderTreeScopeDiffers(current, baseline, motion));
+        QVERIFY(!shaderTreeScopeDiffers(current, baseline, transitions));
 
-        // An edit OUTSIDE the scope must not register.
+        // An edit in Transitions must not register on Motion.
         current.setOverride(QStringLiteral("osd.show"), effectProfile(QStringLiteral("fade")));
         QVERIFY(!shaderTreeScopeDiffers(current, baseline, motion));
+        QVERIFY(shaderTreeScopeDiffers(current, baseline, transitions));
 
-        // An edit on the excluded carve-out belongs to Dragging, not Motion.
-        current.setOverride(QStringLiteral("window.movement.move"), effectProfile(QStringLiteral("wobble")));
-        QVERIFY(!shaderTreeScopeDiffers(current, baseline, motion));
-        QVERIFY(shaderTreeScopeDiffers(current, baseline,
-                                       animationPageScope(QStringLiteral("animations-window-dragging"))));
-
-        // An edit INSIDE the scope does register.
+        // An edit in Motion registers on Motion only.
         current.setOverride(QStringLiteral("window.movement.placeIn"), effectProfile(QStringLiteral("slide")));
         QVERIFY(shaderTreeScopeDiffers(current, baseline, motion));
     }
@@ -236,7 +199,7 @@ private Q_SLOTS:
         // The walk unions both trees' overridden paths, so an override
         // present in the BASELINE and absent from current counts too.
         // Otherwise a cleared override would read as clean.
-        const AnimationPageScope motion = animationPageScope(QStringLiteral("animations-window-motion"));
+        const AnimationPageScope motion = animationPageScope(QStringLiteral("animations-motion"));
         ShaderProfileTree baseline;
         baseline.setOverride(QStringLiteral("window.movement.placeIn"), effectProfile(QStringLiteral("slide")));
         const ShaderProfileTree current;

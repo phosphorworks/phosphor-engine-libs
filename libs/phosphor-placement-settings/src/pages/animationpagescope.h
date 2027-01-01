@@ -26,15 +26,11 @@ struct AnimationPageScope
         WholeTree
     };
     Kind kind = WholeTree;
-    /// For EventSubtree: a path is in scope iff it is under an `include`
-    /// root AND not under an `exclude` root. window.movement (Motion)
-    /// EXCLUDES window.movement.move, which the Dragging page owns. That is
-    /// the one carve-out.
+    /// For EventSubtree: a path is in scope iff it is under an `include` root.
     QStringList include;
-    QStringList exclude;
-    // The config keys that a page acts on beside its subtree (the simple page
-    // and Windows have some) are not part of the scope.
-    // animationPageConfigKeys() in pages/pagekeys.h lists them.
+    // The config keys that a page acts on beside its subtree (the simple page)
+    // are not part of the scope. animationPageConfigKeys() in pages/pagekeys.h
+    // lists them.
 };
 
 /// Scope for @p page. Unknown / library leaves fall back to WholeTree.
@@ -44,8 +40,7 @@ AnimationPageScope animationPageScope(const QString& page);
 /// @p roots.
 bool animationPathUnderAny(const QString& path, const QStringList& roots);
 
-/// True iff @p path falls inside an EventSubtree scope (under an include
-/// root, clear of every exclude root).
+/// True iff @p path falls inside an EventSubtree scope (under an include root).
 bool animationPathInScope(const QString& path, const AnimationPageScope& scope);
 
 /// Built-in event paths that fall inside @p scope: the file-backed paths a

@@ -773,10 +773,11 @@ const QList<PhosphorControl::ConfigEntry>& animationsGeneralPageEntries()
             // The toggle of the Global animation defaults card is this
             // setting, so its anchor is the anchor of the card.
             {defaults, animations, CD::enabledKey(), defaults},
-            // The global motion Profile is one blob. Its fields (curve,
-            // duration, sequence mode, stagger, minimum distance) have rows,
-            // but no row binds the blob: each row writes its field through
-            // the per-field setter of Settings, which merges and clamps it.
+            // The global motion Profile is one blob. Its editable fields
+            // (curve, duration, sequence mode, stagger) have rows (minimum
+            // distance is file-only), but no row binds the blob: each row
+            // writes its field through the per-field setter of Settings, which
+            // merges and clamps it.
             {QStringLiteral("animationProfile"), animations, CD::animationProfileKey()},
             {QStringLiteral("excludeTransient"), filtering, CD::transientWindowsKey(), windowFiltering},
             {QStringLiteral("excludeNotificationsAndOsds"), filtering, CD::notificationsAndOsdKey(), windowFiltering},
@@ -784,16 +785,6 @@ const QList<PhosphorControl::ConfigEntry>& animationsGeneralPageEntries()
             {QStringLiteral("minimumWindowHeight"), filtering, CD::minimumWindowHeightKey(), windowFiltering},
         };
     }();
-    return entries;
-}
-
-const QList<PhosphorControl::ConfigEntry>& animationsWindowsPageEntries()
-{
-    // The page has no row of the config file of its own. Its cards edit the
-    // animation trees, which the animation part of the page owns, and a
-    // row that the host adds comes from an extension of the host, with its
-    // own domain.
-    static const Entries entries;
     return entries;
 }
 

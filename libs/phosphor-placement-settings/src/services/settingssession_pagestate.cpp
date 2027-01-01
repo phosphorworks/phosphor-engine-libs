@@ -523,9 +523,9 @@ bool SettingsSession::isPageDirty(const QString& page) const
     // Parent / virtual-parent category: dirty if any child leaf in
     // the group is dirty. Single direct-membership lookup against
     // `pageGroupChildren()` rather than the old prefix-walk-or-hash-
-    // lookup branch. Top-level parents (snapping / tiling /
-    // animations) and virtual mid-level parents (animations-transitions /
-    // animations-motion / animations-library) share the same code path now.
+    // lookup branch. Top-level parents (snapping / tiling / animations) and
+    // virtual mid-level parents (animations-library / decorations-surfaces /
+    // decorations-library / overlays-library) share the same code path now.
     // Recurse through
     // isPageDirty (not a bare lookup of the marks) so a manifest-backed child
     // contributes its value-based dirty state to the collapsed parent badge.

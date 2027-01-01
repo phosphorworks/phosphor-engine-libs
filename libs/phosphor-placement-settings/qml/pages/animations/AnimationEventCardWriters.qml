@@ -73,7 +73,7 @@ QtObject {
         } finally {
             card._committing = false;
             card._inheritRev++;
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -91,7 +91,7 @@ QtObject {
         } finally {
             card._committing = false;
             card._inheritRev++;
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -111,14 +111,14 @@ QtObject {
         } finally {
             card._committing = false;
             card._inheritRev++;
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
     // ── Shader group writes ─────────────────────────────────────────
     // These refresh BOTH trees: a shader write moves the shader tree, and the
-    // timing refresh is what re-derives the card's Override toggle, which
-    // reports either axis.
+    // timing refresh is what re-derives the card's `overrideEnabled` flag,
+    // which reports either axis.
     /// Set the shader override on every write path that can host a shader leg.
     /// Reached from the PICKER, not from the param sliders: choosing a pack is
     /// the one action that should stamp an id. The sliders go through
@@ -137,7 +137,7 @@ QtObject {
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -158,7 +158,7 @@ QtObject {
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -180,7 +180,7 @@ QtObject {
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -202,14 +202,14 @@ QtObject {
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
     /// Clear the shader override on every write path, returning the event to
     /// inheritance. Distinct from writing the engaged-empty sentinel, which is
     /// an explicit "None" that BLOCKS inheritance. That is the picker's job,
-    /// not the toggle's.
+    /// not the Reset button's.
     /// The controller's count is never negative here, so this reads as "did the
     /// call run". A clear with nothing to clear returns 0 and is a success.
     function _clearShaderOverrideOnAll() {
@@ -219,7 +219,7 @@ QtObject {
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -237,7 +237,7 @@ QtObject {
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -248,7 +248,7 @@ QtObject {
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();
-            card.refreshFromTree(true);
+            card.refreshFromTree();
         }
     }
 
@@ -259,7 +259,7 @@ QtObject {
     // called read-only.
     /// True when ANY write path takes a shader leg. Gating a group mutation on
     /// the primary alone would skip a mirror that does support one, whose
-    /// shader override would then survive the toggle and show as a divergence
+    /// shader override would then survive a reset and show as a divergence
     /// no control could clear.
     function _anyWritePathSupportsShaderLeg() {
         return card.shaders.anyPathSupportsShaderLeg(card._writePaths);

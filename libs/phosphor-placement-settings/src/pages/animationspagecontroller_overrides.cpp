@@ -178,9 +178,9 @@ QVariantMap AnimationsPageController::resolvedProfile(const QString& path) const
     // supplied, so a real override at any level still wins.
     if (m_settings != nullptr) {
         // Every Global field ISettings exposes; presetName is daemon-side only
-        // and has no ISettings accessor. minDistance / sequenceMode /
-        // staggerInterval are all user-editable on the Global card, and seeding
-        // only duration+curve left the other three resolving to library
+        // and has no ISettings accessor. sequenceMode and staggerInterval are
+        // editable on the Global card while minDistance is config-backed;
+        // seeding only duration+curve left the other three resolving to library
         // defaults here while the daemon animated with the user's value.
         using P = Profile;
         QVariantMap settingsGlobal;
@@ -218,29 +218,6 @@ bool AnimationsPageController::setOverride(const QString& path, const QVariantMa
     }
     Q_EMIT overrideChanged(path);
     return true;
-}
-
-bool AnimationsPageController::engageOverridesUnder(const QStringList& eventPaths)
-{
-    if (m_settings == nullptr)
-        return false;
-    QVariantMap tree = motionTree();
-    QStringList engaged;
-    bool hasValidPath = false;
-    for (const QString& path : eventPaths) {
-        if (!isRemovableEventPath(path))
-            continue;
-        hasValidPath = true;
-        if (treeHasOverrideForPath(tree, path))
-            continue;
-        tree = treeWithEngagedOverrideForPath(tree, path);
-        engaged.append(path);
-    }
-    if (!engaged.isEmpty())
-        writeMotionTree(tree);
-    for (const QString& path : engaged)
-        Q_EMIT overrideChanged(path);
-    return hasValidPath;
 }
 
 AnimationsPageController::OverrideWrite AnimationsPageController::writeOverrideOnly(const QString& path,

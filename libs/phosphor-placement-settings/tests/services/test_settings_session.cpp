@@ -478,11 +478,11 @@ private Q_SLOTS:
         f.session = std::make_unique<SettingsSession>(f.services);
         QJsonObject root;
         if (isReset) {
-            for (const char* path : {"osd.show", "window.appearance.open"}) {
+            for (const char* path : {"osd.show", "window.movement.placeIn"}) {
                 QVERIFY(animations.setOverride(QString::fromLatin1(path), {{QStringLiteral("duration"), 200}}));
             }
             setShader(f.settings, QStringLiteral("osd.show"));
-            setShader(f.settings, QStringLiteral("window.appearance.open"));
+            setShader(f.settings, QStringLiteral("window.movement.placeIn"));
             setDecoration(f.settings, QStringLiteral("osd"));
             setDecoration(f.settings, QStringLiteral("shell"));
             QVERIFY(f.settings.save());
@@ -494,7 +494,7 @@ private Q_SLOTS:
         f.settings.reloadPreservingLocalEdits();
         const QVariantMap timings = f.settings.motionProfileTree();
 
-        const QString animationPage = QStringLiteral("animations-osds");
+        const QString animationPage = QStringLiteral("animations-transitions");
         const QString decorationPage = QStringLiteral("decorations-osds");
         if (isReset) {
             f.session->resetPage(animationPage);
@@ -525,15 +525,15 @@ private Q_SLOTS:
         AnimationsPageController animations(nullptr, &f.settings);
         f.services.animations = &animations;
         f.session = std::make_unique<SettingsSession>(f.services);
-        for (const char* path : {"osd.show", "window.appearance.open"}) {
+        for (const char* path : {"osd.show", "window.movement.placeIn"}) {
             QVERIFY(animations.setOverride(QString::fromLatin1(path), {{QStringLiteral("duration"), 200}}));
         }
         QVERIFY(f.settings.save());
         const QVariantMap timings = f.settings.motionProfileTree();
         f.settings.resetKeys({{ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey()}});
         QVERIFY(f.settings.motionProfileTree() != timings);
-        f.session->discardPage(QStringLiteral("animations-windows"));
-        f.session->discardPage(QStringLiteral("animations-osds"));
+        f.session->discardPage(QStringLiteral("animations-transitions"));
+        f.session->discardPage(QStringLiteral("animations-motion"));
         QCOMPARE(f.settings.motionProfileTree(), timings);
         QVERIFY(!f.settings.hasUnsavedOwnEdits());
     }
@@ -563,7 +563,7 @@ private Q_SLOTS:
         PhosphorAnimationShaders::ShaderProfileTree edited = f.settings.shaderProfileTree();
         QVERIFY(edited.clearOverride(QStringLiteral("osd.show")));
         f.settings.setShaderProfileTree(edited);
-        f.session->discardPage(QStringLiteral("animations-osds"));
+        f.session->discardPage(QStringLiteral("animations-transitions"));
         QVERIFY(f.settings.save());
         QCOMPARE(readConfig().value(ConfigDefaults::animationsGroup()), QJsonValue(5));
     }
@@ -604,7 +604,7 @@ private Q_SLOTS:
         QVERIFY(writeConfig(
             {{ConfigDefaults::animationsGroup(), QJsonObject{{ConfigDefaults::shaderProfileTreeKey(), 5}}}}));
         f.settings.reloadPreservingLocalEdits();
-        f.session->discardPage(QStringLiteral("animations-osds"));
+        f.session->discardPage(QStringLiteral("animations-transitions"));
         QVERIFY(f.settings.shaderProfileTree().hasOverride(QStringLiteral("osd.show")));
         QVERIFY(f.settings.save());
         QCOMPARE(f.settings.fileMistakes(readConfig()), QStringList());
@@ -620,7 +620,7 @@ private Q_SLOTS:
         f.settings.resetKeys({{ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey()}});
         f.settings.reloadPreservingLocalEdits();
         setShader(f.settings, QStringLiteral("osd.show"));
-        f.session->discardPage(QStringLiteral("animations-osds"));
+        f.session->discardPage(QStringLiteral("animations-transitions"));
         QVERIFY(f.settings.save());
         QCOMPARE(f.settings.fileMistakes(readConfig()), QStringList());
     }
@@ -2120,6 +2120,112 @@ private Q_SLOTS:
         QVERIFY(!f.virtualScreens.hasStaged());
         QVERIFY(!f.session->isPageDirty(QStringLiteral("screens")));
         QVERIFY(!f.session->needsSave());
+    }
+
+    /// Consolidated animation pages (animations-transitions, animations-motion,
+    /// animations-general) isolate dirty tracking, resetPage, and discardPage.
+    void consolidatedAnimations_scopeDirtyResetAndDiscardIsolation()
+    {
+        Fixture f;
+        AnimationsPageController animations(nullptr, &f.settings);
+        f.services.animations = &animations;
+        f.session = std::make_unique<SettingsSession>(f.services);
+
+        const QString transitionsPage = QStringLiteral("animations-transitions");
+        const QString motionPage = QStringLiteral("animations-motion");
+        const QString generalPage = QStringLiteral("animations-general");
+
+        const QString openPath = QStringLiteral("window.appearance.open");
+        const QString osdPath = QStringLiteral("osd.show");
+        const QString cursorHoverPath = QStringLiteral("cursor.hover");
+        const QString dragMovePath = QStringLiteral("window.movement.move");
+
+        const int savedDuration = ConfigDefaults::animationDuration() + 80;
+        const int savedMinDistance = ConfigDefaults::animationMinDistance() + 12;
+
+        // Seed and commit baseline overrides across Transitions, Motion, and General.
+        QVERIFY(animations.setOverride(openPath, {{QStringLiteral("duration"), 190}}));
+        QVERIFY(animations.setOverride(osdPath, {{QStringLiteral("duration"), 210}}));
+        setShader(f.settings, openPath);
+        setShader(f.settings, osdPath);
+
+        QVERIFY(animations.setOverride(cursorHoverPath, {{QStringLiteral("duration"), 140}}));
+        QVERIFY(animations.setOverride(dragMovePath, {{QStringLiteral("duration"), 230}}));
+        setShader(f.settings, dragMovePath);
+
+        f.settings.setAnimationDuration(savedDuration);
+        f.settings.setAnimationMinDistance(savedMinDistance);
+
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->isPageDirty(transitionsPage));
+        QVERIFY(!f.session->isPageDirty(motionPage));
+        QVERIFY(!f.session->isPageDirty(generalPage));
+
+        // (1) Editing cursor.hover and window.movement.move marks only animations-motion dirty.
+        QVERIFY(animations.setOverride(cursorHoverPath, {{QStringLiteral("duration"), 290}}));
+        QVERIFY(animations.setOverride(dragMovePath, {{QStringLiteral("duration"), 340}}));
+        {
+            PhosphorAnimationShaders::ShaderProfileTree tree = f.settings.shaderProfileTree();
+            PhosphorAnimationShaders::ShaderProfile profile;
+            profile.effectId = QStringLiteral("wobble");
+            tree.setOverride(dragMovePath, profile);
+            f.settings.setShaderProfileTree(tree);
+        }
+        settle();
+        QVERIFY(f.session->isPageDirty(motionPage));
+        QVERIFY(!f.session->isPageDirty(transitionsPage));
+        QVERIFY(!f.session->isPageDirty(generalPage));
+
+        // (2) resetPage("animations-transitions") clears window.appearance.* and osd.*
+        // without disturbing animations-motion or animations-general.
+        f.session->resetPage(transitionsPage);
+        settle();
+        QVERIFY(!animations.hasOverride(openPath));
+        QVERIFY(!animations.hasOverride(osdPath));
+        QVERIFY(!f.settings.shaderProfileTree().hasOverride(openPath));
+        QVERIFY(!f.settings.shaderProfileTree().hasOverride(osdPath));
+        QVERIFY(f.session->isPageDirty(transitionsPage));
+        QCOMPARE(animations.rawProfile(cursorHoverPath).value(QStringLiteral("duration")).toInt(), 290);
+        QCOMPARE(animations.rawProfile(dragMovePath).value(QStringLiteral("duration")).toInt(), 340);
+        QCOMPARE(f.settings.shaderProfileTree().directOverride(dragMovePath).effectId,
+                 std::optional<QString>(QStringLiteral("wobble")));
+        QVERIFY(f.session->isPageDirty(motionPage));
+        QCOMPARE(f.settings.animationDuration(), savedDuration);
+        QCOMPARE(f.settings.animationMinDistance(), savedMinDistance);
+        QVERIFY(!f.session->isPageDirty(generalPage));
+
+        // (3) discardPage("animations-motion") restores cursor.hover and window.movement.move
+        // to their committed baseline without disturbing Transitions or General.
+        f.session->discardPage(motionPage);
+        settle();
+        QCOMPARE(animations.rawProfile(cursorHoverPath).value(QStringLiteral("duration")).toInt(), 140);
+        QCOMPARE(animations.rawProfile(dragMovePath).value(QStringLiteral("duration")).toInt(), 230);
+        QCOMPARE(f.settings.shaderProfileTree().directOverride(dragMovePath).effectId,
+                 std::optional<QString>(QStringLiteral("genie")));
+        QVERIFY(!f.session->isPageDirty(motionPage));
+        QVERIFY(!animations.hasOverride(openPath));
+        QVERIFY(!animations.hasOverride(osdPath));
+        QVERIFY(f.session->isPageDirty(transitionsPage));
+        QCOMPARE(f.settings.animationDuration(), savedDuration);
+        QCOMPARE(f.settings.animationMinDistance(), savedMinDistance);
+        QVERIFY(!f.session->isPageDirty(generalPage));
+
+        // (4) resetPage("animations-general") resets AnimationProfile (including
+        // animationMinDistance) without touching Transitions or Motion.
+        f.session->resetPage(generalPage);
+        settle();
+        QCOMPARE(f.settings.animationDuration(), ConfigDefaults::animationDuration());
+        QCOMPARE(f.settings.animationMinDistance(), ConfigDefaults::animationMinDistance());
+        QVERIFY(f.session->isPageDirty(generalPage));
+        QVERIFY(!animations.hasOverride(openPath));
+        QVERIFY(!animations.hasOverride(osdPath));
+        QVERIFY(f.session->isPageDirty(transitionsPage));
+        QCOMPARE(animations.rawProfile(cursorHoverPath).value(QStringLiteral("duration")).toInt(), 140);
+        QCOMPARE(animations.rawProfile(dragMovePath).value(QStringLiteral("duration")).toInt(), 230);
+        QCOMPARE(f.settings.shaderProfileTree().directOverride(dragMovePath).effectId,
+                 std::optional<QString>(QStringLiteral("genie")));
+        QVERIFY(!f.session->isPageDirty(motionPage));
     }
 };
 

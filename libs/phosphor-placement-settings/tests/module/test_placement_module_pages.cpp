@@ -55,10 +55,11 @@ private Q_SLOTS:
     /// list, with the animations controller and the presets as its parts.
     void animationPages_areBoundWithTheirParts()
     {
-        // moduleAnimationControllerPages() always adds animations-presets, so
-        // check the lists of the metadata themselves.
-        QVERIFY(!moduleChildrenOf(QStringLiteral("animations-transitions")).isEmpty());
-        QVERIFY(!moduleChildrenOf(QStringLiteral("animations-motion")).isEmpty());
+        const QStringList animPages = moduleAnimationControllerPages();
+        QCOMPARE(animPages.size(), 3);
+        QVERIFY(animPages.contains(QStringLiteral("animations-transitions")));
+        QVERIFY(animPages.contains(QStringLiteral("animations-motion")));
+        QVERIFY(animPages.contains(QStringLiteral("animations-presets")));
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
         const QStringList declared = h.declaredPages();

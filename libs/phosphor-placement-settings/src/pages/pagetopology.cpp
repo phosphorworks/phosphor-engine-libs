@@ -40,15 +40,13 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // the mode groups (`snapping`, `tiling`, `scrolling`) under the
     // `window-management` category; the appearance groups (`animations`,
     // `decorations`, `overlays`) under the `appearance` category; and their
-    // collapsible sub-groups (`animations-transitions`, `animations-motion`,
-    // `animations-library`, `decorations-surfaces`, `decorations-library`,
-    // `overlays-library`). The explicit set sidesteps any asymmetry between a
-    // prefix-walk and a direct membership lookup.
+    // collapsible sub-groups (`animations-library`, `decorations-surfaces`,
+    // `decorations-library`, `overlays-library`). The explicit set sidesteps
+    // any asymmetry between a prefix-walk and a direct membership lookup.
     //
     // The "animations" entry is built at static-init by unioning the
-    // virtual sub-buckets (`animations-transitions`, `animations-motion`,
-    // `animations-library`) with the leaves that hang directly off
-    // `animations` (simple and general).
+    // virtual sub-bucket (`animations-library`) with the leaves that hang
+    // directly off `animations` (simple, general, transitions, motion).
     // Without this, a future leaf added to a virtual parent only would
     // silently miss the top-level dirty propagation.
     //
@@ -59,20 +57,13 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // walk over `m_app->registry()` to derive the parent→leaf mapping would
     // scan every page again on every dirty check.
     // The sidebar of the host reads the tree from the registry itself.
-    static const QSet<QString> kAnimationsTransitionsChildren{
-        QStringLiteral("animations-windows"), QStringLiteral("animations-osds"), QStringLiteral("animations-overlays"),
-        QStringLiteral("animations-desktops"), QStringLiteral("animations-shell")};
-    static const QSet<QString> kAnimationsMotionChildren{
-        QStringLiteral("animations-window-motion"), QStringLiteral("animations-window-dragging"),
-        QStringLiteral("animations-side-panels"),   QStringLiteral("animations-widgets"),
-        QStringLiteral("animations-editor"),        QStringLiteral("animations-scrolling")};
     static const QSet<QString> kAnimationsLibraryChildren{QStringLiteral("animations-presets"),
                                                           QStringLiteral("animations-motionsets"),
                                                           QStringLiteral("animations-shaders")};
-    static const QSet<QString> kAnimationsDirectChildren{QStringLiteral("animations-simple"),
-                                                         QStringLiteral("animations-general")};
-    static const QSet<QString> kAnimationsAllLeaves = kAnimationsDirectChildren + kAnimationsTransitionsChildren
-        + kAnimationsMotionChildren + kAnimationsLibraryChildren;
+    static const QSet<QString> kAnimationsDirectChildren{
+        QStringLiteral("animations-simple"), QStringLiteral("animations-general"),
+        QStringLiteral("animations-transitions"), QStringLiteral("animations-motion")};
+    static const QSet<QString> kAnimationsAllLeaves = kAnimationsDirectChildren + kAnimationsLibraryChildren;
     // Decoration drill-down: Surfaces / Library sub-buckets, mirroring
     // animations. decorations-shaders is a read-only browser; like
     // animations-shaders it still rides the shared decoration domain (see
@@ -144,8 +135,6 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
         {QStringLiteral("tiling"), kTilingAllLeaves},
         {QStringLiteral("scrolling"), kScrollingAllLeaves},
         {QStringLiteral("animations"), kAnimationsAllLeaves},
-        {QStringLiteral("animations-transitions"), kAnimationsTransitionsChildren},
-        {QStringLiteral("animations-motion"), kAnimationsMotionChildren},
         {QStringLiteral("decorations-surfaces"), kDecorationSurfacesChildren},
         {QStringLiteral("decorations-library"), kDecorationLibraryChildren},
         {QStringLiteral("animations-library"), kAnimationsLibraryChildren},
@@ -450,17 +439,8 @@ const QSet<QString>& validPageNames()
             QStringLiteral("about"),
             QStringLiteral("animations-simple"),
             QStringLiteral("animations-general"),
-            QStringLiteral("animations-windows"),
-            QStringLiteral("animations-osds"),
-            QStringLiteral("animations-overlays"),
-            QStringLiteral("animations-desktops"),
-            QStringLiteral("animations-shell"),
-            QStringLiteral("animations-editor"),
-            QStringLiteral("animations-window-motion"),
-            QStringLiteral("animations-window-dragging"),
-            QStringLiteral("animations-scrolling"),
-            QStringLiteral("animations-side-panels"),
-            QStringLiteral("animations-widgets"),
+            QStringLiteral("animations-transitions"),
+            QStringLiteral("animations-motion"),
             QStringLiteral("animations-presets"),
             QStringLiteral("animations-motionsets"),
             QStringLiteral("animations-shaders"),

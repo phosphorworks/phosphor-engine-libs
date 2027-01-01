@@ -152,11 +152,11 @@ Column {
         if (!host)
             return;
         card._anchorHost = null;
-        host.unregisterSearchAnchor(windowFilteringSection.searchAnchor, windowFilteringSection);
-        host.unregisterSearchAnchor(excludeTransientRow.searchAnchor, excludeTransientRow);
-        host.unregisterSearchAnchor(excludeNotificationsRow.searchAnchor, excludeNotificationsRow);
-        host.unregisterSearchAnchor(minWidthRow.searchAnchor, minWidthRow);
-        host.unregisterSearchAnchor(minHeightRow.searchAnchor, minHeightRow);
+        SearchAnchors.unregisterAnchor(host, windowFilteringSection.searchAnchor, windowFilteringSection);
+        SearchAnchors.unregisterAnchor(host, excludeTransientRow.searchAnchor, excludeTransientRow);
+        SearchAnchors.unregisterAnchor(host, excludeNotificationsRow.searchAnchor, excludeNotificationsRow);
+        SearchAnchors.unregisterAnchor(host, minWidthRow.searchAnchor, minWidthRow);
+        SearchAnchors.unregisterAnchor(host, minHeightRow.searchAnchor, minHeightRow);
     }
 
     objectName: "animationWindowFilterCard"

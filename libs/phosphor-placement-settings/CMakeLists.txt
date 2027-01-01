@@ -375,28 +375,20 @@ set(phosphorplacementsettings_QML
     qml/pages/animations/AnimatedBoxTrack.qml
     qml/pages/animations/AnimationEventCard.qml
     qml/pages/animations/AnimationEventCardBanners.qml
+    qml/pages/animations/AnimationEventCardColumn.qml
     qml/pages/animations/AnimationEventCardList.qml
     qml/pages/animations/AnimationEventCardShaderIo.qml
     qml/pages/animations/AnimationEventCardTimingIo.qml
     qml/pages/animations/AnimationEventCardWriters.qml
     qml/pages/animations/AnimationProfileEditor.qml
     qml/pages/animations/AnimationWindowFilterCard.qml
-    qml/pages/animations/AnimationsDesktopsPage.qml
-    qml/pages/animations/AnimationsEditorPage.qml
     qml/pages/animations/AnimationsGeneralPage.qml
+    qml/pages/animations/AnimationsMotionPage.qml
     qml/pages/animations/AnimationsMotionSetsPage.qml
-    qml/pages/animations/AnimationsOsdsPage.qml
-    qml/pages/animations/AnimationsOverlaysPage.qml
     qml/pages/animations/AnimationsPresetsPage.qml
-    qml/pages/animations/AnimationsScrollingPage.qml
     qml/pages/animations/AnimationsShadersPage.qml
-    qml/pages/animations/AnimationsShellPage.qml
-    qml/pages/animations/AnimationsSidePanelsPage.qml
     qml/pages/animations/AnimationsSimplePage.qml
-    qml/pages/animations/AnimationsWidgetsPage.qml
-    qml/pages/animations/AnimationsWindowDraggingPage.qml
-    qml/pages/animations/AnimationsWindowMotionPage.qml
-    qml/pages/animations/AnimationsWindowsPage.qml
+    qml/pages/animations/AnimationsTransitionsPage.qml
     qml/pages/animations/CurveEditorDialog.qml
     qml/pages/animations/CurvePresets.qml
     qml/pages/animations/CurveThumbnail.qml

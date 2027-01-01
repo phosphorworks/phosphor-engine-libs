@@ -15,8 +15,8 @@ import org.phosphor.placementsettings
  * Hosted by BOTH the advanced Animations -> General page and the simple-mode
  * Animations page, so the spring encode/parse round-trip and the
  * seed/commit guards exist once. Consumers append their own rows below the
- * editor as default children (the General page's sequencing / stagger /
- * minimum-distance rows); the simple page passes none.
+ * editor as default children (the General page's sequencing and stagger
+ * rows); the simple page passes none.
  */
 SettingSection {
     id: card
@@ -122,7 +122,7 @@ SettingSection {
         if (!host)
             return;
         card._anchorHost = null;
-        host.unregisterSearchAnchor(card.searchAnchor, card);
+        SearchAnchors.unregisterAnchor(host, card.searchAnchor, card);
     }
 
     objectName: "sectionGlobalAnimationDefaults"

@@ -65,12 +65,9 @@ bool isAnimationPage(const QString& page)
 const QStringList& animationControllerPageIds()
 {
     static const QStringList ids{
-        QStringLiteral("animations-windows"),       QStringLiteral("animations-osds"),
-        QStringLiteral("animations-overlays"),      QStringLiteral("animations-desktops"),
-        QStringLiteral("animations-shell"),         QStringLiteral("animations-scrolling"),
-        QStringLiteral("animations-window-motion"), QStringLiteral("animations-window-dragging"),
-        QStringLiteral("animations-side-panels"),   QStringLiteral("animations-widgets"),
-        QStringLiteral("animations-editor"),        QStringLiteral("animations-presets"),
+        QStringLiteral("animations-transitions"),
+        QStringLiteral("animations-motion"),
+        QStringLiteral("animations-presets"),
     };
     return ids;
 }
@@ -89,18 +86,10 @@ const Settings::ConfigKeyList& animationGeneralConfigKeys()
     return keys;
 }
 
-// The animation config keys of Animations > Windows, from its page data
-// (none of its own now: a host row comes from an extension of the host).
-const Settings::ConfigKeyList& animationWindowsConfigKeys()
-{
-    static const Settings::ConfigKeyList keys = PhosphorControl::configKeys(animationsWindowsPageEntries());
-    return keys;
-}
-
-// The WHOLE animation "value" surface. It holds the keys of General and
-// Windows PLUS BOTH profile trees. Only the non-surface library leaves
-// (presets, motion sets and shaders) use it, because their Reset and Discard
-// act on the entire editable tree.
+// The WHOLE animation "value" surface. It holds the keys of General PLUS BOTH
+// profile trees. Only the non-surface library leaves (presets, motion sets and
+// shaders) use it, because their Reset and Discard act on the entire editable
+// tree.
 //
 // Both trees must be here. Since schema v8 per-event timing is a config key like
 // everything else, and `revertPending()` no longer restores anything on its own
@@ -113,7 +102,6 @@ const Settings::ConfigKeyList& animationConfigKeys()
     using CD = ConfigDefaults;
     static const Settings::ConfigKeyList keys = []() {
         Settings::ConfigKeyList k = animationGeneralConfigKeys();
-        k.append(animationWindowsConfigKeys());
         k.append({CD::animationsGroup(), CD::shaderProfileTreeKey()});
         k.append({CD::animationsGroup(), CD::motionProfileTreeKey()});
         return k;
@@ -123,14 +111,13 @@ const Settings::ConfigKeyList& animationConfigKeys()
 
 // The config keys that the dirty mark, Reset and Discard of @p page act on,
 // beside its event subtree. General and the simple page, which hosts the cards
-// of General, own the General keys. Windows owns the keys of its page data.
-// The library leaves own every key. The other event leaves own none.
+// of General, own the General keys. The library leaves own every key.
+// Transitions and Motion own none of their own (host rows added at extension
+// points carry their own domains).
 Settings::ConfigKeyList animationPageConfigKeys(const QString& page)
 {
     if (page == QLatin1String("animations-general") || page == QLatin1String("animations-simple"))
         return animationGeneralConfigKeys();
-    if (page == QLatin1String("animations-windows"))
-        return animationWindowsConfigKeys();
     if (animationPageScope(page).kind == AnimationPageScope::WholeTree)
         return animationConfigKeys();
     return {};
