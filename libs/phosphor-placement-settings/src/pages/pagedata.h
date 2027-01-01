@@ -129,12 +129,6 @@ const QList<PhosphorControl::ConfigEntry>& windowAppearancePageEntries();
 /// pageOwnedConfigKeys.
 const QList<PhosphorControl::ConfigEntry>& animationsGeneralPageEntries();
 
-/// Animations > Windows (AnimationsWindowsPage.qml): no key of its own. A row
-/// that the host adds to the page comes from an extension of the host, with
-/// its own domain. The Animations tree keeps the dirty mark, Reset and Discard
-/// of a key listed here (animationPageConfigKeys()), not pageOwnedConfigKeys.
-const QList<PhosphorControl::ConfigEntry>& animationsWindowsPageEntries();
-
 /// Input > Gestures (GesturesPage.qml): global touchpad gesture thresholds
 /// and per-mode bindings.
 const QList<PhosphorControl::ConfigEntry>& gesturesPageEntries();

@@ -314,25 +314,50 @@ private Q_SLOTS:
         QVERIFY(c.hasOverride(QStringLiteral("editor.snapIn")));
     }
 
-    void engageOverrides_stagesToggleWithoutPinningInheritedTiming()
+    void revertPendingUnder_restoresEmptyObjectOverrideBaseline()
     {
         TestHelpers::TimingControllerFixture fx;
         auto& c = fx.c;
         const QString path = QStringLiteral("editor.snapIn");
         const QVariantMap inherited = c.resolvedProfile(path);
-        QSignalSpy spy(&c, &AnimationsPageController::overrideChanged);
 
-        QVERIFY(c.engageOverridesUnder({path}));
+        // Seed a committed empty-object override entry in MotionProfileTree,
+        // then mutate and clear it to verify revertPendingUnder restores the
+        // engaged-empty baseline via treeWithEngagedOverrideForPath().
+        const QVariantMap emptyBaseline{
+            {QStringLiteral("overrides"),
+             QVariantList{QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("profile"), QVariantMap{}}}}},
+        };
+        fx.settings.setMotionProfileTree(emptyBaseline);
+        QVERIFY(fx.settings.save());
+        c.refreshDirtyState();
         QVERIFY(c.hasOverride(path));
         QVERIFY(c.rawProfile(path).isEmpty());
         QCOMPARE(c.resolvedProfile(path), inherited);
-        QVERIFY(c.hasPendingChanges() && c.hasScopedPendingOverrides({path}));
-        QCOMPARE(spy.count(), 1);
-        QVERIFY(c.engageOverridesUnder({path}));
-        QCOMPARE(spy.count(), 1);
+        QVERIFY(!c.hasPendingChanges() && !c.hasScopedPendingOverrides({path}));
 
+        QVERIFY(c.setOverride(path, {{QStringLiteral("duration"), 240}}));
+        QCOMPARE(c.rawProfile(path).value(QStringLiteral("duration")).toInt(), 240);
+        QVERIFY(c.hasPendingChanges() && c.hasScopedPendingOverrides({path}));
+
+        QSignalSpy spy(&c, &AnimationsPageController::overrideChanged);
         QVERIFY(c.revertPendingUnder({path}));
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(c.hasOverride(path));
+        QVERIFY(c.rawProfile(path).isEmpty());
+        QCOMPARE(c.resolvedProfile(path), inherited);
+        QVERIFY(!c.hasPendingChanges() && !c.hasScopedPendingOverrides({path}));
+
+        // Also cover restoring the empty-object baseline after clearing it.
+        QVERIFY(c.clearOverride(path));
         QVERIFY(!c.hasOverride(path));
+        QVERIFY(c.hasPendingChanges() && c.hasScopedPendingOverrides({path}));
+
+        spy.clear();
+        QVERIFY(c.revertPendingUnder({path}));
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(c.hasOverride(path));
+        QVERIFY(c.rawProfile(path).isEmpty());
         QVERIFY(!c.hasPendingChanges() && !c.hasScopedPendingOverrides({path}));
     }
 

@@ -51,7 +51,7 @@ private Q_SLOTS:
     void ids_areAnimationLeaves()
     {
         const QStringList& ids = animationControllerPageIds();
-        QCOMPARE(ids.size(), 12);
+        QCOMPARE(ids.size(), 3);
         QCOMPARE(QSet<QString>(ids.cbegin(), ids.cend()).size(), ids.size());
         for (const QString& id : ids) {
             QVERIFY2(isAnimationPage(id), qPrintable(id));
@@ -63,14 +63,13 @@ private Q_SLOTS:
     }
 
     /// The config keys that the dirty mark, Reset and Discard of each page act
-    /// on. Windows has no key of its own: the row that a host adds to it
+    /// on. Transitions has no key of its own: the row that a host adds to it
     /// comes from an extension of the host, with its own domain. General and
     /// the simple page own the General keys, the library leaves own every
-    /// key, and the other event pages own none.
+    /// key, and Motion owns none.
     void pageConfigKeys_eachPageOwnsItsKeys()
     {
-        QVERIFY(animationWindowsConfigKeys().isEmpty());
-        QVERIFY(animationPageConfigKeys(QStringLiteral("animations-windows")).isEmpty());
+        QVERIFY(animationPageConfigKeys(QStringLiteral("animations-transitions")).isEmpty());
         for (const char* page : {"animations-general", "animations-simple"}) {
             QCOMPARE(animationPageConfigKeys(QLatin1String(page)), animationGeneralConfigKeys());
         }
@@ -135,8 +134,9 @@ private Q_SLOTS:
     {
         QStringList files;
         for (const char* component :
-             {"AnimationEventCardList.qml", "AnimationEventCard.qml", "AnimationEventCardWriters.qml",
-              "AnimationEventCardShaderIo.qml", "AnimationEventCardBanners.qml", "AnimationsSimplePage.qml",
+             {"AnimationEventCardColumn.qml", "AnimationEventCardList.qml", "AnimationEventCard.qml",
+              "AnimationEventCardWriters.qml", "AnimationEventCardShaderIo.qml", "AnimationEventCardBanners.qml",
+              "AnimationsTransitionsPage.qml", "AnimationsMotionPage.qml", "AnimationsSimplePage.qml",
               "AnimationProfileEditor.qml", "CurveEditorDialog.qml"}) {
             files << QStringLiteral("qml/pages/animations/") + QLatin1String(component);
         }
@@ -145,9 +145,9 @@ private Q_SLOTS:
             QVERIFY2(!text.isEmpty(), qPrintable(file));
             QVERIFY2(!text.contains(QLatin1String("settingsController")), qPrintable(file));
         }
-        const QString list = readSource(QStringLiteral("qml/pages/animations/AnimationEventCardList.qml"));
-        QVERIFY(list.contains(QLatin1String("shaders: page.controller.parts.shaders")));
-        QVERIFY(list.contains(QLatin1String("presets: page.controller.parts.presets")));
+        const QString col = readSource(QStringLiteral("qml/pages/animations/AnimationEventCardColumn.qml"));
+        QVERIFY(col.contains(QLatin1String("shaders: col.controller.parts.shaders")));
+        QVERIFY(col.contains(QLatin1String("presets: col.controller.parts.presets")));
         // The profile editor and its curve dialog take the animations
         // controller from their host, and the timing card gives it from the
         // `shaders` part of its page.

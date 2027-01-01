@@ -23,12 +23,6 @@ Column {
     /// Whether the event holds ANY direct override (either timing field or
     /// the shader leg). This is the card's derived `overrideEnabled`.
     required property bool overrideActive
-    /// The card's single "the timing editor is showing" predicate
-    /// (`_timingEditorOpen` = an override exists, or the editor was just
-    /// latched open with nothing written yet). Taken WHOLE rather than
-    /// respelled from its two inputs, because the card gates four other things
-    /// on it and a copy here would drift.
-    required property bool timingEditorOpen
     /// Descendant shader overrides that shadow a parent-node card.
     required property int shadowingChildrenCount
     /// How many events below this one kept parameter values authored against a
@@ -54,9 +48,9 @@ Column {
     signal clearShadowingRequested
     signal clearStaleParamsRequested
 
-    // Parent nodes show the fan-out note whenever the timing editor is open;
+    // Parent nodes show the fan-out note whenever the parent has an override;
     // leaves show the inheritance breadcrumb until a direct override exists.
-    readonly property bool _infoVisible: isParentNode ? timingEditorOpen : !overrideActive
+    readonly property bool _infoVisible: isParentNode ? overrideActive : !overrideActive
     readonly property bool _shadowingVisible: isParentNode && shadowingChildrenCount > 0
     readonly property bool _staleParamsVisible: isParentNode && staleParamChildrenCount > 0
     readonly property bool _currentVisible: !overrideActive

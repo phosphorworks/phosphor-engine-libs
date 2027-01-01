@@ -126,7 +126,8 @@ bool isMarkOnlyPage(const QString& page);
 bool isAnimationPage(const QString& page);
 
 /// The leaves of the Animations tree that read the animations controller: the
-/// event pages (AnimationEventCardList.qml) and Animations > Presets. Each is a
+/// event pages (AnimationsTransitionsPage.qml, AnimationsMotionPage.qml) and
+/// Animations > Presets. Each is a
 /// ConfigPage with that controller as its `shaders` part. Consumer: the
 /// composition of the module (module/placementcomposition.cpp), which makes
 /// and registers the pages.
@@ -135,11 +136,7 @@ const QStringList& animationControllerPageIds();
 /// Animation config keys owned by the General leaf alone.
 const Settings::ConfigKeyList& animationGeneralConfigKeys();
 
-/// Animation config keys owned by the Windows leaf alone (the Focused
-/// animation host setting).
-const Settings::ConfigKeyList& animationWindowsConfigKeys();
-
-/// Every animation config key, those of General and Windows included.
+/// Every animation config key: General's keys plus both profile trees.
 const Settings::ConfigKeyList& animationConfigKeys();
 
 /// The animation config keys that the dirty mark, Reset and Discard of

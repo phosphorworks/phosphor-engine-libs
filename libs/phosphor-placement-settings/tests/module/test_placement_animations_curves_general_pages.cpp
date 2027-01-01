@@ -7,9 +7,9 @@
 // Phosphor.Components, zero PhosphorMotionAnimation):
 //   * Static source purity across all 10 Wave 3f-1 files under
 //     qml/pages/animations/ plus qml/components/GlobalTimingDefaultsCard.qml
-//   * AnimationsGeneralPage & AnimationWindowFilterCard: all 9 manifest search
-//     anchors, global defaults toggle, sequencing/stagger/minimum-distance
-//     controls, filter switches and focused SpinBox resets
+//   * AnimationsGeneralPage & AnimationWindowFilterCard: all 8 manifest search
+//     anchors, global defaults toggle, sequencing/stagger controls, filter
+//     switches and focused SpinBox resets
 //   * AnimationsSimplePage: header GlobalTimingDefaultsCard +
 //     AnimationWindowFilterCard integration and anchor registration
 //   * AnimationsPresetsPage: both manifest search anchors, built-in and user
@@ -287,7 +287,6 @@ private Q_SLOTS:
             QStringLiteral("globalAnimationDefaults"),
             QStringLiteral("multipleWindows"),
             QStringLiteral("staggerDelay"),
-            QStringLiteral("minimumDistance"),
             QStringLiteral("windowFiltering"),
             QStringLiteral("excludeTransient"),
             QStringLiteral("excludeNotificationsAndOsds"),
@@ -298,6 +297,8 @@ private Q_SLOTS:
         if (QTest::currentTestFailed()) {
             return;
         }
+        // Minimum distance is file-only (no UI row).
+        QCOMPARE(findVisualChild(page, QStringLiteral("row_minimumDistance")), nullptr);
 
         // Global animations enable toggle writes through controller.values.
         QQuickItem* enableSwitch = nullptr;

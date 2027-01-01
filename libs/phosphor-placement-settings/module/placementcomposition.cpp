@@ -872,19 +872,9 @@ void PlacementComposition::buildPages()
     page(QStringLiteral("animations-shaders"), QStringLiteral("pages/animations/AnimationsShadersPage.qml"), {},
          animationParts);
     static const QHash<QString, QString> animationPageFiles{
-        {QStringLiteral("animations-windows"), QStringLiteral("pages/animations/AnimationsWindowsPage.qml")},
-        {QStringLiteral("animations-osds"), QStringLiteral("pages/animations/AnimationsOsdsPage.qml")},
-        {QStringLiteral("animations-overlays"), QStringLiteral("pages/animations/AnimationsOverlaysPage.qml")},
-        {QStringLiteral("animations-desktops"), QStringLiteral("pages/animations/AnimationsDesktopsPage.qml")},
-        {QStringLiteral("animations-scrolling"), QStringLiteral("pages/animations/AnimationsScrollingPage.qml")},
-        {QStringLiteral("animations-window-motion"), QStringLiteral("pages/animations/AnimationsWindowMotionPage.qml")},
-        {QStringLiteral("animations-window-dragging"),
-         QStringLiteral("pages/animations/AnimationsWindowDraggingPage.qml")},
-        {QStringLiteral("animations-side-panels"), QStringLiteral("pages/animations/AnimationsSidePanelsPage.qml")},
-        {QStringLiteral("animations-widgets"), QStringLiteral("pages/animations/AnimationsWidgetsPage.qml")},
-        {QStringLiteral("animations-editor"), QStringLiteral("pages/animations/AnimationsEditorPage.qml")},
+        {QStringLiteral("animations-transitions"), QStringLiteral("pages/animations/AnimationsTransitionsPage.qml")},
+        {QStringLiteral("animations-motion"), QStringLiteral("pages/animations/AnimationsMotionPage.qml")},
         {QStringLiteral("animations-presets"), QStringLiteral("pages/animations/AnimationsPresetsPage.qml")},
-        {QStringLiteral("animations-shell"), QStringLiteral("pages/animations/AnimationsShellPage.qml")},
     };
     for (const QString& id : animationControllerPageIds()) {
         const auto file = animationPageFiles.constFind(id);
@@ -892,12 +882,9 @@ void PlacementComposition::buildPages()
             qCWarning(lcPlacementModule) << "No QML file for the animation page" << id;
             continue;
         }
-        // Windows has no row of the config file of its own. The rows that
-        // another module adds at its extension point "focused-event" have
-        // their own domains.
-        const bool windows = id == QLatin1String("animations-windows");
-        page(id, *file, windows ? animationsWindowsPageEntries() : QList<PhosphorControl::ConfigEntry>{},
-             animationParts);
+        // Transitions, Motion, and Presets have no flat config keys of their
+        // own; host rows added at extension points carry their own domains.
+        page(id, *file, {}, animationParts);
     }
     page(QStringLiteral("animations-simple"), QStringLiteral("pages/animations/AnimationsSimplePage.qml"),
          animationsGeneralPageEntries(), animationParts);

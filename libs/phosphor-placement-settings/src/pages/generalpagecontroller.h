@@ -21,8 +21,8 @@ namespace PhosphorPlacementSettings {
 /// window-filtering bounds that GeneralPage reads. The
 /// decoration-side and animation-side filtering bounds come from the page
 /// data of the pages that host them (windowAppearancePageEntries,
-/// animationsGeneralPageEntries), and the stagger and minimum-distance bounds
-/// from the `animationConstants` part of Animations > General.
+/// animationsGeneralPageEntries), and the stagger bounds from the
+/// `animationConstants` part of Animations > General.
 ///
 /// The Rendering section is an extension of the host on this page.
 ///

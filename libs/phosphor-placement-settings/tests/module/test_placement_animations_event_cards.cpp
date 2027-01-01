@@ -6,19 +6,20 @@
 // Phosphor.Style, zero Kirigami, zero QtQuick.Controls, zero
 // Phosphor.Components, zero PhosphorMotionAnimation across the entire
 // qml/pages/animations/ directory):
-//   * Static purity across ALL 32 .qml files under qml/pages/animations/
+//   * Static purity across ALL .qml files under qml/pages/animations/
 //   * InertAnimationEventChip and StockAnimationConflictChip predicates,
 //     suppression updates, keyboard focus, and Style.ToolTip lifecycle
 //   * AnimationEventCardBanners: inheritance info, isolation root copy,
 //     shadowing-children warning + remediation signal, stale-params info +
 //     remediation signal, mirror-divergence warning, and italic Current line
-//   * AnimationEventCard: collapse/expand, override toggle ON/OFF, per-field
-//     duration/curve writes and reverts, shader pack selection + PackEditorBody
-//   * AnimationEventCardList, AnimationsWindowsPage (deep-link reveal expands
-//     collapsed card), and AnimationsSimplePage (GlobalTimingDefaultsCard +
-//     mirror divergence on combined open/close card)
+//   * AnimationEventCard: collapse/expand, direct per-field duration/curve
+//     writes and reverts, shader pack selection + PackEditorBody, reset button
+//   * AnimationEventCardColumn, AnimationEventCardList,
+//     AnimationsTransitionsPage (5 tabs), AnimationsMotionPage (6 tabs),
+//     and AnimationsSimplePage (GlobalTimingDefaultsCard + mirror divergence)
+//   * Teardown with no invalid-context anchor warnings
 //   * Offscreen software renders (dark + light, exported via PHOSPHOR_RENDER_DIR):
-//     animations-windows-{dark,light}.png,
+//     animations-transitions-{dark,light}.png,
 //     animations-simple-{dark,light}.png (plus dark-surface purity check),
 //     animations-event-card-expanded-{dark,light}.png
 
@@ -37,6 +38,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QMetaObject>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -297,9 +299,9 @@ private Q_SLOTS:
         }
         files.sort();
         QVERIFY2(
-            files.size() >= 32,
+            files.size() >= 24,
             qPrintable(
-                QStringLiteral("Expected at least 32 files under qml/pages/animations/, found %1").arg(files.size())));
+                QStringLiteral("Expected at least 24 files under qml/pages/animations/, found %1").arg(files.size())));
 
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
         for (const QString& rel : std::as_const(files)) {
@@ -312,14 +314,16 @@ private Q_SLOTS:
             QVERIFY2(!src.contains(QLatin1String("PhosphorMotionAnimation")), qPrintable(rel));
         }
 
-        // Strict checks on the 5 Wave 3f-2 ported files + AnimationsWindowsPage.
+        // Strict checks on the ported event card components and tabbed pages.
         const QStringList waveFiles{
             QStringLiteral("qml/pages/animations/InertAnimationEventChip.qml"),
             QStringLiteral("qml/pages/animations/StockAnimationConflictChip.qml"),
             QStringLiteral("qml/pages/animations/AnimationEventCardBanners.qml"),
             QStringLiteral("qml/pages/animations/AnimationEventCard.qml"),
+            QStringLiteral("qml/pages/animations/AnimationEventCardColumn.qml"),
             QStringLiteral("qml/pages/animations/AnimationEventCardList.qml"),
-            QStringLiteral("qml/pages/animations/AnimationsWindowsPage.qml"),
+            QStringLiteral("qml/pages/animations/AnimationsTransitionsPage.qml"),
+            QStringLiteral("qml/pages/animations/AnimationsMotionPage.qml"),
         };
         const QRegularExpression unannotatedTypedFnRe(
             QStringLiteral(R"(\bfunction\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*:[^)]*\)\s*\{)"));
@@ -339,7 +343,7 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* shadersPart = partOf(h, QStringLiteral("animations-windows"), "shaders");
+        QObject* shadersPart = partOf(h, QStringLiteral("animations-transitions"), "shaders");
         QVERIFY(shadersPart != nullptr);
 
         QVariantList minEffects;
@@ -546,7 +550,6 @@ private Q_SLOTS:
                 id: win
                 property bool isParentNode: false
                 property bool overrideActive: false
-                property bool timingEditorOpen: false
                 property int shadowingChildrenCount: 0
                 property int staleParamChildrenCount: 0
                 property bool mirrorsDiverged: false
@@ -578,7 +581,6 @@ private Q_SLOTS:
                     width: win.width - 2 * Metrics.space16
                     isParentNode: win.isParentNode
                     overrideActive: win.overrideActive
-                    timingEditorOpen: win.timingEditorOpen
                     shadowingChildrenCount: win.shadowingChildrenCount
                     staleParamChildrenCount: win.staleParamChildrenCount
                     mirrorsDiverged: win.mirrorsDiverged
@@ -629,7 +631,6 @@ private Q_SLOTS:
         // Parent node with shadowing children + stale params + mirror divergence.
         winObj->setProperty("isParentNode", true);
         winObj->setProperty("overrideActive", true);
-        winObj->setProperty("timingEditorOpen", true);
         winObj->setProperty("shadowingChildrenCount", 2);
         winObj->setProperty("staleParamChildrenCount", 1);
         winObj->setProperty("mirrorsDiverged", true);
@@ -666,8 +667,8 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* shadersPart = partOf(h, QStringLiteral("animations-windows"), "shaders");
-        QObject* presetsPart = partOf(h, QStringLiteral("animations-windows"), "presets");
+        QObject* shadersPart = partOf(h, QStringLiteral("animations-transitions"), "shaders");
+        QObject* presetsPart = partOf(h, QStringLiteral("animations-transitions"), "presets");
         QVERIFY(shadersPart != nullptr);
         QVERIFY(presetsPart != nullptr);
 
@@ -764,18 +765,13 @@ private Q_SLOTS:
         QTRY_COMPARE(card->property("expanded").toBool(), true);
         QCOMPARE(cardBody->isVisible(), true);
 
-        // Toggle override ON -> persists empty override and opens timing section.
-        QQuickItem* overrideSwitch = findVisualChild(card, QStringLiteral("overrideSwitch"));
-        QVERIFY(overrideSwitch != nullptr);
-        overrideSwitch->setProperty("checked", true);
-        QVERIFY(QMetaObject::invokeMethod(overrideSwitch, "toggled"));
-        QTRY_COMPARE(card->property("_timingEditorOpen").toBool(), true);
-        bool hasOv = false;
-        QVERIFY(QMetaObject::invokeMethod(shadersPart, "hasOverride", Q_RETURN_ARG(bool, hasOv),
-                                          Q_ARG(QString, QStringLiteral("window.appearance.open"))));
-        QCOMPARE(hasOv, true);
+        // No override switch: timing controls are directly editable.
+        QCOMPARE(findVisualChild(card, QStringLiteral("overrideSwitch")), nullptr);
+        QQuickItem* resetBtn = findVisualChild(card, QStringLiteral("resetOverrideButton"));
+        QVERIFY(resetBtn != nullptr);
+        QCOMPARE(resetBtn->isVisible(), false);
 
-        // Duration edit owns only duration; curve stays inherited.
+        // Duration edit owns only duration; curve stays inherited, and reset button appears.
         QQuickItem* durationSlider = findVisualChild(card, QStringLiteral("durationSlider"));
         QVERIFY(durationSlider != nullptr);
         QTRY_VERIFY(durationSlider->isVisible());
@@ -783,6 +779,8 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(durationSlider, "moved"));
         QTRY_COMPARE(card->property("_ownsDurationOverride").toBool(), true);
         QCOMPARE(card->property("_ownsCurveOverride").toBool(), false);
+        QCOMPARE(card->property("overrideEnabled").toBool(), true);
+        QCOMPARE(resetBtn->isVisible(), true);
 
         // Revert duration clears only duration and keeps timing editor open.
         QQuickItem* durationRevert = findVisualChild(card, QStringLiteral("durationRevertLink"));
@@ -790,7 +788,8 @@ private Q_SLOTS:
         QTRY_VERIFY(durationRevert->isVisible());
         QVERIFY(QMetaObject::invokeMethod(durationRevert, "clicked"));
         QTRY_COMPARE(card->property("_ownsDurationOverride").toBool(), false);
-        QCOMPARE(card->property("_timingEditorOpen").toBool(), true);
+        QCOMPARE(durationSlider->isVisible(), true);
+        QCOMPARE(resetBtn->isVisible(), false);
 
         // Pick a shader from the combo -> stores shader override and expands shader body.
         QQuickItem* removeShader = findVisualChild(card, QStringLiteral("shaderRemoveButton"));
@@ -827,45 +826,52 @@ private Q_SLOTS:
         QTRY_COMPARE(card->property("expanded").toBool(), true);
         QTRY_VERIFY(packPreview->property("previewController").value<QObject*>() != nullptr);
 
-        // Toggle override OFF -> removes both shader and timing overrides.
-        overrideSwitch->setProperty("checked", false);
-        QVERIFY(QMetaObject::invokeMethod(overrideSwitch, "toggled"));
+        // Reset button removes both shader and timing overrides cleanly.
+        durationSlider->setProperty("value", 310);
+        QVERIFY(QMetaObject::invokeMethod(durationSlider, "moved"));
+        QTRY_COMPARE(card->property("_ownsDurationOverride").toBool(), true);
+        QCOMPARE(resetBtn->isVisible(), true);
+        QVERIFY(QMetaObject::invokeMethod(resetBtn, "clicked"));
         QTRY_COMPARE(card->property("overrideEnabled").toBool(), false);
-        QCOMPARE(card->property("_timingEditorOpen").toBool(), false);
+        QCOMPARE(card->property("_ownsDurationOverride").toBool(), false);
         QCOMPARE(card->property("_ownsShaderPack").toBool(), false);
+        QCOMPARE(resetBtn->isVisible(), false);
 
-        // Non-shader event (osd.pop): toggling override OFF -> ON -> OFF must
-        // show and hide cardGroup cleanly without self-latching.
+        // Explicit "None" shader override blocks inheritance: overrideEnabled stays false,
+        // while _storesShaderOverride exposes the Reset button and clears the sentinel.
+        QVERIFY(QMetaObject::invokeMethod(shaderCombo, "activated", Q_ARG(int, 0)));
+        QTRY_COMPARE(card->property("_shaderBlocksInherited").toBool(), true);
+        QCOMPARE(card->property("_storesShaderOverride").toBool(), true);
+        QCOMPARE(card->property("overrideEnabled").toBool(), false);
+        QCOMPARE(resetBtn->isVisible(), true);
+        QVERIFY(QMetaObject::invokeMethod(resetBtn, "clicked"));
+        QTRY_COMPARE(card->property("_storesShaderOverride").toBool(), false);
+        QCOMPARE(card->property("_shaderBlocksInherited").toBool(), false);
+        QCOMPARE(resetBtn->isVisible(), false);
+
+        // Non-shader event (osd.pop): timing controls stay directly editable without a switch.
         card->setProperty("eventPath", QStringLiteral("osd.pop"));
-        card->setProperty("eventLabel", QStringLiteral("OSD Pop"));
+        card->setProperty("eventLabel", QStringLiteral("Shown again"));
         QTRY_COMPARE(card->property("_shaderLegSupported").toBool(), false);
-        QCOMPARE(card->property("_editorShown").toBool(), false);
-        QCOMPARE(profileEditor->isVisible(), false);
-
-        overrideSwitch->setProperty("checked", true);
-        QVERIFY(QMetaObject::invokeMethod(overrideSwitch, "toggled"));
-        QTRY_COMPARE(card->property("_editorShown").toBool(), true);
         QCOMPARE(profileEditor->isVisible(), true);
-
-        overrideSwitch->setProperty("checked", false);
-        QVERIFY(QMetaObject::invokeMethod(overrideSwitch, "toggled"));
-        QTRY_COMPARE(card->property("_editorShown").toBool(), false);
-        QCOMPARE(profileEditor->isVisible(), false);
+        QCOMPARE(durationSlider->isVisible(), true);
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
-    void windowsPageAndSimplePage_listRevealAndMirrorDivergence()
+    void transitionsMotionAndSimplePages_tabsRevealAndMirrorDivergence()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* windowsCtrl = h.controller(QStringLiteral("animations-windows"));
+        QObject* transitionsCtrl = h.controller(QStringLiteral("animations-transitions"));
+        QObject* motionCtrl = h.controller(QStringLiteral("animations-motion"));
         QObject* simpleCtrl = h.controller(QStringLiteral("animations-simple"));
-        QVERIFY(windowsCtrl != nullptr);
+        QVERIFY(transitionsCtrl != nullptr);
+        QVERIFY(motionCtrl != nullptr);
         QVERIFY(simpleCtrl != nullptr);
 
-        QObject* shadersPart = partOf(h, QStringLiteral("animations-windows"), "shaders");
+        QObject* shadersPart = partOf(h, QStringLiteral("animations-transitions"), "shaders");
         QVERIFY(shadersPart != nullptr);
 
         const auto cleanup = qScopeGuard([shadersPart]() {
@@ -883,14 +889,20 @@ private Q_SLOTS:
             }
         });
 
-        // ── AnimationsWindowsPage ─────────────────────────────────────────
+        // ── AnimationsTransitionsPage (5 tabs, startsWithTabs, cross-tab reveal) ──
         {
-            std::unique_ptr<QObject> winObj =
-                createWindowHost(engine, h.qmlSource(QStringLiteral("animations-windows")), windowsCtrl, &h.app, true);
+            std::unique_ptr<QObject> winObj = createWindowHost(
+                engine, h.qmlSource(QStringLiteral("animations-transitions")), transitionsCtrl, &h.app, true);
             QVERIFY(winObj != nullptr);
             QQuickWindow* window = nullptr;
             QQuickItem* page = nullptr;
             QVERIFY(waitReady(winObj.get(), window, page));
+
+            QTRY_COMPARE(page->property("startsWithTabs").toBool(), true);
+            QQuickItem* tabSlot = findVisualChild(page, QStringLiteral("animationsTransitionsTabSlot"));
+            QVERIFY(tabSlot != nullptr);
+            QCOMPARE(tabSlot->property("count").toInt(), 5);
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("windows"));
 
             QQuickItem* openCard = nullptr;
             QTRY_VERIFY((openCard = findVisualChild(page, QStringLiteral("animationEventCard_window.appearance.open")))
@@ -899,6 +911,7 @@ private Q_SLOTS:
             QTRY_VERIFY((parentCard = findVisualChild(page, QStringLiteral("animationEventCard_window.appearance")))
                         != nullptr);
             QVERIFY(parentCard->height() > 0);
+            QCOMPARE(parentCard->property("eventLabel").toString(), QStringLiteral("All windows"));
 
             // Collapse the Opened card, then reveal its anchor -> SettingsFlickable expands it.
             openCard->setProperty("expanded", false);
@@ -907,6 +920,216 @@ private Q_SLOTS:
             QVERIFY(QMetaObject::invokeMethod(page, "revealAnchor",
                                               Q_ARG(QVariant, QVariant(QStringLiteral("window.appearance.open")))));
             QTRY_COMPARE(openCard->property("expanded").toBool(), true);
+
+            // Revealing an anchor on another tab switches to that tab and builds its card.
+            QTRY_VERIFY(page->property("_searchAnchors").toMap().contains(QStringLiteral("desktop.switch")));
+            QVERIFY(QMetaObject::invokeMethod(page, "revealAnchor",
+                                              Q_ARG(QVariant, QVariant(QStringLiteral("desktop.switch")))));
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("workspaces"));
+            QQuickItem* workspaceCard = nullptr;
+            QTRY_VERIFY((workspaceCard = findVisualChild(page, QStringLiteral("animationEventCard_desktop.switch")))
+                        != nullptr);
+            QCOMPARE(workspaceCard->property("eventLabel").toString(), QStringLiteral("Workspace changes"));
+
+            // Switch through the remaining tabs and verify their new event names.
+            bool switched = false;
+            QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                              Q_ARG(QString, QStringLiteral("osds"))));
+            QVERIFY(switched);
+            QQuickItem* osdPopCard = nullptr;
+            QTRY_VERIFY((osdPopCard = findVisualChild(page, QStringLiteral("animationEventCard_osd.pop"))) != nullptr);
+            QCOMPARE(osdPopCard->property("eventLabel").toString(), QStringLiteral("Shown again"));
+
+            QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                              Q_ARG(QString, QStringLiteral("shell"))));
+            QVERIFY(switched);
+            QQuickItem* shellShowCard = nullptr;
+            QTRY_VERIFY(
+                (shellShowCard = findVisualChild(page, QStringLiteral("animationEventCard_shell.appletPopup.show")))
+                != nullptr);
+            QCOMPARE(shellShowCard->property("eventLabel").toString(), QStringLiteral("Bar popup shown"));
+            QTest::qWait(20);
+        }
+
+        // ── AnimationsMotionPage (6 tabs, startsWithTabs, cross-tab reveal) ──
+        {
+            std::unique_ptr<QObject> winObj =
+                createWindowHost(engine, h.qmlSource(QStringLiteral("animations-motion")), motionCtrl, &h.app, true);
+            QVERIFY(winObj != nullptr);
+            QQuickWindow* window = nullptr;
+            QQuickItem* page = nullptr;
+            QVERIFY(waitReady(winObj.get(), window, page));
+
+            QTRY_COMPARE(page->property("startsWithTabs").toBool(), true);
+            QQuickItem* tabSlot = findVisualChild(page, QStringLiteral("animationsMotionTabSlot"));
+            QVERIFY(tabSlot != nullptr);
+            QCOMPARE(tabSlot->property("count").toInt(), 6);
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("windows"));
+
+            QQuickItem* layoutSwitchCard = nullptr;
+            QTRY_VERIFY((layoutSwitchCard =
+                             findVisualChild(page, QStringLiteral("animationEventCard_window.movement.layoutSwitch")))
+                        != nullptr);
+            QCOMPARE(layoutSwitchCard->property("eventLabel").toString(), QStringLiteral("New layout"));
+
+            // Reveal Dragging, Scrolling, and Layout editor tabs via anchors.
+            QTRY_VERIFY(page->property("_searchAnchors").toMap().contains(QStringLiteral("window.movement.move")));
+            QVERIFY(QMetaObject::invokeMethod(page, "revealAnchor",
+                                              Q_ARG(QVariant, QVariant(QStringLiteral("window.movement.move")))));
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("dragging"));
+            QQuickItem* dragCard = nullptr;
+            QTRY_VERIFY((dragCard = findVisualChild(page, QStringLiteral("animationEventCard_window.movement.move")))
+                        != nullptr);
+            QCOMPARE(dragCard->property("eventLabel").toString(), QStringLiteral("Dragged windows"));
+
+            QTRY_VERIFY(page->property("_searchAnchors").toMap().contains(QStringLiteral("scrolling.view")));
+            QVERIFY(QMetaObject::invokeMethod(page, "revealAnchor",
+                                              Q_ARG(QVariant, QVariant(QStringLiteral("scrolling.view")))));
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("scrolling"));
+            QQuickItem* stripCard = nullptr;
+            QTRY_VERIFY((stripCard = findVisualChild(page, QStringLiteral("animationEventCard_scrolling.view")))
+                        != nullptr);
+            QCOMPARE(stripCard->property("eventLabel").toString(), QStringLiteral("Strip moves"));
+
+            QTRY_VERIFY(page->property("_searchAnchors").toMap().contains(QStringLiteral("editor.snapIn")));
+            QVERIFY(QMetaObject::invokeMethod(page, "revealAnchor",
+                                              Q_ARG(QVariant, QVariant(QStringLiteral("editor.snapIn")))));
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("layout-editor"));
+            QQuickItem* editorCard = nullptr;
+            QTRY_VERIFY((editorCard = findVisualChild(page, QStringLiteral("animationEventCard_editor.snapIn")))
+                        != nullptr);
+            QCOMPARE(editorCard->property("eventLabel").toString(), QStringLiteral("Fill into a zone"));
+            QTest::qWait(20);
+        }
+
+        // ── Hidden-tab shader preview gating (Transitions: Windows -> OSDs -> Windows) ──
+        {
+            QVariantList openEffects;
+            QVERIFY(QMetaObject::invokeMethod(shadersPart, "availableShaderEffectsForPath",
+                                              Q_RETURN_ARG(QVariantList, openEffects),
+                                              Q_ARG(QString, QStringLiteral("window.appearance.open"))));
+            QVERIFY(!openEffects.isEmpty());
+            const QString packId = openEffects.first().toMap().value(QStringLiteral("id")).toString();
+            QVERIFY(!packId.isEmpty());
+
+            int wrote = -1;
+            QVERIFY(QMetaObject::invokeMethod(shadersPart, "setShaderOverrideOnPaths", Q_RETURN_ARG(int, wrote),
+                                              Q_ARG(QStringList, QStringList{QStringLiteral("window.appearance.open")}),
+                                              Q_ARG(QString, packId), Q_ARG(QVariantMap, QVariantMap{})));
+            QVERIFY(wrote >= 0);
+
+            std::unique_ptr<QObject> winObj = createWindowHost(
+                engine, h.qmlSource(QStringLiteral("animations-transitions")), transitionsCtrl, &h.app, true);
+            QVERIFY(winObj != nullptr);
+            QQuickWindow* window = nullptr;
+            QQuickItem* page = nullptr;
+            QVERIFY(waitReady(winObj.get(), window, page));
+
+            QQuickItem* openCard = nullptr;
+            QTRY_VERIFY((openCard = findVisualChild(page, QStringLiteral("animationEventCard_window.appearance.open")))
+                        != nullptr);
+            QQuickItem* shaderHeader = findVisualChild(openCard, QStringLiteral("shaderHeaderButton"));
+            QVERIFY(shaderHeader != nullptr);
+            QTRY_VERIFY(shaderHeader->isEnabled());
+            QVERIFY(QMetaObject::invokeMethod(shaderHeader, "clicked"));
+
+            QQuickItem* packPreview = nullptr;
+            for (QQuickItem* child : openCard->findChildren<QQuickItem*>()) {
+                if (child && child->metaObject()->indexOfProperty("previewKind") >= 0
+                    && child->metaObject()->indexOfProperty("showPlaceholder") >= 0) {
+                    packPreview = child;
+                    break;
+                }
+            }
+            QVERIFY(packPreview != nullptr);
+
+            QQuickItem* paneLoader = nullptr;
+            for (QQuickItem* child : packPreview->findChildren<QQuickItem*>()) {
+                if (child && child->metaObject()->indexOfProperty("sourceComponent") >= 0
+                    && child->metaObject()->indexOfProperty("active") >= 0) {
+                    paneLoader = child;
+                    break;
+                }
+            }
+            QVERIFY(paneLoader != nullptr);
+            QTRY_COMPARE(paneLoader->property("active").toBool(), true);
+            QVERIFY(packPreview->property("previewController").value<QObject*>() != nullptr);
+
+            // Switch to On-screen displays -> hidden-tab preview deactivates without nulling previewController.
+            bool switched = false;
+            QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                              Q_ARG(QString, QStringLiteral("osds"))));
+            QVERIFY(switched);
+            QTRY_COMPARE(paneLoader->property("active").toBool(), false);
+            QVERIFY(packPreview->property("previewController").value<QObject*>() != nullptr);
+
+            // Switch back to Windows -> preview reactivates.
+            QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                              Q_ARG(QString, QStringLiteral("windows"))));
+            QVERIFY(switched);
+            QTRY_COMPARE(paneLoader->property("active").toBool(), true);
+
+            QMetaObject::invokeMethod(shadersPart, "clearShaderOverrideOnPaths",
+                                      Q_ARG(QStringList, QStringList{QStringLiteral("window.appearance.open")}));
+        }
+
+        // ── AnimationsMotionPage: deep revealAnchor("cursor.click") lands in viewport
+        //    and switching from deeply scrolled Controls to Dragging resets scroll bounds ──
+        {
+            std::unique_ptr<QObject> winObj =
+                createWindowHost(engine, h.qmlSource(QStringLiteral("animations-motion")), motionCtrl, &h.app, true);
+            QVERIFY(winObj != nullptr);
+            QQuickWindow* window = nullptr;
+            QQuickItem* page = nullptr;
+            QVERIFY(waitReady(winObj.get(), window, page));
+
+            QQuickItem* tabSlot = findVisualChild(page, QStringLiteral("animationsMotionTabSlot"));
+            QVERIFY(tabSlot != nullptr);
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("windows"));
+
+            // Reveal cursor.click from the initial Windows tab -> switches to Controls and
+            // settles with cursor.click inside the visible viewport.
+            QTRY_VERIFY(page->property("_searchAnchors").toMap().contains(QStringLiteral("cursor.click")));
+            QVERIFY(QMetaObject::invokeMethod(page, "revealAnchor",
+                                              Q_ARG(QVariant, QVariant(QStringLiteral("cursor.click")))));
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("controls"));
+            QQuickItem* cursorClickCard = nullptr;
+            QTRY_VERIFY((cursorClickCard = findVisualChild(page, QStringLiteral("animationEventCard_cursor.click")))
+                        != nullptr);
+            QTest::qWait(80);
+            auto* contentItem = page->property("contentItem").value<QQuickItem*>();
+            QVERIFY(contentItem != nullptr);
+            const qreal cardTop = cursorClickCard->mapToItem(contentItem, QPointF(0.0, 0.0)).y();
+            const qreal cardBottom = cardTop + cursorClickCard->height();
+            const qreal viewTop = page->property("contentY").toReal();
+            const qreal viewBottom = viewTop + page->height();
+            QVERIFY2(cardTop >= viewTop - 1.0 && cardTop < viewBottom && cardBottom > viewTop,
+                     qPrintable(QStringLiteral("cursor.click [%1..%2] outside viewport [%3..%4] (card height=%5)")
+                                    .arg(cardTop)
+                                    .arg(cardBottom)
+                                    .arg(viewTop)
+                                    .arg(viewBottom)
+                                    .arg(cursorClickCard->height())));
+
+            // Deeply scroll the tall Controls tab, then switch to the shorter Dragging tab ->
+            // contentY resets within bounds and the Dragging card builds and is visible.
+            page->setProperty("contentY", 3000.0);
+            QTRY_VERIFY(page->property("contentY").toReal() >= 2500.0);
+            bool switched = false;
+            QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                              Q_ARG(QString, QStringLiteral("dragging"))));
+            QVERIFY(switched);
+            QTRY_COMPARE(tabSlot->property("currentTabId").toString(), QStringLiteral("dragging"));
+            QQuickItem* dragCard = nullptr;
+            QTRY_VERIFY((dragCard = findVisualChild(page, QStringLiteral("animationEventCard_window.movement.move")))
+                        != nullptr);
+            const qreal topMargin = page->property("topMargin").toReal();
+            const qreal afterY = page->property("contentY").toReal();
+            const qreal maxAllowedY = qMax(-topMargin, page->property("contentHeight").toReal() - page->height());
+            QVERIFY2(
+                afterY >= -topMargin - 1.0 && afterY <= maxAllowedY + 1.0,
+                qPrintable(
+                    QStringLiteral("contentY=%1 out of bounds [%2..%3]").arg(afterY).arg(-topMargin).arg(maxAllowedY)));
         }
 
         // ── AnimationsSimplePage (mirror divergence on open/close) ────────
@@ -945,16 +1168,94 @@ private Q_SLOTS:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
+    /// Destroying the consolidated animation pages (via Loader deactivation as
+    /// PageHost does, or direct window teardown) must not emit "invalid context"
+    /// warnings from anchor unregistration.
+    void consolidatedAnimationPages_teardownHasNoInvalidContextWarnings()
+    {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("invalid context")));
+
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+
+        struct Case
+        {
+            QString pageId;
+            QStringList expectedAnchors;
+        };
+        const QList<Case> cases{
+            {QStringLiteral("animations-general"),
+             {QStringLiteral("multipleWindows"), QStringLiteral("staggerDelay"),
+              QStringLiteral("globalAnimationDefaults"), QStringLiteral("windowFiltering")}},
+            {QStringLiteral("animations-transitions"),
+             {QStringLiteral("window.appearance.open"), QStringLiteral("osd.show"),
+              QStringLiteral("popup.zoneSelector.show"), QStringLiteral("desktop.switch"),
+              QStringLiteral("shell.appletPopup.show")}},
+            {QStringLiteral("animations-motion"),
+             {QStringLiteral("window.movement.placeIn"), QStringLiteral("window.movement.move"),
+              QStringLiteral("scrolling.view"), QStringLiteral("panel.slideIn"), QStringLiteral("widget.hover"),
+              QStringLiteral("cursor.hover"), QStringLiteral("editor.snapIn")}},
+            {QStringLiteral("animations-simple"),
+             {QStringLiteral("globalAnimationDefaults"), QStringLiteral("window.appearance.open"),
+              QStringLiteral("desktop.switch")}},
+        };
+
+        QQmlEngine engine;
+        for (const Case& entry : cases) {
+            auto* controller = h.controller(entry.pageId);
+            QVERIFY2(controller != nullptr, qPrintable(entry.pageId));
+
+            for (const bool deactivateViaLoader : {true, false}) {
+                std::unique_ptr<QObject> winObj =
+                    createWindowHost(engine, h.qmlSource(entry.pageId), controller, &h.app, true);
+                QVERIFY2(winObj != nullptr, qPrintable(entry.pageId));
+
+                QQuickWindow* window = nullptr;
+                QQuickItem* page = nullptr;
+                QVERIFY2(waitReady(winObj.get(), window, page), qPrintable(entry.pageId));
+
+                QQuickItem* anchorHost = page->property("_searchAnchors").isValid() ? page : nullptr;
+                if (anchorHost == nullptr) {
+                    const auto items = page->findChildren<QQuickItem*>();
+                    for (QQuickItem* child : items) {
+                        if (child->property("_searchAnchors").isValid()) {
+                            anchorHost = child;
+                            break;
+                        }
+                    }
+                }
+                QVERIFY2(anchorHost != nullptr, qPrintable(entry.pageId));
+
+                for (const QString& anchor : entry.expectedAnchors) {
+                    QTRY_VERIFY2(anchorHost->property("_searchAnchors").toMap().contains(anchor),
+                                 qPrintable(entry.pageId + QLatin1Char(':') + anchor));
+                }
+
+                const QPointer<QQuickItem> pageGuard(page);
+                if (deactivateViaLoader) {
+                    auto* loader = window->findChild<QQuickItem*>(QStringLiteral("pageLoader"));
+                    QVERIFY2(loader != nullptr, qPrintable(entry.pageId));
+                    QVERIFY2(loader->setProperty("active", false), qPrintable(entry.pageId));
+                    QTRY_VERIFY2(pageGuard.isNull(), qPrintable(entry.pageId));
+                }
+
+                winObj.reset();
+                QCoreApplication::processEvents();
+                QTRY_VERIFY2(pageGuard.isNull(), qPrintable(entry.pageId));
+            }
+        }
+    }
+
     void renderScreenshots_darkAndLight()
     {
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* windowsCtrl = h.controller(QStringLiteral("animations-windows"));
+        QObject* transitionsCtrl = h.controller(QStringLiteral("animations-transitions"));
         QObject* simpleCtrl = h.controller(QStringLiteral("animations-simple"));
-        QObject* shadersPart = partOf(h, QStringLiteral("animations-windows"), "shaders");
-        QObject* presetsPart = partOf(h, QStringLiteral("animations-windows"), "presets");
-        QVERIFY(windowsCtrl && simpleCtrl && shadersPart && presetsPart);
+        QObject* shadersPart = partOf(h, QStringLiteral("animations-transitions"), "shaders");
+        QObject* presetsPart = partOf(h, QStringLiteral("animations-transitions"), "presets");
+        QVERIFY(transitionsCtrl && simpleCtrl && shadersPart && presetsPart);
 
         QVariantList winEffects;
         QVERIFY(QMetaObject::invokeMethod(shadersPart, "availableShaderEffectsForPath",
@@ -1025,10 +1326,11 @@ private Q_SLOTS:
             }
         };
 
-        // 1. AnimationsWindowsPage (dark & light) with parent shadowing banner + expanded/collapsed cards
+        // 1. AnimationsTransitionsPage (dark & light) with parent shadowing banner + expanded/collapsed cards
         for (const bool dark : {true, false}) {
-            std::unique_ptr<QObject> winObj = createWindowHost(
-                engine, h.qmlSource(QStringLiteral("animations-windows")), windowsCtrl, &h.app, dark, 1080, 960);
+            std::unique_ptr<QObject> winObj =
+                createWindowHost(engine, h.qmlSource(QStringLiteral("animations-transitions")), transitionsCtrl, &h.app,
+                                 dark, 1080, 960);
             QVERIFY(winObj != nullptr);
             QQuickWindow* window = nullptr;
             QQuickItem* page = nullptr;
@@ -1051,8 +1353,8 @@ private Q_SLOTS:
                 QVERIFY(QMetaObject::invokeMethod(openShaderHeader, "clicked"));
             }
             saveShot(window,
-                     dark ? QStringLiteral("animations-windows-dark.png")
-                          : QStringLiteral("animations-windows-light.png"),
+                     dark ? QStringLiteral("animations-transitions-dark.png")
+                          : QStringLiteral("animations-transitions-light.png"),
                      dark);
         }
 

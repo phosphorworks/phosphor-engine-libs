@@ -543,9 +543,9 @@ void SettingsSession::discardPage(const QString& page)
     // decoration domain below. A SURFACE leaf reverts only its own event
     // subtree: its timing-tree entries (revertPendingUnder) and its
     // shader-tree paths (restored to baseline). It also reverts only the
-    // config keys it owns (animationPageConfigKeys), so a discard on OSDs
-    // cannot drop a pending Windows edit. General reverts only its config
-    // keys. A library leaf reverts the whole tree via
+    // config keys it owns (animationPageConfigKeys), so a discard on
+    // Transitions cannot drop a pending Motion edit. General reverts only its
+    // config keys. A library leaf reverts the whole tree via
     // discardKeys(animationConfigKeys()), which carries BOTH profile trees;
     // revertPending alongside it only drops the page's memo.
     // Reverting the shader tree re-emits shaderProfileTreeChanged, which the
@@ -601,8 +601,8 @@ void SettingsSession::discardPage(const QString& page)
                         })) {
                         m_s.settings->setShaderProfileTree(current);
                     }
-                    // A page that owns config keys discards them too (the simple
-                    // page and Windows), mirroring its reset scope.
+                    // A page that owns config keys discards them too (the
+                    // simple page), mirroring its reset scope.
                     const Settings::ConfigKeyList keys = animationPageConfigKeys(page);
                     if (!keys.isEmpty())
                         m_s.settings->discardKeys(keys);

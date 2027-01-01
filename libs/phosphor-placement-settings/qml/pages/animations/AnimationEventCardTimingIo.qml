@@ -83,10 +83,7 @@ QtObject {
         //
         // Discrete (a combo activation or the curve dialog accepting), so it
         // refreshes afterwards through `_setOverrideMerged`'s own `finally`,
-        // which always calls `refreshFromTree(true)`. The `selfDriven` flag
-        // matters there: it keeps a revert that happens to clear the last
-        // field from folding the timing editor away under the user who just
-        // picked a curve.
+        // which calls `refreshFromTree()` and picks up whatever landed.
         card._setOverrideMerged({}, card.currentCurveString);
     }
 }

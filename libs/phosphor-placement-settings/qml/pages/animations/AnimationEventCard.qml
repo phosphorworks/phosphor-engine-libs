@@ -3,7 +3,6 @@
 
 import QtQuick
 import Phosphor.Design
-import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 /**
@@ -14,11 +13,12 @@ import org.phosphor.placementsettings
  * editing the duration writes only the duration field and editing the
  * curve writes only the curve field into this event's entry in the
  * `Animations/MotionProfileTree` config key, so the untouched field keeps following
- * the parent chain and the Global defaults. Flipping the Override toggle ON
- * just opens the timing editor (nothing is written until a control is actually
- * edited); flipping it OFF removes the override. A reload of the whole config
- * (Discard, a settings profile) reaches every card as a tree-wide
- * `overrideChanged("")` broadcast.
+ * the parent chain and the Global defaults. Timing and shader controls are
+ * directly editable without an override switch; editing any field writes that
+ * field's override, and per-field revert links or the card's Reset button
+ * return the event to inheritance. A reload of the whole config (Discard, a
+ * settings profile) reaches every card as a tree-wide `overrideChanged("")`
+ * broadcast.
  *
  * The shader axis follows the same per-field principle through a different
  * store. It lives in the ShaderProfileTree rather than in a profile file, and
@@ -53,7 +53,7 @@ import org.phosphor.placementsettings
  *     and above the editor
  *
  * The `current*` and `locked*` aliases, and `overrideEnabled`, are public only
- * because the aliases have to resolve and the toggle state is derived. Do not
+ * because the aliases have to resolve and the override state is derived. Do not
  * assign them from outside: the card seeds them from the profile tree and
  * commits them back, so an outside write is either overwritten on the next
  * refresh or persisted as a user edit.
@@ -79,6 +79,8 @@ Item {
     /// Simple-mode trim, forwarded to the embedded AnimationProfileEditor:
     /// hides the timing-mode machinery, keeping duration + shader + params.
     property bool simpleTiming: false
+    /// Gates live shader previews when the card sits inside a hidden tab.
+    property bool previewAllowed: true
     /// Extra event paths that receive every write this card makes, so one
     /// card can drive a group of analogous events (e.g. a combined
     /// "opened & closed" card writing both window.appearance.open and
@@ -102,7 +104,7 @@ Item {
     property var pageEventLabels: ({})
     /// Optional rows that belong to this one event and are not part of its
     /// profile, such as the extension point of the Focused event on the
-    /// Windows page. The card shows them below the banners and above the
+    /// Transitions page. The card shows them below the banners and above the
     /// shared editor. The host page or the domains of the modules that fill
     /// the slot own their values, and the card only places them. The card
     /// shows the rows and the separator below them while the item is ready
@@ -152,14 +154,6 @@ Item {
     // independently across timing-mode toggles so the user doesn't
     // lose their easing curve when previewing spring physics.
     property bool overrideEnabled: false
-    /// Keeps the editor open during writes and after a per-field revert.
-    /// The card switch persists an empty timing override without pinning
-    /// inherited fields; actual field edits remain sparse.
-    property bool _editingTiming: false
-    /// "The timing editor is open." Spelled once, because it drives the toggle,
-    /// the section's visibility AND both edit guards. A fifth site that
-    /// remembered only one half would write while the section was hidden.
-    readonly property bool _timingEditorOpen: root.overrideEnabled || root._editingTiming
     /// This path's own stored TIMING profile, assigned by refreshFromTree from
     /// the read it already performs (so no extra file open). Drives the
     /// per-field status captions and the ownership tests below.
@@ -214,7 +208,7 @@ Item {
     /// Whether this event owns a preset reference and nothing else. This is the
     /// state that `setShaderPresetOnPaths` deliberately stores when a user picks a preset on
     /// an event that inherits its pack. It IS a stored override that changes what
-    /// renders, which is why the toggle below has to count it.
+    /// renders, which is why `overrideEnabled` below has to count it.
     readonly property bool _ownsShaderPresetOnly: !root._ownsShaderPack && !root._ownsShaderParamsOnly && root._primaryPresetId.length > 0
     /// Whether this event holds the engaged-EMPTY sentinel specifically: it
     /// resolves to no shader AND blocks what an ancestor would have given it.
@@ -273,7 +267,7 @@ Item {
 
     // The Global timing values live on ISettings, not in a profile file, so
     // they emit no overrideChanged. Without this the inheritance breadcrumb and
-    // every override-off card's seeded controls keep showing the previous
+    // every inheriting card's seeded controls keep showing the previous
     // Global until the page is rebuilt. This is visible on the simple page,
     // where the Global card and the cards inheriting from it share one screen.
     Connections {
@@ -340,10 +334,6 @@ Item {
     // and hands the answer down as `shaderLegSupported`, which keeps the editor
     // reusable by hosts with no event path (GlobalTimingDefaultsCard).
     readonly property bool _shaderLegSupported: root.shaders.supportsShaderLeg(root.eventPath)
-    /// Mirrors AnimationProfileEditor's own visibility predicate so the outer
-    /// SettingGroup never reads a descendant's `.visible` (which latches off
-    /// permanently across a parent collapse/expand cycle).
-    readonly property bool _editorShown: root._timingEditorOpen || root._shaderLegSupported
     // Number of shader overrides on paths strictly DEEPER than this card's
     // eventPath. Only meaningful for parent-node cards: a stale leaf
     // override (e.g. `popup.layoutPicker.show = "dissolve"` set in
@@ -395,7 +385,7 @@ Item {
     /// mirrors and only one of them diverged.
     property int _divergentPathCount: 0
 
-    // ── Inheritance summary (italic "Current: …" line when override off) ─
+    // ── Inheritance summary (italic "Current: …" line when inheriting) ──
     function inheritSummaryText() {
         var r = root._inheritResolved;
         var curve = r.curve || CurvePresets.defaultEasingCurve;
@@ -537,13 +527,17 @@ Item {
         card: root
     }
 
-    /// @param selfDriven true when the caller is one of this card's own group
-    /// writers, refreshing after a write it just made. Only the `_editingTiming`
-    /// latch reads it: an EXTERNAL clear must close the timing editor, while our
-    /// own per-field revert must not close it under the user mid-edit. Every
-    /// other caller (Component.onCompleted, the two signal handlers) leaves it
-    /// undefined, which reads as external.
-    function refreshFromTree(selfDriven) {
+    /// Clears both shader and timing overrides for every path in this card's
+    /// write group, returning the event to inheritance.
+    function resetOverrides(): void {
+        if (root._anyWritePathSupportsShaderLeg())
+            root._clearShaderOverrideOnAll();
+        root._clearOverrideOnAll();
+    }
+
+    /// Refreshes the card's derived override flags and working controls from
+    /// the profile trees.
+    function refreshFromTree() {
         var raw = root.shaders.rawProfile(root.eventPath);
         // Every caller that can MOVE the timing chain bumps _inheritRev before
         // calling (the three timing group writers and onOverrideChanged), so
@@ -556,29 +550,25 @@ Item {
         // before calling.
         var resolved = root._inheritResolved;
         var hasRaw = raw && Object.keys(raw).length > 0;
-        // The card's "Override" toggle reflects ANY direct override at
-        // this path: timing curve, shader pack, shader parameters, or a
-        // shader PRESET. Without the shader half, a user could see an
-        // event toggle "off" while a matrix shader was actively firing on
-        // every fire of that event (timing override clear, shader override
-        // still set), which exactly matches the user-reported "I turned
-        // this off but shaders still animate" bug. Reading rawShaderProfile
-        // here makes the toggle's checked state honest about every axis.
+        // `overrideEnabled` reflects ANY direct override at this path: timing
+        // curve, duration, shader pack, shader parameters, or a shader PRESET.
+        // Without the shader half, the card would report pure inheritance while
+        // a shader override was actively firing on every event (timing override
+        // clear, shader override still set). Reading rawShaderProfile here keeps
+        // the override banners and Reset button honest about every axis.
         //
         // There are THREE shader axes, not two. The preset one was added
         // later and reads as its own stored state, so a test that covers
-        // only effectId and parameters reproduces the original bug for a
-        // preset-only override. Any FOURTH axis has to be added here too.
-        // rawShaderProfile returns {} when there's no direct override at
-        // this path; any non-empty map (effectId set, parameters set, etc.)
-        // indicates a direct override. Mirrors the rawProfile check above.
+        // only effectId and parameters misses a preset-only override. Any
+        // FOURTH axis has to be added here too. rawShaderProfile returns {}
+        // when there's no direct override at this path; any non-empty map
+        // indicates a direct override, mirroring rawProfile above.
         // Engaged-empty effectId is the "explicitly disabled" sentinel
         // (writes an inheritance-blocking override at this path; see
-        // AnimationsPageController::setShaderOverride). The toggle should
-        // read OFF for that state. The user has explicitly turned this
-        // event off, not configured it. Only an engaged-NON-empty
-        // effectId, or any other shader-profile content (parameters
-        // map), counts as "configured ON".
+        // AnimationsPageController::setShaderOverride). `overrideEnabled` stays
+        // false for that state because the user disabled the shader rather than
+        // configuring one; `_storesShaderOverride` still exposes the Reset
+        // button and empty-state revert link.
         var rawShader = root.shaders.rawShaderProfile(root.eventPath);
         // Boolean-coerce every short-circuit result. The `&&` chain
         // returns the first falsy operand (which can be `null` or
@@ -592,11 +582,10 @@ Item {
         // variant of the other two. `setShaderPresetOnPaths` deliberately stores
         // a profile whose only engaged field is the preset (exactly what picking
         // a preset on an event that inherits its pack produces), and that
-        // override changes what renders. Without this the toggle read OFF and the
-        // banner claimed pure inheritance while a preset was actively tuning the
-        // event, which is the bug class the comment above exists to prevent, and
-        // it left this test disagreeing with `_storesShaderOverride`, which
-        // already counted it.
+        // override changes what renders. Without this `overrideEnabled` read
+        // false and the banner claimed pure inheritance while a preset was
+        // actively tuning the event, leaving this test disagreeing with
+        // `_storesShaderOverride`, which already counted it.
         var hasShaderPreset = Boolean(rawShader && typeof rawShader.presetId === "string" && rawShader.presetId.length > 0);
         var hasShader = hasShaderEffect || hasShaderParams || hasShaderPreset;
         // Stored once; the three ownership tests at the top of this file derive
@@ -608,29 +597,7 @@ Item {
         // shader tree is not memoized, so a per-path query would rebuild it
         // once per write path inside a refresh that runs at drag rate.
         root._anyWritePathOwnsShaderPack = root.shaders.anyPathOwnsShaderPack(root._writePaths);
-        const wasEnabled = root.overrideEnabled;
         root.overrideEnabled = root.shaders.hasOverride(root.eventPath) || hasShader;
-        // A clear that did not come through the toggle's OFF arm (a page
-        // Discard, a profile switch, another surface writing this path) drops
-        // overrideEnabled without touching the latch, leaving the toggle
-        // reading ON and the timing section open over a card that stores
-        // nothing.
-        //
-        // Gated on a true→false TRANSITION, not on the current value. Both
-        // signal handlers refresh far more often than this card changes: the
-        // shader signal is a path-agnostic broadcast every card accepts, and
-        // onOverrideChanged accepts any ancestor path. Testing
-        // `!overrideEnabled` alone therefore closed the timing editor of a card
-        // the user had just latched open whenever ANY other card on the page
-        // was edited.
-        //
-        // Own writes are excluded via `selfDriven` on top of that: a per-field
-        // revert that happens to clear the last field must not close the editor
-        // under the user mid-edit. The `_committing` latches cannot stand in
-        // for it. Every writer clears them before it refreshes, so they are
-        // always false by the time this runs.
-        if (wasEnabled && !root.overrideEnabled && !selfDriven)
-            root._editingTiming = false;
         // Effective values feed the controls. With no direct override the
         // controls preview the resolved profile from the parent chain.
         // Overrides are per field, so a direct override decides only the
@@ -753,13 +720,11 @@ Item {
                 return;
 
             root.refreshShaderFromTree();
-            // The card's "Override" toggle now reflects whether either
-            // a timing OR a shader override exists at this path, so a
-            // shader-only change has to re-flip refreshFromTree's
-            // overrideEnabled binding too. Without this, clearing the
-            // shader on a path with no timing override would leave the
-            // toggle visually "on" until something else triggered a
-            // refreshFromTree call.
+            // `overrideEnabled` reflects whether either a timing OR a shader
+            // override exists at this path, so a shader-only change must
+            // refresh it too. Without this, clearing the shader on a path with
+            // no timing override leaves the Reset button visible and banners
+            // stale until something else triggers refreshFromTree.
             root.refreshFromTree();
         }
 
@@ -794,77 +759,23 @@ Item {
 
         property bool expanded: true
 
-        signal toggleClicked(bool checked)
-
         objectName: "eventCardSection"
         width: parent.width
         text: root.eventLabel
-        // The toggle REPORTS whether this event has any direct override; it is
-        // not a precondition for making one. Leaving `active` true keeps the
-        // body (banners, extra rows, shader picker) reachable even when no
-        // direct override exists yet. Picking a shader flips the toggle on by
-        // itself, because refreshFromTree derives it from both axes. It also
-        // opens the timing section with it, because `showTimingSection` is fed
-        // from `_timingEditorOpen`, which is that same two-axis reading.
-        onToggleClicked: function (checked) {
-            if (checked) {
-                // Persist an empty timing override so Save sees the switch,
-                // without pinning inherited duration or curve values.
-                if (root.shaders.engageOverridesUnder(root._writePaths))
-                    root._editingTiming = true;
-            } else {
-                // The toggle reports whether this event has ANY direct
-                // override (refreshFromTree: hasRaw || hasShader), so turning
-                // it off must REMOVE both, returning the event to inheritance.
-                //
-                // It used to write the engaged-empty shader sentinel instead.
-                // That sentinel is an explicit "None" that BLOCKS inheritance,
-                // which is a different state from having no override. So the
-                // card then rendered "Inheriting from: <parent>" while the
-                // stored tree actively refused to inherit, and the block
-                // survived toggling back on because the toggle's ON path never
-                // writes a shader. Blocking an inherited shader is the picker's job and
-                // the picker is reachable independently of this toggle.
-                //
-                // Shader first, then timing: if the timing clear does not land,
-                // the shader side is already committed, so a partial failure
-                // still moves toward the user's intent instead of recording
-                // neither half. Both halves are config keys, so "committed"
-                // here means staged for Save, and one Discard reverts either.
-                if (root._anyWritePathSupportsShaderLeg())
-                    root._clearShaderOverrideOnAll();
-
-                // Gated on the clear having actually removed something: a clear
-                // that found nothing to clear must not flip the latch, or the
-                // editor closes on a card whose state never changed.
-                // refreshFromTree has already run inside the call, so the
-                // toggle re-derives from the tree either way.
-                if (root._clearOverrideOnAll())
-                    root._editingTiming = false;
-            }
-        }
 
         trailing: Row {
             spacing: Metrics.space8
 
-            Style.Switch {
-                id: overrideSwitch
+            TipIconButton {
+                id: resetOverrideButton
 
-                objectName: "overrideSwitch"
+                objectName: "resetOverrideButton"
                 anchors.verticalCenter: parent.verticalCenter
-                Accessible.name: PlacementI18n.i18n("Customize animation for %1", root.eventLabel)
-                onToggled: {
-                    card.toggleClicked(checked);
-                    if (overrideSwitch.checked !== root._timingEditorOpen)
-                        overrideSwitch.checked = root._timingEditorOpen;
-                }
-
-                Binding {
-                    target: overrideSwitch
-                    property: "checked"
-                    value: root._timingEditorOpen
-                    restoreMode: Binding.RestoreNone
-                }
+                visible: root.overrideEnabled || root._storesShaderOverride
+                width: visible ? implicitWidth : 0
+                iconName: "restart"
+                text: PlacementI18n.i18n("Reset %1 to inherited", root.eventLabel)
+                onClicked: root.resetOverrides()
             }
 
             IconButton {
@@ -897,7 +808,6 @@ Item {
                 width: parent.width
                 isParentNode: root.isParentNode
                 overrideActive: root.overrideEnabled
-                timingEditorOpen: root._timingEditorOpen
                 shadowingChildrenCount: root._shadowingChildrenCount
                 staleParamChildrenCount: root._staleParamChildrenCount
                 mirrorsDiverged: root._mirrorsDiverged
@@ -922,7 +832,6 @@ Item {
 
                 objectName: "eventCardGroup"
                 width: parent.width
-                visible: extraLoader.extraShown || root._editorShown
 
                 // ── Rows of the host page for this event ──────────────────
                 Loader {
@@ -941,17 +850,12 @@ Item {
                     width: parent.width
                     height: Metrics.lineWidth
                     color: Theme.line
-                    visible: extraLoader.extraShown && root._editorShown
+                    visible: extraLoader.extraShown
                 }
 
-                // Section visibility splits the per-axis behavior the
-                // inline layout used to encode: the timing section only
-                // surfaces while the timing editor is engaged (a direct
-                // override exists, or the toggle latched it open), while
-                // the shader section is visible whenever the event
-                // supports a shader leg (independent of the timing
-                // override, because picking a shader doesn't require
-                // enabling the timing override).
+                // Timing controls are always visible so any event can be edited
+                // directly without flipping an override switch; the shader
+                // section appears whenever the event supports a shader leg.
                 AnimationProfileEditor {
                     id: editor
 
@@ -959,7 +863,7 @@ Item {
                     animations: root.shaders
                     eventLabel: root.eventLabel
                     shaderLegSupported: root._shaderLegSupported
-                    showTimingSection: root._timingEditorOpen
+                    showTimingSection: true
                     simpleTiming: root.simpleTiming
                     showOverrideStatus: true
                     curveOverridden: root._ownsCurveOverride
@@ -990,7 +894,10 @@ Item {
                     // Live preview of the picked pack in the expanded shader
                     // section, on the animations page's own preview controller.
                     // Gate on card expansion so collapsing the card tears down
-                    // the live preview pane instead of leaving it active hidden.
+                    // the live preview pane instead of leaving it active hidden,
+                    // and gate previewActive on previewAllowed so hidden tabs
+                    // pause their preview without collapsing the shader body.
+                    previewActive: root.previewAllowed
                     shaderPreviewController: (!root.collapsible || card.expanded) ? root.shaders.previewController : null
                     // Named parameter presets for the animation family. The bridge
                     // is shared across every card; each one only ever asks it about
@@ -1000,42 +907,12 @@ Item {
                     // `durationEdited` on every move, writing only the duration
                     // field of the merged Profile JSON. Curve edits (mode combo,
                     // curve dialog, spring dialog) write only the curve field.
-                    // The guard mirrors the section's own visibility so a
-                    // programmatic emit can never write while the editor is
-                    // hidden.
-                    onDurationEdited: {
-                        if (root._timingEditorOpen)
-                            root.commitDurationOverride();
-                    }
-                    onCurveEdited: {
-                        if (root._timingEditorOpen)
-                            root.commitCurveOverride();
-                    }
+                    onDurationEdited: root.commitDurationOverride()
+                    onCurveEdited: root.commitCurveOverride()
                     // The per-field revert links restore inheritance for one
                     // field without touching the other or the shader leg.
-                    //
-                    // The latch is set on SUCCESS so the timing editor stays open
-                    // afterwards. `selfDriven` alone is not enough: it only helps a
-                    // card whose latch is already set, and the common case is an
-                    // override that predates the session, where the section is open
-                    // via `overrideEnabled` and the latch is false. Reverting the
-                    // last remaining field then drops overrideEnabled and collapses
-                    // the editor under the cursor of the user who just clicked
-                    // inside it. Gated on the return, which is a CHANGED COUNT: 0
-                    // means the field was already inherited everywhere and nothing
-                    // needed doing, so the editor stays as it was. A PARTIAL result
-                    // reports the count that did land and so still latches the editor
-                    // open, because the primary path really was cleared and
-                    // collapsing the card under the user is the regression this whole
-                    // interaction exists to prevent.
-                    onCurveRevertRequested: {
-                        if (root._clearFieldOnAll("curve"))
-                            root._editingTiming = true;
-                    }
-                    onDurationRevertRequested: {
-                        if (root._clearFieldOnAll("duration"))
-                            root._editingTiming = true;
-                    }
+                    onCurveRevertRequested: root._clearFieldOnAll("curve")
+                    onDurationRevertRequested: root._clearFieldOnAll("duration")
                     // Picker model fed via the registry-tick dependency
                     // so the binding re-evaluates on
                     // `shaderEffectsChanged`.

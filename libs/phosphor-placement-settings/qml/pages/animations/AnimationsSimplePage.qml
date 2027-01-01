@@ -9,8 +9,9 @@ import org.phosphor.placementsettings
  * @brief Animations (simple mode): the pared-down animation surface.
  *
  * Shown ONLY in simple mode (registered SimpleOnly). Advanced mode replaces
- * it with the full per-event Animations tree. The page is the SAME
- * viewport-virtualized AnimationEventCardList the advanced pages use (real
+ * it with the consolidated Animations pages (General, Transitions, Motion, and
+ * Library). The page wraps the same viewport-virtualized
+ * AnimationEventCardColumn that Transitions and Motion tabs use (real
  * AnimationEventCards, not forked simplified controls), but each card
  * covers a whole group of analogous events:
  *

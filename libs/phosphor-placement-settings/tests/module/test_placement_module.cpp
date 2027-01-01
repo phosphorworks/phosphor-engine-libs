@@ -119,7 +119,7 @@ private Q_SLOTS:
         const QSet<QString> groups = localSet(h.groups());
         const QSet<QString> bound = localSet(h.host->boundPages(ModuleHarness::moduleId()));
         const QSet<QString> omitted = localSet(h.host->omittedPages(ModuleHarness::moduleId()));
-        QCOMPARE(declared.size(), 66);
+        QCOMPARE(declared.size(), 55);
 
         for (const QString& id : declared) {
             const int kinds = int(bound.contains(id)) + int(groups.contains(id)) + int(omitted.contains(id));
@@ -194,20 +194,27 @@ private Q_SLOTS:
         const auto metadata = h.host->metadata(ModuleHarness::moduleId());
         QVERIFY(metadata.has_value());
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
-        QCOMPARE(metadata->search.size(), 400);
+        QCOMPARE(metadata->search.size(), 399);
         // Named extension points for tabs, sections, and the Focused card.
-        QCOMPARE(metadata->extensionPoints.size(), 10);
+        QCOMPARE(metadata->extensionPoints.size(), 12);
         QSet<QString> extensionPointKeys;
         for (const PhosphorControl::ModuleExtensionPointMetadata& ep : metadata->extensionPoints) {
             extensionPointKeys.insert(ep.page + QLatin1Char('/') + ep.id);
             QCOMPARE(ep.version, 1);
         }
         const QSet<QString> expectedExtensionPoints{
-            QStringLiteral("screens/tabs"),        QStringLiteral("workspaces/tabs"),
-            QStringLiteral("workspaces/behavior"), QStringLiteral("rules/shell-surfaces"),
-            QStringLiteral("shortcuts/tabs"),      QStringLiteral("gestures/tabs"),
-            QStringLiteral("gestures/touchpad"),   QStringLiteral("animations-windows/focused-event"),
-            QStringLiteral("compatibility/tabs"),  QStringLiteral("compatibility/configuration"),
+            QStringLiteral("screens/tabs"),
+            QStringLiteral("workspaces/tabs"),
+            QStringLiteral("workspaces/behavior"),
+            QStringLiteral("rules/shell-surfaces"),
+            QStringLiteral("shortcuts/tabs"),
+            QStringLiteral("gestures/tabs"),
+            QStringLiteral("gestures/touchpad"),
+            QStringLiteral("compatibility/tabs"),
+            QStringLiteral("compatibility/configuration"),
+            QStringLiteral("animations-transitions/tabs"),
+            QStringLiteral("animations-transitions/focused-event"),
+            QStringLiteral("animations-motion/tabs"),
         };
         QCOMPARE(extensionPointKeys, expectedExtensionPoints);
 
@@ -286,6 +293,35 @@ private Q_SLOTS:
         QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:general#resetDefaults")),
                  QStringLiteral("placement:compatibility#resetDefaults"));
         QCOMPARE(h.host->resolvePageAlias(QStringLiteral("editor")), QStringLiteral("placement:editor"));
+        // Step 12: all 11 legacy animation pages resolve to the two tabbed pages.
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-windows")),
+                 QStringLiteral("placement:animations-transitions"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:animations-windows")),
+                 QStringLiteral("placement:animations-transitions"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-osds")),
+                 QStringLiteral("placement:animations-transitions#osd.show"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-osds#osd.hide")),
+                 QStringLiteral("placement:animations-transitions#osd.hide"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-overlays")),
+                 QStringLiteral("placement:animations-transitions#popup.zoneSelector.show"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-desktops")),
+                 QStringLiteral("placement:animations-transitions#desktop.switch"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-shell")),
+                 QStringLiteral("placement:animations-transitions#shell.appletPopup.show"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-window-motion")),
+                 QStringLiteral("placement:animations-motion"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-window-dragging")),
+                 QStringLiteral("placement:animations-motion#window.movement.move"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-scrolling")),
+                 QStringLiteral("placement:animations-motion#scrolling.view"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-side-panels")),
+                 QStringLiteral("placement:animations-motion#panel.slideIn"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-widgets")),
+                 QStringLiteral("placement:animations-motion#widget.hover"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("animations-editor")),
+                 QStringLiteral("placement:animations-motion#editor.snapIn"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:animations-editor#editor.snapResize")),
+                 QStringLiteral("placement:animations-motion#editor.snapResize"));
         QVERIFY(source.value(QLatin1String("SearchProviders")).toBool());
         QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 5);
         // Without standalone mode modules, the fallback mode search provider

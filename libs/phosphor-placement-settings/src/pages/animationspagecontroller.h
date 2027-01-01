@@ -289,10 +289,6 @@ public:
     /// @return true when the entry was written.
     Q_INVOKABLE bool setOverride(const QString& path, const QVariantMap& profileJson);
 
-    /// Engage the card override at each valid path without copying inherited
-    /// timing values. The empty profile preserves the user's toggle state.
-    Q_INVOKABLE bool engageOverridesUnder(const QStringList& eventPaths);
-
     /// Remove the stored override at @p path. Same path validation as
     /// `setOverride`. Emits `overrideChanged(path)` once the path has passed
     /// validation and was known to carry an override, whether this call did
@@ -318,8 +314,8 @@ public:
     int clearAllOverrides();
 
     /// Scoped sibling of clearAllOverrides, called from the per-page kebab AND
-    /// from the event card's Override toggle (its OFF branch clears the card's
-    /// whole write-path group in one batch). Q_INVOKABLE for that second
+    /// from the event card's Reset button (which clears the card's whole
+    /// write-path group in one batch). Q_INVOKABLE for that second
     /// caller: clear only the
     /// overrides at @p eventPaths (one settings page's own event-path
     /// subtree), leaving every other page's overrides untouched. Same

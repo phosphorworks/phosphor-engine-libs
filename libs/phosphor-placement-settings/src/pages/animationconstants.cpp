@@ -17,8 +17,6 @@ QVariantMap animationConstants()
     return {
         {QStringLiteral("staggerIntervalMin"), ConfigDefaults::animationStaggerIntervalMin()},
         {QStringLiteral("staggerIntervalMax"), ConfigDefaults::animationStaggerIntervalMax()},
-        {QStringLiteral("minDistanceMin"), ConfigDefaults::animationMinDistanceMin()},
-        {QStringLiteral("minDistanceMax"), ConfigDefaults::animationMinDistanceMax()},
     };
 }
 

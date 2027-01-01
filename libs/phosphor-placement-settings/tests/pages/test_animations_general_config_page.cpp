@@ -92,16 +92,16 @@ private Q_SLOTS:
         QCOMPARE(meta.value(QStringLiteral("maximum")).toInt(), CD::animationMinimumWindowHeightMax());
     }
 
-    /// The part has the bounds that the setters of Settings clamp the stagger
-    /// and the minimum distance to.
+    /// The part exposes the clamp bounds for the editable stagger control, and
+    /// Settings clamps both stagger and file-only minimum distance.
     void constants_areTheClampBounds()
     {
         using CD = ConfigDefaults;
         const QVariantMap constants = animationConstants();
         QCOMPARE(constants.value(QStringLiteral("staggerIntervalMin")).toInt(), CD::animationStaggerIntervalMin());
         QCOMPARE(constants.value(QStringLiteral("staggerIntervalMax")).toInt(), CD::animationStaggerIntervalMax());
-        QCOMPARE(constants.value(QStringLiteral("minDistanceMin")).toInt(), CD::animationMinDistanceMin());
-        QCOMPARE(constants.value(QStringLiteral("minDistanceMax")).toInt(), CD::animationMinDistanceMax());
+        QVERIFY(!constants.contains(QStringLiteral("minDistanceMin")));
+        QVERIFY(!constants.contains(QStringLiteral("minDistanceMax")));
 
         IsolatedConfigGuard guard;
         Settings settings;
