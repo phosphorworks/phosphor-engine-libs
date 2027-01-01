@@ -450,6 +450,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the step of a slider for a shader parameter fits the range when the pack gives no step.
+  Before, it was 0.01 for each range. The number no longer gets a decimal more during a drag.
+  ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
+- `phosphor-placement-settings`: the tooltip of a shader parameter starts with the name when the row cuts it.
+  ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
 - `phosphor-placement-settings`: the names of the parameters in the details of a shader pack have more room. The
   sliders are shorter, and the reset button no longer takes its place from the name after a change.
   ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
