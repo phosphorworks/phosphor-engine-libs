@@ -329,9 +329,14 @@ public:
         };
     }
 
+    void setHasPreview(bool hasPreview)
+    {
+        m_hasPreview = hasPreview;
+    }
+
     QObject* previewController() const
     {
-        return m_preview;
+        return m_hasPreview ? m_preview : nullptr;
     }
 
     QString previewKind() const
@@ -342,7 +347,7 @@ public:
     Q_INVOKABLE QObject* previewControllerFor(const QString& packId) const
     {
         Q_UNUSED(packId);
-        return m_preview;
+        return m_hasPreview ? m_preview : nullptr;
     }
 
     Q_INVOKABLE QString previewKindFor(const QString& packId) const
@@ -382,6 +387,7 @@ public:
     }
 
     FakePreviewController* m_preview = nullptr;
+    bool m_hasPreview = true;
     QVariantList m_effects;
     QString m_lastInstalledUrl;
     int m_openDirCalls = 0;
@@ -1044,6 +1050,49 @@ private Q_SLOTS:
         QTRY_VERIFY(neonCard->hasActiveFocus());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    /// The details have their full width when the window has the room, and else they keep the margins of the window.
+    void shaderBrowser_theDetailsFitTheWindow_data()
+    {
+        QTest::addColumn<int>("windowWidth");
+        QTest::addColumn<bool>("hasPreview");
+        QTest::addColumn<double>("width");
+        QTest::newRow("the usual window") << 1040 << true << 980.0;
+        QTest::newRow("a smaller window") << 1000 << true << 952.0;
+        QTest::newRow("no preview") << 1040 << false << 620.0;
+    }
+
+    void shaderBrowser_theDetailsFitTheWindow()
+    {
+        QFETCH(int, windowWidth);
+        QFETCH(bool, hasPreview);
+        QFETCH(double, width);
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        FakeShaderBrowserBridge bridge;
+        bridge.setHasPreview(hasPreview);
+        FakeShaderPresetBridge presets;
+        FakeShaderPresetBridge pointerPresets;
+        ProxyPageController proxy(
+            QVariantMap{{QStringLiteral("shaders"), QVariant::fromValue<QObject*>(&bridge)},
+                        {QStringLiteral("presets"), QVariant::fromValue<QObject*>(&presets)},
+                        {QStringLiteral("pointerPresets"), QVariant::fromValue<QObject*>(&pointerPresets)}});
+        QQmlEngine engine;
+        const std::unique_ptr<QObject> host =
+            createWindowHost(engine, h.qmlSource(QStringLiteral("decorations-shaders")), &proxy, &h.app);
+        QVERIFY(host != nullptr);
+        host->setProperty("width", windowWidth);
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(host.get(), window, page));
+        QQuickItem* card = nullptr;
+        QTRY_VERIFY((card = findVisualChild(page, QStringLiteral("shaderBrowserCard_border-neon"))) != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(card, "clicked"));
+        QObject* const dialog = findObjectChild(page, QStringLiteral("shaderBrowserDetailDialog"));
+        QVERIFY(dialog != nullptr);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_COMPARE(dialog->property("width").toDouble(), width);
     }
 
     void shaderSetsPage_createReplaceApplyEditDeleteAndImportWorkflow()

@@ -458,7 +458,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-placement-settings`: the tooltip of a shader parameter starts with the name when the row cuts it.
   ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
 - `phosphor-placement-settings`: the names of the parameters in the details of a shader pack have more room. The
-  sliders are shorter, and the reset button no longer takes its place from the name after a change.
+  sliders are shorter, and the reset button no longer takes its place from the name after a change. With a preview, the
+  details are 980 wide instead of 940.
   ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
 - `phosphor-placement-settings`: a row that you drag in a priority list hides the rows below it. Before, their text showed
   through it. The page scrolls when you hold the row at the edge of the view. The keyboard does not move a row during
