@@ -239,9 +239,9 @@ Item {
     function _summaryLabel(item: var): string {
         const cols = Number(item.columnCount ?? 0);
         if (cols > 0)
-            return cols === 1 ? qsTr("1 column") : qsTr("%1 columns").arg(cols);
+            return cols === 1 ? qsTr("1 column") : qsTr("%n columns", "", cols);
         const widths = Number(item.widthCount ?? 0);
-        return widths === 1 ? qsTr("1 width") : qsTr("%1 widths").arg(widths);
+        return widths === 1 ? qsTr("1 width") : qsTr("%n widths", "", widths);
     }
 
     function _screenDisplayLabel(screenId: string): string {

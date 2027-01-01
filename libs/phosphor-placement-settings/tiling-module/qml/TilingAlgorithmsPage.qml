@@ -193,7 +193,7 @@ Item {
     }
 
     function _windowCountLabel(count: int): string {
-        return count === 1 ? qsTr("1 window") : qsTr("%1 windows").arg(count);
+        return count === 1 ? qsTr("1 window") : qsTr("%n windows", "", count);
     }
 
     function _screenDisplayLabel(screenId: string): string {

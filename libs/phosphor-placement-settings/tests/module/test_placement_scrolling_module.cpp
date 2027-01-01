@@ -10,6 +10,8 @@
 //   * Offscreen software rendering of all 4 pages in dark and light themes
 //     (optional screenshot export via PHASE5C_SHOT_DIR) with LayoutPreview symmetry check
 
+#include "helpers/PluralFormsTranslator.h"
+
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ConfigPageController.h>
 #include <PhosphorControl/ISearchProvider.h>
@@ -663,6 +665,65 @@ private Q_SLOTS:
                      .value(QStringLiteral("ViewScrollStepPercent"))
                      .toInt(),
                  33);
+    }
+
+    /// The count of a card goes to the catalog, so a language with more than
+    /// one plural form gets the form of the number. English has its own text
+    /// for one.
+    void templateCards_countsUseThePluralForms()
+    {
+        const QString modulesDir = stagedScrollingOnlyDir();
+        QVERIFY(!modulesDir.isEmpty());
+        QTemporaryDir root(stagingTemplate(QStringLiteral("scrolling-plurals")));
+        QVERIFY(root.isValid());
+
+        PhosphorControl::ApplicationController app;
+        PhosphorControl::ModuleHost host(&app);
+        host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+        host.setConfigRedirect(root.filePath(QStringLiteral("config")));
+        host.setLiveReload(false);
+        host.setLocale(QLocale::c());
+        host.start();
+
+        QString error;
+        QVERIFY2(host.loadModule(QStringLiteral("placement-scrolling"), &error), qPrintable(error));
+        const QString pageId = QStringLiteral("placement-scrolling:scrolling-templates");
+        QObject* controller = app.registry()->controller(pageId);
+        QVERIFY(controller != nullptr);
+
+        QQmlEngine engine;
+        QQmlComponent component(&engine, app.registry()->entry(pageId).qmlSource);
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> page(component.createWithInitialProperties(
+            {{QStringLiteral("controller"), QVariant::fromValue(controller)},
+             {QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&app)}}));
+        QVERIFY2(page != nullptr, qPrintable(component.errorString()));
+
+        const auto label = [&page](const QString& key, int count) {
+            QString text;
+            const bool called = QMetaObject::invokeMethod(page.get(), "_summaryLabel", Q_RETURN_ARG(QString, text),
+                                                          Q_ARG(QVariant, QVariant(QVariantMap{{key, count}})));
+            return called ? text : QStringLiteral("not called");
+        };
+        const QString columns = QStringLiteral("columnCount");
+        const QString widths = QStringLiteral("widthCount");
+        QCOMPARE(label(columns, 1), QStringLiteral("1 column"));
+        QCOMPARE(label(columns, 2), QStringLiteral("2 columns"));
+        // A template without columns shows the number of its widths.
+        QCOMPARE(label(columns, 0), QStringLiteral("0 widths"));
+        QCOMPARE(label(widths, 1), QStringLiteral("1 width"));
+        QCOMPARE(label(widths, 2), QStringLiteral("2 widths"));
+
+        PluralFormsTranslator translator("ScrollingTemplatesPage");
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        const auto removeTranslator = qScopeGuard([&translator] {
+            QCoreApplication::removeTranslator(&translator);
+        });
+        QCOMPARE(label(columns, 2), QStringLiteral("few: 2 columns"));
+        QCOMPARE(label(columns, 5), QStringLiteral("many: 5 columns"));
+        QCOMPARE(label(widths, 2), QStringLiteral("few: 2 widths"));
+        QCOMPARE(label(widths, 5), QStringLiteral("many: 5 widths"));
     }
 
     void newTemplateDialog_returnKeyCreatesExactlyOneTemplate()

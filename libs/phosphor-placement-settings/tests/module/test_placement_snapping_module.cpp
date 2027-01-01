@@ -10,6 +10,8 @@
 //   * Offscreen software rendering of SnappingGeneralPage and SnappingLayoutsPage
 //     in dark and light themes (optional screenshot export via PHASE5A_SHOT_DIR)
 
+#include "helpers/PluralFormsTranslator.h"
+
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ConfigPageController.h>
 #include <PhosphorControl/ModuleHost.h>
@@ -796,6 +798,58 @@ private Q_SLOTS:
         renderPage(generalUrl, general, false, QStringLiteral("snapping-general-light.png"));
         renderPage(layoutsUrl, layouts, true, QStringLiteral("snapping-layouts-dark.png"));
         renderPage(layoutsUrl, layouts, false, QStringLiteral("snapping-layouts-light.png"));
+    }
+
+    /// The count of a card goes to the catalog, so a language with more than
+    /// one plural form gets the form of the number. English has its own text
+    /// for one.
+    void layoutCards_zoneCountUsesThePluralForms()
+    {
+        const QString modulesDir = stagedSnappingOnlyDir();
+        QVERIFY(!modulesDir.isEmpty());
+        QTemporaryDir root(stagingTemplate(QStringLiteral("snapping-plurals")));
+        QVERIFY(root.isValid());
+
+        PhosphorControl::ApplicationController app;
+        PhosphorControl::ModuleHost host(&app);
+        host.setSearchPaths({{modulesDir, PhosphorRegistry::PluginOrigin::Development}});
+        host.setSentinelPath(root.filePath(QStringLiteral("control-loading")));
+        host.setConfigRedirect(root.filePath(QStringLiteral("config")));
+        host.setLiveReload(false);
+        host.setLocale(QLocale::c());
+        host.start();
+
+        QString error;
+        QVERIFY2(host.loadModule(QStringLiteral("placement-snapping"), &error), qPrintable(error));
+        const QString pageId = QStringLiteral("placement-snapping:snapping-layouts");
+        QObject* controller = app.registry()->controller(pageId);
+        QVERIFY(controller != nullptr);
+
+        QQmlEngine engine;
+        QQmlComponent component(&engine, app.registry()->entry(pageId).qmlSource);
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> page(component.createWithInitialProperties(
+            {{QStringLiteral("controller"), QVariant::fromValue(controller)},
+             {QStringLiteral("settingsApp"), QVariant::fromValue<QObject*>(&app)}}));
+        QVERIFY2(page != nullptr, qPrintable(component.errorString()));
+
+        const auto label = [&page](int count) {
+            QString text;
+            const bool called = QMetaObject::invokeMethod(page.get(), "_zoneCountLabel", Q_RETURN_ARG(QString, text),
+                                                          Q_ARG(int, count));
+            return called ? text : QStringLiteral("not called");
+        };
+        QCOMPARE(label(0), QStringLiteral("0 zones"));
+        QCOMPARE(label(1), QStringLiteral("1 zone"));
+        QCOMPARE(label(2), QStringLiteral("2 zones"));
+
+        PluralFormsTranslator translator("SnappingLayoutsPage");
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        const auto removeTranslator = qScopeGuard([&translator] {
+            QCoreApplication::removeTranslator(&translator);
+        });
+        QCOMPARE(label(2), QStringLiteral("few: 2 zones"));
+        QCOMPARE(label(5), QStringLiteral("many: 5 zones"));
     }
 
     void newLayoutDialog_returnKeyCreatesExactlyOneLayout()

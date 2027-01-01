@@ -323,7 +323,7 @@ Item {
     }
 
     function _zoneCountLabel(count: int): string {
-        return count === 1 ? qsTr("1 zone") : qsTr("%1 zones").arg(count);
+        return count === 1 ? qsTr("1 zone") : qsTr("%n zones", "", count);
     }
 
     function _screenDisplayLabel(screenId: string): string {
