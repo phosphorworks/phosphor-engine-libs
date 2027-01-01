@@ -664,7 +664,7 @@ Item {
                                 const count = root._pendingScreens.length;
                                 if (count > 1) {
                                     if (root._rows > 1)
-                                        return res + " \u00b7 " + PlacementI18n.i18n("%1\u00d7%2 Grid (%3 screens)", root._columns, root._rows, count);
+                                        return res + " \u00b7 " + PlacementI18n.i18np("%1\u00d7%2 Grid (%n screen)", "%1\u00d7%2 Grid (%n screens)", count).arg(root._columns).arg(root._rows);
                                     return res + " \u00b7 " + PlacementI18n.i18n("%1-Way Split", count);
                                 }
                                 if (count === 1)
