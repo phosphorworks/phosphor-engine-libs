@@ -467,6 +467,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   through it. The page scrolls when you hold the row at the edge of the view. The keyboard does not move a row during
   the drag. Before, the release could then move the wrong row.
   ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))
+- `phosphor-placement-settings`: the focus ring of a row in a priority list is complete. Before, the edge of the list cut
+  it, and the row below the pointer could cover it.
+  ([workspace#377](https://github.com/phosphorworks/workspace/issues/377))
 - `phosphor-placement-settings`: a decoration that inherits shows the visible name of its parent, for example "All
   Windows". Before, it showed the internal name.
   ([workspace#28](https://github.com/phosphorworks/workspace/issues/28))

@@ -35,6 +35,7 @@
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -45,6 +46,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <cmath>
 #include <memory>
 
 using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
@@ -1016,6 +1018,127 @@ private Q_SLOTS:
         QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, again - QPoint(0, 90));
         QCOMPARE(row->property("index").toInt(), 0);
         QTRY_VERIFY(!ground->isVisible());
+    }
+
+    // The ring is 4 px outside its row. Nothing cuts it, and the next row does not cover it.
+    void orderingPage_focusRingIsComplete_data()
+    {
+        QTest::addColumn<bool>("isDark");
+        QTest::newRow("dark") << true;
+        QTest::newRow("light") << false;
+    }
+    void orderingPage_focusRingIsComplete()
+    {
+        QFETCH(const bool, isDark);
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QObject* ctrl = h.controller(QStringLiteral("snapping-ordering"));
+        QVERIFY(ctrl != nullptr);
+
+        QQmlEngine engine;
+        std::unique_ptr<QObject> winObj =
+            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-ordering")), ctrl, &h.app, isDark);
+        QVERIFY(winObj != nullptr);
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, page));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QQuickItem* const list = findVisualChild(page, QStringLiteral("orderContainer"));
+        QVERIFY(list != nullptr);
+        const auto rowAt = [page](int index) {
+            return findVisualChild(page, QStringLiteral("orderingRow_%1").arg(index));
+        };
+        int last = 0;
+        while (rowAt(last + 1) != nullptr) {
+            ++last;
+        }
+        QVERIFY(last >= 2);
+
+        const auto isRing = [](const QImage& shot, const QPointF& point, const QColor& color) {
+            const QColor pixel = shot.pixelColor((point * shot.devicePixelRatio()).toPoint());
+            return qAbs(pixel.red() - color.red()) <= 8 && qAbs(pixel.green() - color.green()) <= 8
+                && qAbs(pixel.blue() - color.blue()) <= 8;
+        };
+        const QString shotDir = qEnvironmentVariable("PHASE57_W3E_SHOT_DIR");
+        for (const int index : {0, last / 2, last}) {
+            QQuickItem* const row = rowAt(index);
+            row->forceActiveFocus(Qt::TabFocusReason);
+            QVERIFY(row->property("visualFocus").toBool());
+            QCoreApplication::processEvents(); // The page follows the focus.
+            // The row comes to the middle of the view, so its neighbors show too.
+            const qreal place = row->mapToItem(list, QPointF(0, 0)).y() + list->mapToScene(QPointF(0, 0)).y()
+                - page->mapToScene(QPointF(0, 0)).y() + page->property("contentY").toReal();
+            const qreal top = -page->property("topMargin").toReal();
+            const qreal end = qMax(top, page->property("contentHeight").toReal() - page->height());
+            QVERIFY(page->setProperty("contentY", std::round(qBound(top, place - page->height() / 2, end))));
+            const QPointF corner = row->mapToScene(QPointF(0, 0));
+            if (QQuickItem* const next = rowAt(index + 1)) {
+                // The color of a row below the pointer is over the ground of its neighbors.
+                // The pointer can be there already from the case before, and then no move comes.
+                QTest::mouseMove(window, QPoint(1, 1));
+                QTest::mouseMove(window, next->mapToScene(QPointF(next->width() / 2, next->height() / 2)).toPoint());
+                QTRY_VERIFY(next->property("hovered").toBool());
+                QVERIFY(row->z() > next->z());
+            }
+            QQuickItem* const background = row->property("background").value<QQuickItem*>();
+            QVERIFY(background != nullptr);
+            QColor color;
+            for (const QQuickItem* const part : background->childItems()) {
+                if (part->property("around").isValid()) {
+                    QVERIFY(part->isVisible());
+                    color = QQmlProperty::read(part, QStringLiteral("border.color"), qmlEngine(page)).value<QColor>();
+                }
+            }
+            QVERIFY(color.isValid());
+            QTest::qWait(200); // The tint of the hover ends.
+            const QImage shot = window->grabWindow();
+            if (!shotDir.isEmpty()) {
+                QVERIFY(QDir().mkpath(shotDir));
+                QVERIFY(shot.save(QStringLiteral("%1/ring-%2-%3.png")
+                                      .arg(shotDir)
+                                      .arg(index)
+                                      .arg(isDark ? QStringLiteral("dark") : QStringLiteral("light"))));
+            }
+            const qreal middleX = corner.x() + row->width() / 2;
+            const qreal middleY = corner.y() + row->height() / 2;
+            const QString where = QStringLiteral("row %1: %2").arg(index);
+            QVERIFY2(isRing(shot, {corner.x() - 3, middleY}, color), qPrintable(where.arg(QLatin1String("left"))));
+            QVERIFY2(isRing(shot, {corner.x() + row->width() + 2, middleY}, color),
+                     qPrintable(where.arg(QLatin1String("right"))));
+            QVERIFY2(isRing(shot, {middleX, corner.y() - 3}, color), qPrintable(where.arg(QLatin1String("top"))));
+            QVERIFY2(isRing(shot, {middleX, corner.y() + row->height() + 2}, color),
+                     qPrintable(where.arg(QLatin1String("bottom"))));
+        }
+
+        // The list clips only while a row is over the others.
+        QVERIFY(!list->clip());
+        QQuickItem* const row = rowAt(0);
+        row->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(row->mapToItem(page, QPointF(0, 0)).y() >= 0.0);
+        const QPoint start = row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QVERIFY(!list->clip());
+        for (int step = 1; step <= 6; ++step) {
+            QTest::mouseMove(window, start + QPoint(0, step * 10));
+        }
+        QVERIFY(row->property("isDraggingRow").toBool());
+        QVERIFY(list->clip());
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(0, 60));
+        QVERIFY(list->clip());
+        QTRY_VERIFY(!list->clip());
+
+        // A row that goes away during its drag does not leave the clip on.
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        for (int step = 1; step <= 6; ++step) {
+            QTest::mouseMove(window, start + QPoint(0, step * 10));
+        }
+        QVERIFY(list->clip());
+        QVERIFY(QMetaObject::invokeMethod(page, "rebuildModel"));
+        QTRY_VERIFY(!list->clip());
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(0, 60));
     }
 
     // A row that is held at the edge of the view scrolls the page, and it stays below the pointer.
