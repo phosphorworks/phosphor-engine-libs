@@ -130,8 +130,8 @@ public:
     /// "tiling") has unsaved changes. For pages in the per-page config manifest (@ref
     /// pageOwnedConfigKeys) the answer is value-based (any owned key differing from the
     /// committed baseline), which stays correct across a per-page Discard/Reset. The
-    /// ordering, shortcuts, virtual-screens, animation and decoration pages are
-    /// value-based too, each against its own staged state, and the condensed simple pages
+    /// Priority, Shortcuts, Screens, animation and decoration pages are value-based
+    /// too, each against its own staged state, and the condensed simple pages
     /// (@ref simplePageBackingPages) answer with the union of their backing pages. Only a
     /// page in none of those groups falls back to its mark in PageRegistry.
     bool isPageDirty(const QString& page) const override;
@@ -139,8 +139,8 @@ public:
     // ── Per-page Reset / Discard (kebab menu in the breadcrumb row) ──────────
     /// True when @p page can be reset to defaults: config-manifest pages (schema
     /// defaults, including the Windows appearance page, whose Windows.* /
-    /// Gaps.* keys are plain config), the ordering pages (drop the custom order),
-    /// the shortcuts pages (unassign every quick slot), the virtual screens page
+    /// Gaps.* keys are plain config), the Priority page (drop the custom order),
+    /// the Shortcuts page (unassign every quick slot), the Screens page
     /// (unsplit every monitor), the animation pages (clear overrides + reset
     /// animation keys), the decoration pages (clear their surface root), the
     /// condensed simple pages (delegate to their backing pages), and the parent
@@ -153,12 +153,12 @@ public:
     bool pageSupportsDiscard(const QString& page) const override;
     /// Reset every config key owned by @p page to its schema default, staged
     /// for the user to Save or Discard (never persisted here). Manifest pages
-    /// (including Windows appearance) reset their keys; the ordering / shortcuts /
-    /// virtual-screens / animation / decoration pages reset through their own
-    /// staged machinery; a condensed simple page delegates to each backing page,
-    /// which resets those pages' FULL key sets (wider than the subset the simple
-    /// page shows, see the pageSupportsReset definition); a parent category
-    /// resets its group's resettable leaves. No-op for a page with none of those.
+    /// (including Windows appearance) reset their keys; the Priority, Shortcuts,
+    /// Screens, animation and decoration pages reset through their own staged
+    /// machinery; a condensed simple page delegates to each backing page, which
+    /// resets those pages' FULL key sets (wider than the subset the simple page
+    /// shows, see the pageSupportsReset definition); a parent category resets
+    /// its group's resettable leaves. No-op for a page with none of those.
     void resetPage(const QString& page) override;
 
     /// Revert every config key owned by @p page to the committed baseline,
@@ -364,8 +364,6 @@ private:
     /// clear them. @p wireMode is an AssignmentEntry::Mode value on the wire (see
     /// the QuickSlotMode* constants in pages/pagekeys.h).
     bool stageQuickSlotClears(int wireMode, bool& stagedAny);
-    /// The order of the Priority page @p page, or null for another page.
-    PlacementOrder* placementOrderFor(const QString& page) const;
     /// Coalesces onSettingsPropertyChanged()'s queued dirty-set reconcile
     /// (one per event-loop turn) so a value edited back to its committed
     /// state drops its dirty mark instead of stranding needsSave().

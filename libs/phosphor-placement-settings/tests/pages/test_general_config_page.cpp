@@ -35,8 +35,9 @@ namespace {
 
 using KeySet = QSet<std::pair<QString, QString>>;
 
-/// The anchors of the pickers that take their options from the page.
-const char* const kChoiceAnchors[] = {"audioChannelMode", "overlayDisplayMode"};
+/// The anchors of the pickers that take their options from the General and Shaders pages.
+const char* const kGeneralChoiceAnchors[] = {"overlayDisplayMode"};
+const char* const kShadersChoiceAnchors[] = {"audioChannelMode"};
 
 } // namespace
 
@@ -50,25 +51,11 @@ class TestGeneralConfigPage : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    /// The keys of the data are the hand-written list that the page had.
+    /// The keys of the General and Shaders pages split the old combined manifest cleanly.
     void data_matchesTheOldManifest()
     {
         using CD = ConfigDefaults;
-        const KeySet old{
-            {CD::shadersGroup(), CD::frameRateKey()},
-            {CD::shadersAudioGroup(), CD::enabledKey()},
-            {CD::shadersAudioGroup(), CD::barsKey()},
-            {CD::shadersAudioGroup(), CD::autosensKey()},
-            {CD::shadersAudioGroup(), CD::sensitivityKey()},
-            {CD::shadersAudioGroup(), CD::noiseReductionKey()},
-            {CD::shadersAudioGroup(), CD::lowerCutoffHzKey()},
-            {CD::shadersAudioGroup(), CD::higherCutoffHzKey()},
-            {CD::shadersAudioGroup(), CD::monstercatKey()},
-            {CD::shadersAudioGroup(), CD::wavesKey()},
-            {CD::shadersAudioGroup(), CD::channelModeKey()},
-            {CD::shadersAudioGroup(), CD::reverseKey()},
-            {CD::shadersAudioGroup(), CD::extraSmoothingKey()},
-            {CD::shadersAudioGroup(), CD::inputSourceKey()},
+        const KeySet expectedGeneral{
             {CD::snappingBehaviorWindowHandlingGroup(), CD::suppressDefaultLayoutAssignmentKey()},
             {CD::snappingBehaviorWindowHandlingGroup(), CD::sessionOnlyLayoutSwitchesKey()},
             {CD::snappingEffectsGroup(), CD::osdOnLayoutSwitchKey()},
@@ -79,41 +66,70 @@ private Q_SLOTS:
             {CD::exclusionsGroup(), CD::minimumWindowWidthKey()},
             {CD::exclusionsGroup(), CD::minimumWindowHeightKey()},
         };
-        KeySet keys;
+        const KeySet expectedShaders{
+            {CD::shadersGroup(), CD::frameRateKey()},           {CD::shadersAudioGroup(), CD::enabledKey()},
+            {CD::shadersAudioGroup(), CD::barsKey()},           {CD::shadersAudioGroup(), CD::autosensKey()},
+            {CD::shadersAudioGroup(), CD::sensitivityKey()},    {CD::shadersAudioGroup(), CD::noiseReductionKey()},
+            {CD::shadersAudioGroup(), CD::lowerCutoffHzKey()},  {CD::shadersAudioGroup(), CD::higherCutoffHzKey()},
+            {CD::shadersAudioGroup(), CD::monstercatKey()},     {CD::shadersAudioGroup(), CD::wavesKey()},
+            {CD::shadersAudioGroup(), CD::channelModeKey()},    {CD::shadersAudioGroup(), CD::reverseKey()},
+            {CD::shadersAudioGroup(), CD::extraSmoothingKey()}, {CD::shadersAudioGroup(), CD::inputSourceKey()},
+        };
+        KeySet generalKeys;
         for (const auto& key : PhosphorControl::configKeys(generalPageEntries())) {
-            keys.insert(key);
+            generalKeys.insert(key);
         }
-        QCOMPARE(keys, old);
-        QCOMPARE(generalPageEntries().size(), old.size());
+        QCOMPARE(generalKeys, expectedGeneral);
+        QCOMPARE(generalPageEntries().size(), expectedGeneral.size());
+
+        KeySet shadersKeys;
+        for (const auto& key : PhosphorControl::configKeys(shadersPageEntries())) {
+            shadersKeys.insert(key);
+        }
+        QCOMPARE(shadersKeys, expectedShaders);
+        QCOMPARE(shadersPageEntries().size(), expectedShaders.size());
     }
 
-    /// Each picker gets its options from the page.
+    /// Each picker gets its options from its page.
     void options_comeFromThePage()
     {
         IsolatedConfigGuard guard;
         Settings settings;
         SettingsValueSource source(settings);
-        ConfigPage page(QStringLiteral("general"), source, generalPageEntries());
-        QCOMPARE(page.anchors().size(), generalPageEntries().size());
-        for (const char* anchor : kChoiceAnchors) {
-            QVERIFY2(!page.options(QLatin1String(anchor)).isEmpty(), anchor);
+        ConfigPage generalPage(QStringLiteral("general"), source, generalPageEntries());
+        QCOMPARE(generalPage.anchors().size(), generalPageEntries().size());
+        for (const char* anchor : kGeneralChoiceAnchors) {
+            QVERIFY2(!generalPage.options(QLatin1String(anchor)).isEmpty(), anchor);
+        }
+        ConfigPage shadersPage(QStringLiteral("shaders"), source, shadersPageEntries());
+        QCOMPARE(shadersPage.anchors().size(), shadersPageEntries().size());
+        for (const char* anchor : kShadersChoiceAnchors) {
+            QVERIFY2(!shadersPage.options(QLatin1String(anchor)).isEmpty(), anchor);
         }
     }
 
-    /// Each anchor of the data is a row of the page.
+    /// Each anchor of the data is a row of its page.
     void anchors_areRowsOfThePage()
     {
-        const QString text = readQml("GeneralPage.qml");
-        QVERIFY(!text.isEmpty());
+        const QString generalText = readQml("GeneralPage.qml");
+        QVERIFY(!generalText.isEmpty());
         for (const PhosphorControl::ConfigEntry& entry : generalPageEntries()) {
-            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"") + entry.anchor + QLatin1Char('"')),
+            QVERIFY2(generalText.contains(QStringLiteral("searchAnchor: \"") + entry.anchor + QLatin1Char('"')),
                      qPrintable(entry.anchor));
-            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"") + entry.section + QLatin1Char('"')),
+            QVERIFY2(generalText.contains(QStringLiteral("searchAnchor: \"") + entry.section + QLatin1Char('"')),
+                     qPrintable(entry.section));
+        }
+        const QString shadersText = readQml("ShadersPage.qml");
+        QVERIFY(!shadersText.isEmpty());
+        for (const PhosphorControl::ConfigEntry& entry : shadersPageEntries()) {
+            QVERIFY2(shadersText.contains(QStringLiteral("searchAnchor: \"") + entry.anchor + QLatin1Char('"')),
+                     qPrintable(entry.anchor));
+            QVERIFY2(shadersText.contains(QStringLiteral("searchAnchor: \"") + entry.section + QLatin1Char('"')),
                      qPrintable(entry.section));
         }
     }
 
-    /// The page reads the `general` part and the options of the page. The
+    /// The pages read the `general` part and the options of the page. The
     /// OSD section takes the page as `controller` and reads no
     /// settingsController. The sections of other modules come after the OSD
     /// section, through an extension slot.
@@ -127,14 +143,23 @@ private Q_SLOTS:
         QVERIFY(!page.contains(QStringLiteral("valueOptions")));
         QVERIFY(page.contains(QStringLiteral("pageId: \"placement:general\"")));
         QVERIFY(page.contains(QStringLiteral("slot: \"after:onScreenDisplay\"")));
-        for (const char* anchor : kChoiceAnchors) {
+        for (const char* anchor : kGeneralChoiceAnchors) {
             const QString call =
                 QStringLiteral("controller.options(\"") + QLatin1String(anchor) + QStringLiteral("\")");
             QVERIFY2(page.contains(call), anchor);
         }
-        // Every other read of the page object goes through the part.
         static const QRegularExpression direct(QStringLiteral("root\\.controller\\.(?!parts\\b|options\\()"));
         QVERIFY(!direct.match(page).hasMatch());
+
+        const QString shaders = readQml("ShadersPage.qml");
+        QVERIFY(shaders.contains(QStringLiteral("readonly property QtObject general: root.controller.parts.general")));
+        QVERIFY(!shaders.contains(QStringLiteral("settingsController")));
+        for (const char* anchor : kShadersChoiceAnchors) {
+            const QString call =
+                QStringLiteral("controller.options(\"") + QLatin1String(anchor) + QStringLiteral("\")");
+            QVERIFY2(shaders.contains(call), anchor);
+        }
+        QVERIFY(!direct.match(shaders).hasMatch());
     }
 };
 

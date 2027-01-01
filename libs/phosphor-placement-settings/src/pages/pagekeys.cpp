@@ -23,55 +23,14 @@
 
 namespace PhosphorPlacementSettings {
 
-// The drag-to-reorder pages. Their state is the staged order optional, not
-// config-manifest keys, so per-page Reset/Discard dispatches to the ordering
-// helpers rather than resetKeys/discardKeys.
-OrderingPageKind orderingPageKind(const QString& page)
+bool isPriorityPage(const QString& page)
 {
-    if (page == QLatin1String("snapping-ordering")) {
-        return OrderingPageKind::Snapping;
-    }
-    if (page == QLatin1String("tiling-ordering")) {
-        return OrderingPageKind::Tiling;
-    }
-    if (page == QLatin1String("scrolling-ordering")) {
-        return OrderingPageKind::Scrolling;
-    }
-    return OrderingPageKind::None;
+    return page == QLatin1String("priority");
 }
 
-// The three per-mode Quick Shortcuts pages (snapping, tiling, scrolling). Their
-// editable state is the per-mode staged quick-slot layout assignments in
-// StagingService (daemon-backed). The Workspaces Quick Shortcuts page is NOT
-// one of them: its slot targets and chords are config keys, so it reverts
-// through the page manifest like any other config page.
 bool isShortcutsPage(const QString& page)
 {
-    return quickSlotModeForPage(page) != -1;
-}
-
-int quickSlotModeForPage(const QString& page)
-{
-    for (const int wireMode : {QuickSlotModeSnapping, QuickSlotModeTiling, QuickSlotModeScrolling}) {
-        if (page == quickShortcutsPageId(wireMode)) {
-            return wireMode;
-        }
-    }
-    return -1;
-}
-
-QString quickShortcutsPageId(int wireMode)
-{
-    switch (wireMode) {
-    case QuickSlotModeSnapping:
-        return QStringLiteral("snapping-shortcuts");
-    case QuickSlotModeTiling:
-        return QStringLiteral("tiling-shortcuts");
-    case QuickSlotModeScrolling:
-        return QStringLiteral("scrolling-shortcuts");
-    default:
-        return QString();
-    }
+    return page == QLatin1String("shortcuts");
 }
 
 // The per-mode library pages. Their stores (layouts / algorithms / templates)
@@ -85,9 +44,8 @@ bool isLibraryPage(const QString& page)
 
 bool isMarkOnlyPage(const QString& page)
 {
-    return page == QLatin1String("overview") || page == QLatin1String("rules") || page == QLatin1String("profiles")
-        || page == QLatin1String("about") || page == QLatin1String("overlays-sets")
-        || page == QLatin1String("overlays-shaders");
+    return page == QLatin1String("rules") || page == QLatin1String("profiles") || page == QLatin1String("about")
+        || page == QLatin1String("overlays-sets") || page == QLatin1String("overlays-shaders");
 }
 
 // Every animation leaf shares the single AnimationsPageController staging domain

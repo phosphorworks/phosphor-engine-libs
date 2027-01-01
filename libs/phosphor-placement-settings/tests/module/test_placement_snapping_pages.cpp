@@ -5,8 +5,9 @@
 // standalone placement control modules (Phosphor.Design + Phosphor.Settings +
 // Phosphor.Style + QtQuick.Templates, zero Kirigami, zero QtQuick.Controls,
 // zero Phosphor.Components):
-//   * Static source purity across all 6 standalone module QMLs and all 9
-//     snapping QMLs under qml/pages/snapping/
+//   * Static source purity across all 6 standalone module QMLs, all 8
+//     snapping QMLs under qml/pages/snapping/, PriorityPage.qml, and
+//     ShortcutsPage.qml
 //   * SnappingSimplePage: all 26 manifest search anchors, drag-trigger
 //     inversion + capture/reset, release grace SpinBox focused reset, Snap
 //     Assist gating, shared Zone Span / Window Handling / Focus sections
@@ -15,8 +16,8 @@
 //   * SnappingWindowBehaviorPage: all 19 manifest search anchors, Snap Assist
 //     section toggle + trigger capture/reset + grace SpinBox focused reset,
 //     Window Handling overflow/desktop-follow gating + sticky combo, Focus
-//   * SnappingQuickShortcutsPage: quickShortcuts anchor, 9 quick-slot rows,
-//     assigning and clearing a snapping layout slot
+//   * ShortcutsPage (snapping quick shortcuts): snappingQuickShortcuts anchor,
+//     9 quick-slot rows, assigning and clearing a snapping layout slot
 //   * SnappingZoneSelectorPage: all 8 manifest search anchors, 3x3 position
 //     picker, trigger distance slider, arrangement visibility gating, editable
 //     grid SpinBox focused reset, preview size presets + custom slider
@@ -211,10 +212,14 @@ private:
     {
         QQuickItem* scroller = findSettingsFlickable(page);
         QVERIFY2(scroller != nullptr, "Expected SettingsFlickable inside page");
+        const bool typedReveal = page->metaObject()->indexOfMethod("revealAnchor(QString)") >= 0;
         for (const QString& anchor : anchors) {
             const QVariantMap registered = scroller->property("_searchAnchors").toMap();
             QVERIFY2(registered.contains(anchor), qPrintable(QStringLiteral("Missing search anchor: ") + anchor));
-            QVERIFY2(QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor)), qPrintable(anchor));
+            const bool invoked = typedReveal
+                ? QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor))
+                : QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QVariant, QVariant(anchor)));
+            QVERIFY2(invoked, qPrintable(anchor));
             QCOMPARE(scroller->property("_pendingRevealAnchor").toString(), QString());
         }
     }
@@ -241,16 +246,17 @@ private Q_SLOTS:
             QStringLiteral("scrolling-module/qml/ScrollingTabsPage.qml"),
             QStringLiteral("scrolling-module/qml/ScrollingTemplatesPage.qml"),
             QStringLiteral("scrolling-module/qml/ScrollingTriggerEditor.qml"),
-            // 9 snapping QMLs in placement.so
+            // 8 snapping QMLs in placement.so plus consolidated Priority/Shortcuts pages
             QStringLiteral("qml/pages/snapping/SnappingSimplePage.qml"),
             QStringLiteral("qml/pages/snapping/SnappingOverlayBehaviorPage.qml"),
             QStringLiteral("qml/pages/snapping/SnappingWindowBehaviorPage.qml"),
-            QStringLiteral("qml/pages/snapping/SnappingQuickShortcutsPage.qml"),
             QStringLiteral("qml/pages/snapping/SnappingZoneSelectorPage.qml"),
             QStringLiteral("qml/pages/snapping/SnappingDragTriggerRow.qml"),
             QStringLiteral("qml/pages/snapping/SnappingFocusCard.qml"),
             QStringLiteral("qml/pages/snapping/SnappingWindowHandlingCard.qml"),
             QStringLiteral("qml/pages/snapping/SnappingZoneSpanCard.qml"),
+            QStringLiteral("qml/pages/priority/PriorityPage.qml"),
+            QStringLiteral("qml/pages/shortcuts/ShortcutsPage.qml"),
         };
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
         const QRegularExpression componentsRe(QStringLiteral(R"(\bimport\s+Phosphor\.Components\b)"));
@@ -665,9 +671,9 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        QObject* ctrl = h.controller(QStringLiteral("snapping-shortcuts"));
+        QObject* ctrl = h.controller(QStringLiteral("shortcuts"));
         QVERIFY(ctrl != nullptr);
-        QObject* quickSlots = partOf(h, QStringLiteral("snapping-shortcuts"), "quickLayoutSlots");
+        QObject* quickSlots = partOf(h, QStringLiteral("shortcuts"), "snappingSlots");
         QVERIFY(quickSlots != nullptr);
 
         QStringList warnings;
@@ -679,7 +685,7 @@ private Q_SLOTS:
         });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("snapping-shortcuts")), ctrl, &h.app, true);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("shortcuts")), ctrl, &h.app, true);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
@@ -687,23 +693,26 @@ private Q_SLOTS:
         QVERIFY(waitReady(winObj.get(), window, page));
         QTRY_VERIFY(page->width() > 0 && page->height() > 0);
 
-        verifyAnchorsReveal(page, {QStringLiteral("quickShortcuts")});
+        verifyAnchorsReveal(page, {QStringLiteral("snappingQuickShortcuts")});
         if (QTest::currentTestFailed()) {
             return;
         }
 
+        QQuickItem* card = findVisualChild(page, QStringLiteral("snappingQuickLayoutSlotsCard"));
+        QVERIFY(card != nullptr);
+
         // All 9 slot rows, combos, and clear buttons exist.
         for (int slot = 1; slot <= 9; ++slot) {
-            QVERIFY2(findVisualChild(page, QStringLiteral("quickSlotRow_%1").arg(slot)) != nullptr,
+            QVERIFY2(findVisualChild(card, QStringLiteral("quickSlotRow_%1").arg(slot)) != nullptr,
                      qPrintable(QString::number(slot)));
-            QVERIFY2(findVisualChild(page, QStringLiteral("quickSlotCombo_%1").arg(slot)) != nullptr,
+            QVERIFY2(findVisualChild(card, QStringLiteral("quickSlotCombo_%1").arg(slot)) != nullptr,
                      qPrintable(QString::number(slot)));
-            QVERIFY2(findVisualChild(page, QStringLiteral("quickSlotClearButton_%1").arg(slot)) != nullptr,
+            QVERIFY2(findVisualChild(card, QStringLiteral("quickSlotClearButton_%1").arg(slot)) != nullptr,
                      qPrintable(QString::number(slot)));
         }
 
-        QQuickItem* combo1 = findVisualChild(page, QStringLiteral("quickSlotCombo_1"));
-        QQuickItem* clear1 = findVisualChild(page, QStringLiteral("quickSlotClearButton_1"));
+        QQuickItem* combo1 = findVisualChild(card, QStringLiteral("quickSlotCombo_1"));
+        QQuickItem* clear1 = findVisualChild(card, QStringLiteral("quickSlotClearButton_1"));
         QVERIFY(combo1 != nullptr);
         QVERIFY(clear1 != nullptr);
 

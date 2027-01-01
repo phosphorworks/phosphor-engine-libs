@@ -6,8 +6,8 @@
 <context>
     <name>PhosphorControlModule</name>
     <message>
-        <source>Overview</source>
-        <translation type="unfinished">Übersicht</translation>
+        <source>Screens</source>
+        <translation type="unfinished">Bildschirme</translation>
     </message>
     <message>
         <source>Rules</source>

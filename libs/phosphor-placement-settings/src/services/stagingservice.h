@@ -103,6 +103,9 @@ public:
         return !m_assignments.empty();
     }
 
+    /// Drop all staged screen assignments (used by per-page Discard on Screens).
+    void clearAssignments();
+
     /// Move the staged assignments with their desktops after the virtual
     /// desktops were renumbered (a desktop removed, inserted or moved), so
     /// that an unsaved edit still lands on the desktop it was made for.

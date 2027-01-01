@@ -60,6 +60,7 @@ class DecorationPageController;
 class DirtyState;
 class EditActions;
 class FallbackModeSearchProvider;
+class WorkspaceShortcutsSearchProvider;
 class LayoutLibrary;
 class LayoutStore;
 class LayoutsSearchProvider;
@@ -229,6 +230,7 @@ private:
     std::unique_ptr<RulesSearchProvider> m_rulesSearch;
     std::unique_ptr<ProfilesSearchProvider> m_profilesSearch;
     std::unique_ptr<FallbackModeSearchProvider> m_fallbackModeSearch;
+    std::unique_ptr<WorkspaceShortcutsSearchProvider> m_workspaceShortcutsSearch;
 
     // The toggles, notices and notifications of the module in the window.
     std::unique_ptr<PlacementChrome> m_chrome;

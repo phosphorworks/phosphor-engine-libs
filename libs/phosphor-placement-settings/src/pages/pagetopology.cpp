@@ -36,18 +36,13 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
 {
     // Single source of truth: parent name → set of leaf child page
     // names. Used by `isPageDirty` to propagate dirty state from a
-    // leaf to any group it belongs to. Covers parents at every level.
-    // Top-level categories: placement, appearance, and the standalone
-    // workspaces drill-in parent (where the host has dynamic workspaces). Mid-level
-    // virtual parents nested beneath them: snapping, tiling and scrolling under
-    // placement; animations, decorations and overlays under appearance, each of
-    // those three also a map key in its own right and not only a component of
-    // appearance; animations-transitions, animations-motion and
-    // animations-library under animations; decorations-surfaces and
-    // decorations-library under decorations; overlays-library under overlays.
-    // Then the three *-cat collapsible headers
-    // (snapping-config-cat, tiling-config-cat, scrolling-config-cat). Their children don't share their
-    // name prefix, so the explicit set sidesteps the asymmetry between a
+    // leaf to any group it belongs to. Covers groups at every level:
+    // the mode groups (`snapping`, `tiling`, `scrolling`) under the
+    // `window-management` category; the appearance groups (`animations`,
+    // `decorations`, `overlays`) under the `appearance` category; and their
+    // collapsible sub-groups (`animations-transitions`, `animations-motion`,
+    // `animations-library`, `decorations-surfaces`, `decorations-library`,
+    // `overlays-library`). The explicit set sidesteps any asymmetry between a
     // prefix-walk and a direct membership lookup.
     //
     // The "animations" entry is built at static-init by unioning the
@@ -110,15 +105,7 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     static const QSet<QString> kOverlaysDirectChildren{QStringLiteral("overlays-appearance"),
                                                        QStringLiteral("overlays-assignments")};
     static const QSet<QString> kOverlaysAllLeaves = kOverlaysDirectChildren + kOverlaysLibraryChildren;
-    // Mid-level *-cat collapsible category headers under the snapping /
-    // tiling drill-down parents. The sidebar shows these as collapsible
-    // section headers. When a header is COLLAPSED, the sidebar asks whether
-    // it is dirty (isPageDirty(<*-cat>)) to decide whether to light the
-    // badge. Without these entries that lookup would always
-    // return false even when a leaf inside the collapsed section is
-    // dirty (mirrors the snapping/tiling parent entries above, just one
-    // level deeper). Keep in sync with the *-cat groups of the metadata of
-    // the module (module/placement-module.json).
+    // Direct leaves under the snapping group (no nested config sub-category).
     // (Snapping's Overlay category is gone: its Appearance leaf became the
     // Overlays entry under Appearance, and its Behavior leaf is a standalone
     // top leaf under "snapping" now that it is the only one left.)
@@ -136,87 +123,37 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // add dead hops to the hot isPageDirty group walk.
     static const QString kSnappingZoneSelector = QStringLiteral("snapping-zoneselector");
     static const QString kSnappingWindowBehavior = QStringLiteral("snapping-window-behavior");
-    static const QSet<QString> kSnappingConfigChildren{
-        QStringLiteral("snapping-ordering"),
-        QStringLiteral("snapping-shortcuts"),
-    };
-    static const QSet<QString> kSnappingAllLeaves =
-        QSet<QString>{kSnappingSimple, kSnappingZoneSelector, kSnappingWindowBehavior, kSnappingOverlayBehavior}
-        + kSnappingConfigChildren;
+    static const QSet<QString> kSnappingAllLeaves{kSnappingSimple, kSnappingZoneSelector, kSnappingWindowBehavior,
+                                                  kSnappingOverlayBehavior};
     // Window (Behavior) and Algorithm are standalone top leaves under "tiling"
-    // (no category), so they fold directly into the tiling/placement parent
-    // sets below. The window border / title-bar appearance moved to the shared
-    // top-level Window Appearance page.
+    // (no category), so they fold directly into the tiling parent set below.
     static const QString kTilingSimple = QStringLiteral("tiling-simple");
     static const QString kTilingBehavior = QStringLiteral("tiling-behavior");
     static const QString kTilingAlgorithm = QStringLiteral("tiling-algorithm");
-    static const QSet<QString> kTilingConfigChildren{
-        QStringLiteral("tiling-ordering"),
-        QStringLiteral("tiling-shortcuts"),
-    };
-    static const QSet<QString> kTilingAllLeaves =
-        QSet<QString>{kTilingSimple, kTilingBehavior, kTilingAlgorithm} + kTilingConfigChildren;
+    static const QSet<QString> kTilingAllLeaves{kTilingSimple, kTilingBehavior, kTilingAlgorithm};
     // The scrolling section's leaves; the peer of the two sets above.
     static const QString kScrollingSimple = QStringLiteral("scrolling-simple");
     static const QString kScrollingColumns = QStringLiteral("scrolling-columns");
     static const QString kScrollingTabs = QStringLiteral("scrolling-tabs");
     static const QString kScrollingWindow = QStringLiteral("scrolling-window");
     static const QString kScrollingZoneSelector = QStringLiteral("scrolling-zoneselector");
-    static const QSet<QString> kScrollingConfigChildren{
-        QStringLiteral("scrolling-ordering"),
-        QStringLiteral("scrolling-shortcuts"),
+    static const QSet<QString> kScrollingAllLeaves{kScrollingSimple, kScrollingColumns, kScrollingTabs,
+                                                   kScrollingWindow, kScrollingZoneSelector};
+    static const QHash<QString, QSet<QString>> groups{
+        {QStringLiteral("snapping"), kSnappingAllLeaves},
+        {QStringLiteral("tiling"), kTilingAllLeaves},
+        {QStringLiteral("scrolling"), kScrollingAllLeaves},
+        {QStringLiteral("animations"), kAnimationsAllLeaves},
+        {QStringLiteral("animations-transitions"), kAnimationsTransitionsChildren},
+        {QStringLiteral("animations-motion"), kAnimationsMotionChildren},
+        {QStringLiteral("decorations-surfaces"), kDecorationSurfacesChildren},
+        {QStringLiteral("decorations-library"), kDecorationLibraryChildren},
+        {QStringLiteral("animations-library"), kAnimationsLibraryChildren},
+        {QStringLiteral("decorations"), kDecorationAllLeaves},
+        {QStringLiteral("overlays"), kOverlaysAllLeaves},
+        {QStringLiteral("overlays-library"), kOverlaysLibraryChildren},
     };
-    static const QSet<QString> kScrollingAllLeaves =
-        QSet<QString>{kScrollingSimple, kScrollingColumns, kScrollingTabs, kScrollingWindow, kScrollingZoneSelector}
-        + kScrollingConfigChildren;
-    static const QSet<QString> kWorkspacesLeaves{
-        QStringLiteral("workspaces-behavior"),
-        QStringLiteral("workspaces-named"),
-        QStringLiteral("workspaces-shortcuts"),
-    };
-    static const QHash<QString, QSet<QString>> groups = [] {
-        QHash<QString, QSet<QString>> parents{
-            {QStringLiteral("snapping"), kSnappingAllLeaves},
-            {QStringLiteral("tiling"), kTilingAllLeaves},
-            {QStringLiteral("scrolling"), kScrollingAllLeaves},
-            // "placement" is the inline-collapsible parent of the three placement
-            // modes and the shared Gestures leaf. When collapsed its dirty badge
-            // must light if any child leaf is dirty.
-            {QStringLiteral("placement"),
-             kSnappingAllLeaves + kTilingAllLeaves + kScrollingAllLeaves + QSet<QString>{QStringLiteral("gestures")}},
-            {QStringLiteral("snapping-config-cat"), kSnappingConfigChildren},
-            {QStringLiteral("tiling-config-cat"), kTilingConfigChildren},
-            {QStringLiteral("scrolling-config-cat"), kScrollingConfigChildren},
-            {QStringLiteral("animations"), kAnimationsAllLeaves},
-            {QStringLiteral("animations-transitions"), kAnimationsTransitionsChildren},
-            {QStringLiteral("animations-motion"), kAnimationsMotionChildren},
-            {QStringLiteral("decorations-surfaces"), kDecorationSurfacesChildren},
-            {QStringLiteral("decorations-library"), kDecorationLibraryChildren},
-            {QStringLiteral("animations-library"), kAnimationsLibraryChildren},
-            // "appearance" wraps the Animations, Decoration and Overlays trees (the
-            // window-appearance page rides kDecorationAllLeaves as Decoration →
-            // General); its collapsed badge lights if any of them is dirty.
-            {QStringLiteral("appearance"), kAnimationsAllLeaves + kDecorationAllLeaves + kOverlaysAllLeaves},
-            {QStringLiteral("decorations"), kDecorationAllLeaves},
-            {QStringLiteral("overlays"), kOverlaysAllLeaves},
-            {QStringLiteral("overlays-library"), kOverlaysLibraryChildren},
-            // No "rules" or "virtualscreens" entries. Both are top-level
-            // leaves, so their dirty state propagates without a parent-bucket
-            // intermediary.
-        };
-        // The dynamic-workspaces pages exist only where the host has the
-        // feature (PlacementSettingsHost::supportsDynamicWorkspaces or the
-        // resolved host descriptor's dynamic-workspaces capability).
-        return parents;
-    }();
-    static const QHash<QString, QSet<QString>> groupsWithWorkspaces = [] {
-        auto parents = groups;
-        parents.insert(QStringLiteral("workspaces"), kWorkspacesLeaves);
-        return parents;
-    }();
-    return PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()
-        ? groupsWithWorkspaces
-        : groups;
+    return groups;
 }
 
 const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
@@ -240,16 +177,17 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
     // through ProfilePageController's StagingDomain, and the config a profile
     // stages reverts through whichever surface owns each key: the manifest
     // pages here, or their own staged machinery for the special surfaces,
-    // e.g. animation, decoration, ordering, shortcuts and virtual screens),
+    // e.g. animation, decoration, priority, shortcuts and screens),
     // the per-mode library pages (separate stores, never dirty, see
     // isLibraryPage; their families' default keys are owned by
     // snapping-window-behavior / tiling-algorithm / scrolling-columns below),
-    // the controller-mediated ordering pages and per-mode Quick Shortcuts
-    // pages (the Workspaces Quick Shortcuts page holds config keys and IS
-    // listed below), the Animations tree, and the Decoration pages (whose leaves
-    // SHARE the one DecorationProfileTree key, and the one-owner invariant above
-    // forbids listing a shared key here) are deliberately absent because they
-    // revert through their own machinery (the special-case branches in
+    // the consolidated Priority page (staged orders), the consolidated
+    // Shortcuts page's quick-layout slots (its workspace shortcut config keys
+    // ARE listed below when dynamic workspaces are supported), the Animations
+    // tree, and the Decoration pages (whose leaves SHARE the one
+    // DecorationProfileTree key, and the one-owner invariant above forbids
+    // listing a shared key here) are deliberately absent because they revert
+    // through their own machinery (the special-case branches in
     // reset/discardPage), not because Reset/Discard is unsupported.
     // pageSupportsReset returns true for everything except the read/browse pages
     // with no revertible config state. The condensed SimpleOnly pages
@@ -260,11 +198,13 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
     // config-backed (Windows.* + Gaps.*), so it lists its owned keys here.
     static const QHash<QString, Settings::ConfigKeyList> manifest = [] {
         QHash<QString, Settings::ConfigKeyList> owned{
-            // General: shader effects, the audio spectrum, the layout assignment switch, the OSD card and the
+            // General: the layout assignment switch, the OSD card and the
             // minimum window size. The OSD keys share snappingEffectsGroup with
             // the appearance page's showNumbers/flashOnSwitch keys but are
             // distinct keys, so the one-owner invariant holds.
             {QStringLiteral("general"), PhosphorControl::configKeys(generalPageEntries())},
+            // Shaders: shader frame rate, audio spectrum and audio analysis.
+            {QStringLiteral("shaders"), PhosphorControl::configKeys(shadersPageEntries())},
             // The keys of a ConfigPage come from its page data. The data of
             // Snapping > Overlay holds the enable switch of the mode
             // (Snapping.enabled): the page owns it so that a pending flip of the
@@ -345,11 +285,8 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
     }();
     static const QHash<QString, Settings::ConfigKeyList> manifestWithWorkspaces = [] {
         auto owned = manifest;
-        owned.insert(QStringLiteral("workspaces-behavior"),
-                     PhosphorControl::configKeys(workspacesBehaviorPageEntries()));
-        owned.insert(QStringLiteral("workspaces-named"), PhosphorControl::configKeys(workspacesNamedPageEntries()));
-        owned.insert(QStringLiteral("workspaces-shortcuts"),
-                     PhosphorControl::configKeys(workspacesShortcutsPageEntries()));
+        owned.insert(QStringLiteral("workspaces"), PhosphorControl::configKeys(workspacesPageEntries()));
+        owned.insert(QStringLiteral("shortcuts"), PhosphorControl::configKeys(workspacesShortcutsPageEntries()));
         return owned;
     }();
     return PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()
@@ -369,8 +306,8 @@ const Settings::ConfigKeyList& resetExemptModeEnableKeys()
     // The three placement modes key off their mode ROOT group. Dynamic
     // workspaces is the outlier: it has no root group of its own, so its
     // enable lives in Workspaces.Behavior alongside that page's other keys,
-    // and the workspaces-behavior manifest owns it. Without the entry here a
-    // Reset on Workspaces → Behavior would turn the whole feature off.
+    // and the `workspaces` manifest owns it. Without the entry here a Reset on
+    // Workspaces would turn the whole feature off.
     using CD = ConfigDefaults;
     static const Settings::ConfigKeyList keys = {
         {CD::snappingGroup(), CD::enabledKey()},
@@ -473,7 +410,7 @@ const QSet<QString>& validPageNames()
     // navigation will silently fall through to the default page.
     static const QSet<QString> pages = [] {
         QSet<QString> names{
-            QStringLiteral("overview"),
+            QStringLiteral("screens"),
             QStringLiteral("snapping-simple"),
             QStringLiteral("snapping-layouts"),
             QStringLiteral("snapping-overlay-behavior"),
@@ -483,23 +420,20 @@ const QSet<QString>& validPageNames()
             QStringLiteral("overlays-assignments"),
             QStringLiteral("overlays-sets"),
             QStringLiteral("overlays-shaders"),
-            QStringLiteral("snapping-shortcuts"),
             QStringLiteral("tiling-simple"),
             QStringLiteral("tiling-library"),
             QStringLiteral("tiling-behavior"),
             QStringLiteral("tiling-algorithm"),
-            QStringLiteral("tiling-shortcuts"),
             QStringLiteral("scrolling-simple"),
             QStringLiteral("scrolling-templates"),
             QStringLiteral("scrolling-columns"),
             QStringLiteral("scrolling-tabs"),
             QStringLiteral("scrolling-window"),
-            QStringLiteral("scrolling-shortcuts"),
             QStringLiteral("scrolling-zoneselector"),
-            QStringLiteral("snapping-ordering"),
-            QStringLiteral("tiling-ordering"),
-            QStringLiteral("scrolling-ordering"),
+            QStringLiteral("priority"),
+            QStringLiteral("shortcuts"),
             QStringLiteral("gestures"),
+            QStringLiteral("shaders"),
             QStringLiteral("window-appearance"),
             QStringLiteral("decorations-windows"),
             QStringLiteral("decorations-osds"),
@@ -513,7 +447,6 @@ const QSet<QString>& validPageNames()
             QStringLiteral("editor"),
             QStringLiteral("general"),
             QStringLiteral("about"),
-            QStringLiteral("virtualscreens"),
             QStringLiteral("animations-simple"),
             QStringLiteral("animations-general"),
             QStringLiteral("animations-windows"),
@@ -536,9 +469,7 @@ const QSet<QString>& validPageNames()
     }();
     static const QSet<QString> pagesWithWorkspaces = [] {
         auto names = pages;
-        names.insert(QStringLiteral("workspaces-behavior"));
-        names.insert(QStringLiteral("workspaces-named"));
-        names.insert(QStringLiteral("workspaces-shortcuts"));
+        names.insert(QStringLiteral("workspaces"));
         return names;
     }();
     return PhosphorPlacementControlCore::PlacementControlSession::activeSupportsDynamicWorkspaces()

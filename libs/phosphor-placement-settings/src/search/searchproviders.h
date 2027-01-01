@@ -136,4 +136,29 @@ private:
     bool m_includeScrollingFallback = true;
 };
 
+/**
+ * @brief ISearchProvider feeding conditional workspace-shortcut section entries
+ *        on the consolidated Shortcuts page.
+ *
+ * Emits `workspaceVerbShortcuts` and `workspaceQuickShortcuts` only when the
+ * host supports dynamic workspaces, matching the conditional Loader in
+ * `ShortcutsPage.qml`.
+ */
+class WorkspaceShortcutsSearchProvider : public QObject, public PhosphorControl::ISearchProvider
+{
+    Q_OBJECT
+
+public:
+    explicit WorkspaceShortcutsSearchProvider(bool includeWorkspaceShortcuts, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_includeWorkspaceShortcuts(includeWorkspaceShortcuts)
+    {
+    }
+
+    QVector<PhosphorControl::SearchEntry> searchEntries() const override;
+
+private:
+    bool m_includeWorkspaceShortcuts = false;
+};
+
 } // namespace PhosphorPlacementSettings

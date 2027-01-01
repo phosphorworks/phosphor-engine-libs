@@ -3,8 +3,8 @@
 
 import QtQuick
 import Phosphor.Design
-import Phosphor.Settings
 import Phosphor.Style as Style
+import "../../js/SearchAnchorHelpers.js" as SearchAnchors
 import org.phosphor.placementsettings
 
 // Dynamic workspaces > Named Workspaces: reorderable list of persistent named
@@ -15,6 +15,9 @@ Item {
 
     required property QtObject controller
     property QtObject settingsApp: null
+    property QtObject anchorHost: null
+
+    implicitHeight: pageColumn.implicitHeight
 
     readonly property QtObject workspaces: root.controller ? root.controller.parts.workspaces : null
     readonly property QtObject scope: root.controller ? root.controller.parts.scope : null
@@ -88,7 +91,8 @@ Item {
     }
 
     function revealAnchor(anchor: string): void {
-        scroller.revealAnchor(anchor);
+        if (root.anchorHost)
+            root.anchorHost.revealAnchor(anchor);
     }
 
     function _keyOf(entry): string {
@@ -213,7 +217,8 @@ Item {
         const stored = root._projectedList(settings ? (settings.workspacesNamedEntries || []) : []);
         if (JSON.stringify(stored) === JSON.stringify(root._projectedList(root._entries)))
             return;
-        scroller.holdContentHeight();
+        if (root.anchorHost)
+            root.anchorHost.holdContentHeight();
         root._entries = stored;
         root._syncModelFromEntries(stored);
         root._namesTick = root._namesTick + 1;
@@ -336,7 +341,8 @@ Item {
         entry[root._f.moveShortcut] = "";
         const arr = root._entries.slice();
         arr.push(entry);
-        scroller.holdContentHeight();
+        if (root.anchorHost)
+            root.anchorHost.holdContentHeight();
         root._entries = arr;
         entriesModel.append(root._modelRow(entry));
         root._namesTick = root._namesTick + 1;
@@ -365,7 +371,8 @@ Item {
         const hadVisualFocus = root._rowHasVisualFocus(entriesRepeater.itemAt(fromIndex));
         const arr = root._entries.slice();
         arr.splice(clamped, 0, arr.splice(fromIndex, 1)[0]);
-        scroller.holdContentHeight();
+        if (root.anchorHost)
+            root.anchorHost.holdContentHeight();
         root._entries = arr;
         entriesModel.move(fromIndex, clamped, 1);
         root._namesTick = root._namesTick + 1;
@@ -383,7 +390,8 @@ Item {
         const removedKey = root._keyOf(arr[index]);
         delete root._expandedKeys[removedKey];
         arr.splice(index, 1);
-        scroller.holdContentHeight();
+        if (root.anchorHost)
+            root.anchorHost.holdContentHeight();
         root._entries = arr;
         entriesModel.remove(index, 1);
         root._namesTick = root._namesTick + 1;
@@ -407,467 +415,463 @@ Item {
         }
     }
 
-    SettingsFlickable {
-        id: scroller
+    Column {
+        id: pageColumn
 
-        anchors.fill: parent
-        contentWidth: width
-        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+        width: parent.width
+        spacing: Metrics.gapSection
 
+        InlineMessage {
+            objectName: "workspacesNamedCapWarning"
+            width: parent.width
+            kind: "warning"
+            visible: root.workspaces !== null && root.workspaces.active && root.workspaces.atCap
+            text: PlacementI18n.i18n("Workspace limit reached. Added workspaces wait until another workspace closes.")
+        }
+
+        // ── Declared named workspaces list ───────────────────────────
         Column {
-            id: pageColumn
+            id: namedListAnchor
 
-            x: scroller.centeredContentX
-            y: Metrics.space8
-            width: scroller.centeredContentWidth
-            spacing: Metrics.gapSection
+            readonly property string searchAnchor: "workspacesNamedList"
 
-            InlineMessage {
-                objectName: "workspacesNamedCapWarning"
-                width: parent.width
-                kind: "warning"
-                visible: root.workspaces !== null && root.workspaces.active && root.workspaces.atCap
-                text: PlacementI18n.i18n("Workspace limit reached. Added workspaces wait until another workspace closes.")
+            objectName: "workspacesNamedListContainer"
+            width: parent.width
+            spacing: Metrics.gapLoose
+
+            Component.onCompleted: {
+                if (root.anchorHost)
+                    root.anchorHost.registerSearchAnchor(searchAnchor, namedListAnchor);
             }
+            Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, namedListAnchor)
 
-            // ── Declared named workspaces list ───────────────────────────
-            Column {
-                id: namedListAnchor
+            SettingGroup {
+                id: entriesGroup
 
-                readonly property string searchAnchor: "workspacesNamedList"
-
-                objectName: "workspacesNamedListContainer"
+                objectName: "workspacesNamedGroup"
                 width: parent.width
-                spacing: Metrics.gapLoose
+                visible: root._entries.length > 0
 
-                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, namedListAnchor)
-                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, namedListAnchor)
+                Repeater {
+                    id: entriesRepeater
 
-                SettingGroup {
-                    id: entriesGroup
+                    model: entriesModel
 
-                    objectName: "workspacesNamedGroup"
-                    width: parent.width
-                    visible: root._entries.length > 0
+                    ExpandRow {
+                        id: workspaceRow
 
-                    Repeater {
-                        id: entriesRepeater
+                        required property int index
+                        required property string wsId
+                        required property string wsName
+                        required property string wsOutput
+                        required property int wsPosition
+                        required property string wsFocusShortcut
+                        required property string wsMoveShortcut
 
-                        model: entriesModel
+                        readonly property string entryId: workspaceRow.wsId
+                        readonly property string entryKey: workspaceRow.wsId !== "" ? workspaceRow.wsId : "name:" + workspaceRow.wsName
+                        readonly property string headerName: workspaceRow.wsName
+                        readonly property string headerOutput: workspaceRow.wsOutput
+                        readonly property int entryPosition: workspaceRow.wsPosition
+                        readonly property string entryFocusShortcut: workspaceRow.wsFocusShortcut
+                        readonly property string entryMoveShortcut: workspaceRow.wsMoveShortcut
+                        property string nameError: ""
+                        property string shortcutError: ""
 
-                        ExpandRow {
-                            id: workspaceRow
+                        function _shortcutKey(field: string): string {
+                            if (!root.workspaces)
+                                return "";
+                            const keyed = {};
+                            keyed[root._f.id] = workspaceRow.entryId;
+                            keyed[root._f.name] = workspaceRow.headerName;
+                            return root.workspaces.shortcutKey(keyed, field);
+                        }
 
-                            required property int index
-                            required property string wsId
-                            required property string wsName
-                            required property string wsOutput
-                            required property int wsPosition
-                            required property string wsFocusShortcut
-                            required property string wsMoveShortcut
-
-                            readonly property string entryId: workspaceRow.wsId
-                            readonly property string entryKey: workspaceRow.wsId !== "" ? workspaceRow.wsId : "name:" + workspaceRow.wsName
-                            readonly property string headerName: workspaceRow.wsName
-                            readonly property string headerOutput: workspaceRow.wsOutput
-                            readonly property int entryPosition: workspaceRow.wsPosition
-                            readonly property string entryFocusShortcut: workspaceRow.wsFocusShortcut
-                            readonly property string entryMoveShortcut: workspaceRow.wsMoveShortcut
-                            property string nameError: ""
-                            property string shortcutError: ""
-
-                            function _shortcutKey(field: string): string {
-                                if (!root.workspaces)
-                                    return "";
-                                const keyed = {};
-                                keyed[root._f.id] = workspaceRow.entryId;
-                                keyed[root._f.name] = workspaceRow.headerName;
-                                return root.workspaces.shortcutKey(keyed, field);
-                            }
-
-                            function _applyShortcut(fieldItem, fieldName: string, rawSeq: string, isFocus: bool): void {
-                                const previous = isFocus ? workspaceRow.entryFocusShortcut : workspaceRow.entryMoveShortcut;
-                                const canon = root.shortcuts ? root.shortcuts.canonical(rawSeq) : rawSeq.trim();
-                                if (rawSeq !== "" && canon === "") {
-                                    workspaceRow.shortcutError = PlacementI18n.i18n("That key cannot be used in a shortcut.");
-                                    if (fieldItem)
-                                        fieldItem.sequence = previous;
-                                    return;
-                                }
-                                if (canon !== "" && !root._hasGlobalModifier(canon)) {
-                                    workspaceRow.shortcutError = PlacementI18n.i18n("A global shortcut needs a modifier key such as Meta or Ctrl.");
-                                    if (fieldItem)
-                                        fieldItem.sequence = previous;
-                                    return;
-                                }
-                                if (canon !== "" && root.shortcuts) {
-                                    const conflict = root.shortcuts.conflict(canon, workspaceRow._shortcutKey(fieldName));
-                                    if (conflict && conflict.conflict) {
-                                        const ownerLabel = String(conflict.label || conflict.owner || "");
-                                        workspaceRow.shortcutError = ownerLabel.length > 0 ? PlacementI18n.i18n("%1 is already used by %2.", canon, ownerLabel) : PlacementI18n.i18n("%1 is already assigned to another shortcut.", canon);
-                                        if (fieldItem)
-                                            fieldItem.sequence = previous;
-                                        return;
-                                    }
-                                }
-                                workspaceRow.shortcutError = "";
-                                root._editField(workspaceRow.index, fieldName, canon);
+                        function _applyShortcut(fieldItem, fieldName: string, rawSeq: string, isFocus: bool): void {
+                            const previous = isFocus ? workspaceRow.entryFocusShortcut : workspaceRow.entryMoveShortcut;
+                            const canon = root.shortcuts ? root.shortcuts.canonical(rawSeq) : rawSeq.trim();
+                            if (rawSeq !== "" && canon === "") {
+                                workspaceRow.shortcutError = PlacementI18n.i18n("That key cannot be used in a shortcut.");
                                 if (fieldItem)
-                                    fieldItem.sequence = canon;
+                                    fieldItem.sequence = previous;
+                                return;
                             }
-
-                            objectName: "namedWorkspaceRow_" + index
-                            text: workspaceRow.headerName !== "" ? workspaceRow.headerName : PlacementI18n.i18n("(unnamed)")
-                            movable: entriesModel.count > 1
-
-                            Component.onCompleted: {
-                                if (root._expandedKeys[workspaceRow.entryKey] === true)
-                                    workspaceRow.expanded = true;
+                            if (canon !== "" && !root._hasGlobalModifier(canon)) {
+                                workspaceRow.shortcutError = PlacementI18n.i18n("A global shortcut needs a modifier key such as Meta or Ctrl.");
+                                if (fieldItem)
+                                    fieldItem.sequence = previous;
+                                return;
                             }
-                            onExpandedChanged: {
-                                if (workspaceRow.entryKey !== "")
-                                    root._expandedKeys[workspaceRow.entryKey] = workspaceRow.expanded;
-                                if (!workspaceRow.expanded) {
-                                    focusShortcutField.capturing = false;
-                                    moveShortcutField.capturing = false;
-                                    workspaceRow.nameError = "";
-                                    workspaceRow.shortcutError = "";
+                            if (canon !== "" && root.shortcuts) {
+                                const conflict = root.shortcuts.conflict(canon, workspaceRow._shortcutKey(fieldName));
+                                if (conflict && conflict.conflict) {
+                                    const ownerLabel = String(conflict.label || conflict.owner || "");
+                                    workspaceRow.shortcutError = ownerLabel.length > 0 ? PlacementI18n.i18n("%1 is already used by %2.", canon, ownerLabel) : PlacementI18n.i18n("%1 is already assigned to another shortcut.", canon);
+                                    if (fieldItem)
+                                        fieldItem.sequence = previous;
+                                    return;
                                 }
                             }
-                            onMoved: delta => root._moveEntry(workspaceRow.index, workspaceRow.index + delta)
+                            workspaceRow.shortcutError = "";
+                            root._editField(workspaceRow.index, fieldName, canon);
+                            if (fieldItem)
+                                fieldItem.sequence = canon;
+                        }
 
-                            trailing: Row {
-                                spacing: Metrics.space8
+                        objectName: "namedWorkspaceRow_" + index
+                        text: workspaceRow.headerName !== "" ? workspaceRow.headerName : PlacementI18n.i18n("(unnamed)")
+                        movable: entriesModel.count > 1
 
-                                Chip {
-                                    objectName: "namedWorkspacePinChip_" + workspaceRow.index
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: workspaceRow.headerOutput !== ""
-                                    text: root._monitorLabel(workspaceRow.headerOutput)
-                                    iconName: "pin"
-                                    tone: root._outputResolved(workspaceRow.headerOutput) ? "neutral" : "warning"
-                                }
-
-                                TipIconButton {
-                                    objectName: "removeWorkspaceButton_" + workspaceRow.index
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    iconName: "close"
-                                    text: PlacementI18n.i18n("Remove %1", workspaceRow.text)
-                                    onClicked: root._removeEntry(workspaceRow.index, visualFocus)
-                                }
-                            }
-
-                            SettingRow {
-                                text: PlacementI18n.i18n("Name")
-
-                                Style.TextField {
-                                    id: nameField
-
-                                    objectName: "workspaceNameField_" + workspaceRow.index
-                                    width: 200
-                                    height: Metrics.controlHeight
-                                    maximumLength: root.workspaces ? root.workspaces.nameMaxLength : 64
-                                    errorText: workspaceRow.nameError
-                                    Accessible.name: PlacementI18n.i18n("Name of workspace %1", workspaceRow.index + 1)
-                                    onTextEdited: workspaceRow.nameError = ""
-                                    onEditingFinished: {
-                                        if (text.trim() === workspaceRow.headerName) {
-                                            workspaceRow.nameError = "";
-                                            text = workspaceRow.headerName;
-                                            return;
-                                        }
-                                        const check = root._checkName(text, workspaceRow.index);
-                                        if (check.refusal !== "") {
-                                            workspaceRow.nameError = check.refusal;
-                                            text = workspaceRow.headerName;
-                                            return;
-                                        }
-                                        workspaceRow.nameError = "";
-                                        root._editField(workspaceRow.index, root._f.name, check.name);
-                                        text = check.name;
-                                    }
-
-                                    Binding {
-                                        target: nameField
-                                        property: "text"
-                                        value: workspaceRow.headerName
-                                        when: !nameField.activeFocus
-                                        restoreMode: Binding.RestoreNone
-                                    }
-                                }
-                            }
-
-                            SettingRow {
-                                text: PlacementI18n.i18n("Screen")
-
-                                Style.ComboBox {
-                                    id: screenCombo
-
-                                    objectName: "workspaceScreenCombo_" + workspaceRow.index
-                                    width: 200
-                                    model: root._screenOptions.map(o => o.label)
-                                    displayText: (workspaceRow.headerOutput !== "" && !root._outputResolved(workspaceRow.headerOutput)) ? root._monitorLabel(workspaceRow.headerOutput) : currentText
-                                    Accessible.name: PlacementI18n.i18n("Screen of %1", workspaceRow.text)
-                                    onModelChanged: {
-                                        if (!popup.visible && count > 0)
-                                            currentIndex = root._screenIndex(workspaceRow.headerOutput);
-                                    }
-                                    onActivated: idx => {
-                                        if (idx >= 0 && idx < root._screenOptions.length) {
-                                            const picked = root._screenOptions[idx].value;
-                                            root._editField(workspaceRow.index, root._f.output, picked);
-                                        }
-                                    }
-
-                                    Binding {
-                                        target: screenCombo
-                                        property: "currentIndex"
-                                        value: root._screenIndex(workspaceRow.headerOutput)
-                                        when: !screenCombo.popup.visible
-                                        restoreMode: Binding.RestoreNone
-                                    }
-                                }
-                            }
-
-                            SettingRow {
-                                text: PlacementI18n.i18n("Position")
-
-                                Style.SpinBox {
-                                    id: positionSpin
-
-                                    objectName: "workspacePositionSpin_" + workspaceRow.index
-                                    width: 160
-                                    from: 0
-                                    to: root.workspaces ? root.workspaces.desktopCap : 20
-                                    validator: null
-                                    textFromValue: (value, locale) => value <= 0 ? PlacementI18n.i18n("Automatic") : Number(value).toLocaleString(locale, "f", 0)
-                                    valueFromText: (text, locale) => {
-                                        const trimmed = text.trim();
-                                        if (trimmed === "" || trimmed.toLowerCase() === PlacementI18n.i18n("Automatic").toLowerCase())
-                                            return 0;
-                                        try {
-                                            const parsed = Number.fromLocaleString(locale, trimmed);
-                                            if (isFinite(parsed))
-                                                return Math.round(parsed);
-                                        } catch (e) {}
-                                        return positionSpin.value;
-                                    }
-                                    Accessible.name: PlacementI18n.i18n("Position of %1", workspaceRow.text)
-                                    onValueModified: root._editField(workspaceRow.index, root._f.position, value - 1)
-
-                                    Binding {
-                                        target: positionSpin
-                                        property: "value"
-                                        value: workspaceRow.entryPosition + 1
-                                        when: !positionSpin.activeFocus
-                                        restoreMode: Binding.RestoreNone
-                                    }
-                                }
-                            }
-
-                            SettingRow {
-                                text: PlacementI18n.i18n("Switch to workspace")
-
-                                ShortcutField {
-                                    id: focusShortcutField
-
-                                    property bool _heldBlock: false
-
-                                    objectName: "workspaceFocusShortcut_" + workspaceRow.index
-                                    label: PlacementI18n.i18n("Switch to %1", workspaceRow.text)
-                                    Keys.onShortcutOverride: event => {
-                                        if (capturing)
-                                            event.accepted = true;
-                                    }
-                                    onVisibleChanged: {
-                                        if (!visible && capturing)
-                                            capturing = false;
-                                    }
-                                    onCapturingChanged: {
-                                        if (capturing)
-                                            workspaceRow.shortcutError = "";
-                                        if (capturing && root.shortcuts && root.shortcuts.canBlock() && !_heldBlock) {
-                                            _heldBlock = root.shortcuts.setBlocked(true);
-                                        } else if (!capturing && _heldBlock) {
-                                            _heldBlock = false;
-                                            if (root.shortcuts)
-                                                root.shortcuts.setBlocked(false);
-                                        }
-                                    }
-                                    Component.onDestruction: {
-                                        if (_heldBlock && root.shortcuts) {
-                                            _heldBlock = false;
-                                            root.shortcuts.setBlocked(false);
-                                        }
-                                    }
-                                    onCaptured: seq => workspaceRow._applyShortcut(focusShortcutField, root._f.focusShortcut, seq, true)
-
-                                    Binding {
-                                        target: focusShortcutField
-                                        property: "sequence"
-                                        value: workspaceRow.entryFocusShortcut
-                                        when: !focusShortcutField.capturing
-                                        restoreMode: Binding.RestoreNone
-                                    }
-                                }
-                            }
-
-                            SettingRow {
-                                text: PlacementI18n.i18n("Move window to workspace")
-
-                                ShortcutField {
-                                    id: moveShortcutField
-
-                                    property bool _heldBlock: false
-
-                                    objectName: "workspaceMoveShortcut_" + workspaceRow.index
-                                    label: PlacementI18n.i18n("Move window to %1", workspaceRow.text)
-                                    Keys.onShortcutOverride: event => {
-                                        if (capturing)
-                                            event.accepted = true;
-                                    }
-                                    onVisibleChanged: {
-                                        if (!visible && capturing)
-                                            capturing = false;
-                                    }
-                                    onCapturingChanged: {
-                                        if (capturing)
-                                            workspaceRow.shortcutError = "";
-                                        if (capturing && root.shortcuts && root.shortcuts.canBlock() && !_heldBlock) {
-                                            _heldBlock = root.shortcuts.setBlocked(true);
-                                        } else if (!capturing && _heldBlock) {
-                                            _heldBlock = false;
-                                            if (root.shortcuts)
-                                                root.shortcuts.setBlocked(false);
-                                        }
-                                    }
-                                    Component.onDestruction: {
-                                        if (_heldBlock && root.shortcuts) {
-                                            _heldBlock = false;
-                                            root.shortcuts.setBlocked(false);
-                                        }
-                                    }
-                                    onCaptured: seq => workspaceRow._applyShortcut(moveShortcutField, root._f.moveShortcut, seq, false)
-
-                                    Binding {
-                                        target: moveShortcutField
-                                        property: "sequence"
-                                        value: workspaceRow.entryMoveShortcut
-                                        when: !moveShortcutField.capturing
-                                        restoreMode: Binding.RestoreNone
-                                    }
-                                }
-                            }
-
-                            InlineMessage {
-                                objectName: "workspaceShortcutError_" + workspaceRow.index
-                                width: parent.width
-                                visible: workspaceRow.shortcutError !== ""
-                                kind: "warning"
-                                text: workspaceRow.shortcutError
-                                dismissable: true
-                                onDismissed: workspaceRow.shortcutError = ""
+                        Component.onCompleted: {
+                            if (root._expandedKeys[workspaceRow.entryKey] === true)
+                                workspaceRow.expanded = true;
+                        }
+                        onExpandedChanged: {
+                            if (workspaceRow.entryKey !== "")
+                                root._expandedKeys[workspaceRow.entryKey] = workspaceRow.expanded;
+                            if (!workspaceRow.expanded) {
+                                focusShortcutField.capturing = false;
+                                moveShortcutField.capturing = false;
+                                workspaceRow.nameError = "";
+                                workspaceRow.shortcutError = "";
                             }
                         }
-                    }
-                }
-            }
+                        onMoved: delta => root._moveEntry(workspaceRow.index, workspaceRow.index + delta)
 
-            // ── New workspace form ───────────────────────────────────────
-            SettingSection {
-                id: addSection
-
-                readonly property string searchAnchor: "workspacesNamedAdd"
-
-                objectName: "sectionAddWorkspace"
-                text: PlacementI18n.i18n("New workspace")
-
-                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, addSection)
-                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, addSection)
-
-                SettingGroup {
-                    width: parent.width
-
-                    SettingRow {
-                        text: PlacementI18n.i18n("Name")
-
-                        Row {
+                        trailing: Row {
                             spacing: Metrics.space8
 
-                            Style.TextField {
-                                id: addNameField
-
-                                objectName: "addWorkspaceNameField"
+                            Chip {
+                                objectName: "namedWorkspacePinChip_" + workspaceRow.index
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 170
-                                height: Metrics.controlHeight
-                                maximumLength: root.workspaces ? root.workspaces.nameMaxLength : 64
-                                placeholderText: PlacementI18n.i18n("Workspace name")
-                                Accessible.name: PlacementI18n.i18n("New workspace name")
-                                Accessible.description: root._addRefusal
-                                onAccepted: {
-                                    if (addButton.enabled)
-                                        root._addWorkspace();
-                                }
+                                visible: workspaceRow.headerOutput !== ""
+                                text: root._monitorLabel(workspaceRow.headerOutput)
+                                iconName: "pin"
+                                tone: root._outputResolved(workspaceRow.headerOutput) ? "neutral" : "warning"
                             }
 
-                            Style.ComboBox {
-                                id: addOutputCombo
-
-                                objectName: "addWorkspaceScreenCombo"
+                            TipIconButton {
+                                objectName: "removeWorkspaceButton_" + workspaceRow.index
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 168
-                                model: root._screenOptions.map(o => o.label)
-                                Accessible.name: PlacementI18n.i18n("Screen")
-                                onModelChanged: {
-                                    if (!popup.visible && count > 0)
-                                        currentIndex = root._screenIndex(root._addOutput);
-                                }
-                                onActivated: idx => {
-                                    if (idx >= 0 && idx < root._screenOptions.length)
-                                        root._addOutput = root._screenOptions[idx].value;
+                                iconName: "close"
+                                text: PlacementI18n.i18n("Remove %1", workspaceRow.text)
+                                onClicked: root._removeEntry(workspaceRow.index, visualFocus)
+                            }
+                        }
+
+                        SettingRow {
+                            text: PlacementI18n.i18n("Name")
+
+                            Style.TextField {
+                                id: nameField
+
+                                objectName: "workspaceNameField_" + workspaceRow.index
+                                width: 200
+                                height: Metrics.controlHeight
+                                maximumLength: root.workspaces ? root.workspaces.nameMaxLength : 64
+                                errorText: workspaceRow.nameError
+                                Accessible.name: PlacementI18n.i18n("Name of workspace %1", workspaceRow.index + 1)
+                                onTextEdited: workspaceRow.nameError = ""
+                                onEditingFinished: {
+                                    if (text.trim() === workspaceRow.headerName) {
+                                        workspaceRow.nameError = "";
+                                        text = workspaceRow.headerName;
+                                        return;
+                                    }
+                                    const check = root._checkName(text, workspaceRow.index);
+                                    if (check.refusal !== "") {
+                                        workspaceRow.nameError = check.refusal;
+                                        text = workspaceRow.headerName;
+                                        return;
+                                    }
+                                    workspaceRow.nameError = "";
+                                    root._editField(workspaceRow.index, root._f.name, check.name);
+                                    text = check.name;
                                 }
 
                                 Binding {
-                                    target: addOutputCombo
-                                    property: "currentIndex"
-                                    value: root._screenIndex(root._addOutput)
-                                    when: !addOutputCombo.popup.visible
+                                    target: nameField
+                                    property: "text"
+                                    value: workspaceRow.headerName
+                                    when: !nameField.activeFocus
                                     restoreMode: Binding.RestoreNone
                                 }
                             }
+                        }
 
-                            Style.Button {
-                                id: addButton
+                        SettingRow {
+                            text: PlacementI18n.i18n("Screen")
 
-                                objectName: "addWorkspaceButton"
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: PlacementI18n.i18n("Add")
-                                enabled: root._addRefusal === ""
-                                Accessible.name: PlacementI18n.i18n("Add workspace")
-                                onClicked: root._addWorkspace()
+                            Style.ComboBox {
+                                id: screenCombo
+
+                                objectName: "workspaceScreenCombo_" + workspaceRow.index
+                                width: 200
+                                model: root._screenOptions.map(o => o.label)
+                                displayText: (workspaceRow.headerOutput !== "" && !root._outputResolved(workspaceRow.headerOutput)) ? root._monitorLabel(workspaceRow.headerOutput) : currentText
+                                Accessible.name: PlacementI18n.i18n("Screen of %1", workspaceRow.text)
+                                onModelChanged: {
+                                    if (!popup.visible && count > 0)
+                                        currentIndex = root._screenIndex(workspaceRow.headerOutput);
+                                }
+                                onActivated: idx => {
+                                    if (idx >= 0 && idx < root._screenOptions.length) {
+                                        const picked = root._screenOptions[idx].value;
+                                        root._editField(workspaceRow.index, root._f.output, picked);
+                                    }
+                                }
+
+                                Binding {
+                                    target: screenCombo
+                                    property: "currentIndex"
+                                    value: root._screenIndex(workspaceRow.headerOutput)
+                                    when: !screenCombo.popup.visible
+                                    restoreMode: Binding.RestoreNone
+                                }
                             }
+                        }
+
+                        SettingRow {
+                            text: PlacementI18n.i18n("Position")
+
+                            Style.SpinBox {
+                                id: positionSpin
+
+                                objectName: "workspacePositionSpin_" + workspaceRow.index
+                                width: 160
+                                from: 0
+                                to: root.workspaces ? root.workspaces.desktopCap : 20
+                                validator: null
+                                textFromValue: (value, locale) => value <= 0 ? PlacementI18n.i18n("Automatic") : Number(value).toLocaleString(locale, "f", 0)
+                                valueFromText: (text, locale) => {
+                                    const trimmed = text.trim();
+                                    if (trimmed === "" || trimmed.toLowerCase() === PlacementI18n.i18n("Automatic").toLowerCase())
+                                        return 0;
+                                    try {
+                                        const parsed = Number.fromLocaleString(locale, trimmed);
+                                        if (isFinite(parsed))
+                                            return Math.round(parsed);
+                                    } catch (e) {}
+                                    return positionSpin.value;
+                                }
+                                Accessible.name: PlacementI18n.i18n("Position of %1", workspaceRow.text)
+                                onValueModified: root._editField(workspaceRow.index, root._f.position, value - 1)
+
+                                Binding {
+                                    target: positionSpin
+                                    property: "value"
+                                    value: workspaceRow.entryPosition + 1
+                                    when: !positionSpin.activeFocus
+                                    restoreMode: Binding.RestoreNone
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            text: PlacementI18n.i18n("Switch to workspace")
+
+                            ShortcutField {
+                                id: focusShortcutField
+
+                                property bool _heldBlock: false
+
+                                objectName: "workspaceFocusShortcut_" + workspaceRow.index
+                                label: PlacementI18n.i18n("Switch to %1", workspaceRow.text)
+                                Keys.onShortcutOverride: event => {
+                                    if (capturing)
+                                        event.accepted = true;
+                                }
+                                onVisibleChanged: {
+                                    if (!visible && capturing)
+                                        capturing = false;
+                                }
+                                onCapturingChanged: {
+                                    if (capturing)
+                                        workspaceRow.shortcutError = "";
+                                    if (capturing && root.shortcuts && root.shortcuts.canBlock() && !_heldBlock) {
+                                        _heldBlock = root.shortcuts.setBlocked(true);
+                                    } else if (!capturing && _heldBlock) {
+                                        _heldBlock = false;
+                                        if (root.shortcuts)
+                                            root.shortcuts.setBlocked(false);
+                                    }
+                                }
+                                Component.onDestruction: {
+                                    if (_heldBlock && root.shortcuts) {
+                                        _heldBlock = false;
+                                        root.shortcuts.setBlocked(false);
+                                    }
+                                }
+                                onCaptured: seq => workspaceRow._applyShortcut(focusShortcutField, root._f.focusShortcut, seq, true)
+
+                                Binding {
+                                    target: focusShortcutField
+                                    property: "sequence"
+                                    value: workspaceRow.entryFocusShortcut
+                                    when: !focusShortcutField.capturing
+                                    restoreMode: Binding.RestoreNone
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            text: PlacementI18n.i18n("Move window to workspace")
+
+                            ShortcutField {
+                                id: moveShortcutField
+
+                                property bool _heldBlock: false
+
+                                objectName: "workspaceMoveShortcut_" + workspaceRow.index
+                                label: PlacementI18n.i18n("Move window to %1", workspaceRow.text)
+                                Keys.onShortcutOverride: event => {
+                                    if (capturing)
+                                        event.accepted = true;
+                                }
+                                onVisibleChanged: {
+                                    if (!visible && capturing)
+                                        capturing = false;
+                                }
+                                onCapturingChanged: {
+                                    if (capturing)
+                                        workspaceRow.shortcutError = "";
+                                    if (capturing && root.shortcuts && root.shortcuts.canBlock() && !_heldBlock) {
+                                        _heldBlock = root.shortcuts.setBlocked(true);
+                                    } else if (!capturing && _heldBlock) {
+                                        _heldBlock = false;
+                                        if (root.shortcuts)
+                                            root.shortcuts.setBlocked(false);
+                                    }
+                                }
+                                Component.onDestruction: {
+                                    if (_heldBlock && root.shortcuts) {
+                                        _heldBlock = false;
+                                        root.shortcuts.setBlocked(false);
+                                    }
+                                }
+                                onCaptured: seq => workspaceRow._applyShortcut(moveShortcutField, root._f.moveShortcut, seq, false)
+
+                                Binding {
+                                    target: moveShortcutField
+                                    property: "sequence"
+                                    value: workspaceRow.entryMoveShortcut
+                                    when: !moveShortcutField.capturing
+                                    restoreMode: Binding.RestoreNone
+                                }
+                            }
+                        }
+
+                        InlineMessage {
+                            objectName: "workspaceShortcutError_" + workspaceRow.index
+                            width: parent.width
+                            visible: workspaceRow.shortcutError !== ""
+                            kind: "warning"
+                            text: workspaceRow.shortcutError
+                            dismissable: true
+                            onDismissed: workspaceRow.shortcutError = ""
                         }
                     }
                 }
+            }
+        }
 
-                InlineMessage {
-                    objectName: "addWorkspaceError"
-                    width: parent.width
-                    visible: root._addRefusal !== "" && (addNameField.text.length > 0 || (root.workspaces !== null && root._entries.length >= root.workspaces.entryMaxCount))
-                    kind: "error"
-                    text: root._addRefusal
+        // ── New workspace form ───────────────────────────────────────
+        SettingSection {
+            id: addSection
+
+            readonly property string searchAnchor: "workspacesNamedAdd"
+
+            objectName: "sectionAddWorkspace"
+            text: PlacementI18n.i18n("New workspace")
+
+            Component.onCompleted: {
+                if (root.anchorHost)
+                    root.anchorHost.registerSearchAnchor(searchAnchor, addSection);
+            }
+            Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, addSection)
+
+            SettingGroup {
+                width: parent.width
+
+                SettingRow {
+                    text: PlacementI18n.i18n("Name")
+
+                    Row {
+                        spacing: Metrics.space8
+
+                        Style.TextField {
+                            id: addNameField
+
+                            objectName: "addWorkspaceNameField"
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 170
+                            height: Metrics.controlHeight
+                            maximumLength: root.workspaces ? root.workspaces.nameMaxLength : 64
+                            placeholderText: PlacementI18n.i18n("Workspace name")
+                            Accessible.name: PlacementI18n.i18n("New workspace name")
+                            Accessible.description: root._addRefusal
+                            onAccepted: {
+                                if (addButton.enabled)
+                                    root._addWorkspace();
+                            }
+                        }
+
+                        Style.ComboBox {
+                            id: addOutputCombo
+
+                            objectName: "addWorkspaceScreenCombo"
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 168
+                            model: root._screenOptions.map(o => o.label)
+                            Accessible.name: PlacementI18n.i18n("Screen")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = root._screenIndex(root._addOutput);
+                            }
+                            onActivated: idx => {
+                                if (idx >= 0 && idx < root._screenOptions.length)
+                                    root._addOutput = root._screenOptions[idx].value;
+                            }
+
+                            Binding {
+                                target: addOutputCombo
+                                property: "currentIndex"
+                                value: root._screenIndex(root._addOutput)
+                                when: !addOutputCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+
+                        Style.Button {
+                            id: addButton
+
+                            objectName: "addWorkspaceButton"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: PlacementI18n.i18n("Add")
+                            enabled: root._addRefusal === ""
+                            Accessible.name: PlacementI18n.i18n("Add workspace")
+                            onClicked: root._addWorkspace()
+                        }
+                    }
                 }
             }
 
-            EmptyState {
-                objectName: "namedWorkspacesEmptyState"
+            InlineMessage {
+                objectName: "addWorkspaceError"
                 width: parent.width
-                height: 180
-                visible: root._entries.length === 0
-                iconName: "scrolling"
-                text: PlacementI18n.i18n("No named workspaces")
+                visible: root._addRefusal !== "" && (addNameField.text.length > 0 || (root.workspaces !== null && root._entries.length >= root.workspaces.entryMaxCount))
+                kind: "error"
+                text: root._addRefusal
             }
+        }
+
+        EmptyState {
+            objectName: "namedWorkspacesEmptyState"
+            width: parent.width
+            height: 180
+            visible: root._entries.length === 0
+            iconName: "scrolling"
+            text: PlacementI18n.i18n("No named workspaces")
         }
     }
 }

@@ -261,6 +261,7 @@ void PlacementComposition::detachFrom(QObject* application)
                           qObjectOf(m_rulesSearch),
                           qObjectOf(m_profilesSearch),
                           qObjectOf(m_fallbackModeSearch),
+                          qObjectOf(m_workspaceShortcutsSearch),
                           qObjectOf(m_chrome),
                           qObjectOf(m_context)}) {
         if (root != nullptr) {
@@ -670,35 +671,26 @@ void PlacementComposition::buildPages()
         return config;
     };
 
-    // Overview: the staged assignments of each screen.
-    page(QStringLiteral("overview"), QStringLiteral("pages/screens/MonitorStatePage.qml"), {},
-         {{QStringLiteral("scope"), part(m_monitorScope)},
-          {QStringLiteral("catalog"), part(m_catalog)},
-          {QStringLiteral("assignments"), part(m_screenAssignments)}});
-
-    // Virtual Screens: staged splits. The session keeps the dirty mark,
-    // Reset and Discard.
+    // Screens: tabbed Overview (staged assignments) + Virtual screens (staged
+    // splits). The session keeps the dirty mark, Reset and Discard.
     auto* virtualScreens = new VirtualScreenStaging(&settings, parts);
     m_services.virtualScreens = virtualScreens;
     connect(virtualScreens, &VirtualScreenStaging::edited, ctx, [this] {
         m_session->setNeedsSave(true);
     });
     connect(m_pages.get(), &PageRegistry::dirtyPagesChanged, virtualScreens, &VirtualScreenStaging::stagingChanged);
-    page(QStringLiteral("virtualscreens"), QStringLiteral("pages/screens/VirtualScreensPage.qml"), {},
-         {{QStringLiteral("scope"), part(m_monitorScope)}, {QStringLiteral("virtualScreens"), part(virtualScreens)}});
+    page(QStringLiteral("screens"), QStringLiteral("pages/screens/ScreensPage.qml"), {},
+         {{QStringLiteral("scope"), part(m_monitorScope)},
+          {QStringLiteral("catalog"), part(m_catalog)},
+          {QStringLiteral("assignments"), part(m_screenAssignments)},
+          {QStringLiteral("virtualScreens"), part(virtualScreens)}});
 
-    // The chord recorders of the Editor page and the workspaces pages.
+    // The chord recorders of the Layout editor, Workspaces and Shortcuts pages.
     auto* shortcutRecorder = new ShortcutRecorder(settings, parts);
-    page(QStringLiteral("workspaces-behavior"), QStringLiteral("pages/workspaces/WorkspacesBehaviorPage.qml"),
-         workspacesBehaviorPageEntries(), {{QStringLiteral("workspaces"), part(m_workspaces)}});
-    page(QStringLiteral("workspaces-named"), QStringLiteral("pages/workspaces/NamedWorkspacesPage.qml"),
-         workspacesNamedPageEntries(),
+    page(QStringLiteral("workspaces"), QStringLiteral("pages/workspaces/WorkspacesPage.qml"), workspacesPageEntries(),
          {{QStringLiteral("workspaces"), part(m_workspaces)},
           {QStringLiteral("scope"), part(m_monitorScope)},
           {QStringLiteral("shortcuts"), part(shortcutRecorder)}});
-    page(QStringLiteral("workspaces-shortcuts"), QStringLiteral("pages/workspaces/WorkspacesShortcutsPage.qml"),
-         workspacesShortcutsPageEntries(),
-         {{QStringLiteral("workspaces"), part(m_workspaces)}, {QStringLiteral("shortcuts"), part(shortcutRecorder)}});
     // The Editor.* keys are not Q_PROPERTY of Settings, so the page's own
     // changed() drives the dirty mark.
     ConfigPage* editor = page(QStringLiteral("editor"), QStringLiteral("EditorPage.qml"), editorPageEntries(),
@@ -755,65 +747,66 @@ void PlacementComposition::buildPages()
           {QStringLiteral("overrides"), part(scrollingOverrides)},
           {QStringLiteral("scrollingConstants"), scrollingConstants()}});
 
-    // The Quick Shortcuts pages have no settings. The service keeps the
-    // slots, and the session keeps the dirty mark of the staged slots.
-    const auto quickShortcutsPage = [this, &page, parts](int wireMode, const QString& qmlFile) {
+    // Consolidated Shortcuts page: Quick slots for Snapping, Tiling, and
+    // Scrolling plus Workspace shortcuts when dynamic workspaces are supported.
+    const auto makeQuickSlots = [this, parts](int wireMode) {
         auto* slots = new QuickLayoutSlots(*m_layoutStore, *m_settings, *m_staging, wireMode, parts);
-        // An edit of one mode marks the page and refreshes the slots of
-        // every mode, as a reset, a discard or a change of the service does.
         connect(slots, &QuickLayoutSlots::edited, m_session.get(), &SettingsSession::markQuickLayoutSlotsEdited);
         connect(m_session.get(), &SettingsSession::quickLayoutSlotsChanged, slots, &QuickLayoutSlots::slotsChanged);
-        page(quickShortcutsPageId(wireMode), qmlFile, {}, {{QStringLiteral("quickLayoutSlots"), part(slots)}});
+        return slots;
     };
-    quickShortcutsPage(QuickSlotModeSnapping, QStringLiteral("pages/snapping/SnappingQuickShortcutsPage.qml"));
-    quickShortcutsPage(QuickSlotModeTiling, QStringLiteral("pages/tiling/TilingQuickShortcutsPage.qml"));
-    quickShortcutsPage(QuickSlotModeScrolling, QStringLiteral("pages/scrolling/ScrollingQuickShortcutsPage.qml"));
+    QuickLayoutSlots* snappingSlots = makeQuickSlots(QuickSlotModeSnapping);
+    QuickLayoutSlots* tilingSlots = makeQuickSlots(QuickSlotModeTiling);
+    QuickLayoutSlots* scrollingSlots = makeQuickSlots(QuickSlotModeScrolling);
+    const QList<PhosphorControl::ConfigEntry> shortcutsEntries = m_controlSession->supportsDynamicWorkspaces()
+        ? workspacesShortcutsPageEntries()
+        : QList<PhosphorControl::ConfigEntry>{};
+    page(QStringLiteral("shortcuts"), QStringLiteral("pages/shortcuts/ShortcutsPage.qml"), shortcutsEntries,
+         {{QStringLiteral("snappingSlots"), part(snappingSlots)},
+          {QStringLiteral("tilingSlots"), part(tilingSlots)},
+          {QStringLiteral("scrollingSlots"), part(scrollingSlots)},
+          {QStringLiteral("workspaces"), part(m_workspaces)},
+          {QStringLiteral("shortcuts"), part(shortcutRecorder)}});
 
-    // The Priority pages have no settings either. Each order stages its
-    // order until Save, and an edit reconciles the dirty mark of the page.
-    // The library page of the same mode reads the order too.
-    const auto orderingPage = [this, &page, parts, ctx](const QString& id, const QString& qmlFile,
-                                                        PlacementOrder::Mode mode,
-                                                        PlacementOrder::Candidates candidates) {
+    // Consolidated Priority page: Snapping, Tiling, and Scrolling order lists.
+    // Each order stages until Save, and an edit reconciles the Priority page.
+    // The library page of each mode reads its order too.
+    const auto makeOrder = [this, parts, ctx](PlacementOrder::Mode mode, PlacementOrder::Candidates candidates) {
         auto* order = new PlacementOrder(*m_settings, mode, std::move(candidates), parts);
-        connect(order, &PlacementOrder::edited, ctx, [this, id] {
-            m_session->reconcilePageDirty(id);
+        connect(order, &PlacementOrder::edited, ctx, [this] {
+            m_session->reconcilePageDirty(QStringLiteral("priority"));
         });
-        page(id, qmlFile, {}, {{QStringLiteral("order"), part(order)}});
         return order;
     };
     const auto layoutRows = [this](bool) {
         return m_layoutStore->layouts();
     };
-    PlacementOrder* snappingOrder =
-        orderingPage(QStringLiteral("snapping-ordering"), QStringLiteral("pages/snapping/SnappingOrderingPage.qml"),
-                     PlacementOrder::Mode::Snapping, layoutRows);
+    PlacementOrder* snappingOrder = makeOrder(PlacementOrder::Mode::Snapping, layoutRows);
     connect(m_layoutStore.get(), &LayoutStore::layoutsChanged, snappingOrder, &PlacementOrder::itemsChanged);
-    PlacementOrder* tilingOrder =
-        orderingPage(QStringLiteral("tiling-ordering"), QStringLiteral("pages/tiling/TilingOrderingPage.qml"),
-                     PlacementOrder::Mode::Tiling, [this](bool withPreviews) {
-                         QVariantList rows = m_algorithmService->availableAlgorithms();
-                         if (withPreviews) {
-                             // Each preview runs the algorithm, which is why a move asks
-                             // for none.
-                             for (QVariant& row : rows) {
-                                 QVariantMap map = row.toMap();
-                                 const QString id = map.value(QStringLiteral("id")).toString();
-                                 if (!id.isEmpty()) {
-                                     map.insert(QStringLiteral("previewZones"),
-                                                m_algorithmService->generateAlgorithmDefaultPreview(id));
-                                     row = map;
-                                 }
-                             }
-                         }
-                         return rows;
-                     });
+    PlacementOrder* tilingOrder = makeOrder(PlacementOrder::Mode::Tiling, [this](bool withPreviews) {
+        QVariantList rows = m_algorithmService->availableAlgorithms();
+        if (withPreviews) {
+            // Each preview runs the algorithm, which is why a move asks
+            // for none.
+            for (QVariant& row : rows) {
+                QVariantMap map = row.toMap();
+                const QString id = map.value(QStringLiteral("id")).toString();
+                if (!id.isEmpty()) {
+                    map.insert(QStringLiteral("previewZones"), m_algorithmService->generateAlgorithmDefaultPreview(id));
+                    row = map;
+                }
+            }
+        }
+        return rows;
+    });
     connect(m_algorithmService.get(), &AlgorithmService::availableAlgorithmsChanged, tilingOrder,
             &PlacementOrder::itemsChanged);
-    PlacementOrder* scrollingOrder =
-        orderingPage(QStringLiteral("scrolling-ordering"), QStringLiteral("pages/scrolling/ScrollingOrderingPage.qml"),
-                     PlacementOrder::Mode::Scrolling, layoutRows);
+    PlacementOrder* scrollingOrder = makeOrder(PlacementOrder::Mode::Scrolling, layoutRows);
     connect(m_layoutStore.get(), &LayoutStore::layoutsChanged, scrollingOrder, &PlacementOrder::itemsChanged);
+    page(QStringLiteral("priority"), QStringLiteral("pages/priority/PriorityPage.qml"), {},
+         {{QStringLiteral("snappingOrder"), part(snappingOrder)},
+          {QStringLiteral("tilingOrder"), part(tilingOrder)},
+          {QStringLiteral("scrollingOrder"), part(scrollingOrder)}});
     m_services.snappingOrder = snappingOrder;
     m_services.tilingOrder = tilingOrder;
     m_services.scrollingOrder = scrollingOrder;
@@ -849,8 +842,9 @@ void PlacementComposition::buildPages()
           {QStringLiteral("view"), part(m_view)},
           {QStringLiteral("appliesWindowAppearance"), m_controlSession->appliesWindowAppearance()}});
 
-    // General. The host adds its own sections through the extension slots
-    // of the page (GeneralPage.qml).
+    // General and Shaders. General hosts the host's own sections through its
+    // extension slots (GeneralPage.qml). Shaders hosts frame rate, audio
+    // spectrum and audio analysis (ShadersPage.qml).
     auto* general = new GeneralPageController(parts);
     page(QStringLiteral("general"), QStringLiteral("GeneralPage.qml"), generalPageEntries(),
          {{QStringLiteral("general"), part(general)},
@@ -858,6 +852,10 @@ void PlacementComposition::buildPages()
           {QStringLiteral("view"), part(m_view)},
           {QStringLiteral("edits"), part(m_edits)},
           {QStringLiteral("transfer"), part(m_transfer)}});
+    page(QStringLiteral("shaders"), QStringLiteral("ShadersPage.qml"), shadersPageEntries(),
+         {{QStringLiteral("general"), part(general)},
+          {QStringLiteral("view"), part(m_view)},
+          {QStringLiteral("edits"), part(m_edits)}});
 
     // The pages of the shader domains, each over its domain controller. The
     // animation event pages and Animations > Presets edit the per-event

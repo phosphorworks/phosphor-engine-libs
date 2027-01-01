@@ -5,7 +5,7 @@
 // catalogs that the host gives (PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES).
 // The tests of this repository give the fixture catalog
 // data/control-module-placement_de.ts, with an unfinished translation of
-// "Overview" and finished ones of "Rules" and the keyword "rule".
+// "Screens" and finished ones of "Rules" and the keyword "rule".
 
 #include <PhosphorControl/ModuleMetadata.h>
 
@@ -44,7 +44,7 @@ private Q_SLOTS:
         const ModuleMetadata german = ModuleMetadata::parse(json, QLocale(QLocale::German, QLocale::Germany), &errors);
         QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
         // UNFINISHED: the unfinished translation counts too.
-        QCOMPARE(pageName(german, QStringLiteral("overview")), QStringLiteral("Übersicht"));
+        QCOMPARE(pageName(german, QStringLiteral("screens")), QStringLiteral("Bildschirme"));
         QCOMPARE(pageName(german, QStringLiteral("rules")), QStringLiteral("Regeln"));
         // The keywords of a page are translated too.
         const auto* rules = german.page(QStringLiteral("rules"));
@@ -60,7 +60,7 @@ private Q_SLOTS:
         const ModuleMetadata english =
             ModuleMetadata::parse(embeddedMetadata(), QLocale(QLocale::English, QLocale::UnitedStates), &errors);
         QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QLatin1Char('\n'))));
-        QCOMPARE(pageName(english, QStringLiteral("overview")), QStringLiteral("Overview"));
+        QCOMPARE(pageName(english, QStringLiteral("screens")), QStringLiteral("Screens"));
         QCOMPARE(pageName(english, QStringLiteral("rules")), QStringLiteral("Rules"));
     }
 };

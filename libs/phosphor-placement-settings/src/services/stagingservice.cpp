@@ -112,6 +112,11 @@ void StagingService::clearAll()
     }
 }
 
+void StagingService::clearAssignments()
+{
+    m_assignments.clear();
+}
+
 void StagingService::removeStagedAssignment(const QString& screen, int desktop, const QString& activity)
 {
     if (m_assignments.empty()) {

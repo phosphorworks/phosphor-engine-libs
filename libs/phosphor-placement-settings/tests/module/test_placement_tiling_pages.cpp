@@ -4,8 +4,8 @@
 // End-to-end verification for Wave 3c ported tiling pages of `placement.so`
 // (Phosphor.Design + Phosphor.Settings + Phosphor.Style, zero Kirigami, zero
 // QtQuick.Controls, zero Phosphor.Components):
-//   * Static source purity across 100% of qml/pages/tiling/ (all 9 Wave 3c
-//     files plus ChainEditor.qml, TilingLibraryPage.qml, TilingOrderingPage.qml)
+//   * Static source purity across 100% of qml/pages/tiling/ (all 10 files)
+//     plus consolidated PriorityPage.qml and ShortcutsPage.qml
 //   * TilingSimplePage: all 17 manifest search anchors, algorithm selection +
 //     live preview, split ratio slider, focused max-windows SpinBox reset,
 //     shared Window Handling and Focus sections
@@ -15,7 +15,8 @@
 //   * TilingBehaviorPage: all 18 manifest search anchors, Always re-insert +
 //     TriggerList max-slots inversion, toggle mode, focused grace SpinBox reset,
 //     shared Window Handling and Focus sections
-//   * TilingQuickShortcutsPage: manifest anchor, 9 algorithm slots assign/clear
+//   * ShortcutsPage (tiling quick shortcuts): tilingQuickShortcuts anchor,
+//     9 algorithm slots assign/clear
 //   * NewAlgorithmDialog: modal T.Popup + DialogCard open, template selection,
 //     validation / inline error, single-submit Return guard, close focus restore
 //   * Offscreen software rendering of dark + light screenshots for
@@ -250,10 +251,14 @@ private:
     {
         QQuickItem* scroller = findSettingsFlickable(page);
         QVERIFY2(scroller != nullptr, "Expected SettingsFlickable inside page");
+        const bool typedReveal = page->metaObject()->indexOfMethod("revealAnchor(QString)") >= 0;
         for (const QString& anchor : anchors) {
             const QVariantMap registered = scroller->property("_searchAnchors").toMap();
             QVERIFY2(registered.contains(anchor), qPrintable(QStringLiteral("Missing search anchor: ") + anchor));
-            QVERIFY2(QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor)), qPrintable(anchor));
+            const bool invoked = typedReveal
+                ? QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QString, anchor))
+                : QMetaObject::invokeMethod(page, "revealAnchor", Q_ARG(QVariant, QVariant(anchor)));
+            QVERIFY2(invoked, qPrintable(anchor));
             QCOMPARE(scroller->property("_pendingRevealAnchor").toString(), QString());
         }
     }
@@ -334,25 +339,31 @@ private Q_SLOTS:
     {
         const QDir tilingDir(QStringLiteral(P_MODULE_QML_DIR "/pages/tiling"));
         const QStringList qmlFiles = tilingDir.entryList({QStringLiteral("*.qml")}, QDir::Files, QDir::Name);
-        QVERIFY2(qmlFiles.size() >= 12, qPrintable(QString::number(qmlFiles.size())));
+        QVERIFY2(qmlFiles.size() >= 10, qPrintable(QString::number(qmlFiles.size())));
 
         const QStringList requiredFiles{
             QStringLiteral("AlgorithmPreview.qml"),    QStringLiteral("AlgorithmPreviewCard.qml"),
             QStringLiteral("ChainEditor.qml"),         QStringLiteral("NewAlgorithmDialog.qml"),
             QStringLiteral("TilingAlgorithmPage.qml"), QStringLiteral("TilingBehaviorPage.qml"),
-            QStringLiteral("TilingFocusCard.qml"),     QStringLiteral("TilingQuickShortcutsPage.qml"),
+            QStringLiteral("TilingFocusCard.qml"),     QStringLiteral("TilingLibraryPage.qml"),
             QStringLiteral("TilingSimplePage.qml"),    QStringLiteral("TilingWindowHandlingCard.qml"),
         };
         for (const QString& req : requiredFiles) {
             QVERIFY2(qmlFiles.contains(req), qPrintable(req));
         }
 
+        QStringList relFiles;
+        for (const QString& name : qmlFiles) {
+            relFiles << QStringLiteral("qml/pages/tiling/") + name;
+        }
+        relFiles << QStringLiteral("qml/pages/priority/PriorityPage.qml")
+                 << QStringLiteral("qml/pages/shortcuts/ShortcutsPage.qml");
+
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
         const QRegularExpression unannotatedTypedFnRe(
             QStringLiteral(R"(\bfunction\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*:[^)]*\)\s*\{)"));
 
-        for (const QString& name : qmlFiles) {
-            const QString rel = QStringLiteral("qml/pages/tiling/") + name;
+        for (const QString& rel : std::as_const(relFiles)) {
             const QString src = PlacementTest::readModuleFile(rel);
             QVERIFY2(!src.isEmpty(), qPrintable(rel));
             QVERIFY2(!src.contains(QLatin1String("org.kde.kirigami")), qPrintable(rel));
@@ -709,11 +720,10 @@ private Q_SLOTS:
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
 
-        auto* ctrl =
-            qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("tiling-shortcuts")));
+        auto* ctrl = qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(QStringLiteral("shortcuts")));
         QVERIFY(ctrl != nullptr);
 
-        QObject* quickSlots = partOf(h, QStringLiteral("tiling-shortcuts"), "quickLayoutSlots");
+        QObject* quickSlots = partOf(h, QStringLiteral("shortcuts"), "tilingSlots");
         QVERIFY(quickSlots != nullptr);
 
         QStringList warnings;
@@ -725,7 +735,7 @@ private Q_SLOTS:
         });
 
         std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("tiling-shortcuts")), ctrl, &h.app, true);
+            createWindowHost(engine, h.qmlSource(QStringLiteral("shortcuts")), ctrl, &h.app, true);
         QVERIFY(winObj != nullptr);
 
         QQuickWindow* window = nullptr;
@@ -733,19 +743,22 @@ private Q_SLOTS:
         QVERIFY(waitReady(winObj.get(), window, page));
         QTRY_VERIFY(page->width() > 0 && page->height() > 0);
 
-        verifyAnchorsReveal(page, {QStringLiteral("quickShortcuts")});
+        verifyAnchorsReveal(page, {QStringLiteral("tilingQuickShortcuts")});
         if (QTest::currentTestFailed()) {
             return;
         }
 
+        QQuickItem* card = findVisualChild(page, QStringLiteral("tilingQuickLayoutSlotsCard"));
+        QVERIFY(card != nullptr);
+
         // All 9 rows exist; assign an algorithm to slot 1 and then clear it.
         for (int slot = 1; slot <= 9; ++slot) {
-            QVERIFY2(findVisualChild(page, QStringLiteral("quickSlotRow_%1").arg(slot)) != nullptr,
+            QVERIFY2(findVisualChild(card, QStringLiteral("quickSlotRow_%1").arg(slot)) != nullptr,
                      qPrintable(QString::number(slot)));
         }
 
-        QQuickItem* slot1Combo = findVisualChild(page, QStringLiteral("quickSlotCombo_1"));
-        QQuickItem* slot1Clear = findVisualChild(page, QStringLiteral("quickSlotClearButton_1"));
+        QQuickItem* slot1Combo = findVisualChild(card, QStringLiteral("quickSlotCombo_1"));
+        QQuickItem* slot1Clear = findVisualChild(card, QStringLiteral("quickSlotClearButton_1"));
         QVERIFY(slot1Combo != nullptr);
         QVERIFY(slot1Clear != nullptr);
         QTRY_VERIFY(slot1Combo->property("count").toInt() > 1);

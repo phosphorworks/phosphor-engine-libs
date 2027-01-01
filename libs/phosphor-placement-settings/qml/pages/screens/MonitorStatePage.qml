@@ -3,8 +3,8 @@
 
 import QtQuick
 import Phosphor.Design
-import Phosphor.Settings as Settings
 import Phosphor.Style as Style
+import "../../js/SearchAnchorHelpers.js" as SearchAnchors
 import org.phosphor.control
 import org.phosphor.placementsettings
 
@@ -22,6 +22,9 @@ Item {
     // registry entry passes context (PageRegistry::Entry::passesContext).
     required property QtObject controller
     required property ApplicationController settingsApp
+    property QtObject anchorHost: null
+
+    implicitHeight: pageColumn.implicitHeight
 
     // The parts of the page: the screens and their physical ids, the layout
     // and desktop catalog, and the state and staged assignment of each screen.
@@ -68,7 +71,8 @@ Item {
     }
 
     function revealAnchor(anchor: string): void {
-        scroller.revealAnchor(anchor);
+        if (root.anchorHost)
+            root.anchorHost.revealAnchor(anchor);
     }
 
     function _screenAspectRatioFor(screens, target, byPhysicalId): real {
@@ -342,483 +346,481 @@ Item {
         }
     }
 
-    Settings.SettingsFlickable {
-        id: scroller
+    Column {
+        id: pageColumn
 
-        anchors.fill: parent
-        contentWidth: width
-        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+        readonly property string searchAnchor: "overview"
 
-        Column {
-            id: pageColumn
+        width: parent.width
+        spacing: Metrics.gapSection
 
-            x: scroller.centeredContentX
-            y: Metrics.space8
-            width: scroller.centeredContentWidth
-            spacing: Metrics.gapSection
+        Component.onCompleted: {
+            if (root.anchorHost)
+                root.anchorHost.registerSearchAnchor(searchAnchor, pageColumn);
+        }
+        Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, pageColumn)
+
+        InlineMessage {
+            objectName: "overviewIntroBanner"
+            width: parent.width
+            kind: "info"
+            text: PlacementI18n.i18n("View and change the active mode and layout for each monitor.")
+        }
+
+        // ── Monitor picker ───────────────────────────────────────────
+        SettingSection {
+            objectName: "sectionMonitors"
+            text: PlacementI18n.i18n("Monitors")
+
+            Rectangle {
+                width: parent.width
+                visible: root.scope.screens.length > 0
+                implicitHeight: displayMap.implicitHeight + 2 * Metrics.padCard
+                height: implicitHeight
+                radius: Metrics.radiusCard
+                color: Theme.card
+
+                DisplayMap {
+                    id: displayMap
+
+                    objectName: "overviewDisplayMap"
+                    x: Metrics.padCard
+                    y: Metrics.padCard
+                    width: Math.max(0, parent.width - 2 * Metrics.padCard)
+                    appSettings: root.scope
+                    showAll: false
+                    physicalOnly: false
+                    selectedScreenName: root._selectedScreen
+                    onScreenPicked: name => {
+                        if (name)
+                            root._selectedScreen = name;
+                    }
+                }
+            }
 
             InlineMessage {
-                objectName: "overviewIntroBanner"
+                objectName: "noMonitorsBanner"
                 width: parent.width
                 kind: "info"
-                text: PlacementI18n.i18n("View and change the active mode and layout for each monitor.")
+                text: PlacementI18n.i18n("No monitors are connected.")
+                visible: root.scope.screens.length === 0
             }
 
-            // ── Monitor picker ───────────────────────────────────────────
-            SettingSection {
-                objectName: "sectionMonitors"
-                text: PlacementI18n.i18n("Monitors")
-
-                Rectangle {
-                    width: parent.width
-                    visible: root.scope.screens.length > 0
-                    implicitHeight: displayMap.implicitHeight + 2 * Metrics.padCard
-                    height: implicitHeight
-                    radius: Metrics.radiusCard
-                    color: Theme.card
-
-                    DisplayMap {
-                        id: displayMap
-
-                        objectName: "overviewDisplayMap"
-                        x: Metrics.padCard
-                        y: Metrics.padCard
-                        width: Math.max(0, parent.width - 2 * Metrics.padCard)
-                        appSettings: root.scope
-                        showAll: false
-                        physicalOnly: false
-                        selectedScreenName: root._selectedScreen
-                        onScreenPicked: name => {
-                            if (name)
-                                root._selectedScreen = name;
-                        }
-                    }
-                }
-
-                InlineMessage {
-                    objectName: "noMonitorsBanner"
-                    width: parent.width
-                    kind: "info"
-                    text: PlacementI18n.i18n("No monitors are connected.")
-                    visible: root.scope.screens.length === 0
-                }
-
-                InlineMessage {
-                    objectName: "daemonOfflineBanner"
-                    width: parent.width
-                    kind: "warning"
-                    text: PlacementI18n.i18n("Unable to retrieve monitor state. Make sure the daemon is running.")
-                    visible: root.scope.screens.length > 0 && (stateView.screenState === null || !root.assignments.daemonRunning)
-                }
-            }
-
-            // ── Active monitor state ─────────────────────────────────────
-            Column {
-                id: stateView
-
-                objectName: "monitorStateView"
+            InlineMessage {
+                objectName: "daemonOfflineBanner"
                 width: parent.width
-                spacing: Metrics.gapLoose
-                visible: screenState !== null
+                kind: "warning"
+                text: PlacementI18n.i18n("Unable to retrieve monitor state. Make sure the daemon is running.")
+                visible: root.scope.screens.length > 0 && (stateView.screenState === null || !root.assignments.daemonRunning)
+            }
+        }
 
-                property var screenState: {
-                    void root._revision;
-                    void root._selectedScreen;
-                    return root._currentState();
+        // ── Active monitor state ─────────────────────────────────────
+        Column {
+            id: stateView
+
+            objectName: "monitorStateView"
+            width: parent.width
+            spacing: Metrics.gapLoose
+            visible: screenState !== null
+
+            property var screenState: {
+                void root._revision;
+                void root._selectedScreen;
+                return root._currentState();
+            }
+
+            // Local state, initialized from staged or daemon values and edited by user.
+            property int localMode: 0
+            property string localLayoutId: ""
+            property string localAlgorithmId: ""
+            property bool localLayoutCleared: false
+            property bool localAlgorithmCleared: false
+            property bool localLayoutTouched: false
+            property bool localAlgorithmTouched: false
+            property bool isTiling: localMode === 1
+            property bool isScrolling: localMode === 2
+            property bool isSnapping: localMode === 0
+            readonly property string scrollingTemplateName: (screenState && screenState.scrollingTemplateName) || ""
+            readonly property string scrollingTemplateId: (screenState && screenState.scrollingTemplateId) || ""
+            property int blueprintTotal: 0
+            property int blueprintUsed: 0
+            property string localTemplateId: ""
+            property bool localTemplateTouched: false
+            property var currentLayout: root._findLayout(localLayoutId)
+
+            readonly property real _previewHeight: 216
+            readonly property real _previewMaxWidth: Math.max(120, Math.min(540, pageColumn.width - 2 * Metrics.padCard))
+            readonly property int _stripSettleIntervalMs: 400
+            readonly property int _stripLiveIntervalMs: 2000
+            property var scrollingStripZones: []
+
+            readonly property var _snappingOptions: root._buildSelectorOptions(0, root._noLayoutToken, root._layoutBridge.defaultLayoutId)
+            readonly property var _tilingOptions: root._buildSelectorOptions(1, root._noLayoutToken, root._autotilePrefix + root._layoutBridge.defaultAutotileAlgorithm)
+            readonly property var _templateOptions: root._buildSelectorOptions(2, root._noTemplateToken, root._layoutBridge.defaultScrollingTemplate)
+
+            readonly property int _snappingIndex: root._selectorIndex(_snappingOptions, localLayoutId)
+            readonly property string _tilingLookupId: localAlgorithmId === root._noLayoutToken ? root._noLayoutToken : (localAlgorithmId ? root._autotilePrefix + localAlgorithmId : "")
+            readonly property int _tilingIndex: root._selectorIndex(_tilingOptions, _tilingLookupId)
+            readonly property int _templateIndex: root._selectorIndex(_templateOptions, localTemplateId)
+
+            readonly property bool stripVertical: {
+                void root._revision;
+                void (PlacementContext.settings ? PlacementContext.settings.scrollingStripAxis : 0);
+                let target = root._selectedScreen;
+                if (!target) {
+                    const state = root._currentState();
+                    target = state ? (state.screenId || "") : "";
                 }
+                return root.assignments.stripVertical(target);
+            }
 
-                // Local state, initialized from staged or daemon values and edited by user.
-                property int localMode: 0
-                property string localLayoutId: ""
-                property string localAlgorithmId: ""
-                property bool localLayoutCleared: false
-                property bool localAlgorithmCleared: false
-                property bool localLayoutTouched: false
-                property bool localAlgorithmTouched: false
-                property bool isTiling: localMode === 1
-                property bool isScrolling: localMode === 2
-                property bool isSnapping: localMode === 0
-                readonly property string scrollingTemplateName: (screenState && screenState.scrollingTemplateName) || ""
-                readonly property string scrollingTemplateId: (screenState && screenState.scrollingTemplateId) || ""
-                property int blueprintTotal: 0
-                property int blueprintUsed: 0
-                property string localTemplateId: ""
-                property bool localTemplateTouched: false
-                property var currentLayout: root._findLayout(localLayoutId)
+            readonly property string scrollingEmptyReason: {
+                if (!root.assignments.daemonRunning)
+                    return "daemon";
 
-                readonly property real _previewHeight: 216
-                readonly property real _previewMaxWidth: Math.max(120, Math.min(540, pageColumn.width - 2 * Metrics.padCard))
-                readonly property int _stripSettleIntervalMs: 400
-                readonly property int _stripLiveIntervalMs: 2000
-                property var scrollingStripZones: []
+                if (stateView.scrollingStripZones.length > 0)
+                    return "";
 
-                readonly property var _snappingOptions: root._buildSelectorOptions(0, root._noLayoutToken, root._layoutBridge.defaultLayoutId)
-                readonly property var _tilingOptions: root._buildSelectorOptions(1, root._noLayoutToken, root._autotilePrefix + root._layoutBridge.defaultAutotileAlgorithm)
-                readonly property var _templateOptions: root._buildSelectorOptions(2, root._noTemplateToken, root._layoutBridge.defaultScrollingTemplate)
+                if ((stateView.screenState ? (stateView.screenState.mode || 0) : 0) !== 2)
+                    return "staged";
 
-                readonly property int _snappingIndex: root._selectorIndex(_snappingOptions, localLayoutId)
-                readonly property string _tilingLookupId: localAlgorithmId === root._noLayoutToken ? root._noLayoutToken : (localAlgorithmId ? root._autotilePrefix + localAlgorithmId : "")
-                readonly property int _tilingIndex: root._selectorIndex(_tilingOptions, _tilingLookupId)
-                readonly property int _templateIndex: root._selectorIndex(_templateOptions, localTemplateId)
+                return "empty";
+            }
 
-                readonly property bool stripVertical: {
-                    void root._revision;
-                    void (PlacementContext.settings ? PlacementContext.settings.scrollingStripAxis : 0);
-                    let target = root._selectedScreen;
-                    if (!target) {
-                        const state = root._currentState();
-                        target = state ? (state.screenId || "") : "";
-                    }
-                    return root.assignments.stripVertical(target);
+            readonly property string scrollingEmptyCaption: {
+                switch (stateView.scrollingEmptyReason) {
+                case "daemon":
+                    return PlacementI18n.i18nc("scrolling strip preview, the daemon is not running", "The daemon is not running");
+                case "staged":
+                    return PlacementI18n.i18nc("scrolling strip preview, the mode is staged but not applied yet", "Apply to start scrolling on this screen");
+                case "empty":
+                    return PlacementI18n.i18nc("scrolling strip preview, empty strip", "No windows on the strip yet");
+                default:
+                    return "";
                 }
+            }
 
-                readonly property string scrollingEmptyReason: {
-                    if (!root.assignments.daemonRunning)
-                        return "daemon";
+            function refreshScrollingStrip(allowRetry): void {
+                if (!screenState)
+                    return;
+                if (!stateView.visible)
+                    return;
+                const fresh = root.assignments.stripPreview(screenState.screenId || "");
+                if (!_stripMatches(fresh, scrollingStripZones))
+                    scrollingStripZones = fresh;
+                if (allowRetry && stateView.isScrolling && fresh.length === 0 && (screenState.mode || 0) === 2)
+                    stripSettleRetry.restart();
+                const progress = root.assignments.blueprintProgress(screenState.screenId || "");
+                blueprintTotal = (progress && progress.total) || 0;
+                blueprintUsed = (progress && progress.used) || 0;
+            }
 
-                    if (stateView.scrollingStripZones.length > 0)
-                        return "";
+            function _stripMatches(a, b): bool {
+                if (!a || !b || a.length !== b.length)
+                    return false;
 
-                    if ((stateView.screenState ? (stateView.screenState.mode || 0) : 0) !== 2)
-                        return "staged";
-
-                    return "empty";
-                }
-
-                readonly property string scrollingEmptyCaption: {
-                    switch (stateView.scrollingEmptyReason) {
-                    case "daemon":
-                        return PlacementI18n.i18nc("scrolling strip preview, the daemon is not running", "The daemon is not running");
-                    case "staged":
-                        return PlacementI18n.i18nc("scrolling strip preview, the mode is staged but not applied yet", "Apply to start scrolling on this screen");
-                    case "empty":
-                        return PlacementI18n.i18nc("scrolling strip preview, empty strip", "No windows on the strip yet");
-                    default:
-                        return "";
-                    }
-                }
-
-                function refreshScrollingStrip(allowRetry): void {
-                    if (!screenState)
-                        return;
-                    if (!stateView.visible)
-                        return;
-                    const fresh = root.assignments.stripPreview(screenState.screenId || "");
-                    if (!_stripMatches(fresh, scrollingStripZones))
-                        scrollingStripZones = fresh;
-                    if (allowRetry && stateView.isScrolling && fresh.length === 0 && (screenState.mode || 0) === 2)
-                        stripSettleRetry.restart();
-                    const progress = root.assignments.blueprintProgress(screenState.screenId || "");
-                    blueprintTotal = (progress && progress.total) || 0;
-                    blueprintUsed = (progress && progress.used) || 0;
-                }
-
-                function _stripMatches(a, b): bool {
-                    if (!a || !b || a.length !== b.length)
+                for (let i = 0; i < a.length; i++) {
+                    if (a[i].zoneNumber !== b[i].zoneNumber)
                         return false;
 
-                    for (let i = 0; i < a.length; i++) {
-                        if (a[i].zoneNumber !== b[i].zoneNumber)
-                            return false;
+                    const ga = a[i].relativeGeometry || ({});
+                    const gb = b[i].relativeGeometry || ({});
+                    if (Math.round((ga.x || 0) * 1000) !== Math.round((gb.x || 0) * 1000) || Math.round((ga.y || 0) * 1000) !== Math.round((gb.y || 0) * 1000))
+                        return false;
 
-                        const ga = a[i].relativeGeometry || ({});
-                        const gb = b[i].relativeGeometry || ({});
-                        if (Math.round((ga.x || 0) * 1000) !== Math.round((gb.x || 0) * 1000) || Math.round((ga.y || 0) * 1000) !== Math.round((gb.y || 0) * 1000))
-                            return false;
+                    if (Math.round((ga.width || 0) * 1000) !== Math.round((gb.width || 0) * 1000) || Math.round((ga.height || 0) * 1000) !== Math.round((gb.height || 0) * 1000))
+                        return false;
 
-                        if (Math.round((ga.width || 0) * 1000) !== Math.round((gb.width || 0) * 1000) || Math.round((ga.height || 0) * 1000) !== Math.round((gb.height || 0) * 1000))
-                            return false;
-
-                        if ((a[i].tabCount || 0) !== (b[i].tabCount || 0) || (a[i].activeTab || 0) !== (b[i].activeTab || 0) || (a[i].tabPosition || 0) !== (b[i].tabPosition || 0) || Math.round((a[i].tabLength || 0) * 1000) !== Math.round((b[i].tabLength || 0) * 1000))
-                            return false;
-                    }
-                    return true;
+                    if ((a[i].tabCount || 0) !== (b[i].tabCount || 0) || (a[i].activeTab || 0) !== (b[i].activeTab || 0) || (a[i].tabPosition || 0) !== (b[i].tabPosition || 0) || Math.round((a[i].tabLength || 0) * 1000) !== Math.round((b[i].tabLength || 0) * 1000))
+                        return false;
                 }
+                return true;
+            }
 
-                Timer {
-                    id: stripSettleRetry
+            Timer {
+                id: stripSettleRetry
 
-                    interval: stateView._stripSettleIntervalMs
-                    repeat: false
-                    onTriggered: stateView.refreshScrollingStrip(false)
-                }
+                interval: stateView._stripSettleIntervalMs
+                repeat: false
+                onTriggered: stateView.refreshScrollingStrip(false)
+            }
 
-                Timer {
-                    id: stripEdgeCoalesce
+            Timer {
+                id: stripEdgeCoalesce
 
-                    interval: stateView._stripSettleIntervalMs
-                    repeat: false
-                    onTriggered: {
-                        if (stripLiveRefresh.running && !stripLiveRefresh._startShotPending)
-                            stripLiveRefresh.restart();
-                    }
-                }
-
-                Connections {
-                    target: root.assignments
-
-                    function onScrollingStripChanged(screenId) {
-                        if (!stateView.screenState || screenId !== (stateView.screenState.screenId || ""))
-                            return;
-                        stripEdgeCoalesce.restart();
-                    }
-                }
-
-                Timer {
-                    id: stripLiveRefresh
-
-                    property bool _startShotPending: false
-
-                    interval: stateView._stripLiveIntervalMs
-                    repeat: true
-                    running: root.assignments.daemonRunning && stateView.visible && stateView.isScrolling && stateView.screenState !== null && (stateView.screenState.mode || 0) === 2
-                    triggeredOnStart: true
-                    onRunningChanged: _startShotPending = running
-                    onTriggered: {
-                        const allowRetry = _startShotPending;
-                        _startShotPending = false;
-                        stateView.refreshScrollingStrip(allowRetry);
-                    }
-                }
-
-                onScreenStateChanged: {
-                    if (!screenState)
-                        return;
-
-                    const desktop = screenState.virtualDesktop || 0;
-                    const activity = screenState.activity || "";
-                    localLayoutCleared = false;
-                    localAlgorithmCleared = false;
-                    localLayoutTouched = false;
-                    localAlgorithmTouched = false;
-                    const staged = root.assignments.stagedAssignment(screenState.screenId || "", desktop, activity);
-                    if (Object.keys(staged).length > 0) {
-                        localMode = staged.mode !== undefined ? staged.mode : (screenState.mode || 0);
-                        localLayoutId = staged.layoutId !== undefined ? staged.layoutId : "";
-                        localAlgorithmId = staged.algorithmId !== undefined ? staged.algorithmId : "";
-                        localLayoutCleared = staged.layoutId === undefined;
-                        localAlgorithmCleared = staged.algorithmId === undefined;
-                        localLayoutTouched = true;
-                        localAlgorithmTouched = true;
-                        localTemplateTouched = staged.scrollingTemplateId !== undefined;
-                        localTemplateId = localTemplateTouched ? staged.scrollingTemplateId : (screenState.scrollingTemplateId || "");
-                    } else {
-                        localMode = screenState.mode || 0;
-                        localLayoutId = screenState.snappingLayoutId === root._noLayoutToken ? root._noLayoutToken : (screenState.layoutId || "");
-                        localAlgorithmId = screenState.algorithmId || "";
-                        localTemplateId = screenState.scrollingTemplateId || "";
-                        localTemplateTouched = false;
-                    }
-
-                    if ((screenState.mode || 0) !== 2) {
-                        scrollingStripZones = [];
-                        blueprintTotal = 0;
-                        blueprintUsed = 0;
-                    } else if (stripLiveRefresh.running && !stripLiveRefresh._startShotPending) {
+                interval: stateView._stripSettleIntervalMs
+                repeat: false
+                onTriggered: {
+                    if (stripLiveRefresh.running && !stripLiveRefresh._startShotPending)
                         stripLiveRefresh.restart();
+                }
+            }
+
+            Connections {
+                target: root.assignments
+
+                function onScrollingStripChanged(screenId) {
+                    if (!stateView.screenState || screenId !== (stateView.screenState.screenId || ""))
+                        return;
+                    stripEdgeCoalesce.restart();
+                }
+            }
+
+            Timer {
+                id: stripLiveRefresh
+
+                property bool _startShotPending: false
+
+                interval: stateView._stripLiveIntervalMs
+                repeat: true
+                running: root.assignments.daemonRunning && stateView.visible && stateView.isScrolling && stateView.screenState !== null && (stateView.screenState.mode || 0) === 2
+                triggeredOnStart: true
+                onRunningChanged: _startShotPending = running
+                onTriggered: {
+                    const allowRetry = _startShotPending;
+                    _startShotPending = false;
+                    stateView.refreshScrollingStrip(allowRetry);
+                }
+            }
+
+            onScreenStateChanged: {
+                if (!screenState)
+                    return;
+
+                const desktop = screenState.virtualDesktop || 0;
+                const activity = screenState.activity || "";
+                localLayoutCleared = false;
+                localAlgorithmCleared = false;
+                localLayoutTouched = false;
+                localAlgorithmTouched = false;
+                const staged = root.assignments.stagedAssignment(screenState.screenId || "", desktop, activity);
+                if (Object.keys(staged).length > 0) {
+                    localMode = staged.mode !== undefined ? staged.mode : (screenState.mode || 0);
+                    localLayoutId = staged.layoutId !== undefined ? staged.layoutId : "";
+                    localAlgorithmId = staged.algorithmId !== undefined ? staged.algorithmId : "";
+                    localLayoutCleared = staged.layoutId === undefined;
+                    localAlgorithmCleared = staged.algorithmId === undefined;
+                    localLayoutTouched = true;
+                    localAlgorithmTouched = true;
+                    localTemplateTouched = staged.scrollingTemplateId !== undefined;
+                    localTemplateId = localTemplateTouched ? staged.scrollingTemplateId : (screenState.scrollingTemplateId || "");
+                } else {
+                    localMode = screenState.mode || 0;
+                    localLayoutId = screenState.snappingLayoutId === root._noLayoutToken ? root._noLayoutToken : (screenState.layoutId || "");
+                    localAlgorithmId = screenState.algorithmId || "";
+                    localTemplateId = screenState.scrollingTemplateId || "";
+                    localTemplateTouched = false;
+                }
+
+                if ((screenState.mode || 0) !== 2) {
+                    scrollingStripZones = [];
+                    blueprintTotal = 0;
+                    blueprintUsed = 0;
+                } else if (stripLiveRefresh.running && !stripLiveRefresh._startShotPending) {
+                    stripLiveRefresh.restart();
+                }
+            }
+
+            SettingSection {
+                objectName: "sectionActivePlacement"
+                text: PlacementI18n.i18n("Active placement")
+
+                MonitorModePreviews {
+                    id: modePreviews
+
+                    objectName: "monitorModePreviews"
+                    width: parent.width
+                    view: stateView
+                    page: root
+                }
+
+                SettingGroup {
+                    width: parent.width
+
+                    SettingRow {
+                        objectName: "rowPlacementMode"
+                        text: PlacementI18n.i18n("Placement mode")
+
+                        Segmented {
+                            id: modeSegmented
+
+                            objectName: "modeSegmented"
+                            label: PlacementI18n.i18n("Placement mode")
+                            options: [
+                                {
+                                    "value": 0,
+                                    "text": PlacementI18n.i18nc("tiling mode name", "Snapping")
+                                },
+                                {
+                                    "value": 1,
+                                    "text": PlacementI18n.i18nc("tiling mode name", "Tiling")
+                                },
+                                {
+                                    "value": 2,
+                                    "text": PlacementI18n.i18nc("tiling mode name", "Scrolling")
+                                }
+                            ]
+                            onPicked: val => {
+                                stateView.localMode = Number(val);
+                                root._stageCurrentState();
+                            }
+
+                            Binding {
+                                target: modeSegmented
+                                property: "value"
+                                value: stateView.localMode
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        objectName: "rowSnappingLayout"
+                        visible: stateView.isSnapping
+                        text: PlacementI18n.i18n("Snapping layout")
+
+                        Style.ComboBox {
+                            id: snappingSelector
+
+                            objectName: "snappingLayoutCombo"
+                            width: 260
+                            model: stateView._snappingOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Snapping layout")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = stateView._snappingIndex;
+                            }
+                            onActivated: idx => {
+                                const entry = stateView._snappingOptions[idx];
+                                const id = entry ? (entry.value || "") : "";
+                                stateView.localLayoutId = id;
+                                stateView.localLayoutCleared = (id === "");
+                                stateView.localLayoutTouched = true;
+                                root._stageCurrentState();
+                            }
+
+                            Binding {
+                                target: snappingSelector
+                                property: "currentIndex"
+                                value: stateView._snappingIndex
+                                when: !snappingSelector.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        objectName: "rowTilingAlgorithm"
+                        visible: stateView.isTiling
+                        text: PlacementI18n.i18n("Tiling algorithm")
+
+                        Style.ComboBox {
+                            id: tilingSelector
+
+                            objectName: "tilingAlgorithmCombo"
+                            width: 260
+                            model: stateView._tilingOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Tiling algorithm")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = stateView._tilingIndex;
+                            }
+                            onActivated: idx => {
+                                const entry = stateView._tilingOptions[idx];
+                                const id = entry ? (entry.value || "") : "";
+                                if (id.startsWith(root._autotilePrefix))
+                                    stateView.localAlgorithmId = id.substring(root._autotilePrefix.length);
+                                else
+                                    stateView.localAlgorithmId = id;
+                                stateView.localAlgorithmCleared = (id === "");
+                                stateView.localAlgorithmTouched = true;
+                                root._stageCurrentState();
+                            }
+
+                            Binding {
+                                target: tilingSelector
+                                property: "currentIndex"
+                                value: stateView._tilingIndex
+                                when: !tilingSelector.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
+                    }
+
+                    SettingRow {
+                        objectName: "rowScrollingTemplate"
+                        visible: stateView.isScrolling
+                        text: PlacementI18n.i18n("Scrolling template")
+
+                        Style.ComboBox {
+                            id: templateSelector
+
+                            objectName: "scrollingTemplateCombo"
+                            width: 260
+                            model: stateView._templateOptions.map(o => o.text)
+                            Accessible.name: PlacementI18n.i18n("Scrolling template")
+                            onModelChanged: {
+                                if (!popup.visible && count > 0)
+                                    currentIndex = stateView._templateIndex;
+                            }
+                            onActivated: idx => {
+                                const entry = stateView._templateOptions[idx];
+                                stateView.localTemplateId = entry ? (entry.value || "") : "";
+                                stateView.localTemplateTouched = true;
+                                root._stageCurrentState();
+                            }
+
+                            Binding {
+                                target: templateSelector
+                                property: "currentIndex"
+                                value: stateView._templateIndex
+                                when: !templateSelector.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
+                        }
                     }
                 }
 
-                SettingSection {
-                    objectName: "sectionActivePlacement"
-                    text: PlacementI18n.i18n("Active placement")
+                InlineMessage {
+                    objectName: "missingSnappingLayoutBanner"
+                    width: parent.width
+                    kind: "info"
+                    text: PlacementI18n.i18n("This monitor uses %1, which is not in your layout list.", (stateView.screenState && stateView.screenState.layoutName) || stateView.localLayoutId)
+                    visible: stateView.isSnapping && snappingSelector.currentIndex === -1 && snappingSelector.count > 2
+                }
 
-                    MonitorModePreviews {
-                        id: modePreviews
+                InlineMessage {
+                    objectName: "missingTilingAlgorithmBanner"
+                    width: parent.width
+                    kind: "info"
+                    text: PlacementI18n.i18n("This monitor uses %1, which is not in your algorithm list.", (stateView.screenState && stateView.screenState.algorithmName) || stateView.localAlgorithmId)
+                    visible: stateView.isTiling && tilingSelector.currentIndex === -1 && tilingSelector.count > 2
+                }
 
-                        objectName: "monitorModePreviews"
-                        width: parent.width
-                        view: stateView
-                        page: root
-                    }
+                InlineMessage {
+                    objectName: "scrollingModeExplainerBanner"
+                    width: parent.width
+                    kind: "info"
+                    visible: stateView.isScrolling
+                    text: {
+                        const strip = stateView.scrollingEmptyCaption === "" ? PlacementI18n.i18n("Scrolling mode arranges windows in resizable columns on an endless strip, with no zone layout. Windows are numbered in order, and Snap to Zone reaches the first nine.") : PlacementI18n.i18n("Scrolling mode arranges windows in resizable columns on an endless strip, with no zone layout.");
+                        let template;
+                        if (stateView.scrollingTemplateId === root._noTemplateToken)
+                            template = PlacementI18n.i18n("This screen uses no template, so columns follow the built-in width and height steps.");
+                        else if (stateView.scrollingTemplateName.length > 0)
+                            template = PlacementI18n.i18n("This screen uses the %1 template, which sets its starting columns and the width and height presets.", stateView.scrollingTemplateName);
+                        else if (stateView.scrollingTemplateId.length > 0) {
+                            template = PlacementI18n.i18n("This screen is pinned to a template no longer in your list, so columns follow the built-in width and height steps.");
+                            if (!stateView.localTemplateTouched)
+                                template += " " + PlacementI18n.i18n("Pick another template to replace it.");
+                        } else
+                            template = PlacementI18n.i18n("This screen has no template of its own, so it follows the default from Scrolling \u2192 Templates.");
+                        if (stateView.blueprintTotal <= 0)
+                            return strip + " " + template;
 
-                    SettingGroup {
-                        width: parent.width
-
-                        SettingRow {
-                            objectName: "rowPlacementMode"
-                            text: PlacementI18n.i18n("Placement mode")
-
-                            Segmented {
-                                id: modeSegmented
-
-                                objectName: "modeSegmented"
-                                label: PlacementI18n.i18n("Placement mode")
-                                options: [
-                                    {
-                                        "value": 0,
-                                        "text": PlacementI18n.i18nc("tiling mode name", "Snapping")
-                                    },
-                                    {
-                                        "value": 1,
-                                        "text": PlacementI18n.i18nc("tiling mode name", "Tiling")
-                                    },
-                                    {
-                                        "value": 2,
-                                        "text": PlacementI18n.i18nc("tiling mode name", "Scrolling")
-                                    }
-                                ]
-                                onPicked: val => {
-                                    stateView.localMode = Number(val);
-                                    root._stageCurrentState();
-                                }
-
-                                Binding {
-                                    target: modeSegmented
-                                    property: "value"
-                                    value: stateView.localMode
-                                    restoreMode: Binding.RestoreNone
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            objectName: "rowSnappingLayout"
-                            visible: stateView.isSnapping
-                            text: PlacementI18n.i18n("Snapping layout")
-
-                            Style.ComboBox {
-                                id: snappingSelector
-
-                                objectName: "snappingLayoutCombo"
-                                width: 260
-                                model: stateView._snappingOptions.map(o => o.text)
-                                Accessible.name: PlacementI18n.i18n("Snapping layout")
-                                onModelChanged: {
-                                    if (!popup.visible && count > 0)
-                                        currentIndex = stateView._snappingIndex;
-                                }
-                                onActivated: idx => {
-                                    const entry = stateView._snappingOptions[idx];
-                                    const id = entry ? (entry.value || "") : "";
-                                    stateView.localLayoutId = id;
-                                    stateView.localLayoutCleared = (id === "");
-                                    stateView.localLayoutTouched = true;
-                                    root._stageCurrentState();
-                                }
-
-                                Binding {
-                                    target: snappingSelector
-                                    property: "currentIndex"
-                                    value: stateView._snappingIndex
-                                    when: !snappingSelector.popup.visible
-                                    restoreMode: Binding.RestoreNone
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            objectName: "rowTilingAlgorithm"
-                            visible: stateView.isTiling
-                            text: PlacementI18n.i18n("Tiling algorithm")
-
-                            Style.ComboBox {
-                                id: tilingSelector
-
-                                objectName: "tilingAlgorithmCombo"
-                                width: 260
-                                model: stateView._tilingOptions.map(o => o.text)
-                                Accessible.name: PlacementI18n.i18n("Tiling algorithm")
-                                onModelChanged: {
-                                    if (!popup.visible && count > 0)
-                                        currentIndex = stateView._tilingIndex;
-                                }
-                                onActivated: idx => {
-                                    const entry = stateView._tilingOptions[idx];
-                                    const id = entry ? (entry.value || "") : "";
-                                    if (id.startsWith(root._autotilePrefix))
-                                        stateView.localAlgorithmId = id.substring(root._autotilePrefix.length);
-                                    else
-                                        stateView.localAlgorithmId = id;
-                                    stateView.localAlgorithmCleared = (id === "");
-                                    stateView.localAlgorithmTouched = true;
-                                    root._stageCurrentState();
-                                }
-
-                                Binding {
-                                    target: tilingSelector
-                                    property: "currentIndex"
-                                    value: stateView._tilingIndex
-                                    when: !tilingSelector.popup.visible
-                                    restoreMode: Binding.RestoreNone
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            objectName: "rowScrollingTemplate"
-                            visible: stateView.isScrolling
-                            text: PlacementI18n.i18n("Scrolling template")
-
-                            Style.ComboBox {
-                                id: templateSelector
-
-                                objectName: "scrollingTemplateCombo"
-                                width: 260
-                                model: stateView._templateOptions.map(o => o.text)
-                                Accessible.name: PlacementI18n.i18n("Scrolling template")
-                                onModelChanged: {
-                                    if (!popup.visible && count > 0)
-                                        currentIndex = stateView._templateIndex;
-                                }
-                                onActivated: idx => {
-                                    const entry = stateView._templateOptions[idx];
-                                    stateView.localTemplateId = entry ? (entry.value || "") : "";
-                                    stateView.localTemplateTouched = true;
-                                    root._stageCurrentState();
-                                }
-
-                                Binding {
-                                    target: templateSelector
-                                    property: "currentIndex"
-                                    value: stateView._templateIndex
-                                    when: !templateSelector.popup.visible
-                                    restoreMode: Binding.RestoreNone
-                                }
-                            }
-                        }
-                    }
-
-                    InlineMessage {
-                        objectName: "missingSnappingLayoutBanner"
-                        width: parent.width
-                        kind: "info"
-                        text: PlacementI18n.i18n("This monitor uses %1, which is not in your layout list.", (stateView.screenState && stateView.screenState.layoutName) || stateView.localLayoutId)
-                        visible: stateView.isSnapping && snappingSelector.currentIndex === -1 && snappingSelector.count > 2
-                    }
-
-                    InlineMessage {
-                        objectName: "missingTilingAlgorithmBanner"
-                        width: parent.width
-                        kind: "info"
-                        text: PlacementI18n.i18n("This monitor uses %1, which is not in your algorithm list.", (stateView.screenState && stateView.screenState.algorithmName) || stateView.localAlgorithmId)
-                        visible: stateView.isTiling && tilingSelector.currentIndex === -1 && tilingSelector.count > 2
-                    }
-
-                    InlineMessage {
-                        objectName: "scrollingModeExplainerBanner"
-                        width: parent.width
-                        kind: "info"
-                        visible: stateView.isScrolling
-                        text: {
-                            const strip = stateView.scrollingEmptyCaption === "" ? PlacementI18n.i18n("Scrolling mode arranges windows in resizable columns on an endless strip, with no zone layout. Windows are numbered in order, and Snap to Zone reaches the first nine.") : PlacementI18n.i18n("Scrolling mode arranges windows in resizable columns on an endless strip, with no zone layout.");
-                            let template;
-                            if (stateView.scrollingTemplateId === root._noTemplateToken)
-                                template = PlacementI18n.i18n("This screen uses no template, so columns follow the built-in width and height steps.");
-                            else if (stateView.scrollingTemplateName.length > 0)
-                                template = PlacementI18n.i18n("This screen uses the %1 template, which sets its starting columns and the width and height presets.", stateView.scrollingTemplateName);
-                            else if (stateView.scrollingTemplateId.length > 0) {
-                                template = PlacementI18n.i18n("This screen is pinned to a template no longer in your list, so columns follow the built-in width and height steps.");
-                                if (!stateView.localTemplateTouched)
-                                    template += " " + PlacementI18n.i18n("Pick another template to replace it.");
-                            } else
-                                template = PlacementI18n.i18n("This screen has no template of its own, so it follows the default from Scrolling \u2192 Templates.");
-                            if (stateView.blueprintTotal <= 0)
-                                return strip + " " + template;
-
-                            const seed = stateView.blueprintUsed >= stateView.blueprintTotal ? PlacementI18n.i18n("Every starting column is in use, so new columns open at the template's own width.") : PlacementI18n.i18n("This screen has used %1 of %2 starting columns, and the rest shape the next ones you open.", stateView.blueprintUsed, stateView.blueprintTotal);
-                            return strip + " " + template + " " + seed;
-                        }
+                        const seed = stateView.blueprintUsed >= stateView.blueprintTotal ? PlacementI18n.i18n("Every starting column is in use, so new columns open at the template's own width.") : PlacementI18n.i18n("This screen has used %1 of %2 starting columns, and the rest shape the next ones you open.", stateView.blueprintUsed, stateView.blueprintTotal);
+                        return strip + " " + template + " " + seed;
                     }
                 }
             }

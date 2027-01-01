@@ -52,11 +52,7 @@ SettingSection {
         if (pg)
             pg.registerSearchAnchor(root.searchAnchor, root);
     })
-    Component.onDestruction: {
-        const pg = SearchAnchors.pageFor(root);
-        if (pg)
-            pg.unregisterSearchAnchor(root.searchAnchor, root);
-    }
+    Component.onDestruction: SearchAnchors.unregisterAnchor(SearchAnchors.pageFor(root), root.searchAnchor, root)
 
     Connections {
         target: root.quickSlots

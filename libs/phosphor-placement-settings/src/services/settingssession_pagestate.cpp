@@ -362,11 +362,31 @@ void SettingsSession::maybeDrainPendingExternalReload()
 
 bool SettingsSession::isPageDirty(const QString& page) const
 {
+    const auto& manifest = pageOwnedConfigKeys();
+
+    // Consolidated Shortcuts page: dirty when any mode has staged quick-layout
+    // slots OR any workspace shortcut config key owned by the page diverges
+    // from the committed baseline. Checked BEFORE the plain manifest branch so
+    // staged quick slots are never shadowed when dynamic workspaces are active.
+    if (isShortcutsPage(page)) {
+        if (m_s.staging->hasAnyStagedQuickSlots()) {
+            return true;
+        }
+        const auto ownedIt = manifest.constFind(page);
+        if (ownedIt != manifest.constEnd()) {
+            for (const auto& gk : *ownedIt) {
+                if (m_s.settings->isKeyModified(gk.first, gk.second)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     // Manifest-backed leaf: value-based, dirty iff any owned config key
     // differs from the committed baseline. This stays correct across a
     // per-page Discard/Reset (which mutate the store directly) without relying
     // on the active-page heuristic.
-    const auto& manifest = pageOwnedConfigKeys();
     const auto ownedIt = manifest.constFind(page);
     if (ownedIt != manifest.constEnd()) {
         for (const auto& gk : *ownedIt) {
@@ -400,22 +420,19 @@ bool SettingsSession::isPageDirty(const QString& page) const
         }
     }
 
-    // Ordering pages: dirty iff a custom order is staged that differs from the
-    // saved order (a staged value equal to the saved order is not a change).
-    if (const PlacementOrder* order = placementOrderFor(page)) {
-        return order->isDirty();
+    // Consolidated Priority page: dirty iff any placement mode has a staged
+    // custom order that differs from its saved order.
+    if (isPriorityPage(page)) {
+        return (m_s.snappingOrder != nullptr && m_s.snappingOrder->isDirty())
+            || (m_s.tilingOrder != nullptr && m_s.tilingOrder->isDirty())
+            || (m_s.scrollingOrder != nullptr && m_s.scrollingOrder->isDirty());
     }
 
-    // Quick Shortcuts pages: dirty iff a quick-slot edit is staged for the
-    // mode. Same shared-classifier gate as the ordering pages above.
-    if (isShortcutsPage(page)) {
-        return m_s.staging->hasStagedQuickSlots(quickSlotModeForPage(page));
-    }
-
-    // Virtual Screens page: dirty iff any physical screen has a staged
-    // virtual-screen edit (a split or a removal).
-    if (page == QLatin1String("virtualscreens")) {
-        return m_s.virtualScreens->hasStaged();
+    // Consolidated Screens page: dirty iff any physical screen has a staged
+    // virtual-screen edit or any screen assignment is staged.
+    if (page == QLatin1String("screens")) {
+        return (m_s.virtualScreens != nullptr && m_s.virtualScreens->hasStaged())
+            || (m_s.staging != nullptr && m_s.staging->hasPendingAssignments());
     }
 
     // Animation pages share one staging domain and one ShaderProfileTree key, but
@@ -533,24 +550,6 @@ bool SettingsSession::isPageDirty(const QString& page) const
     return false;
 }
 
-PlacementOrder* SettingsSession::placementOrderFor(const QString& page) const
-{
-    // Dispatched on the SHARED classifier, so adding a fourth ordering page is
-    // a new enumerator this switch must answer for, rather than a page that
-    // quietly falls into another mode's order.
-    switch (orderingPageKind(page)) {
-    case OrderingPageKind::Snapping:
-        return m_s.snappingOrder;
-    case OrderingPageKind::Tiling:
-        return m_s.tilingOrder;
-    case OrderingPageKind::Scrolling:
-        return m_s.scrollingOrder;
-    case OrderingPageKind::None:
-        break;
-    }
-    return nullptr;
-}
-
 void SettingsSession::reconcilePagesDirty(const QSet<QString>& pages)
 {
     // Batched reconcilePageDirty: adjust every page's dirty mark
@@ -604,7 +603,18 @@ void SettingsSession::markSettingEdited(bool canWait)
 void SettingsSession::settleUnmarkedEdits()
 {
     const auto storeHasEdits = [this]() {
-        return m_s.settings->hasUnsavedOwnEdits();
+        if (m_s.settings->hasUnsavedOwnEdits()) {
+            return true;
+        }
+        if (m_s.staging != nullptr && (m_s.staging->hasAnyStagedQuickSlots() || m_s.staging->hasPendingAssignments())) {
+            return true;
+        }
+        if (m_s.virtualScreens != nullptr && m_s.virtualScreens->hasStaged()) {
+            return true;
+        }
+        return (m_s.snappingOrder != nullptr && m_s.snappingOrder->isDirty())
+            || (m_s.tilingOrder != nullptr && m_s.tilingOrder->isDirty())
+            || (m_s.scrollingOrder != nullptr && m_s.scrollingOrder->isDirty());
     };
     m_s.pages->dropUnattributedEdit(storeHasEdits);
     if (m_s.pages->hasUnattributedEdit()) {

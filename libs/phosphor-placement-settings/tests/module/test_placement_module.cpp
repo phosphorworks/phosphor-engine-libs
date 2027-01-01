@@ -119,7 +119,7 @@ private Q_SLOTS:
         const QSet<QString> groups = localSet(h.groups());
         const QSet<QString> bound = localSet(h.host->boundPages(ModuleHarness::moduleId()));
         const QSet<QString> omitted = localSet(h.host->omittedPages(ModuleHarness::moduleId()));
-        QCOMPARE(declared.size(), 77);
+        QCOMPARE(declared.size(), 65);
 
         for (const QString& id : declared) {
             const int kinds = int(bound.contains(id)) + int(groups.contains(id)) + int(omitted.contains(id));
@@ -139,8 +139,7 @@ private Q_SLOTS:
             }
         }
 
-        const QSet<QString> workspaces{QStringLiteral("workspaces"), QStringLiteral("workspaces-behavior"),
-                                       QStringLiteral("workspaces-named"), QStringLiteral("workspaces-shortcuts")};
+        const QSet<QString> workspaces{QStringLiteral("workspaces")};
         if (workspacesShown()) {
             QVERIFY(omitted.isEmpty());
         } else {
@@ -196,25 +195,120 @@ private Q_SLOTS:
         QVERIFY(metadata.has_value());
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
         QCOMPARE(metadata->search.size(), 401);
-        // A named extension point for the rows of a host on the Focused card.
-        QCOMPARE(metadata->extensionPoints.size(), 1);
-        QCOMPARE(metadata->extensionPoints.first().page, QStringLiteral("animations-windows"));
-        QCOMPARE(metadata->extensionPoints.first().id, QStringLiteral("focused-event"));
+        // Named extension points for tabs, sections, and the Focused card.
+        QCOMPARE(metadata->extensionPoints.size(), 8);
+        QSet<QString> extensionPointKeys;
+        for (const PhosphorControl::ModuleExtensionPointMetadata& ep : metadata->extensionPoints) {
+            extensionPointKeys.insert(ep.page + QLatin1Char('/') + ep.id);
+            QCOMPARE(ep.version, 1);
+        }
+        const QSet<QString> expectedExtensionPoints{
+            QStringLiteral("screens/tabs"),        QStringLiteral("workspaces/tabs"),
+            QStringLiteral("workspaces/behavior"), QStringLiteral("rules/shell-surfaces"),
+            QStringLiteral("shortcuts/tabs"),      QStringLiteral("gestures/tabs"),
+            QStringLiteral("gestures/touchpad"),   QStringLiteral("animations-windows/focused-event"),
+        };
+        QCOMPARE(extensionPointKeys, expectedExtensionPoints);
+
+        // Every top-level page/group declares both a Category and an Order.
+        for (const PhosphorControl::ModulePageMetadata& page : metadata->pages) {
+            if (page.parent.isEmpty()) {
+                QVERIFY2(!page.category.isEmpty(), qPrintable(page.id));
+                QVERIFY2(page.order > 0, qPrintable(page.id));
+            }
+        }
+
+        // Legacy page aliases resolve cleanly to the new consolidated pages and anchors.
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("overview")), QStringLiteral("placement:screens"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:overview")), QStringLiteral("placement:screens"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("virtualscreens")),
+                 QStringLiteral("placement:screens#virtualScreens"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("workspaces-behavior")),
+                 QStringLiteral("placement:workspaces"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("workspaces-named")),
+                 QStringLiteral("placement:workspaces#workspacesNamedList"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("workspaces-shortcuts")),
+                 QStringLiteral("placement:shortcuts#workspaceVerbShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("snapping-ordering")),
+                 QStringLiteral("placement:priority#snappingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("snapping-ordering#ordering")),
+                 QStringLiteral("placement:priority#snappingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:snapping-ordering#ordering")),
+                 QStringLiteral("placement:priority#snappingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("tiling-ordering")),
+                 QStringLiteral("placement:priority#tilingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("tiling-ordering#ordering")),
+                 QStringLiteral("placement:priority#tilingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:tiling-ordering#ordering")),
+                 QStringLiteral("placement:priority#tilingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("scrolling-ordering")),
+                 QStringLiteral("placement:priority#scrollingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("scrolling-ordering#ordering")),
+                 QStringLiteral("placement:priority#scrollingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:scrolling-ordering#ordering")),
+                 QStringLiteral("placement:priority#scrollingOrdering"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("snapping-shortcuts")),
+                 QStringLiteral("placement:shortcuts#snappingQuickShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("snapping-shortcuts#quickShortcuts")),
+                 QStringLiteral("placement:shortcuts#snappingQuickShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:snapping-shortcuts#quickShortcuts")),
+                 QStringLiteral("placement:shortcuts#snappingQuickShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("tiling-shortcuts#quickShortcuts")),
+                 QStringLiteral("placement:shortcuts#tilingQuickShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:tiling-shortcuts#quickShortcuts")),
+                 QStringLiteral("placement:shortcuts#tilingQuickShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("scrolling-shortcuts#quickShortcuts")),
+                 QStringLiteral("placement:shortcuts#scrollingQuickShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:scrolling-shortcuts#quickShortcuts")),
+                 QStringLiteral("placement:shortcuts#scrollingQuickShortcuts"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement")), QStringLiteral("placement:general"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:placement")), QStringLiteral("placement:general"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("appearance")), QStringLiteral("placement:window-appearance"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:appearance")),
+                 QStringLiteral("placement:window-appearance"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("snapping-config-cat")), QStringLiteral("placement:priority"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:snapping-config-cat")),
+                 QStringLiteral("placement:priority"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("tiling-config-cat")), QStringLiteral("placement:priority"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:tiling-config-cat")),
+                 QStringLiteral("placement:priority"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("scrolling-config-cat")),
+                 QStringLiteral("placement:priority"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:scrolling-config-cat")),
+                 QStringLiteral("placement:priority"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("general#shaderEffects")),
+                 QStringLiteral("placement:shaders#shaderEffects"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:general#frameRate")),
+                 QStringLiteral("placement:shaders#frameRate"));
+        QCOMPARE(h.host->resolvePageAlias(QStringLiteral("editor")), QStringLiteral("placement:editor"));
         QVERIFY(source.value(QLatin1String("SearchProviders")).toBool());
-        QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 4);
+        QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 5);
         // Without standalone mode modules, the fallback mode search provider
-        // supplies the 30 legacy snapping/scrolling entries so every visible
-        // fallback row stays searchable.
-        int fallbackEntries = 0;
+        // supplies the 30 legacy snapping/scrolling entries, and the workspace
+        // shortcuts provider supplies 2 entries iff dynamic workspaces are
+        // supported.
+        int dynamicSectionOrSettingEntries = 0;
+        bool hasWorkspaceVerbShortcuts = false;
+        bool hasWorkspaceQuickShortcuts = false;
         for (const PhosphorControl::ISearchProvider* provider : h.host->searchProviders(ModuleHarness::moduleId())) {
             for (const PhosphorControl::SearchEntry& entry : provider->searchEntries()) {
                 if (entry.kind == PhosphorControl::SearchEntry::Kind::Section
                     || entry.kind == PhosphorControl::SearchEntry::Kind::Setting) {
-                    ++fallbackEntries;
+                    ++dynamicSectionOrSettingEntries;
+                }
+                if (entry.pageId == QLatin1String("placement:shortcuts")
+                    && entry.anchor == QLatin1String("workspaceVerbShortcuts")) {
+                    hasWorkspaceVerbShortcuts = true;
+                }
+                if (entry.pageId == QLatin1String("placement:shortcuts")
+                    && entry.anchor == QLatin1String("workspaceQuickShortcuts")) {
+                    hasWorkspaceQuickShortcuts = true;
                 }
             }
         }
-        QCOMPARE(fallbackEntries, 30);
+        QCOMPARE(hasWorkspaceVerbShortcuts, workspacesShown());
+        QCOMPARE(hasWorkspaceQuickShortcuts, workspacesShown());
+        QCOMPARE(dynamicSectionOrSettingEntries, workspacesShown() ? 32 : 30);
         for (const PhosphorControl::ModulePageMetadata& page : metadata->pages) {
             QVERIFY2(!page.icon.isEmpty(), qPrintable(page.id));
             if (page.group) {
@@ -407,7 +501,7 @@ private Q_SLOTS:
         const QString root = QStringLiteral(P_MODULE_QML_DIR);
         const QDir rootDir(root);
         static const QRegularExpression forbidden(QStringLiteral(
-            R"(org\.kde\.kirigami|\bKirigami\.|QtQuick\.Controls|Phosphor\.Components|PhosphorMotionAnimation|\b(?:SettingsCard|SettingsRow|SettingsSwitch|SettingsSpinBox|SettingsSlider|SettingsTextField|SettingsPathField|SettingsTimeField|SettingsCheckList|SettingsListEditor|SettingsReorderList|SettingsShortcutField|SettingsButtonGroup|SettingsSeparator|WideComboBox|ExpandChevron|ExtensionFrame|ModulePage|TabExtensionSlot)\b)"));
+            R"(org\.kde\.kirigami|\bKirigami\.|QtQuick\.Controls|Phosphor\.Components|PhosphorMotionAnimation|\b(?:SettingsCard|SettingsRow|SettingsSwitch|SettingsSpinBox|SettingsSlider|SettingsTextField|SettingsPathField|SettingsTimeField|SettingsCheckList|SettingsListEditor|SettingsReorderList|SettingsShortcutField|SettingsButtonGroup|SettingsSeparator|WideComboBox|ExpandChevron|ExtensionFrame|ModulePage)\b)"));
         static const QRegularExpression qualifiedControl(QStringLiteral(R"(\bPhosphorControl\.(\w+))"));
 
         QStringList violations;

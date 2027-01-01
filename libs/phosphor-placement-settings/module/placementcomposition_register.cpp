@@ -81,8 +81,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // `placement`, it owns the Snapping General and Snapping Layouts pages,
     // the Snapping enable toggle, and snapping layout search entries. Keep the
     // remaining legacy snapping pages (window behavior, overlay behavior, drag
-    // selector, priority, quick shortcuts) reachable until Phase 5d moves them
-    // to shared pages.
+    // selector) reachable until Phase 5d moves them to shared pages.
     const bool snappingModulePresent = m_hasStandaloneSnappingModule;
     if (snappingModulePresent) {
         for (const QString& superseded : {QStringLiteral("snapping-simple"), QStringLiteral("snapping-layouts")}) {
@@ -93,9 +92,8 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
 
     // When the standalone `placement-tiling` module is installed alongside
     // `placement`, it owns Tiling General, Tiling Algorithms, the Tiling enable
-    // toggle, and tiling algorithm search entries. Keep the transition pages
-    // (window behavior, priority, quick shortcuts) reachable until Phase 5d
-    // moves them to shared pages.
+    // toggle, and tiling algorithm search entries. Keep the transition page
+    // (window behavior) reachable until Phase 5d moves it to shared pages.
     const bool tilingModulePresent = m_hasStandaloneTilingModule;
     if (tilingModulePresent) {
         for (const QString& superseded :
@@ -109,8 +107,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     // `placement`, it owns the Scrolling General, Columns, Templates, and Tabs
     // pages, the Scrolling enable toggle, and scrolling template search
     // entries. Keep the remaining legacy scrolling pages (window, strip
-    // selector, priority, quick shortcuts) reachable until Phase 5d moves them
-    // to shared pages.
+    // selector) reachable until Phase 5d moves them to shared pages.
     const bool scrollingModulePresent = m_hasStandaloneScrollingModule;
     if (scrollingModulePresent) {
         for (const QString& superseded : {QStringLiteral("scrolling-simple"), QStringLiteral("scrolling-columns"),
@@ -183,6 +180,9 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     m_fallbackModeSearch =
         std::make_unique<FallbackModeSearchProvider>(!snappingModulePresent, !scrollingModulePresent);
     context.registerSearchProvider(m_fallbackModeSearch.get());
+
+    m_workspaceShortcutsSearch = std::make_unique<WorkspaceShortcutsSearchProvider>(workspacesShown);
+    context.registerSearchProvider(m_workspaceShortcutsSearch.get());
 
     // The chrome, and the toasts of the domain controllers and the profile
     // store, which can come while another page is shown.

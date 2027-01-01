@@ -73,6 +73,7 @@ private Q_SLOTS:
         static_assert(std::is_base_of_v<QObject, RulesSearchProvider>);
         static_assert(std::is_base_of_v<QObject, ProfilesSearchProvider>);
         static_assert(std::is_base_of_v<QObject, FallbackModeSearchProvider>);
+        static_assert(std::is_base_of_v<QObject, WorkspaceShortcutsSearchProvider>);
         // The host finds the QObject through the interface (ModuleContext).
         RuleController rules{scopedPageId(QStringLiteral("rules"))};
         const RulesSearchProvider provider(&rules);
@@ -229,6 +230,29 @@ private Q_SLOTS:
             }
         }
         QCOMPARE(scrollingFocusSections, 1);
+    }
+
+    /// WorkspaceShortcutsSearchProvider emits the two workspace-shortcut
+    /// sections on `placement:shortcuts` only when dynamic workspaces are
+    /// enabled.
+    void workspaceShortcutsSearch_emitsEntriesOnlyWhenEnabled()
+    {
+        const WorkspaceShortcutsSearchProvider disabled(false);
+        QVERIFY(disabled.searchEntries().isEmpty());
+
+        const WorkspaceShortcutsSearchProvider enabled(true);
+        const auto entries = enabled.searchEntries();
+        QCOMPARE(entries.size(), 2);
+
+        QCOMPARE(entries.at(0).kind, PhosphorControl::SearchEntry::Kind::Section);
+        QCOMPARE(entries.at(0).pageId, QStringLiteral("placement:shortcuts"));
+        QCOMPARE(entries.at(0).anchor, QStringLiteral("workspaceVerbShortcuts"));
+        QCOMPARE(entries.at(0).title, QStringLiteral("Workspace shortcuts"));
+
+        QCOMPARE(entries.at(1).kind, PhosphorControl::SearchEntry::Kind::Section);
+        QCOMPARE(entries.at(1).pageId, QStringLiteral("placement:shortcuts"));
+        QCOMPARE(entries.at(1).anchor, QStringLiteral("workspaceQuickShortcuts"));
+        QCOMPARE(entries.at(1).title, QStringLiteral("Workspace quick shortcuts"));
     }
 };
 

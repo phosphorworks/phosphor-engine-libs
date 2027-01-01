@@ -5,6 +5,7 @@ import QtQuick
 import Phosphor.Design
 import Phosphor.Settings
 import Phosphor.Style as Style
+import "../../js/SearchAnchorHelpers.js" as SearchAnchors
 import org.phosphor.control as PhosphorControl
 import org.phosphor.placementsettings
 
@@ -15,13 +16,17 @@ Item {
 
     required property QtObject controller
     property PhosphorControl.ApplicationController settingsApp: null
+    property QtObject anchorHost: null
 
     readonly property QtObject workspaces: root.controller ? root.controller.parts.workspaces : null
     readonly property QtObject _values: root.controller ? root.controller.values : null
     property int _rev: 0
 
+    implicitHeight: pageColumn.implicitHeight
+
     function revealAnchor(anchor: string): void {
-        scroller.revealAnchor(anchor);
+        if (root.anchorHost)
+            root.anchorHost.revealAnchor(anchor);
     }
 
     function _boolValue(anchor: string): bool {
@@ -59,204 +64,226 @@ Item {
         }
     }
 
-    SettingsFlickable {
-        id: scroller
+    Column {
+        id: pageColumn
 
-        anchors.fill: parent
-        contentWidth: width
-        naturalContentHeight: pageColumn.implicitHeight + 2 * Metrics.pageMargin
+        width: parent.width
+        spacing: Metrics.gapSection
 
-        Column {
-            id: pageColumn
+        // Host sections placed before the Behavior section (such as a prerequisite notice).
+        Loader {
+            id: beforeSlotLoader
 
-            x: scroller.centeredContentX
-            y: Metrics.space8
-            width: scroller.centeredContentWidth
-            spacing: Metrics.gapSection
+            width: parent.width
+            active: root.settingsApp !== null
+            visible: item !== null && item.shownCount > 0
+            height: visible ? item.implicitHeight : 0
 
-            // Host sections placed before the Behavior section (such as a prerequisite notice).
-            Loader {
-                id: beforeSlotLoader
+            sourceComponent: ExtensionSlot {
+                width: beforeSlotLoader.width
+                settingsApp: root.settingsApp
+                pageId: "placement:workspaces"
+                slot: "before:workspacesBehavior"
+            }
+        }
 
+        InlineMessage {
+            objectName: "workspacesCapWarning"
+            width: parent.width
+            kind: "warning"
+            visible: root.workspaces !== null && root.workspaces.active && root.workspaces.atCap
+            text: PlacementI18n.i18n("Workspace limit reached. Remove a workspace before you add another.")
+        }
+
+        SettingSection {
+            id: behaviorSection
+
+            readonly property string searchAnchor: "workspacesBehavior"
+
+            objectName: "sectionWorkspacesBehavior"
+            text: PlacementI18n.i18n("Workspaces")
+
+            Component.onCompleted: {
+                if (root.anchorHost)
+                    root.anchorHost.registerSearchAnchor(searchAnchor, behaviorSection);
+            }
+            Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, behaviorSection)
+
+            SettingGroup {
                 width: parent.width
-                active: root.settingsApp !== null
-                visible: item !== null && item.shownCount > 0
-                height: visible ? item.implicitHeight : 0
 
-                sourceComponent: ExtensionSlot {
-                    width: beforeSlotLoader.width
-                    settingsApp: root.settingsApp
-                    pageId: "placement:workspaces-behavior"
-                    slot: "before:workspacesBehavior"
+                SettingRow {
+                    id: snapBackHintRow
+
+                    readonly property string searchAnchor: "workspacesSnapBackOsdHint"
+
+                    objectName: "rowWorkspacesSnapBackOsdHint"
+                    text: PlacementI18n.i18n("Hint for workspaces on other screens")
+                    modified: root._isModified(searchAnchor)
+                    onReset: root._reset(searchAnchor)
+
+                    Component.onCompleted: {
+                        if (root.anchorHost)
+                            root.anchorHost.registerSearchAnchor(searchAnchor, snapBackHintRow);
+                    }
+                    Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, snapBackHintRow)
+
+                    Style.Switch {
+                        id: snapBackHintSwitch
+
+                        objectName: "workspacesSnapBackOsdHintSwitch"
+                        Accessible.name: PlacementI18n.i18n("Hint for workspaces on other screens")
+                        onToggled: root._setValue(snapBackHintRow.searchAnchor, checked)
+
+                        Binding {
+                            target: snapBackHintSwitch
+                            property: "checked"
+                            value: root._boolValue(snapBackHintRow.searchAnchor)
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
                 }
             }
+        }
 
-            InlineMessage {
-                objectName: "workspacesCapWarning"
+        SettingSection {
+            id: dedicatedSection
+
+            objectName: "sectionWorkspacesDedicated"
+            text: PlacementI18n.i18n("Dedicated workspace")
+
+            SettingGroup {
                 width: parent.width
-                kind: "warning"
-                visible: root.workspaces !== null && root.workspaces.active && root.workspaces.atCap
-                text: PlacementI18n.i18n("Workspace limit reached. Remove a workspace before you add another.")
-            }
 
-            SettingSection {
-                id: behaviorSection
+                SettingRow {
+                    id: fullscreenOwnRow
 
-                readonly property string searchAnchor: "workspacesBehavior"
+                    readonly property string searchAnchor: "workspacesFullscreenOwnWorkspace"
 
-                objectName: "sectionWorkspacesBehavior"
-                text: PlacementI18n.i18n("Workspaces")
+                    objectName: "rowWorkspacesFullscreenOwnWorkspace"
+                    text: PlacementI18n.i18n("Fullscreen windows")
+                    modified: root._isModified(searchAnchor)
+                    onReset: root._reset(searchAnchor)
 
-                Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, behaviorSection)
-                Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, behaviorSection)
+                    Component.onCompleted: {
+                        if (root.anchorHost)
+                            root.anchorHost.registerSearchAnchor(searchAnchor, fullscreenOwnRow);
+                    }
+                    Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, fullscreenOwnRow)
 
-                SettingGroup {
-                    width: parent.width
+                    Style.Switch {
+                        id: fullscreenOwnSwitch
 
-                    SettingRow {
-                        id: snapBackHintRow
+                        objectName: "workspacesFullscreenOwnWorkspaceSwitch"
+                        Accessible.name: PlacementI18n.i18n("Fullscreen windows")
+                        onToggled: root._setValue(fullscreenOwnRow.searchAnchor, checked)
 
-                        readonly property string searchAnchor: "workspacesSnapBackOsdHint"
+                        Binding {
+                            target: fullscreenOwnSwitch
+                            property: "checked"
+                            value: root._boolValue(fullscreenOwnRow.searchAnchor)
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                }
 
-                        objectName: "rowWorkspacesSnapBackOsdHint"
-                        text: PlacementI18n.i18n("Hint for workspaces on other screens")
-                        modified: root._isModified(searchAnchor)
-                        onReset: root._reset(searchAnchor)
+                SettingRow {
+                    id: borderlessOwnRow
 
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, snapBackHintRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, snapBackHintRow)
+                    readonly property string searchAnchor: "workspacesBorderlessOwnWorkspace"
 
-                        Style.Switch {
-                            id: snapBackHintSwitch
+                    objectName: "rowWorkspacesBorderlessOwnWorkspace"
+                    text: PlacementI18n.i18n("Borderless windows")
+                    modified: root._isModified(searchAnchor)
+                    onReset: root._reset(searchAnchor)
 
-                            objectName: "workspacesSnapBackOsdHintSwitch"
-                            Accessible.name: PlacementI18n.i18n("Hint for workspaces on other screens")
-                            onToggled: root._setValue(snapBackHintRow.searchAnchor, checked)
+                    Component.onCompleted: {
+                        if (root.anchorHost)
+                            root.anchorHost.registerSearchAnchor(searchAnchor, borderlessOwnRow);
+                    }
+                    Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, borderlessOwnRow)
 
-                            Binding {
-                                target: snapBackHintSwitch
-                                property: "checked"
-                                value: root._boolValue(snapBackHintRow.searchAnchor)
-                                restoreMode: Binding.RestoreNone
-                            }
+                    Style.Switch {
+                        id: borderlessOwnSwitch
+
+                        objectName: "workspacesBorderlessOwnWorkspaceSwitch"
+                        Accessible.name: PlacementI18n.i18n("Borderless windows")
+                        onToggled: root._setValue(borderlessOwnRow.searchAnchor, checked)
+
+                        Binding {
+                            target: borderlessOwnSwitch
+                            property: "checked"
+                            value: root._boolValue(borderlessOwnRow.searchAnchor)
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: maximizedOwnRow
+
+                    readonly property string searchAnchor: "workspacesMaximizedOwnWorkspace"
+
+                    objectName: "rowWorkspacesMaximizedOwnWorkspace"
+                    text: PlacementI18n.i18n("Maximized windows")
+                    modified: root._isModified(searchAnchor)
+                    onReset: root._reset(searchAnchor)
+
+                    Component.onCompleted: {
+                        if (root.anchorHost)
+                            root.anchorHost.registerSearchAnchor(searchAnchor, maximizedOwnRow);
+                    }
+                    Component.onDestruction: SearchAnchors.unregisterAnchor(root.anchorHost, searchAnchor, maximizedOwnRow)
+
+                    Style.Switch {
+                        id: maximizedOwnSwitch
+
+                        objectName: "workspacesMaximizedOwnWorkspaceSwitch"
+                        Accessible.name: PlacementI18n.i18n("Maximized windows")
+                        onToggled: root._setValue(maximizedOwnRow.searchAnchor, checked)
+
+                        Binding {
+                            target: maximizedOwnSwitch
+                            property: "checked"
+                            value: root._boolValue(maximizedOwnRow.searchAnchor)
+                            restoreMode: Binding.RestoreNone
                         }
                     }
                 }
             }
+        }
 
-            SettingSection {
-                id: dedicatedSection
+        // Compositor and host sections in the Behavior tab.
+        Loader {
+            id: behaviorSlotLoader
 
-                objectName: "sectionWorkspacesDedicated"
-                text: PlacementI18n.i18n("Dedicated workspace")
+            width: parent.width
+            active: root.settingsApp !== null
+            visible: item !== null && item.shownCount > 0
+            height: visible ? item.implicitHeight : 0
 
-                SettingGroup {
-                    width: parent.width
-
-                    SettingRow {
-                        id: fullscreenOwnRow
-
-                        readonly property string searchAnchor: "workspacesFullscreenOwnWorkspace"
-
-                        objectName: "rowWorkspacesFullscreenOwnWorkspace"
-                        text: PlacementI18n.i18n("Fullscreen windows")
-                        modified: root._isModified(searchAnchor)
-                        onReset: root._reset(searchAnchor)
-
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, fullscreenOwnRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, fullscreenOwnRow)
-
-                        Style.Switch {
-                            id: fullscreenOwnSwitch
-
-                            objectName: "workspacesFullscreenOwnWorkspaceSwitch"
-                            Accessible.name: PlacementI18n.i18n("Fullscreen windows")
-                            onToggled: root._setValue(fullscreenOwnRow.searchAnchor, checked)
-
-                            Binding {
-                                target: fullscreenOwnSwitch
-                                property: "checked"
-                                value: root._boolValue(fullscreenOwnRow.searchAnchor)
-                                restoreMode: Binding.RestoreNone
-                            }
-                        }
-                    }
-
-                    SettingRow {
-                        id: borderlessOwnRow
-
-                        readonly property string searchAnchor: "workspacesBorderlessOwnWorkspace"
-
-                        objectName: "rowWorkspacesBorderlessOwnWorkspace"
-                        text: PlacementI18n.i18n("Borderless windows")
-                        modified: root._isModified(searchAnchor)
-                        onReset: root._reset(searchAnchor)
-
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, borderlessOwnRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, borderlessOwnRow)
-
-                        Style.Switch {
-                            id: borderlessOwnSwitch
-
-                            objectName: "workspacesBorderlessOwnWorkspaceSwitch"
-                            Accessible.name: PlacementI18n.i18n("Borderless windows")
-                            onToggled: root._setValue(borderlessOwnRow.searchAnchor, checked)
-
-                            Binding {
-                                target: borderlessOwnSwitch
-                                property: "checked"
-                                value: root._boolValue(borderlessOwnRow.searchAnchor)
-                                restoreMode: Binding.RestoreNone
-                            }
-                        }
-                    }
-
-                    SettingRow {
-                        id: maximizedOwnRow
-
-                        readonly property string searchAnchor: "workspacesMaximizedOwnWorkspace"
-
-                        objectName: "rowWorkspacesMaximizedOwnWorkspace"
-                        text: PlacementI18n.i18n("Maximized windows")
-                        modified: root._isModified(searchAnchor)
-                        onReset: root._reset(searchAnchor)
-
-                        Component.onCompleted: scroller.registerSearchAnchor(searchAnchor, maximizedOwnRow)
-                        Component.onDestruction: scroller.unregisterSearchAnchor(searchAnchor, maximizedOwnRow)
-
-                        Style.Switch {
-                            id: maximizedOwnSwitch
-
-                            objectName: "workspacesMaximizedOwnWorkspaceSwitch"
-                            Accessible.name: PlacementI18n.i18n("Maximized windows")
-                            onToggled: root._setValue(maximizedOwnRow.searchAnchor, checked)
-
-                            Binding {
-                                target: maximizedOwnSwitch
-                                property: "checked"
-                                value: root._boolValue(maximizedOwnRow.searchAnchor)
-                                restoreMode: Binding.RestoreNone
-                            }
-                        }
-                    }
-                }
+            sourceComponent: ExtensionSlot {
+                width: behaviorSlotLoader.width
+                settingsApp: root.settingsApp
+                pageId: "placement:workspaces"
+                slot: "behavior"
             }
+        }
 
-            // Host sections placed after the Behavior section.
-            Loader {
-                id: afterSlotLoader
+        // Host sections placed after the Behavior section.
+        Loader {
+            id: afterSlotLoader
 
-                width: parent.width
-                active: root.settingsApp !== null
-                visible: item !== null && item.shownCount > 0
-                height: visible ? item.implicitHeight : 0
+            width: parent.width
+            active: root.settingsApp !== null
+            visible: item !== null && item.shownCount > 0
+            height: visible ? item.implicitHeight : 0
 
-                sourceComponent: ExtensionSlot {
-                    width: afterSlotLoader.width
-                    settingsApp: root.settingsApp
-                    pageId: "placement:workspaces-behavior"
-                    slot: "after:workspacesBehavior"
-                }
+            sourceComponent: ExtensionSlot {
+                width: afterSlotLoader.width
+                settingsApp: root.settingsApp
+                pageId: "placement:workspaces"
+                slot: "after:workspacesBehavior"
             }
         }
     }

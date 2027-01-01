@@ -4,7 +4,7 @@
     "Name": "Tiling",
     "Icon": "tiling",
     "Category": "window-management",
-    "Order": 20,
+    "Order": 60,
     "SearchProviders": true,
     "Pages": [
         {
@@ -12,6 +12,7 @@
             "Name": "Tiling",
             "Icon": "tiling",
             "Category": "window-management",
+            "Order": 60,
             "Group": true
         },
         {
