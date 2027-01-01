@@ -131,6 +131,12 @@ enum class ParkAlign {
 /// function of (screen, departure side, width) and no longer of the view.
 void parkRect(QRect& rect, const QRect& screenRect, int parkTop, ParkAlign align);
 
+/// Whether the stack of a column pushes the tile at @p rect so far past the
+/// screen, across the strip, that the tile parks: less of it than its minimum
+/// @p tileMin (ParkInputs::tileMin) would be visible. It holds wherever the
+/// view is, so it also answers for a column out of view.
+bool overflowsStack(const QRect& rect, const QRect& screenRect, const QSize& tileMin, const StripAxis& axis);
+
 /// Resolve one tile's committed placement: off-viewport parking, the
 /// main-axis straddle clamp, and the cross-axis stack-overflow clamp.
 ///

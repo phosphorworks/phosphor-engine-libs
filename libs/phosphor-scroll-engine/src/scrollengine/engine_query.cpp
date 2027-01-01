@@ -10,6 +10,7 @@
 // pipeline) stays in engine_apply.cpp.
 
 #include <PhosphorScrollEngine/ScrollEngine.h>
+#include "scrollpark_p.h"
 
 #include <PhosphorEngine/GapResolution.h>
 #include <PhosphorEngine/ICrossSurfaceResolver.h>
@@ -629,10 +630,16 @@ QVector<ScrollStripPlacedTile> ScrollEngine::stripTilesForDesktop(const QString&
         }
         resolved = strip.relayout(params);
     }
+    const QRect screenRect = parkFrameFor(screenId, params).screenRect;
+    const QHash<QString, QSize> tileMinSizes = tileMinSizesFor(state->strip(), params);
     QVector<ScrollStripPlacedTile> out;
     for (const ResolvedColumn& column : std::as_const(resolved.columns)) {
         for (const ResolvedTile& tile : column.tiles) {
-            out.append({.windowId = tile.windowId, .rect = tile.rect, .hidden = tile.hidden});
+            out.append({.windowId = tile.windowId,
+                        .rect = tile.rect,
+                        .hidden = tile.hidden,
+                        .overflows = Detail::overflowsStack(tile.rect, screenRect, tileMinSizes.value(tile.windowId),
+                                                            params.axis)});
         }
     }
     return out;

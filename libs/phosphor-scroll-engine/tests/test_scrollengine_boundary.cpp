@@ -571,6 +571,27 @@ private Q_SLOTS:
                                 .arg(b.value(QLatin1String("y")).toInt())));
         QVERIFY2(!b.contains(QLatin1String("scrollEdge")),
                  "a cross-axis park carries no scrollEdge (there is no side to animate from)");
+
+        // The query says so too, also when the strip scrolls the column away.
+        const auto overflowing = [&] {
+            QStringList ids;
+            for (const PhosphorScrollEngine::ScrollStripPlacedTile& tile : engine->stripTilesForDesktop(kS1, 0)) {
+                if (tile.overflows) {
+                    ids.append(tile.windowId);
+                }
+            }
+            return ids;
+        };
+        QCOMPARE(overflowing(), QStringList{QStringLiteral("app|b")});
+        // Too high for a stack, so each opens a column.
+        for (const QString& id : {QStringLiteral("app|c"), QStringLiteral("app|d"), QStringLiteral("app|e")}) {
+            engine->windowOpened(id, kS1, minSize.width(), minSize.height());
+        }
+        QCoreApplication::processEvents();
+        const QVector<PhosphorScrollEngine::ScrollStripPlacedTile> tiles = engine->stripTilesForDesktop(kS1, 0);
+        QCOMPARE(tiles.size(), 5);
+        QVERIFY2(!tiles.first().rect.intersects(screen), "the first column is out of view");
+        QCOMPARE(overflowing(), QStringList{QStringLiteral("app|b")});
     }
 
     // A tabbed column's hidden tiles are parked so they cannot take input from

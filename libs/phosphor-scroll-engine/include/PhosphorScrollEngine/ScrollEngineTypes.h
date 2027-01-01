@@ -255,6 +255,9 @@ struct ScrollStripPlacedTile
     QRect rect;
     /// True for a tab that its column does not show.
     bool hidden = false;
+    /// True for a tile that the stack of its column pushes past the screen. The
+    /// engine shows no part of it, also when the column is in view.
+    bool overflows = false;
 
     bool operator==(const ScrollStripPlacedTile&) const = default;
 };
