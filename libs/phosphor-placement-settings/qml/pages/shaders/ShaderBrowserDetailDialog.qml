@@ -286,7 +286,7 @@ T.Popup {
     anchors.centerIn: parent
     width: {
         const host = root.overlayParent ?? root.parent;
-        const desired = root._livePreview ? 940 : 620;
+        const desired = root._livePreview ? 980 : 620;
         return Math.min(desired, host && host.width > 0 ? Math.max(360, host.width - 2 * Metrics.pageMargin) : desired);
     }
     height: {
