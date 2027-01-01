@@ -433,8 +433,8 @@ Column {
     width: parent ? parent.width : 0
     spacing: 0
 
-    // The description of a parameter, from the author of the pack, and the source of a value that the
-    // assignment inherits. A row has no text for them. The item covers the row and takes no press.
+    // The name of a parameter that the row cuts, its description, from the author of the pack, and the source of a
+    // value that the assignment inherits. A row has no text for the last two. The item covers the row and takes no press.
     component ParamTip: Item {
         id: paramTip
 
@@ -449,7 +449,7 @@ Column {
 
         HoverTip {
             objectName: "paramTip_" + paramTip.row._pId
-            text: [String(paramTip.row.modelData?.description ?? ""), root._inheritedHint(paramTip.row.modelData)].filter(part => part !== "").join("\n")
+            text: [paramTip.row.textCut ? paramTip.row.text : "", String(paramTip.row.modelData?.description ?? ""), root._inheritedHint(paramTip.row.modelData)].filter(part => part !== "").join("\n")
             shown: rowHover.hovered
         }
     }

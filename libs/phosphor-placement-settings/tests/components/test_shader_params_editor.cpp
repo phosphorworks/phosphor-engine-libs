@@ -173,6 +173,22 @@ private Q_SLOTS:
         QVERIFY(!emptyTip->property("visible").toBool());
     }
 
+    void aCutNameIsInTheTooltip()
+    {
+        Scene scene(kEditor);
+        QVERIFY(scene.ready());
+        QObject* const tip = scene.tip("paramRow_speed", "paramTip_speed");
+        QVERIFY(tip);
+        QCOMPARE(tip->property("text").toString(), QStringLiteral("How fast the wave moves"));
+        QQuickItem* const editor = scene.item("editor");
+        const qreal width = editor->width();
+        // The slider leaves less than the name needs.
+        editor->setWidth(scene.item("paramRow_speed")->implicitWidth() - 10);
+        QTRY_COMPARE(tip->property("text").toString(), QStringLiteral("Speed\nHow fast the wave moves"));
+        editor->setWidth(width);
+        QTRY_COMPARE(tip->property("text").toString(), QStringLiteral("How fast the wave moves"));
+    }
+
     void aChangeOnTopOfAPresetIsInTheTooltip()
     {
         Scene scene(kEditor);
