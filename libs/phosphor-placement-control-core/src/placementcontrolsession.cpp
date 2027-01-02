@@ -13,6 +13,7 @@
 #include <PhosphorControl/ModuleContext.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/EngineRegistration.h>
 #include <PhosphorEngineRuntime/PlacementCoreSettings.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -151,6 +152,10 @@ std::unique_ptr<PlacementControlSession> PlacementControlSession::create(Phospho
                                              "was created";
         return nullptr;
     }
+    // Before the session reads the rules and a module reads the settings and the
+    // packs. A host that named its pack folders keeps them. The other
+    // registrations are the same for each host.
+    PhosphorEngineRuntime::registerEngineRuntime();
     return std::unique_ptr<PlacementControlSession>(
         new PlacementControlSession(app, std::move(host), backend, configFile));
 }

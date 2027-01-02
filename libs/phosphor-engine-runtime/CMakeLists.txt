@@ -180,6 +180,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/DesktopRuleRemap.h
     include/PhosphorEngineRuntime/DisableRuleNames.h
     include/PhosphorEngineRuntime/DmabufThumbnail.h
+    include/PhosphorEngineRuntime/EngineRegistration.h
     include/PhosphorEngineRuntime/DragActivation.h
     include/PhosphorEngineRuntime/DragResolver.h
     include/PhosphorEngineRuntime/DropProxy.h
@@ -384,6 +385,7 @@ set(phosphorengineruntime_SRCS
     src/runtime/engine/start.cpp
     src/runtime/engine/workspaces.cpp
     src/runtime/engine/workspace_rule_keep.cpp
+    src/runtime/engineregistration.cpp
     src/runtime/overlay/animation_config.cpp
     src/runtime/overlay/appentry.cpp
     src/runtime/overlay/appentry.h

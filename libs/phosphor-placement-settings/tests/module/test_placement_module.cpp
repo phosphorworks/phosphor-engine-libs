@@ -18,6 +18,7 @@
 #include <PhosphorControl/SearchEntry.h>
 #include <PhosphorControl/StagingDomain.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorSurface/SurfacePackLocation.h>
 
 #include <QDir>
@@ -552,9 +553,9 @@ private Q_SLOTS:
         QCOMPARE(written.count(), 5);
     }
 
-    /// A host that set no data subdirectory for the surface packs gets a
-    /// warning, and no XDG data directory becomes a pack folder.
-    void unsetSurfacePackSubdir_scansNoDataDirectory()
+    /// A host that set no data subdirectory for the surface packs gets the
+    /// shared one, and no XDG data directory becomes a pack folder.
+    void unsetSurfacePackSubdir_usesTheSharedFolder()
     {
         ModuleHarness::applyHostDefaults();
         const QString subdir = PhosphorSurfaceShaders::surfacePackDataSubdir();
@@ -564,9 +565,10 @@ private Q_SLOTS:
             PhosphorSurfaceShaders::setSurfacePackDataSubdir(subdir);
         });
         QTest::failOnWarning(QRegularExpression(QStringLiteral("forbidden root")));
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("set no data subdirectory")));
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
+        QCOMPARE(PhosphorSurfaceShaders::surfacePackDataSubdir(),
+                 PhosphorPaths::commonDataSubdir(QStringLiteral("shaders/surface")));
     }
 
     /// Every QML and JS file under qml/ uses Phosphor.Design, Phosphor.Settings,

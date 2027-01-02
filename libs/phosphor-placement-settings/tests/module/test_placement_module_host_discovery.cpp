@@ -21,6 +21,7 @@
 #include <PhosphorControl/Notice.h>
 #include <PhosphorControl/PageController.h>
 #include <PhosphorControl/PageRegistry.h>
+#include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
@@ -31,7 +32,10 @@
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorRegistry/AbiStamp.h>
 #include <PhosphorRegistry/PluginCatalog.h>
+#include <PhosphorRules/FieldRegistry.h>
+#include <PhosphorRules/RuleAction.h>
 #include <PhosphorSurface/SurfacePackLocation.h>
+#include <PhosphorZoneRendering/OverlayPackLocation.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -48,6 +52,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -332,8 +337,6 @@ private Q_SLOTS:
         // A neutral settings host: its own app directory does NOT match any
         // placement host, and it does NOT call setPlacementSettingsHost().
         PhosphorPaths::setAppDirectoryName(QStringLiteral("neutral-settings-host"));
-        PhosphorSurfaceShaders::setSurfacePackDataSubdir(
-            PhosphorPaths::commonDataSubdir(QStringLiteral("shaders/surface")));
         QVERIFY(!PhosphorEngineRuntime::hasPlacementSettingsHost());
     }
 
@@ -392,6 +395,56 @@ private Q_SLOTS:
         QTRY_VERIFY(!load.app.isDirty());
         QVERIFY2(QFile::exists(expectedConfig), qPrintable(expectedConfig));
         QVERIFY(!QFile::exists(env.configPathFor(QStringLiteral("neutral-settings-host"))));
+    }
+
+    /// A neutral host registers nothing of the engine. The module then finds the
+    /// shared packs, keeps the decorations of the host at each path of the
+    /// engine, and knows the rule actions and fields of placement.
+    void neutralHost_getsTheRegistrationsOfTheEngine()
+    {
+        IsolatedSessionEnv env;
+        QVERIFY(env.root.isValid());
+        QVERIFY(env.writeDescriptor(QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+                                    {QStringLiteral("DesktopAlpha")}));
+        env.desktop.set("DesktopAlpha");
+
+        const auto write = [](const QString& path, const QByteArray& bytes) {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        const QString pack = env.root.filePath(QStringLiteral("sysdata/phosphor-works/shaders/surface/ember/"));
+        QVERIFY(write(pack + QStringLiteral("effect.frag"), "void main() {}\n"));
+        QVERIFY(write(pack + QStringLiteral("metadata.json"),
+                      R"({"id": "ember", "name": "Ember", "fragmentShader": "effect.frag"})"));
+        QVERIFY(write(env.configPathFor(QStringLiteral("alpha")), R"({"_version": 1, "Decorations":
+            {"DecorationProfileTree": {"overrides": [
+                {"path": "popup.cheatsheet", "profile": {"chain": ["ember"]}}]}}})"));
+
+        NeutralHostLoad load;
+        QVERIFY2(load.loaded, qPrintable(load.error));
+        QCOMPARE(PhosphorSurfaceShaders::surfacePackDataSubdir(),
+                 PhosphorPaths::commonDataSubdir(QStringLiteral("shaders/surface")));
+        QCOMPARE(PhosphorZoneRendering::overlayPackDataSubdir(),
+                 PhosphorPaths::commonDataSubdir(QStringLiteral("shaders/overlays")));
+
+        QObject* const decorations =
+            load.parts(QStringLiteral("library")).value(QStringLiteral("decorations")).value<QObject*>();
+        QVERIFY(decorations != nullptr);
+        QVariantList packs;
+        QVERIFY(QMetaObject::invokeMethod(decorations, "availableShaderEffects", Q_RETURN_ARG(QVariantList, packs)));
+        QVERIFY(std::ranges::any_of(packs, [](const QVariant& row) {
+            return row.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Ember");
+        }));
+        bool kept = false;
+        QVERIFY(QMetaObject::invokeMethod(decorations, "hasOverride", Q_RETURN_ARG(bool, kept),
+                                          Q_ARG(QString, QStringLiteral("popup.cheatsheet"))));
+        QVERIFY(kept);
+
+        QVERIFY(!PhosphorRules::ActionRegistry::instance().registeredTypes().isEmpty());
+        for (const PhosphorRules::FieldDefinition& field : PhosphorEngineRules::placementFieldDefinitions()) {
+            QVERIFY2(PhosphorRules::FieldRegistry::instance().isRegistered(field.field), qPrintable(field.wire));
+        }
     }
 
     /// With two host descriptors installed, the running host whose PID matches

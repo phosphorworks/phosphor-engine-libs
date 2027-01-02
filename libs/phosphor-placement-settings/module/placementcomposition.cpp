@@ -103,18 +103,10 @@ namespace {
 /// lowest priority first, since the loaders take the last match, and the
 /// user folder comes last, so it wins. The user folder is made first, so
 /// that the watcher watches it directly. @p subdir is the user*Subdir()
-/// constant of ConfigDefaults, with its leading '/'. A subdirectory that the
-/// host did not set (the surface packs, PhosphorSurfaceShaders::
-/// setSurfacePackDataSubdir()) is empty. Then the registry gets no folder,
-/// since the folder would be each XDG data directory itself.
+/// constant of ConfigDefaults, with its leading '/'.
 template<typename Registry>
 void registerXdgPackDirs(Registry& registry, const QString& subdir)
 {
-    if (QStringView(subdir).mid(1).isEmpty()) {
-        qCWarning(lcPlacementModule) << "The host set no data subdirectory for a shader pack family, so the module"
-                                     << "reads none of its installed or user packs";
-        return;
-    }
     QStringList dirs =
         QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, subdir.mid(1), QStandardPaths::LocateDirectory);
     std::reverse(dirs.begin(), dirs.end());
