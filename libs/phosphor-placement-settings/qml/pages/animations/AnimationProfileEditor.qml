@@ -778,6 +778,8 @@ Column {
                 previewKind: "animation"
                 previewController: root.shaderPreviewController
                 previewActive: root.previewActive && shaderExpansionClip.effectiveExpanded
+                previewCurve: root.curveString
+                previewDuration: root.duration
                 presetBridge: root.shaderPresetBridge
                 supportsPresets: root.shaderSupportsPresets
                 presetId: root.shaderPresetId

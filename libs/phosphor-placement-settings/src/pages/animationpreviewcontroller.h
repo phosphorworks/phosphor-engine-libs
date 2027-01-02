@@ -22,6 +22,10 @@ namespace PhosphorAudio {
 class PipeWireSpectrumProvider;
 }
 
+namespace PhosphorAnimation {
+class Curve;
+}
+
 namespace PhosphorAnimationShaders {
 class AnimationShaderRegistry;
 }
@@ -109,9 +113,22 @@ public:
     /// AnimationShaderContract::drawLegSeed() (the generator that
     /// SurfaceAnimator and the compositor use), and restart driveFrameClock's
     /// frame counter, as the compositor does at each leg. The pane calls this
-    /// at each leg start, so the leg-start state has one owner. A non-shader
-    /// item is ignored.
-    Q_INVOKABLE void startLeg(QQuickItem* item, bool reversed);
+    /// at each leg start, so the leg-start state has one owner. With
+    /// @p keepSeed the item keeps its iLegSeed, so two values of a setting show
+    /// on the same pattern. A non-shader item is ignored.
+    Q_INVOKABLE void startLeg(QQuickItem* item, bool reversed, bool keepSeed = false);
+
+    /// The length of a leg in milliseconds for the timing of an event: the
+    /// settle time for a spring, which has no duration of its own, and
+    /// @p nominalMs for every other curve. Held in the range that a real
+    /// transition has.
+    Q_INVOKABLE int legDurationMs(const QString& curve, int nominalMs) const;
+
+    /// The progress of a leg at the linear time @p t (0 to 1) on @p curve, the
+    /// wire text of a curve. A curve that overshoots keeps its overshoot, as
+    /// on the compositor. A spring that settles after the longest leg is cut at
+    /// its end. The ends are exact. A text that names no curve gives @p t.
+    Q_INVOKABLE qreal legProgress(const QString& curve, qreal t) const;
 
     /// Advance the move-class simulation by one pane frame and upload its
     /// products: the 15 ms trail ring (phosphor-vortex's ghosts) and the
@@ -180,8 +197,10 @@ public:
     Q_INVOKABLE bool configurePreviewItem(QQuickItem* item, const QString& packId, const QVariantMap& friendlyParams);
 
     /// Re-translate and upload @p friendlyParams onto an already-configured
-    /// item, for live parameter editing in the detail dialog.
-    Q_INVOKABLE void updatePreviewParams(QQuickItem* item, const QString& packId,
+    /// item, for live parameter editing. Returns true when the values that the
+    /// shader gets are different from the values that it had, so the pane can
+    /// tell an edit from a repeated write of the same map.
+    Q_INVOKABLE bool updatePreviewParams(QQuickItem* item, const QString& packId,
                                          const QVariantMap& friendlyParams) const;
 
     /// Push the per-frame spatial uniforms a real leg's syncShaderGeometryNow
@@ -271,6 +290,11 @@ private:
     // lands on the old address still starts its leg at 0.
     QObject* m_clockItem = nullptr;
     int m_clockFrame = 0;
+
+    /// The curve of @p spec, or null when the text names none.
+    std::shared_ptr<const PhosphorAnimation::Curve> curveFor(const QString& spec) const;
+    mutable QString m_curveSpec;
+    mutable std::shared_ptr<const PhosphorAnimation::Curve> m_curve;
 };
 
 } // namespace PhosphorPlacementSettings

@@ -27,6 +27,7 @@
 #include <PhosphorRendering/ShaderEffect.h>
 
 #include <QObject>
+#include <cmath>
 #include <cstring>
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -46,6 +47,8 @@ private Q_SLOTS:
     void frameClockRestartsOnItemChange();
     void frameClockIgnoresNonShaderItems();
     void startLegSetsDirectionAndDrawsANewSeed();
+    void startLegKeepsTheSeedOnRequest();
+    void legTimingFollowsTheCurve();
     void startLegRestartsTheFrameClock();
     void startLegIgnoresNonShaderItems();
     void moveStateStepsTheHostLattice();
@@ -153,6 +156,47 @@ void TestAnimationPreviewController::startLegSetsDirectionAndDrawsANewSeed()
     const qreal second = item.legSeed();
     QVERIFY(second >= 0.0 && second < 1.0);
     QVERIFY2(second != first, "a new leg must draw a new seed");
+}
+
+void TestAnimationPreviewController::startLegKeepsTheSeedOnRequest()
+{
+    AnimationPreviewController c;
+    PhosphorRendering::ShaderEffect item;
+    c.startLeg(&item, false);
+    const qreal seed = item.legSeed();
+    c.startLeg(&item, true, true);
+    QCOMPARE(item.isReversed(), true);
+    QCOMPARE(item.legSeed(), seed);
+}
+
+void TestAnimationPreviewController::legTimingFollowsTheCurve()
+{
+    AnimationPreviewController c;
+    const QString ease = QStringLiteral("0.33,1.00,0.68,1.00");
+    const QString spring = QStringLiteral("spring:12.00,0.40");
+
+    QCOMPARE(c.legDurationMs(ease, 340), 340);
+    QCOMPARE(c.legDurationMs(ease, 1), PhosphorAnimation::Limits::MinAnimationDurationMs);
+    // A spring has no duration of its own: two nominal values give one length.
+    QCOMPARE(c.legDurationMs(spring, 100), c.legDurationMs(spring, 900));
+
+    QCOMPARE(c.legProgress(ease, 0.0), 0.0);
+    QCOMPARE(c.legProgress(ease, 1.0), 1.0);
+    QVERIFY2(c.legProgress(ease, 0.3) > 0.5, "an ease-out is fast at the start");
+    qreal highest = 0.0;
+    for (int i = 0; i <= 100; ++i) {
+        highest = qMax(highest, c.legProgress(spring, i / 100.0));
+    }
+    QVERIFY2(highest > 1.0, "a soft spring overshoots");
+    // This spring settles after the longest leg, so the leg shows its first 2 s at the real speed.
+    const QString soft = QStringLiteral("spring:2.00,1.00");
+    QCOMPARE(c.legDurationMs(soft, 340), PhosphorAnimation::Limits::MaxAnimationDurationMs);
+    // After 1 s, a critically damped spring is at 1 - exp(-w) * (1 + w).
+    QVERIFY(qAbs(c.legProgress(soft, 0.5) - (1.0 - std::exp(-2.0) * 3.0)) < 0.001);
+    QVERIFY(c.legProgress(soft, 0.999) < 0.95);
+    QCOMPARE(c.legProgress(soft, 1.0), 1.0);
+    // A text that names no curve gives the linear time.
+    QCOMPARE(c.legProgress(QStringLiteral("no-such-curve:1"), 0.3), 0.3);
 }
 
 void TestAnimationPreviewController::startLegRestartsTheFrameClock()

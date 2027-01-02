@@ -1194,6 +1194,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a name in a window of any size. The buttons of the rule editor stay visible under the pointer when no KDE color
   scheme is set. Escape in the color window no longer reaches the rule editor behind it.
 - `phosphor-placement-settings`: the entries of the sidebar and the search results show their icons.
+- `phosphor-placement-settings`: the preview of an animation pack shows a changed setting at once, on the same random
+  pattern. On an event card, it plays with the curve and the duration of the event, except for a drag and a scroll. In a
+  narrow window, a pack that draws only on the sample window has the correct size and place.
 
 ### Removed
 

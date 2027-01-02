@@ -169,6 +169,7 @@ target_link_libraries(test_rule_row_width
         PhosphorDesignQmlplugin
         PhosphorStyleQmlplugin
 )
+phosphor_placement_settings_add_test(components/test_animation_preview_pane.cpp QML)
 phosphor_placement_settings_add_test(components/test_shader_params_editor.cpp QML)
 phosphor_placement_settings_add_test(components/test_small_text_font.cpp QML)
 target_link_libraries(test_small_text_font

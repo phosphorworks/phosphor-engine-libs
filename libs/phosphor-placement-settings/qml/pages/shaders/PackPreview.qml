@@ -28,6 +28,9 @@ Item {
     property bool focused: true
     property string cardTitle: PlacementI18n.i18nc("@title sample window in a shader preview", "Sample Window")
     property bool showCursor: true
+    /// The curve (wire text) and the duration in milliseconds of the event, for an animation pack.
+    property string curve: ""
+    property int duration: 0
 
     /// Whether to cover the stage with the shared placeholder while loading or errored.
     property bool showPlaceholder: true
@@ -148,7 +151,9 @@ Item {
         }
         scale: root._selfScaling ? 1.0 : root._canvasScale
         transformOrigin: Item.Center
-        layer.enabled: !root._selfLayering && root._canvasScale < 1.0
+        // Never for the animation pane: its shader item can be smaller than the layer, and would then draw too
+        // small and in the wrong place. See the loader of AnimationPreviewPane.
+        layer.enabled: !root._selfLayering && root.previewKind !== "animation" && root._canvasScale < 1.0
         layer.mipmap: true
 
         Loader {
@@ -207,6 +212,8 @@ Item {
             packId: root.packId
             liveParams: root.params
             bare: root.bare
+            curve: root.curve
+            duration: root.duration
             active: true
             animating: root.animating
         }
