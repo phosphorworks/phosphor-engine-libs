@@ -618,9 +618,20 @@ private Q_SLOTS:
         QVERIFY(host.shown(QStringLiteral("ruleStart_floatApp")) == nullptr);
         // The condition has no value yet.
         QVERIFY(!wizard->property("acceptEnabled").toBool());
+        // A click showed no focus ring, so the card shows none.
+        QQuickItem* card = host.shown(QStringLiteral("ruleDialogCard"));
+        QVERIFY(card != nullptr);
+        QVERIFY(card->hasActiveFocus());
+        QVERIFY(!card->property("visualFocus").toBool());
 
+        // A button that shows the ring hands it on.
+        QQuickItem* cancel = host.shown(QStringLiteral("reject"));
+        QVERIFY(cancel != nullptr);
+        cancel->forceActiveFocus(Qt::TabFocusReason);
         QVERIFY(QMetaObject::invokeMethod(wizard, "_requestDiscard", Q_ARG(bool, true)));
         QTRY_COMPARE(wizard->property("currentStep").toInt(), 0);
+        QVERIFY(card->hasActiveFocus());
+        QVERIFY(card->property("visualFocus").toBool());
         QTRY_VERIFY(host.shown(QStringLiteral("ruleStart_floatApp")) != nullptr);
     }
 

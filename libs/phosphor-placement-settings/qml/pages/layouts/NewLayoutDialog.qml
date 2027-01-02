@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Style as Style
+import "../../js/FocusReason.js" as FocusReason
 import "../../js/WizardUtils.js" as WizardUtils
 import org.phosphor.placementsettings
 
@@ -22,6 +23,8 @@ Item {
     property int selectedAspectRatio: -1
     property bool openInEditor: true
     property string _previousAutoName: ""
+    // The reason with which the card takes the focus from the button "Back".
+    property int _backFocusReason: Qt.OtherFocusReason
     property bool _creating: false
     property string _errorText: ""
     property Item _returnFocusTarget: null
@@ -309,7 +312,7 @@ Item {
         if (root.currentStep === 1)
             nameField.forceActiveFocus();
         else
-            dialogCard.forceActiveFocus();
+            dialogCard.forceActiveFocus(root._backFocusReason);
     }
 
     Connections {
@@ -391,9 +394,9 @@ Item {
                 if (!dialogPopup.opened || root._creating)
                     return;
                 root._errorText = "";
+                root._backFocusReason = FocusReason.handOn(dialogCard.Window.activeFocusItem);
                 root.currentStep = 0;
                 bodyFlick.contentY = 0;
-                dialogCard.forceActiveFocus();
             }
             onRejected: {
                 if (!root._creating)

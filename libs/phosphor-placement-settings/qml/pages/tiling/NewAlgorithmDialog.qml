@@ -6,6 +6,7 @@ import QtQuick.Window
 import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Style as Style
+import "../../js/FocusReason.js" as FocusReason
 import "../../js/WizardUtils.js" as WizardUtils
 import "../../js/AlgorithmCapabilities.js" as AlgoCaps
 import org.phosphor.placementsettings
@@ -34,6 +35,8 @@ Item {
     property bool openInEditor: true
     property string errorText: ""
     property string _previousAutoName: ""
+    // The reason with which the card takes the focus from the button "Back".
+    property int _backFocusReason: Qt.OtherFocusReason
     property bool _creating: false
     property Item _returnFocusTarget: null
 
@@ -155,7 +158,7 @@ Item {
     function _focusDialogCardLater(): void {
         if (!root || !popup.opened || root.currentStep !== 0)
             return;
-        dialogCard.forceActiveFocus();
+        dialogCard.forceActiveFocus(root._backFocusReason);
     }
 
     onCurrentStepChanged: {
@@ -252,6 +255,7 @@ Item {
             extraText: root.currentStep === 1 ? PlacementI18n.i18n("Back") : ""
             onExtraClicked: {
                 root.errorText = "";
+                root._backFocusReason = FocusReason.handOn(dialogCard.Window.activeFocusItem);
                 root.currentStep = 0;
             }
             onRejected: popup.close()

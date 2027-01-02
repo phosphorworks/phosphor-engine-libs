@@ -492,6 +492,30 @@ private Q_SLOTS:
         QCOMPARE(newLayoutDialog->property("_errorText").toString(), QString());
         QCOMPARE(bodyFlick->property("contentY").toReal(), 0.0);
         QTRY_VERIFY(dialogCard->hasActiveFocus());
+        QVERIFY(!dialogCard->property("visualFocus").toBool());
+
+        // A button "Back" that shows the focus hands the ring on to the card.
+        QMetaObject::invokeMethod(dialogCard, "accepted");
+        QTRY_VERIFY(nameField->hasActiveFocus());
+        const auto backButton = [](this const auto& self, QQuickItem* top) -> QQuickItem* {
+            for (QQuickItem* child : top->childItems()) {
+                if (child->isVisible() && child->property("flat").isValid()
+                    && child->property("text").toString() == QLatin1String("Back")) {
+                    return child;
+                }
+                if (QQuickItem* found = self(child)) {
+                    return found;
+                }
+            }
+            return nullptr;
+        };
+        QQuickItem* back = backButton(dialogCard);
+        QVERIFY(back != nullptr);
+        back->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(newLayoutDialog->property("currentStep").toInt(), 0);
+        QTRY_VERIFY(dialogCard->hasActiveFocus());
+        QVERIFY(dialogCard->property("visualFocus").toBool());
 
         // Switching template also clears any error
         newLayoutDialog->setProperty("_errorText", QStringLiteral("Another error"));
