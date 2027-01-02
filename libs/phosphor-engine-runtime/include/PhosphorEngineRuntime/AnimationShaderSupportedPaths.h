@@ -196,6 +196,24 @@ inline bool eventPathSupportsShaderLeg(const QString& path)
     return supportedShaderPathSet().contains(path);
 }
 
+/// How much the surface of @p path grows when it shows, or shrinks when it hides. 0 for a surface that only fades, and
+/// for each other path. It is also the `scaleAmount` of the pack `fade` when `fade` is the built-in pack of @p path and
+/// no profile has a value, so the settings show it as the default.
+inline double surfaceScaleDepth(const QString& path)
+{
+    namespace PP = PhosphorAnimation::ProfilePaths;
+    if (path == PP::OsdShow)
+        return 0.08;
+    if (path == PP::OsdHide)
+        return 0.04;
+    // Softer than for an OSD, because these surfaces are larger.
+    if (path == PP::PopupLayoutPickerShow || path == PP::PopupCheatsheetShow)
+        return 0.06;
+    if (path == PP::PopupLayoutPickerHide || path == PP::PopupCheatsheetHide)
+        return 0.03;
+    return 0.0;
+}
+
 /// Drop every per-path override from @p src whose path is NOT in
 /// @c shaderSupportedEventPaths(). The baseline is preserved verbatim.
 ///

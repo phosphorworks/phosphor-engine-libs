@@ -94,11 +94,10 @@ SettingsFlickable {
     Component {
         id: windowsTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "motionWindowsTab"
             Accessible.name: PlacementI18n.i18n("Window motion animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "windows"
             onTabActiveChanged: {
@@ -109,26 +108,23 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "window.movement",
-                    "eventLabel": PlacementI18n.i18n("All windows"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All windows")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all windows")
+            events: [
                 {
                     "eventPath": "window.movement.placeIn",
-                    "eventLabel": PlacementI18n.i18n("Placed"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Placed")
                 },
                 {
                     "eventPath": "window.movement.placeOut",
-                    "eventLabel": PlacementI18n.i18n("Released"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Released")
                 },
                 {
                     "eventPath": "window.movement.layoutSwitch",
-                    "eventLabel": PlacementI18n.i18n("New layout"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("New layout")
                 }
             ]
         }
@@ -137,11 +133,10 @@ SettingsFlickable {
     Component {
         id: draggingTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "motionDraggingTab"
             Accessible.name: PlacementI18n.i18n("Window dragging animation")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "dragging"
             onTabActiveChanged: {
@@ -152,25 +147,20 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            headerText: PlacementI18n.i18n("Drag shaders are physics driven and follow the pointer until you release the window.")
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "window.movement.move",
-                    "eventLabel": PlacementI18n.i18n("Dragged windows"),
-                    "isParentNode": false
-                }
-            ]
+                    "eventLabel": PlacementI18n.i18n("Dragged windows")
+                })
         }
     }
 
     Component {
         id: scrollingTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "motionScrollingTab"
             Accessible.name: PlacementI18n.i18n("Scrolling motion animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "scrolling"
             onTabActiveChanged: {
@@ -181,17 +171,14 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            headerText: PlacementI18n.i18n("Strip moves animates the whole strip, and Tab changes animates a tab replacing another in its column.")
-            eventModel: [
+            events: [
                 {
                     "eventPath": "scrolling.view",
-                    "eventLabel": PlacementI18n.i18n("Strip moves"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Strip moves")
                 },
                 {
                     "eventPath": "scrolling.tabSwitch",
-                    "eventLabel": PlacementI18n.i18n("Tab changes"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Tab changes")
                 }
             ]
         }
@@ -200,11 +187,10 @@ SettingsFlickable {
     Component {
         id: sidePanelsTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "motionSidePanelsTab"
             Accessible.name: PlacementI18n.i18n("Side panel motion animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "side-panels"
             onTabActiveChanged: {
@@ -215,31 +201,27 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "panel",
-                    "eventLabel": PlacementI18n.i18n("All side panels"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All side panels")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all side panels")
+            events: [
                 {
                     "eventPath": "panel.slideIn",
-                    "eventLabel": PlacementI18n.i18n("Slide in"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Slide in")
                 },
                 {
                     "eventPath": "panel.slideOut",
-                    "eventLabel": PlacementI18n.i18n("Slide out"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Slide out")
                 },
                 {
                     "eventPath": "panel.fadeIn",
-                    "eventLabel": PlacementI18n.i18n("Fade in"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Fade in")
                 },
                 {
                     "eventPath": "panel.fadeOut",
-                    "eventLabel": PlacementI18n.i18n("Fade out"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Fade out")
                 }
             ]
         }
@@ -248,11 +230,10 @@ SettingsFlickable {
     Component {
         id: controlsTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "motionControlsTab"
             Accessible.name: PlacementI18n.i18n("Control motion animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "controls"
             onTabActiveChanged: {
@@ -263,116 +244,103 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "widget",
-                    "eventLabel": PlacementI18n.i18n("All controls"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All controls")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all controls")
+            events: [
                 {
                     "eventPath": "widget.hover",
-                    "eventLabel": PlacementI18n.i18n("Hover"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Hover")
                 },
                 {
                     "eventPath": "widget.press",
-                    "eventLabel": PlacementI18n.i18n("Press"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Press")
                 },
                 {
                     "eventPath": "widget.toggleOn",
-                    "eventLabel": PlacementI18n.i18n("Switch on"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Switch on")
                 },
                 {
                     "eventPath": "widget.toggleOff",
-                    "eventLabel": PlacementI18n.i18n("Switch off"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Switch off")
                 },
                 {
                     "eventPath": "widget.badgeShow",
-                    "eventLabel": PlacementI18n.i18n("Badge shows"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Badge shows")
                 },
                 {
                     "eventPath": "widget.badgeHide",
-                    "eventLabel": PlacementI18n.i18n("Badge hides"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Badge hides")
                 },
                 {
                     "eventPath": "widget.badgePulse",
-                    "eventLabel": PlacementI18n.i18n("Badge pulses"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Badge pulses")
                 },
                 {
                     "eventPath": "widget.tint",
-                    "eventLabel": PlacementI18n.i18n("Tint"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Tint")
                 },
                 {
                     "eventPath": "widget.dim",
-                    "eventLabel": PlacementI18n.i18n("Dim"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Dim")
                 },
                 {
                     "eventPath": "widget.fadeIn",
-                    "eventLabel": PlacementI18n.i18n("Fade in"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Fade in")
                 },
                 {
                     "eventPath": "widget.fadeOut",
-                    "eventLabel": PlacementI18n.i18n("Fade out"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Fade out")
                 },
                 {
                     "eventPath": "widget.reorder",
-                    "eventLabel": PlacementI18n.i18n("New order"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("New order")
                 },
                 {
                     "eventPath": "widget.accordionExpand",
-                    "eventLabel": PlacementI18n.i18n("Row opens"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Row opens")
                 },
                 {
                     "eventPath": "widget.accordionCollapse",
-                    "eventLabel": PlacementI18n.i18n("Row closes"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Row closes")
                 },
                 {
                     "eventPath": "widget.progress",
-                    "eventLabel": PlacementI18n.i18n("Progress"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Progress")
                 },
                 {
                     "eventPath": "widget.zoneHighlight",
-                    "eventLabel": PlacementI18n.i18n("Color under pointer"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Color under pointer")
                 },
                 {
                     "eventPath": "widget.zoneHighlight.pop",
                     "eventLabel": PlacementI18n.i18n("Size under pointer"),
-                    "isParentNode": false
+                    "sameText": PlacementI18n.i18nc("@info an animation event has the values of another event", "Same as color under pointer"),
+                    "samePath": "widget.zoneHighlight"
                 },
                 {
                     "eventPath": "widget.zoneHighlight.border",
                     "eventLabel": PlacementI18n.i18n("Border under pointer"),
-                    "isParentNode": false
+                    "sameText": PlacementI18n.i18nc("@info an animation event has the values of another event", "Same as color under pointer"),
+                    "samePath": "widget.zoneHighlight"
                 },
                 {
                     "eventPath": "widget.zoneOverlayFlash",
-                    "eventLabel": PlacementI18n.i18n("Flash on layout change"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Flash on layout change")
                 },
                 {
                     "eventPath": "cursor.hover",
                     "eventLabel": PlacementI18n.i18n("Pointer over a control"),
-                    "isParentNode": false
+                    "sameText": PlacementI18n.i18nc("@info an animation event has the values of the General page", "Same as general"),
+                    "samePath": "global"
                 },
                 {
                     "eventPath": "cursor.click",
                     "eventLabel": PlacementI18n.i18n("Pointer click"),
-                    "isParentNode": false
+                    "sameText": PlacementI18n.i18nc("@info an animation event has the values of the General page", "Same as general"),
+                    "samePath": "global"
                 }
             ]
         }
@@ -381,11 +349,10 @@ SettingsFlickable {
     Component {
         id: layoutEditorTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "motionLayoutEditorTab"
             Accessible.name: PlacementI18n.i18n("Layout editor motion animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "layout-editor"
             onTabActiveChanged: {
@@ -396,26 +363,23 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "editor",
-                    "eventLabel": PlacementI18n.i18n("All layout editor events"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All layout editor events")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all layout editor events")
+            events: [
                 {
                     "eventPath": "editor.snapIn",
-                    "eventLabel": PlacementI18n.i18n("Fill into a zone"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Fill into a zone")
                 },
                 {
                     "eventPath": "editor.snapOut",
-                    "eventLabel": PlacementI18n.i18n("Fill out of a zone"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Fill out of a zone")
                 },
                 {
                     "eventPath": "editor.snapResize",
-                    "eventLabel": PlacementI18n.i18n("Drag to a new size"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Drag to a new size")
                 }
             ]
         }

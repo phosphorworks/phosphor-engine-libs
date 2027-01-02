@@ -234,6 +234,7 @@ Column {
     signal shaderEffectActivated(string id)
     signal shaderParamWriteRequested(string effectId, string paramId, var value)
     signal shaderPresetWriteRequested(string presetId)
+    signal shaderPresetDeleted(string presetId)
     signal shaderPresetRevertRequested
     signal shaderInheritedRevertRequested
     signal randomizeRequested(var rolled)
@@ -785,7 +786,7 @@ Column {
                 inheritedFrom: root.shaderInheritedFrom
                 onInheritedRevertRequested: root.shaderInheritedRevertRequested()
                 onPresetSelected: id => root.shaderPresetWriteRequested(id)
-                onPresetDeleted: id => root.shaderPresetWriteRequested("")
+                onPresetDeleted: id => root.shaderPresetDeleted(id)
                 onPresetRevertRequested: root.shaderPresetRevertRequested()
                 onValueChanged: (effectId, paramId, value) => root.shaderParamWriteRequested(effectId, paramId, value)
                 onRandomizeRequested: rolled => {

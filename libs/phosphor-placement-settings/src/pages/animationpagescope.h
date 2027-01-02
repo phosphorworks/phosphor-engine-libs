@@ -24,8 +24,10 @@ struct AnimationPageScope
         ConfigOnly
     };
     Kind kind = EventSubtree;
-    /// For EventSubtree: a path is in scope iff it is under an `include` root.
+    /// For EventSubtree: a path is in scope iff it is under an `include` root, or one of `exact`.
     QStringList include;
+    /// Paths that are in scope without their descendants. More than one page can have them.
+    QStringList exact;
     // The config keys that a page acts on beside its subtree (the simple page)
     // are not part of the scope. animationPageConfigKeys() in pages/pagekeys.h
     // lists them.
@@ -39,14 +41,14 @@ AnimationPageScope animationPageScope(const QString& page);
 /// @p roots.
 bool animationPathUnderAny(const QString& path, const QStringList& roots);
 
-/// True iff @p path falls inside an EventSubtree scope (under an include root).
+/// True iff @p path falls inside an EventSubtree scope: under an include root, or an exact path.
 bool animationPathInScope(const QString& path, const AnimationPageScope& scope);
 
 /// Built-in event paths that fall inside @p scope: the file-backed paths a
 /// surface leaf's Reset/Discard/dirty acts on.
 ///
 /// PRECONDITION: EventSubtree scopes only. Both this and shaderTreeScopeDiffers
-/// funnel through animationPathInScope, which requires a non-empty `include`,
+/// funnel through animationPathInScope, which requires a path in the scope,
 /// so a ConfigOnly scope yields the EMPTY set here and "no difference" below.
 /// Every caller pre-branches on scope.kind, which is why that is
 /// safe today. Call these only on an EventSubtree scope.

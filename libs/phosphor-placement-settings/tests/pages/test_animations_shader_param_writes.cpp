@@ -976,23 +976,98 @@ private Q_SLOTS:
                  44.0);
     }
 
-    /// An event with a pack of its own keeps its values, which are for that pack,
-    /// and it takes none from the events above.
-    void setShaderParameterOnPaths_anOwnPackTakesNoInheritedValues()
+    /// An event with a pack of its own takes no value that only the pack above has.
+    void setShaderParameterOnPaths_anOwnPackTakesNoValuesOfAnotherPack()
+    {
+        if (!PopulatedControllerFixture::dataAvailable())
+            QSKIP("the animation packs are not available");
+        PopulatedControllerFixture fx;
+        auto& c = fx.c;
+        const QString parent = PP::WindowAppearance;
+        const QString child = PP::WindowOpen;
+        QVERIFY(c.setShaderOverride(parent, QStringLiteral("fade"), QVariantMap{{QStringLiteral("scaleAmount"), 0.2}}));
+        QVERIFY(c.setShaderOverride(child, QStringLiteral("dissolve"), {}));
+
+        QCOMPARE(c.setShaderParameterOnPaths({child}, QStringLiteral("grain"), 7.0), 1);
+        const QVariantMap stored = c.rawShaderProfile(child);
+        QCOMPARE(stored.value(QStringLiteral("effectId")).toString(), QStringLiteral("dissolve"));
+        QCOMPARE(stored.value(QStringLiteral("parameters")).toMap(), (QVariantMap{{QStringLiteral("grain"), 7.0}}));
+    }
+
+    /// Without a value, the built-in pack `fade` plays the scale of the surface, and not the default of the pack. So
+    /// the default of the pack is an edit, and the scale of the surface is the way back.
+    void setShaderParameterOnPaths_theBuiltInFadePlaysTheScaleOfTheSurface()
+    {
+        if (!PopulatedControllerFixture::dataAvailable())
+            QSKIP("the animation packs are not available");
+        PopulatedControllerFixture fx;
+        auto& c = fx.c;
+        const QString id = QStringLiteral("scaleAmount");
+        const auto defaultOf = [&](const QVariantList& parameters) {
+            for (const QVariant& entry : parameters) {
+                if (entry.toMap().value(QStringLiteral("id")).toString() == id)
+                    return entry.toMap().value(QStringLiteral("default"));
+            }
+            return QVariant();
+        };
+        const QString fade = QStringLiteral("fade");
+        const QVariant packDefault = defaultOf(c.shaderParameters(fade));
+        QVERIFY(packDefault.isValid());
+        QCOMPARE(defaultOf(c.shaderParametersForPath(fade, PP::PopupZoneSelectorShow)).toDouble(), 0.0);
+        QCOMPARE(defaultOf(c.shaderParametersForPath(fade, PP::OsdShow)).toDouble(), 0.08);
+        QCOMPARE(defaultOf(c.shaderParametersForPath(fade, PP::WindowOpen)), packDefault);
+
+        for (const QString& path : {PP::PopupZoneSelectorShow, PP::OsdShow}) {
+            QCOMPARE(c.setShaderParameterOnPaths({path}, id, packDefault), 1);
+            QCOMPARE(c.rawShaderProfile(path).value(QStringLiteral("parameters")).toMap(),
+                     (QVariantMap{{id, packDefault}}));
+            QCOMPARE(c.setShaderParameterOnPaths({path}, id, defaultOf(c.shaderParametersForPath(fade, path))), 1);
+            QVERIFY(c.rawShaderProfile(path).isEmpty());
+        }
+    }
+
+    /// A file can have values for all events in the baseline of the tree. The first edit keeps them too.
+    void setShaderParameterOnPaths_firstEditKeepsTheValuesOfTheBaseline()
     {
         ControllerFixture fx;
         [[maybe_unused]] auto& [guard, settings, registry, c] = fx;
+        const QString hexSize = QStringLiteral("hexSize");
+        const QString edgeGlow = QStringLiteral("edgeGlow");
+        PhosphorAnimationShaders::ShaderProfile baseline;
+        baseline.effectId = QStringLiteral("pixelate");
+        baseline.parameters = QVariantMap{{hexSize, 20.0}, {edgeGlow, 0.49}};
+        PhosphorAnimationShaders::ShaderProfileTree tree = settings.shaderProfileTree();
+        tree.setBaseline(baseline);
+        settings.setShaderProfileTree(tree);
 
-        const QString parent = PP::WindowAppearance;
-        const QString child = PP::WindowOpen;
-        QVERIFY(
-            c.setShaderOverride(parent, QStringLiteral("pixelate"), QVariantMap{{QStringLiteral("hexSize"), 20.0}}));
-        QVERIFY(c.setShaderOverride(child, QStringLiteral("dissolve"), {}));
+        QCOMPARE(c.setShaderParameterOnPaths({PP::WindowOpen}, edgeGlow, 0.8), 1);
+        QCOMPARE(c.rawShaderProfile(PP::WindowOpen).value(QStringLiteral("parameters")).toMap(),
+                 (QVariantMap{{hexSize, 20.0}, {edgeGlow, 0.8}}));
+        QCOMPARE(c.setShaderParameterOnPaths({PP::WindowOpen}, edgeGlow, 0.49), 1);
+        QVERIFY(c.rawShaderProfile(PP::WindowOpen).isEmpty());
+        QVERIFY(c.inheritedShaderParameters(PP::WindowOpen).isEmpty());
+        // The events of the shell take nothing from the baseline.
+        QVERIFY(c.ancestorShaderParameters(PP::ShellAppletPopupShow).isEmpty());
+    }
 
-        QCOMPARE(c.setShaderParameterOnPaths({child}, QStringLiteral("strength"), 0.7), 1);
-        const QVariantMap stored = c.rawShaderProfile(child);
-        QCOMPARE(stored.value(QStringLiteral("effectId")).toString(), QStringLiteral("dissolve"));
-        QCOMPARE(stored.value(QStringLiteral("parameters")).toMap(), (QVariantMap{{QStringLiteral("strength"), 0.7}}));
+    /// "Same as …" compares the parameters and the preset of a level that has no row.
+    void playsSame_comparesTheValuesOfThePack()
+    {
+        if (!PopulatedControllerFixture::dataAvailable())
+            QSKIP("the animation packs are not available");
+        PopulatedControllerFixture fx;
+        auto& c = fx.c;
+        const QString group = PP::Popup;
+        const QString level = QStringLiteral("popup.zoneSelector");
+        const QString event = PP::PopupZoneSelectorShow;
+        QVERIFY(c.setShaderOverride(group, QStringLiteral("fade"), {}));
+        QVERIFY(c.playsSame(event, group));
+        QCOMPARE(c.setShaderParametersOnPaths({level}, QVariantMap{{QStringLiteral("scaleAmount"), 0.2}}), 1);
+        QVERIFY(!c.playsSame(event, group));
+        QCOMPARE(c.setShaderParametersOnPaths({level}, {}), 1);
+        QVERIFY(c.playsSame(event, group));
+        QCOMPARE(c.setShaderPresetOnPaths({level}, QStringLiteral("rough")), 1);
+        QVERIFY(!c.playsSame(event, group));
     }
 
     /// With a preset from above, a value that the map does not have plays the

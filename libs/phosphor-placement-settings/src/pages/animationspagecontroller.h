@@ -395,6 +395,10 @@ public:
     /// not read -1 as "there was nothing to clear".
     Q_INVOKABLE int clearFieldOnPaths(const QStringList& rawPaths, const QString& field);
 
+    /// The same for more than one field, in one write. @p fields can have each field of a profile, also those that only
+    /// an animation set or the settings file gives to an event. -1 when one of them is not a field of a profile.
+    Q_INVOKABLE int clearFieldsOnPaths(const QStringList& rawPaths, const QStringList& fields);
+
     /// True when ANY path in @p rawPaths takes a shader leg. A group mutation must
     /// gate on this rather than on the primary path alone: a mirror that does
     /// support a leg would otherwise keep its shader override across a toggle
@@ -693,6 +697,10 @@ public:
     /// per-event shader-param editor.
     Q_INVOKABLE QVariantList shaderParameters(const QString& effectId) const;
 
+    /// The same for the event @p path. The default of a parameter is the value that this event plays when no profile
+    /// has one. For the `scaleAmount` of its built-in pack `fade`, that is the scale of the surface.
+    Q_INVOKABLE QVariantList shaderParametersForPath(const QString& effectId, const QString& path) const;
+
     /// XDG-writable user shader directory path (no side effects). The directory
     /// is created on demand by the pack installer.
     QString userShaderDirectoryPath() const;
@@ -762,8 +770,8 @@ public:
     /// map, when no ancestor stores a non-empty one, and for an invalid path.
     Q_INVOKABLE QVariantMap inheritedShaderParameters(const QString& path) const;
 
-    /// Whether @p path and @p other play the same: the curve, the duration, and the pack with its values. A path
-    /// without a shader leg has no pack.
+    /// Whether @p path and @p other play the same: the timing, and the pack with its values. A path without a shader
+    /// leg has no pack. `global` is the values of the General page, which has no pack.
     Q_INVOKABLE bool playsSame(const QString& path, const QString& other) const;
 
     /// The same answer for a @p path that stores a parameter map of its own: what it plays again without that map.
@@ -1032,6 +1040,9 @@ private:
             const QString& path, const PhosphorAnimationShaders::ShaderProfile& stored, bool hasStored)>& build);
 
     QVariantMap parametersFromAncestor(const QString& path) const;
+
+    /// The timing of the General page.
+    QVariantMap generalTiming() const;
 
     /// Whether the pack of @p path plays the same with the two parameter maps.
     bool playsSameParameters(const QString& path, const QVariantMap& left, const QVariantMap& right) const;

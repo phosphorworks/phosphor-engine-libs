@@ -145,10 +145,8 @@ QtObject {
         if (!effectId || effectId !== card.currentShaderEffectId)
             return;
 
-        // `currentShaderParams` is deliberately NOT re-staged here. It is an
-        // alias onto the editor's own `shaderParams`, and the editor assigns
-        // the rolled or default map to that property before emitting, so
-        // assigning it again would be writing the value it already holds.
+        // `currentShaderParams` is deliberately NOT re-staged here. The write
+        // below refreshes it from the stored map.
         // Params-only, for the reason _writeShaderParam gives.
         card._setShaderParamsOnAll(allParams);
     }
@@ -218,6 +216,7 @@ QtObject {
         card._staleParamChildrenCount = card.shaders.staleParamDescendantCountForPaths(card._writePaths);
         card._shaderParamsStale = card.shaders.shaderParamsAreStale(card.eventPath);
         card._inheritedShaderParams = card.shaders.inheritedShaderParameters(card.eventPath);
+        card._aboveShaderParams = card.shaders.ancestorShaderParameters(card.eventPath).parameters || ({});
         // Divergence is deliberately NOT recomputed here. refreshFromTree owns
         // it, and every call site of this function calls refreshFromTree
         // alongside it (the three shader group writers' finally blocks and

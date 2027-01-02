@@ -18,6 +18,7 @@
  *     registration on shader-tree changes (settings-edit live reload)
  */
 
+#include <PhosphorEngineRuntime/AnimationShaderSupportedPaths.h>
 #include <PhosphorEngineRuntime/OverlayInternal.h>
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/OverlayRoles.h>
@@ -143,7 +144,7 @@ QString resolveShaderEffect(const PAS::ShaderProfileTree& tree, const PhosphorSh
 /// (the caller resolves the tree via resolveShaderLeg). When the resolved
 /// shader is @p path's built-in default AND that default is the fade overlay
 /// pack, and the user left `scaleAmount` unset, seed it from
-/// @p fadeScaleAmount — the surface's prior C++ scale depth
+/// surfaceScaleDepth() — the surface's prior C++ scale depth
 /// (1 - showScaleFrom on show, 1 - hideScaleTo on hide; 0.0 for opacity-only
 /// surfaces) — so the shader reproduces the surface's existing pop feel. A user
 /// override of the shader (to anything but the default) or of scaleAmount
@@ -153,7 +154,7 @@ QString resolveShaderEffect(const PAS::ShaderProfileTree& tree, const PhosphorSh
 /// default — the `builtinDefault == "fade"` guard is a deliberate scale-seed
 /// that is specific to the fade pack's scaleAmount parameter, not a generic
 /// contract that tracks whatever the default becomes.
-QVariantMap shaderParametersFor(const PAS::ShaderProfile& resolved, const QString& path, double fadeScaleAmount)
+QVariantMap shaderParametersFor(const PAS::ShaderProfile& resolved, const QString& path)
 {
     namespace PP = PhosphorAnimation::ProfilePaths;
     QVariantMap params = resolved.effectiveParameters();
@@ -167,7 +168,7 @@ QVariantMap shaderParametersFor(const PAS::ShaderProfile& resolved, const QStrin
         // injection path range-checks, so retuning an envelope past 0.7 would
         // otherwise emit an out-of-range parameter silently.
         constexpr double kFadeScaleAmountMax = 0.3;
-        params.insert(QStringLiteral("scaleAmount"), qBound(0.0, fadeScaleAmount, kFadeScaleAmountMax));
+        params.insert(QStringLiteral("scaleAmount"), qBound(0.0, surfaceScaleDepth(path), kFadeScaleAmountMax));
     }
     return params;
 }
@@ -197,27 +198,24 @@ PAL::SurfaceAnimator::Config buildOsdConfig(const PAS::ShaderProfileTree& tree,
                                             const PhosphorShaders::ShaderPresetRegistry* presets)
 {
     namespace PP = PhosphorAnimation::ProfilePaths;
-    // Scale envelope, shared by the C++ scale-leg fallback (showScaleFrom /
-    // hideScaleTo) and the fade shader's scaleAmount seed (1 - the scale value),
-    // so retuning the envelope keeps both in lockstep.
-    constexpr double kShowScaleFrom = 0.92;
-    constexpr double kHideScaleTo = 0.96;
+    // surfaceScaleDepth() has the scale envelope for the C++ scale-leg fallback
+    // (showScaleFrom / hideScaleTo) and for the fade shader's scaleAmount seed, so
+    // retuning the envelope keeps both in lockstep.
     // ONE resolve per leg, read twice below.
     const PAS::ShaderProfile showLeg = resolveShaderLeg(tree, presets, PP::OsdShow);
     const PAS::ShaderProfile hideLeg = resolveShaderLeg(tree, presets, PP::OsdHide);
-    return PAL::SurfaceAnimator::Config{
-        .showProfile = PP::OsdShow,
-        .hideProfile = PP::OsdHide,
-        .showScaleProfile = PP::OsdShow,
-        .hideScaleProfile = PP::OsdHide,
-        .showScaleFrom = kShowScaleFrom,
-        .hideScaleTo = kHideScaleTo,
-        .showShaderEffectId = showLeg.effectiveEffectId(),
-        .hideShaderEffectId = hideLeg.effectiveEffectId(),
-        .showShaderProfile = PP::OsdShow,
-        .hideShaderProfile = PP::OsdHide,
-        .showShaderParameters = shaderParametersFor(showLeg, PP::OsdShow, 1.0 - kShowScaleFrom),
-        .hideShaderParameters = shaderParametersFor(hideLeg, PP::OsdHide, 1.0 - kHideScaleTo)};
+    return PAL::SurfaceAnimator::Config{.showProfile = PP::OsdShow,
+                                        .hideProfile = PP::OsdHide,
+                                        .showScaleProfile = PP::OsdShow,
+                                        .hideScaleProfile = PP::OsdHide,
+                                        .showScaleFrom = 1.0 - surfaceScaleDepth(PP::OsdShow),
+                                        .hideScaleTo = 1.0 - surfaceScaleDepth(PP::OsdHide),
+                                        .showShaderEffectId = showLeg.effectiveEffectId(),
+                                        .hideShaderEffectId = hideLeg.effectiveEffectId(),
+                                        .showShaderProfile = PP::OsdShow,
+                                        .hideShaderProfile = PP::OsdHide,
+                                        .showShaderParameters = shaderParametersFor(showLeg, PP::OsdShow),
+                                        .hideShaderParameters = shaderParametersFor(hideLeg, PP::OsdHide)};
 }
 
 /// LayoutPicker: OSD-style fade-and-pop shape with a softer scale
@@ -240,26 +238,22 @@ PAL::SurfaceAnimator::Config buildLayoutPickerConfig(const PAS::ShaderProfileTre
                                                      const PhosphorShaders::ShaderPresetRegistry* presets)
 {
     namespace PP = PhosphorAnimation::ProfilePaths;
-    // Scale envelope (softer than the OSD's 0.92→1 since the picker is larger),
-    // shared by the C++ scale-leg fallback and the fade scaleAmount seed.
-    constexpr double kShowScaleFrom = 0.94;
-    constexpr double kHideScaleTo = 0.97;
     // ONE resolve per leg, read twice below.
     const PAS::ShaderProfile showLeg = resolveShaderLeg(tree, presets, PP::PopupLayoutPickerShow);
     const PAS::ShaderProfile hideLeg = resolveShaderLeg(tree, presets, PP::PopupLayoutPickerHide);
-    return PAL::SurfaceAnimator::Config{
-        .showProfile = PP::PopupLayoutPickerShow,
-        .hideProfile = PP::PopupLayoutPickerHide,
-        .showScaleProfile = PP::PopupLayoutPickerShow,
-        .hideScaleProfile = PP::PopupLayoutPickerHide,
-        .showScaleFrom = kShowScaleFrom,
-        .hideScaleTo = kHideScaleTo,
-        .showShaderEffectId = showLeg.effectiveEffectId(),
-        .hideShaderEffectId = hideLeg.effectiveEffectId(),
-        .showShaderProfile = PP::PopupLayoutPickerShow,
-        .hideShaderProfile = PP::PopupLayoutPickerHide,
-        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupLayoutPickerShow, 1.0 - kShowScaleFrom),
-        .hideShaderParameters = shaderParametersFor(hideLeg, PP::PopupLayoutPickerHide, 1.0 - kHideScaleTo)};
+    return PAL::SurfaceAnimator::Config{.showProfile = PP::PopupLayoutPickerShow,
+                                        .hideProfile = PP::PopupLayoutPickerHide,
+                                        .showScaleProfile = PP::PopupLayoutPickerShow,
+                                        .hideScaleProfile = PP::PopupLayoutPickerHide,
+                                        .showScaleFrom = 1.0 - surfaceScaleDepth(PP::PopupLayoutPickerShow),
+                                        .hideScaleTo = 1.0 - surfaceScaleDepth(PP::PopupLayoutPickerHide),
+                                        .showShaderEffectId = showLeg.effectiveEffectId(),
+                                        .hideShaderEffectId = hideLeg.effectiveEffectId(),
+                                        .showShaderProfile = PP::PopupLayoutPickerShow,
+                                        .hideShaderProfile = PP::PopupLayoutPickerHide,
+                                        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupLayoutPickerShow),
+                                        .hideShaderParameters =
+                                            shaderParametersFor(hideLeg, PP::PopupLayoutPickerHide)};
 }
 
 /// Cheatsheet: fade+scale twin of the layout picker. Every leg resolves
@@ -271,24 +265,21 @@ PAL::SurfaceAnimator::Config buildCheatsheetConfig(const PAS::ShaderProfileTree&
                                                    const PhosphorShaders::ShaderPresetRegistry* presets)
 {
     namespace PP = PhosphorAnimation::ProfilePaths;
-    constexpr double kShowScaleFrom = 0.94;
-    constexpr double kHideScaleTo = 0.97;
     // ONE resolve per leg, read twice below.
     const PAS::ShaderProfile showLeg = resolveShaderLeg(tree, presets, PP::PopupCheatsheetShow);
     const PAS::ShaderProfile hideLeg = resolveShaderLeg(tree, presets, PP::PopupCheatsheetHide);
-    return PAL::SurfaceAnimator::Config{
-        .showProfile = PP::PopupCheatsheetShow,
-        .hideProfile = PP::PopupCheatsheetHide,
-        .showScaleProfile = PP::PopupCheatsheetShow,
-        .hideScaleProfile = PP::PopupCheatsheetHide,
-        .showScaleFrom = kShowScaleFrom,
-        .hideScaleTo = kHideScaleTo,
-        .showShaderEffectId = showLeg.effectiveEffectId(),
-        .hideShaderEffectId = hideLeg.effectiveEffectId(),
-        .showShaderProfile = PP::PopupCheatsheetShow,
-        .hideShaderProfile = PP::PopupCheatsheetHide,
-        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupCheatsheetShow, 1.0 - kShowScaleFrom),
-        .hideShaderParameters = shaderParametersFor(hideLeg, PP::PopupCheatsheetHide, 1.0 - kHideScaleTo)};
+    return PAL::SurfaceAnimator::Config{.showProfile = PP::PopupCheatsheetShow,
+                                        .hideProfile = PP::PopupCheatsheetHide,
+                                        .showScaleProfile = PP::PopupCheatsheetShow,
+                                        .hideScaleProfile = PP::PopupCheatsheetHide,
+                                        .showScaleFrom = 1.0 - surfaceScaleDepth(PP::PopupCheatsheetShow),
+                                        .hideScaleTo = 1.0 - surfaceScaleDepth(PP::PopupCheatsheetHide),
+                                        .showShaderEffectId = showLeg.effectiveEffectId(),
+                                        .hideShaderEffectId = hideLeg.effectiveEffectId(),
+                                        .showShaderProfile = PP::PopupCheatsheetShow,
+                                        .hideShaderProfile = PP::PopupCheatsheetHide,
+                                        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupCheatsheetShow),
+                                        .hideShaderParameters = shaderParametersFor(hideLeg, PP::PopupCheatsheetHide)};
 }
 
 /// ZoneSelector: opacity-only show/hide. The hide animation paints
@@ -309,18 +300,18 @@ PAL::SurfaceAnimator::Config buildZoneSelectorConfig(const PAS::ShaderProfileTre
     // ONE resolve per leg, read twice below.
     const PAS::ShaderProfile showLeg = resolveShaderLeg(tree, presets, PP::PopupZoneSelectorShow);
     const PAS::ShaderProfile hideLeg = resolveShaderLeg(tree, presets, PP::PopupZoneSelectorHide);
-    return PAL::SurfaceAnimator::Config{
-        .showProfile = PP::PopupZoneSelectorShow,
-        .hideProfile = PP::PopupZoneSelectorHide,
-        .showScaleProfile = {},
-        .hideScaleProfile = {},
-        .showShaderEffectId = showLeg.effectiveEffectId(),
-        .hideShaderEffectId = hideLeg.effectiveEffectId(),
-        .showShaderProfile = PP::PopupZoneSelectorShow,
-        .hideShaderProfile = PP::PopupZoneSelectorHide,
-        // Opacity-only surface (no scale leg) → fade scaleAmount 0.0 (pure fade).
-        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupZoneSelectorShow, 0.0),
-        .hideShaderParameters = shaderParametersFor(hideLeg, PP::PopupZoneSelectorHide, 0.0)};
+    return PAL::SurfaceAnimator::Config{.showProfile = PP::PopupZoneSelectorShow,
+                                        .hideProfile = PP::PopupZoneSelectorHide,
+                                        .showScaleProfile = {},
+                                        .hideScaleProfile = {},
+                                        .showShaderEffectId = showLeg.effectiveEffectId(),
+                                        .hideShaderEffectId = hideLeg.effectiveEffectId(),
+                                        .showShaderProfile = PP::PopupZoneSelectorShow,
+                                        .hideShaderProfile = PP::PopupZoneSelectorHide,
+                                        // Opacity-only surface (no scale leg) → fade scaleAmount 0.0 (pure fade).
+                                        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupZoneSelectorShow),
+                                        .hideShaderParameters =
+                                            shaderParametersFor(hideLeg, PP::PopupZoneSelectorHide)};
 }
 
 /// SnapAssist: full show/hide pair. Pre-unified-shell, snap-assist
@@ -347,23 +338,22 @@ PAL::SurfaceAnimator::Config buildSnapAssistConfig(const PAS::ShaderProfileTree&
     // ONE resolve per leg, read twice below.
     const PAS::ShaderProfile showLeg = resolveShaderLeg(tree, presets, PP::PopupSnapAssistShow);
     const PAS::ShaderProfile hideLeg = resolveShaderLeg(tree, presets, PP::PopupSnapAssistHide);
-    return PAL::SurfaceAnimator::Config{
-        // Popup surface family - dedicated path. A user override at
-        // `popup.snapAssist.show` affects ONLY the snap
-        // assist; siblings are unaffected. Built-in default mirrors the
-        // prior `popup` (150 ms widget-out) so behavior is
-        // preserved.
-        .showProfile = PP::PopupSnapAssistShow,
-        .hideProfile = PP::PopupSnapAssistHide,
-        .showScaleProfile = {},
-        .hideScaleProfile = {},
-        .showShaderEffectId = showLeg.effectiveEffectId(),
-        .hideShaderEffectId = hideLeg.effectiveEffectId(),
-        .showShaderProfile = PP::PopupSnapAssistShow,
-        .hideShaderProfile = PP::PopupSnapAssistHide,
-        // Opacity-only surface (no scale leg) → fade scaleAmount 0.0 (pure fade).
-        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupSnapAssistShow, 0.0),
-        .hideShaderParameters = shaderParametersFor(hideLeg, PP::PopupSnapAssistHide, 0.0)};
+    return PAL::SurfaceAnimator::Config{// Popup surface family - dedicated path. A user override at
+                                        // `popup.snapAssist.show` affects ONLY the snap
+                                        // assist; siblings are unaffected. Built-in default mirrors the
+                                        // prior `popup` (150 ms widget-out) so behavior is
+                                        // preserved.
+                                        .showProfile = PP::PopupSnapAssistShow,
+                                        .hideProfile = PP::PopupSnapAssistHide,
+                                        .showScaleProfile = {},
+                                        .hideScaleProfile = {},
+                                        .showShaderEffectId = showLeg.effectiveEffectId(),
+                                        .hideShaderEffectId = hideLeg.effectiveEffectId(),
+                                        .showShaderProfile = PP::PopupSnapAssistShow,
+                                        .hideShaderProfile = PP::PopupSnapAssistHide,
+                                        // Opacity-only surface (no scale leg) → fade scaleAmount 0.0 (pure fade).
+                                        .showShaderParameters = shaderParametersFor(showLeg, PP::PopupSnapAssistShow),
+                                        .hideShaderParameters = shaderParametersFor(hideLeg, PP::PopupSnapAssistHide)};
 }
 
 } // namespace

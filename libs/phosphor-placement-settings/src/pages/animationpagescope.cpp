@@ -13,7 +13,7 @@ namespace PhosphorPlacementSettings {
 AnimationPageScope animationPageScope(const QString& page)
 {
     if (page == QLatin1String("animations-general"))
-        return {AnimationPageScope::ConfigOnly, {}};
+        return {AnimationPageScope::ConfigOnly, {}, {}};
     // Roots mirror the surfacePath prefixes the two consolidated QML pages
     // bind (AnimationsTransitionsPage and AnimationsMotionPage) and the
     // ProfilePaths taxonomy. Keep in lockstep with their tab event lists.
@@ -26,8 +26,13 @@ AnimationPageScope animationPageScope(const QString& page)
           QStringLiteral("widget"), QStringLiteral("cursor"), QStringLiteral("editor")}},
     };
     const auto it = kEventRoots.constFind(page);
-    if (it != kEventRoots.cend())
-        return {AnimationPageScope::EventSubtree, *it};
+    if (it != kEventRoots.cend()) {
+        // `global` and `window` are above the events of the two pages, and only a
+        // file that the user wrote has them. They change what both pages show, so
+        // both mark, reset and discard them. A reset of one page then also changes
+        // the other page.
+        return {AnimationPageScope::EventSubtree, *it, {QStringLiteral("global"), QStringLiteral("window")}};
+    }
     // The condensed simple page spans several roots AND hosts the global
     // timing / window-filter cards, so it scopes to the union of the event
     // roots its cards bind (animationPageConfigKeys() gives it the General
@@ -45,7 +50,8 @@ AnimationPageScope animationPageScope(const QString& page)
         return {AnimationPageScope::EventSubtree,
                 {QStringLiteral("window.appearance.open"), QStringLiteral("window.appearance.close"),
                  QStringLiteral("window.appearance.minimize"), QStringLiteral("window.movement"),
-                 QStringLiteral("desktop.switch")}};
+                 QStringLiteral("desktop.switch")},
+                {}};
     }
     return {};
 }
@@ -61,7 +67,7 @@ bool animationPathUnderAny(const QString& path, const QStringList& roots)
 
 bool animationPathInScope(const QString& path, const AnimationPageScope& scope)
 {
-    return animationPathUnderAny(path, scope.include);
+    return scope.exact.contains(path) || animationPathUnderAny(path, scope.include);
 }
 
 QStringList animationScopedBuiltInPaths(const AnimationPageScope& scope)
@@ -78,7 +84,8 @@ QStringList animationScopedBuiltInPaths(const AnimationPageScope& scope)
     // insert below is not, and every caller today is on the GUI thread. Anyone
     // calling this off-thread must add a lock rather than assume it is safe.
     static QHash<QString, QStringList> cache;
-    const QString key = scope.include.join(QLatin1Char('\x1f'));
+    const QString key =
+        scope.include.join(QLatin1Char('\x1f')) + QLatin1Char('\x1e') + scope.exact.join(QLatin1Char('\x1f'));
     const auto it = cache.constFind(key);
     if (it != cache.constEnd())
         return it.value();

@@ -311,7 +311,8 @@ void SettingsSession::resetPage(const QString& page)
     // below. A SURFACE leaf clears its own event subtree, which is its
     // per-event timing-tree entries and its shader-tree overrides. It also
     // resets the config keys the page owns (animationPageConfigKeys), for
-    // example the simple page's General keys. The other surfaces stay untouched. General
+    // example the simple page's General keys. The other surfaces stay untouched, apart
+    // from `global` and `window`, which Transitions and Motion share. General
     // resets only its config keys (enable, motion Profile and filtering).
     // All staged like ordinary edits: the clears are config
     // writes the committed baseline still holds, so Discard restores them and
@@ -529,8 +530,8 @@ void SettingsSession::discardPage(const QString& page)
     // subtree: its timing-tree entries (revertPendingUnder) and its
     // shader-tree paths (restored to baseline). It also reverts only the
     // config keys it owns (animationPageConfigKeys), so a discard on
-    // Transitions cannot drop a pending Motion edit. General reverts only its
-    // config keys.
+    // Transitions cannot drop a pending edit of a Motion event. The two pages
+    // share only `global` and `window`. General reverts only its config keys.
     // Reverting the shader tree re-emits shaderProfileTreeChanged, which the
     // controller observes to refresh the cards.
     if (isAnimationPage(page)) {
@@ -597,7 +598,8 @@ void SettingsSession::discardPage(const QString& page)
         }
 
         // Reconcile every animation leaf against the value-based truth (this
-        // surface clean post-discard; siblings unchanged). Value-based on purpose:
+        // surface clean post-discard; a sibling changes only with a path that the
+        // two share). Value-based on purpose:
         // revertPendingUnder can refuse mid-async or retain a failed restore.
         // Batched: one emission at most.
         reconcilePagesDirty(pageGroupChildren().value(QStringLiteral("animations")));

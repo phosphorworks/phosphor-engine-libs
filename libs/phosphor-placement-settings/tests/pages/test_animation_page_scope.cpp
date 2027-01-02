@@ -10,8 +10,8 @@
  * membership test, the built-in path filter, and the scope-limited tree diff.
  *
  * Transitions and Motion partition the animation event roots cleanly without
- * overlap, and prefix matching is segment-aware so sibling prefixes such as
- * "window.movementX" or "shellfish" never leak into a scope.
+ * overlap. Both also have "global" and "window", which are above them, and prefix matching is segment-aware so
+ * sibling prefixes such as "window.movementX" or "shellfish" never leak into a scope.
  */
 
 #include <QTest>
@@ -97,10 +97,15 @@ private Q_SLOTS:
             QVERIFY2(animationPathInScope(QLatin1String(path), transitions), path);
         }
 
-        // Motion subtrees and global remain outside Transitions.
+        // "global" and "window" are above the events of both pages. Transitions has the two, and not what is below.
+        QCOMPARE(transitions.exact, (QStringList{QStringLiteral("global"), QStringLiteral("window")}));
+        QVERIFY(animationPathInScope(QStringLiteral("global"), transitions));
+        QVERIFY(animationPathInScope(QStringLiteral("window"), transitions));
+
+        // Motion subtrees remain outside Transitions.
         for (const char* path :
-             {"global", "window.movement", "window.movement.placeIn", "window.movement.move", "scrolling.view",
-              "panel.slideIn", "widget.hover", "cursor.hover", "editor.snapIn", "shellfish", "shellfish.show"}) {
+             {"window.movement", "window.movement.placeIn", "window.movement.move", "scrolling.view", "panel.slideIn",
+              "widget.hover", "cursor.hover", "editor.snapIn", "shellfish", "shellfish.show"}) {
             QVERIFY2(!animationPathInScope(QLatin1String(path), transitions), path);
         }
     }
@@ -120,9 +125,12 @@ private Q_SLOTS:
             QVERIFY2(animationPathInScope(QLatin1String(path), motion), path);
         }
 
-        // Transitions subtrees and global remain outside Motion.
-        for (const char* path : {"global", "window.appearance", "window.appearance.open", "osd.show",
-                                 "popup.snapAssist.show", "desktop.switch", "shell.appletPopup.show"}) {
+        // Motion has "global" and "window" too. Transitions subtrees remain outside Motion.
+        QCOMPARE(motion.exact, (QStringList{QStringLiteral("global"), QStringLiteral("window")}));
+        QVERIFY(animationPathInScope(QStringLiteral("global"), motion));
+        QVERIFY(animationPathInScope(QStringLiteral("window"), motion));
+        for (const char* path : {"window.appearance", "window.appearance.open", "osd.show", "popup.snapAssist.show",
+                                 "desktop.switch", "shell.appletPopup.show"}) {
             QVERIFY2(!animationPathInScope(QLatin1String(path), motion), path);
         }
     }
@@ -161,10 +169,14 @@ private Q_SLOTS:
         QVERIFY(motion.contains(QStringLiteral("cursor.hover")));
         QVERIFY(motion.contains(QStringLiteral("editor.snapIn")));
 
-        // Transitions and Motion scopes are completely disjoint.
+        // Transitions and Motion share only the two paths above their events.
+        QStringList shared;
         for (const QString& path : transitions) {
-            QVERIFY2(!motion.contains(path), qPrintable(path));
+            if (motion.contains(path))
+                shared.append(path);
         }
+        shared.sort();
+        QCOMPARE(shared, (QStringList{QStringLiteral("global"), QStringLiteral("window")}));
     }
 
     void treeDiffSeesOnlyItsOwnScope()
@@ -202,8 +214,8 @@ private Q_SLOTS:
 
     void aScopeWithoutRootsYieldsNothingFromTheSubtreeHelpers()
     {
-        // Both helpers use animationPathInScope, which requires a non-empty
-        // `include`. A scope without roots yields no path and no difference.
+        // Both helpers use animationPathInScope, which requires an
+        // `include` root or an `exact` path. A scope without both yields no path and no difference.
         const AnimationPageScope general = animationPageScope(QStringLiteral("animations-general"));
         QVERIFY(general.include.isEmpty());
         QVERIFY(animationScopedBuiltInPaths(general).isEmpty());

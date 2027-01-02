@@ -136,6 +136,17 @@ QStringList distinctPaths(const QStringList& paths)
     return out;
 }
 
+const QSet<QString>& profileFields()
+{
+    using PhosphorAnimation::Profile;
+    static const QSet<QString> fields{
+        QLatin1String(Profile::JsonFieldCurve),           QLatin1String(Profile::JsonFieldDuration),
+        QLatin1String(Profile::JsonFieldMinDistance),     QLatin1String(Profile::JsonFieldSequenceMode),
+        QLatin1String(Profile::JsonFieldStaggerInterval), QLatin1String(Profile::JsonFieldPresetName),
+    };
+    return fields;
+}
+
 } // namespace
 
 int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPaths, const QVariantMap& fields,
@@ -170,14 +181,6 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
     // but it accumulates in config, and both sibling writers guard their input
     // for exactly this reason: clearFieldOnPaths allowlists its field,
     // setShaderOverrideOnPaths validates its effect id.
-    static const QSet<QString> knownFields{
-        QLatin1String(PhosphorAnimation::Profile::JsonFieldCurve),
-        QLatin1String(PhosphorAnimation::Profile::JsonFieldDuration),
-        QLatin1String(PhosphorAnimation::Profile::JsonFieldMinDistance),
-        QLatin1String(PhosphorAnimation::Profile::JsonFieldSequenceMode),
-        QLatin1String(PhosphorAnimation::Profile::JsonFieldStaggerInterval),
-        QLatin1String(PhosphorAnimation::Profile::JsonFieldPresetName),
-    };
     // ALLOWLIST FIRST, then bound the survivors. Order matters: bounding first
     // would let junk keys consume the entry cap, and because a QVariantMap
     // iterates in sorted key order, 256 keys sorting before "curve" would make
@@ -194,7 +197,7 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
     constexpr int kMaxNamedUnknownFields = 8;
     int unknownFields = 0;
     for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
-        if (knownFields.contains(it.key())) {
+        if (profileFields().contains(it.key())) {
             acceptedFields.insert(it.key(), it.value());
             continue;
         }
@@ -354,7 +357,6 @@ int AnimationsPageController::clearFieldOnPaths(const QStringList& rawPaths, con
         return -1;
     }
 
-    const QStringList paths = distinctPaths(rawPaths);
     // Allowlisted rather than passed through to the JSON: this removes a key
     // from a file, and the only two fields a card's revert links own are the
     // timing pair. Anything else reaching here would be a caller bug, and
@@ -364,6 +366,23 @@ int AnimationsPageController::clearFieldOnPaths(const QStringList& rawPaths, con
         qCWarning(lcConfig) << "clearFieldOnPaths: refusing to clear unrecognized field" << field;
         return -1;
     }
+    return clearFieldsOnPaths(rawPaths, {field});
+}
+
+int AnimationsPageController::clearFieldsOnPaths(const QStringList& rawPaths, const QStringList& fields)
+{
+    if (m_settings == nullptr) {
+        qCWarning(lcConfig) << "clearFieldsOnPaths: no settings object";
+        return -1;
+    }
+    for (const QString& field : fields) {
+        if (!profileFields().contains(field)) {
+            qCWarning(lcConfig) << "clearFieldsOnPaths: refusing to clear unrecognized field" << field;
+            return -1;
+        }
+    }
+
+    const QStringList paths = distinctPaths(rawPaths);
 
     // Classified, then applied in ONE write, then announced. Emitting a
     // path's signal mid-batch would let a handler read the store while the
@@ -381,9 +400,11 @@ int AnimationsPageController::clearFieldOnPaths(const QStringList& rawPaths, con
         // files owned by this controller; preserving arbitrary foreign keys
         // through its writes is a non-goal.
         QVariantMap raw = rawProfile(path);
-        if (!raw.contains(field))
+        qsizetype removed = 0;
+        for (const QString& field : fields)
+            removed += raw.remove(field);
+        if (removed == 0)
             continue;
-        raw.remove(field);
         if (raw.isEmpty())
             toRemove.append(path);
         else

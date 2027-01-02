@@ -2122,6 +2122,79 @@ private Q_SLOTS:
         QVERIFY(!f.session->needsSave());
     }
 
+    void pathAboveTheEvents_belongsToBothPages_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::newRow("global") << QStringLiteral("global");
+        QTest::newRow("window") << QStringLiteral("window");
+    }
+
+    /// Only a file that the user wrote has values for "global" and "window". They change the events of Transitions and
+    /// of Motion, and both pages mark, reset and discard them.
+    void pathAboveTheEvents_belongsToBothPages()
+    {
+        QFETCH(QString, path);
+        Fixture f;
+        AnimationsPageController animations(nullptr, &f.settings);
+        f.services.animations = &animations;
+        f.session = std::make_unique<SettingsSession>(f.services);
+        const QString transitions = QStringLiteral("animations-transitions");
+        const QString motion = QStringLiteral("animations-motion");
+        const QString drag = QStringLiteral("window.movement.placeIn");
+
+        QVERIFY(animations.setOverride(path, {{QStringLiteral("duration"), 190}}));
+        setShader(f.settings, path);
+        QVERIFY(animations.setOverride(drag, {{QStringLiteral("duration"), 230}}));
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->isPageDirty(transitions));
+
+        // The mark and the discard of each of the two trees.
+        QVERIFY(animations.setOverride(path, {{QStringLiteral("duration"), 410}}));
+        settle();
+        QVERIFY(f.session->isPageDirty(transitions));
+        QVERIFY(f.session->isPageDirty(motion));
+        f.session->discardPage(transitions);
+        settle();
+        QCOMPARE(animations.rawProfile(path).value(QStringLiteral("duration")).toInt(), 190);
+        QVERIFY(!f.session->isPageDirty(transitions));
+
+        PhosphorAnimationShaders::ShaderProfileTree tree = f.settings.shaderProfileTree();
+        QVERIFY(tree.clearOverride(path));
+        f.settings.setShaderProfileTree(tree);
+        settle();
+        QVERIFY(f.session->isPageDirty(transitions));
+        QVERIFY(f.session->isPageDirty(motion));
+        f.session->discardPage(motion);
+        settle();
+        QVERIFY(f.settings.shaderProfileTree().hasOverride(path));
+        QVERIFY(!f.session->isPageDirty(transitions));
+        QVERIFY(!f.session->isPageDirty(motion));
+
+        // A reset of each page removes it from both trees, and leaves the events of the other page.
+        const QString open = QStringLiteral("window.appearance.open");
+        QVERIFY(animations.setOverride(open, {{QStringLiteral("duration"), 250}}));
+        f.session->save();
+        settle();
+        f.session->resetPage(motion);
+        settle();
+        QVERIFY(!animations.hasOverride(drag));
+        QVERIFY(!animations.hasOverride(path));
+        QVERIFY(!f.settings.shaderProfileTree().hasOverride(path));
+        QVERIFY(animations.hasOverride(open));
+        QVERIFY(f.session->isPageDirty(transitions));
+        f.session->discardPage(motion);
+        settle();
+        QVERIFY(animations.hasOverride(path));
+        QVERIFY(!f.session->isPageDirty(transitions));
+        f.session->resetPage(transitions);
+        settle();
+        QVERIFY(!animations.hasOverride(path));
+        QVERIFY(!f.settings.shaderProfileTree().hasOverride(path));
+        QVERIFY(animations.hasOverride(drag));
+        QVERIFY(f.session->isPageDirty(motion));
+    }
+
     /// Consolidated animation pages (animations-transitions, animations-motion,
     /// animations-general) isolate dirty tracking, resetPage, and discardPage.
     void consolidatedAnimations_scopeDirtyResetAndDiscardIsolation()
