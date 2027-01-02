@@ -54,6 +54,7 @@
 #include "services/pageregistry.h"
 #include "services/stagingservice.h"
 #include "shaderpreview/shaderpreviewcontroller.h"
+#include "stores/librarysets.h"
 #include "stores/profilestore.h"
 #include "stores/shaderpresetbridge.h"
 #include "utils/placementipcclient.h"
@@ -514,6 +515,11 @@ void PlacementComposition::build()
             return;
         }
         const QString activePage = m_pages->activePage();
+        if (activePage == QLatin1String("library")) {
+            // "Use" of a set. The change of the setting marks the pages that
+            // show the values.
+            return;
+        }
         const QString target =
             activePage.startsWith(QLatin1String("animations-")) ? activePage : QStringLiteral("animations-general");
         m_pages->beginExternalEdit(target);
@@ -588,6 +594,17 @@ void PlacementComposition::build()
     m_shaderPreviewController = std::make_unique<ShaderPreviewController>(m_shaderPreviewBackend.get());
     m_overlaysPage = std::make_unique<OverlaysPageController>(m_overlayShaderRegistry.get(), m_layoutRegistry.get(),
                                                               &settings, m_shaderPreviewController.get(), parts);
+
+    // The sets of the library, over the set stores of the three controllers.
+    m_librarySets = new LibrarySets(
+        LibrarySets::Parts{.animations = m_animationsPage->setsBridge(),
+                           .decorations = m_decorationPage->setsBridge(),
+                           .overlays = m_overlaysPage->setsBridge()},
+        [] {
+            return QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                                   + ConfigDefaults::userLibrarySetsSubdir());
+        },
+        parts);
 
     // The algorithm tuning, the algorithm list and the layout library.
     m_algorithmTuning = std::make_unique<AlgorithmTuning>(
@@ -861,20 +878,25 @@ void PlacementComposition::buildPages()
     page(QStringLiteral("compatibility"), QStringLiteral("CompatibilityPage.qml"), {},
          {{QStringLiteral("edits"), part(m_edits)}});
 
+    // The library owns no setting. "Use" on a set edits the keys of other pages.
+    page(QStringLiteral("library"), QStringLiteral("pages/library/LibraryPage.qml"), {},
+         {{QStringLiteral("animations"), part(m_animationsPage)},
+          {QStringLiteral("decorations"), part(m_decorationPage)},
+          {QStringLiteral("overlays"), part(m_overlaysPage.get())},
+          {QStringLiteral("sets"), part(m_librarySets)},
+          {QStringLiteral("animationPresets"), part(m_animationPresets.get())},
+          {QStringLiteral("surfacePresets"), part(m_surfacePresets.get())},
+          {QStringLiteral("pointerPresets"), part(m_pointerPresets.get())},
+          {QStringLiteral("overlayPresets"), part(m_overlayPresets.get())}});
+
     // The pages of the shader domains, each over its domain controller. The
-    // animation event pages and Animations > Presets edit the per-event
-    // trees, whose dirty mark, Reset and Discard the Animations tree keeps
-    // (animationPageScope()).
-    page(QStringLiteral("animations-motionsets"), QStringLiteral("pages/animations/AnimationsMotionSetsPage.qml"), {},
-         {{QStringLiteral("sets"), part(m_animationsPage->setsBridge())}, {QStringLiteral("dirty"), part(m_dirty)}});
+    // animation event pages edit the per-event trees, whose dirty mark, Reset
+    // and Discard the Animations tree keeps (animationPageScope()).
     const QVariantMap animationParts{{QStringLiteral("shaders"), part(m_animationsPage)},
                                      {QStringLiteral("presets"), part(m_animationPresets.get())}};
-    page(QStringLiteral("animations-shaders"), QStringLiteral("pages/animations/AnimationsShadersPage.qml"), {},
-         animationParts);
     static const QHash<QString, QString> animationPageFiles{
         {QStringLiteral("animations-transitions"), QStringLiteral("pages/animations/AnimationsTransitionsPage.qml")},
         {QStringLiteral("animations-motion"), QStringLiteral("pages/animations/AnimationsMotionPage.qml")},
-        {QStringLiteral("animations-presets"), QStringLiteral("pages/animations/AnimationsPresetsPage.qml")},
     };
     for (const QString& id : animationControllerPageIds()) {
         const auto file = animationPageFiles.constFind(id);
@@ -882,7 +904,7 @@ void PlacementComposition::buildPages()
             qCWarning(lcPlacementModule) << "No QML file for the animation page" << id;
             continue;
         }
-        // Transitions, Motion, and Presets have no flat config keys of their
+        // Transitions and Motion have no flat config keys of their
         // own; host rows added at extension points carry their own domains.
         page(id, *file, {}, animationParts);
     }
@@ -914,21 +936,10 @@ void PlacementComposition::buildPages()
         }
         page(id, *file, {}, decorationSurfaceParts);
     }
-    page(QStringLiteral("decorations-sets"), QStringLiteral("pages/decoration/DecorationSetsPage.qml"), {},
-         {{QStringLiteral("sets"), part(m_decorationPage->setsBridge())}, {QStringLiteral("dirty"), part(m_dirty)}});
-    page(QStringLiteral("decorations-shaders"), QStringLiteral("pages/decoration/DecorationShadersPage.qml"), {},
-         decorationSurfaceParts);
 
-    page(QStringLiteral("overlays-sets"), QStringLiteral("pages/overlays/OverlaySetsPage.qml"), {},
-         {{QStringLiteral("sets"), part(m_overlaysPage->setsBridge())},
-          {QStringLiteral("overlays"), part(m_overlaysPage.get())},
-          {QStringLiteral("dirty"), part(m_dirty)}});
     page(QStringLiteral("overlays-assignments"), QStringLiteral("pages/overlays/OverlaysAssignmentsPage.qml"),
          overlaysAssignmentsPageEntries(),
          {{QStringLiteral("overlays"), part(m_overlaysPage.get())},
-          {QStringLiteral("presets"), part(m_overlayPresets.get())}});
-    page(QStringLiteral("overlays-shaders"), QStringLiteral("pages/overlays/OverlaysLibraryPage.qml"), {},
-         {{QStringLiteral("shaders"), part(m_overlaysPage.get())},
           {QStringLiteral("presets"), part(m_overlayPresets.get())}});
 
     // The Rules page. RuleController stages the rules and is the page

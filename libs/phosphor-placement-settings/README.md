@@ -18,7 +18,7 @@ The library holds these parts now:
 
 | Part | What it does |
 | --- | --- |
-| `src/stores/` | The settings profiles (`ProfileStore`: save, inheritance, the diff and the revert), the shader sets of the three shader domains (`ShaderSetStore`), the bridge to the presets of a shader pack (`ShaderPresetBridge`) and the animation preset library. |
+| `src/stores/` | The settings profiles (`ProfileStore`: save, inheritance, the diff and the revert), the shader sets of the three shader domains (`ShaderSetStore`), the sets of the Library page over those three (`LibrarySets`), the bridge to the presets of a shader pack (`ShaderPresetBridge`) and the animation preset library. |
 | `src/services/` | The Luau algorithm scaffolds and copies (`AlgorithmService`), the installs of shader packs, the motion-set domain, the connection of every edit signal of `Settings` to a sink (`connectSettingsEdits`), host discovery (`resolvePlacementHost`), the layout store, the page registry, and the settings session (`SettingsSession`) with its staging. |
 | `src/appstate/` | `ISettingsSession`, the interface of the settings session that the pages read. The slices of the state that the pages read as parts: `DirtyState` (`dirty`), `EditActions` (`edits`), `ViewState` (`view`) and `ConfigFileState` (`configFile`). `SettingsTransfer` (`transfer`) exports and imports all settings. |
 | `src/pageids.h` | The page ids: `scopedPageId()` gives the id that the host knows (`placement:<local id>`), and `localPageId()` the local id that the module keys its data on. |

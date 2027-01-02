@@ -618,26 +618,6 @@ PlacementShaderParamsEditor {
         button->forceActiveFocus(Qt::TabFocusReason);
         QTRY_VERIFY(tip->property("visible").toBool());
     }
-
-    void theCurvePreviewSaysThatItReplays()
-    {
-        Scene scene(R"(EasingPreview { objectName: "preview"; width: 400; curve: "0.25,0.10,0.25,1.00" })");
-        QVERIFY(scene.ready());
-        QObject* tip = scene.root->findChild<QObject*>(QStringLiteral("easingPreviewTip"));
-        QQuickItem* area = scene.item("easingDragArea");
-        QVERIFY(tip);
-        QVERIFY(area);
-        QCOMPARE(tip->property("text").toString(),
-                 QStringLiteral("Drag control points to customize the animation curve. Click to replay."));
-        scene.hover(area);
-        QTRY_VERIFY(tip->property("visible").toBool());
-        const QPoint at = area->mapToScene(QPointF(area->width() / 2, area->height() / 2)).toPoint();
-        QTest::mousePress(scene.window, Qt::LeftButton, {}, at);
-        QTRY_VERIFY(!tip->property("visible").toBool());
-        QTest::mouseRelease(scene.window, Qt::LeftButton, {}, at);
-        scene.item("preview")->setProperty("curve", QStringLiteral("bounce-out"));
-        QTRY_COMPARE(tip->property("text").toString(), QStringLiteral("Click to replay the animation preview."));
-    }
 };
 
 QTEST_MAIN(TestShaderParamsEditor)

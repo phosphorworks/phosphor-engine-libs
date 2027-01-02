@@ -623,38 +623,25 @@ private Q_SLOTS:
     /// and a blank preview, not a build failure.
     void every_preview_controller_call_from_the_decoration_qml_is_reachable()
     {
-        // The DECORATION-only files. ShaderBrowserCard and
-        // ShaderBrowserDetailDialog are deliberately excluded: their
-        // `previewController` is whichever controller the route supplied, so
-        // the zone route's calls (getShaderInfo, zonesForShaderPreview, …)
-        // legitimately appear there behind `_zonePreview` guards and belong to
-        // ShaderPreviewController. Holding
-        // this controller to those would demand the wrong route's API, which is
-        // the same mistake the animations guard makes in the other direction.
+        // The files of the decoration preview alone. The dialog of a pack
+        // serves each kind, so its `previewController` can be another class.
         const QString settingsQml = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders");
-        const QStringList files{settingsQml + QStringLiteral("/DecorationChainPreview.qml"),
-                                settingsQml + QStringLiteral("/DecorationPreviewPane.qml")};
+        const QStringList files{settingsQml + QStringLiteral("/DecorationChainPreview.qml")};
 
         // A hardcoded list rots: a new decoration QML file that talks to
         // previewController would simply go unchecked, which is the failure
         // this whole slot exists to prevent, one level up. Sweep the directory
         // and require every file that touches `previewController.` to be either
         // listed above or deliberately excluded.
-        // ShaderBrowserDetailDialog genuinely calls through previewController
-        // for whichever route supplied it, per the note above. ShaderBrowserCard
-        // only PASSES the controller down to DecorationChainPreview and never
-        // calls through it, so it does not carry the token today. It is listed
-        // anyway, because a card that starts calling one directly belongs to
-        // the same route-agnostic exemption rather than to this guard.
         // AnimationPreviewPane belongs to the ANIMATION route: its
         // previewController is an AnimationPreviewController, so holding this
         // controller to its calls would demand the wrong route's API. That is the
-        // exact mistake the note above describes for the dialog. Its own
+        // mistake the note above describes for the dialog. Its own
         // metaobject mirror lives in test_animations_qml_contracts.
-        // PointerPreviewPane and PointerPreviewCanvas are the POINTER route,
-        // on a PointerPreviewController, and are excluded for the same reason
-        // as the animation pane rather than as a blanket pass: their own
-        // metaobject mirror lives in test_pointer_qml_contracts.
+        // PointerPreviewCanvas is the POINTER route, on a
+        // PointerPreviewController, and is excluded for the same reason as the
+        // animation pane. Its own metaobject mirror lives in
+        // test_pointer_qml_contracts.
         // PackPreview is the shared stage every family's preview is rendered
         // through, so its previewController is whichever one the host supplied.
         // It takes the same route-agnostic exemption as the dialog above, for
@@ -663,10 +650,7 @@ private Q_SLOTS:
         // (previewRevision, packInfo) are common to all three controllers;
         // audioSpectrum is read only inside its decoration branch, where this
         // controller is the one supplied.
-        const QStringList excluded{settingsQml + QStringLiteral("/ShaderBrowserCard.qml"),
-                                   settingsQml + QStringLiteral("/ShaderBrowserDetailDialog.qml"),
-                                   settingsQml + QStringLiteral("/AnimationPreviewPane.qml"),
-                                   settingsQml + QStringLiteral("/PointerPreviewPane.qml"),
+        const QStringList excluded{settingsQml + QStringLiteral("/AnimationPreviewPane.qml"),
                                    settingsQml + QStringLiteral("/PointerPreviewCanvas.qml"),
                                    settingsQml + QStringLiteral("/PointerPackNotices.qml"),
                                    settingsQml + QStringLiteral("/PackPreview.qml")};

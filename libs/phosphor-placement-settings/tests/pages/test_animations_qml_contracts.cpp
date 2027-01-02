@@ -304,161 +304,38 @@ private Q_SLOTS:
                  "the caption's inherited fallthrough changed");
     }
 
-    /// ShaderBrowserPage's `typeCatalog` labels the shader browser's type
-    /// axis, one entry per event class. There is no way to derive it from the
-    /// C++ SSOT (ProfilePaths::allEventClassTokens) inside QML, so it is a
-    /// hand-maintained list. A class added without an entry here ships
-    /// an untranslated raw token sorted last, which is exactly how the strip
-    /// class first shipped. Pin the key set against the same literal
-    /// vocabulary test_animationshadereffect pins on the C++ side.
-    void shaderBrowserTypeCatalogCoversEveryEventClass()
+    /// The dialog of a pack has a sentence for what the preview shows. Each
+    /// event class has its own, and "appearance" has the default one.
+    void packDialogCaptionsCoverEveryEventClass()
     {
-        const QString qmlPath = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders/ShaderBrowserPage.qml");
-        // Comments stripped before the window is taken, like every sibling
-        // scrape in this file. Without it a commented-out or merely
-        // explanatory `// "key": "..."` inside the block satisfies the
-        // coverage check for a class that has no real catalog entry, and
-        // inverts the negative assertion below. That is the exact false pass this
-        // slot exists to prevent.
-        const QString src = PlacementTest::stripComments(readFile(qmlPath));
-        QVERIFY2(!src.isEmpty(), qPrintable(QStringLiteral("could not read ") + qmlPath));
-
-        const int start = src.indexOf(QStringLiteral("typeCatalog"));
-        QVERIFY2(start >= 0, "typeCatalog is gone from ShaderBrowserPage.qml");
-        const int end = src.indexOf(QStringLiteral("_universalKey"), start);
-        QVERIFY2(end > start, "could not find the end of the typeCatalog block (_universalKey moved?)");
-        const QString block = src.mid(start, end - start);
-
-        // The C++ SSOT itself, not a mirror: a hand-copied literal here passed
-        // green when a class was added to the vocabulary and NEITHER the QML
-        // catalog nor the copy was updated. That is the exact failure this slot
-        // exists to prevent. Reading the SSOT makes a new class fail here
-        // until typeCatalog grows its entry. "universal" is deliberately
-        // absent from the vocabulary: it is the synthetic order-0 bucket the
-        // helpers resolve, not a declared class. It is pinned below.
+        const QString path = QStringLiteral(P_MODULE_QML_DIR "/pages/library/LibraryPackDialog.qml");
+        const QString src = PlacementTest::stripComments(readFile(path));
+        QVERIFY2(!src.isEmpty(), qPrintable(path));
         const QStringList classTokens = PhosphorAnimation::ProfilePaths::allEventClassTokens();
-        QVERIFY(!classTokens.contains(QStringLiteral("universal")));
-        QVERIFY2(!block.contains(QStringLiteral("\"key\": \"universal\"")),
-                 "typeCatalog must not declare the synthetic universal bucket as a class entry");
+        QVERIFY(classTokens.contains(QStringLiteral("appearance")));
         QStringList missing;
         for (const QString& token : classTokens) {
-            if (!block.contains(QStringLiteral("\"key\": \"") + token + QLatin1Char('"'))) {
+            if (token != QLatin1String("appearance")
+                && !src.contains(QStringLiteral("case \"") + token + QStringLiteral("\":"))) {
                 missing << token;
             }
         }
-        QVERIFY2(missing.isEmpty(),
-                 qPrintable(QStringLiteral("typeCatalog has no entry for event class(es): ")
-                            + missing.join(QLatin1String(", "))
-                            + QStringLiteral(" — such packs get an untranslated badge sorted last")));
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QLatin1String(", "))));
     }
 
-    /// _effectTypeKey must bucket a pack by CATALOG order, not by the order
-    /// its metadata happens to list its classes. Reading `appliesTo[0]` made
-    /// two behaviorally identical hybrids badge and sort into different
-    /// buckets, and it was the last consumer anywhere that observed the
-    /// declaration order. AnimationShaderEffect::operator== now compares
-    /// appliesTo as a set on the strength of that. A regression here would
-    /// silently reintroduce the asymmetry, so guard the shape.
-    void shaderBrowserTypeKeyIsIndependentOfDeclarationOrder()
+    // ─── Library bridge route ─────────────────────────────────────────────
+
+    /// The Library page gives AnimationsPageController to the tab "Effects" as
+    /// `bridge`, and the tab gives it to the dialog of a pack. Each name that
+    /// the two use must be on the controller, except the optional ones, which
+    /// the dialog asks for with a guard.
+    void everyBridgeCallFromTheLibraryIsReachable()
     {
-        const QString qmlPath = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders/ShaderBrowserPage.qml");
-        const QString src = readFile(qmlPath);
-        QVERIFY2(!src.isEmpty(), qPrintable(QStringLiteral("could not read ") + qmlPath));
-
-        const int start = src.indexOf(QStringLiteral("function _effectTypeKey"));
-        QVERIFY2(start >= 0, "_effectTypeKey is gone from ShaderBrowserPage.qml");
-        const int end = src.indexOf(QStringLiteral("function _typeLabel"), start);
-        QVERIFY2(end > start, "could not find the end of _effectTypeKey");
-        const QString body = src.mid(start, end - start);
-
-        QVERIFY2(body.contains(QStringLiteral("typeCatalog")),
-                 "_effectTypeKey must resolve the bucket through typeCatalog so the result is independent of "
-                 "the pack's declaration order");
-        // The bare first-token read is the regression. The catalog-order
-        // walk keeps `appliesTo[0]` only as the unknown-token fallback, so
-        // require the catalog lookup to come FIRST.
-        const int catalogAt = body.indexOf(QStringLiteral("typeCatalog"));
-        const int firstTokenAt = body.indexOf(QStringLiteral("appliesTo[0]"));
-        if (firstTokenAt >= 0) {
-            QVERIFY2(catalogAt >= 0 && catalogAt < firstTokenAt,
-                     "appliesTo[0] may only be the unknown-token fallback, after the catalog-order lookup");
-        }
-    }
-
-    // ─── Shader-browser bridge route ──────────────────────────────────────
-
-    /// The Animations → Shaders page routes AnimationsPageController through
-    /// ShaderBrowserPage as `bridge`, so names the browser tree calls on
-    /// `bridge.` must resolve on the controller, except the documented
-    /// optional surface (`previewController` and `previewKind`), which the
-    /// detail dialog guards and treats as "no preview pane" / "the zone pane"
-    /// respectively (see the set built at the top of the slot).
-    void everyBridgeCallFromTheShaderBrowserIsReachable()
-    {
-        // `previewKind` joins `previewController` as documented-optional: the
-        // detail dialog reads it to choose between the zone/overlay and
-        // decoration preview panes, and guards the read
-        // (`bridge && bridge.previewKind ? … : …`). A bridge that omits it
-        // (the animations controller here, and the zone/overlay controllers
-        // that predate the property) falls back to the zone pane, which is
-        // exactly what keeps those routes unchanged.
-        // `previewControllerFor` and `previewKindFor` join them, and for a
-        // sharper reason: a bridge that serves TWO pack families cannot answer
-        // with one constant, so the decoration bridge (which now carries both
-        // the surface packs and the pointer packs) resolves per pack instead.
-        // The dialog asks for those methods by `typeof … === "function"` and
-        // falls back to the constant properties above, so a single-family
-        // bridge like this one is answered exactly as before. The capability
-        // check IS the contract here; requiring the methods of every bridge
-        // would force three routes to grow an API only one of them can mean.
-        const QSet<QString> documentedOptional{QStringLiteral("previewController"), QStringLiteral("previewKind"),
-                                               QStringLiteral("previewControllerFor"),
+        const QSet<QString> documentedOptional{QStringLiteral("previewControllerFor"),
                                                QStringLiteral("previewKindFor")};
-
-        // Only the files the animations route instantiates: the browser page,
-        // its card delegate and its detail dialog. ShaderSetsPage lives in the
-        // same directory
-        // but is a DIFFERENT route with a set-capable bridge the animations
-        // controller never provides, so sweeping the whole directory would
-        // demand its API of the wrong controller.
-        const QString shadersDir = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders");
-        const QStringList routeFiles{shadersDir + QStringLiteral("/ShaderBrowserPage.qml"),
-                                     shadersDir + QStringLiteral("/ShaderBrowserCard.qml"),
-                                     shadersDir + QStringLiteral("/ShaderBrowserDetailDialog.qml")};
-        // Completeness guard against the hardcoded list drifting: any OTHER
-        // *.qml in this directory that talks to `bridge.` is a browser-route
-        // file the list forgot, and its calls would go unchecked. The
-        // ShaderSetsPage route is the documented exception: a different route
-        // whose set-capable bridge (applySet/removeSet/updateSet/…) the
-        // animations controller never provides. ShaderSetsPage.qml and its
-        // ShaderSetCard delegate both belong to it.
-        const QSet<QString> setsRouteExclusions{QStringLiteral("ShaderSetsPage.qml"),
-                                                QStringLiteral("ShaderSetCard.qml")};
-        {
-            static const QRegularExpression bridgeUseRe(QStringLiteral("\\bbridge\\."));
-            // Subdirectories, matching the routeFiles walk: a browser-route
-            // file added in a subfolder must be visible to this completeness
-            // sweep, or the guard goes silent on exactly the file it exists
-            // to catch.
-            QDirIterator sweep(shadersDir, QStringList{QStringLiteral("*.qml")}, QDir::Files,
-                               QDirIterator::Subdirectories);
-            while (sweep.hasNext()) {
-                const QString path = sweep.next();
-                if (routeFiles.contains(path) || setsRouteExclusions.contains(QFileInfo(path).fileName())) {
-                    continue;
-                }
-                // Comments stripped first, matching the scrape below: a file
-                // that merely MENTIONS bridge. in a doc comment is not a route
-                // file, and failing it here would send whoever hits it looking
-                // for a call that does not exist.
-                QString swept = readFile(path);
-                swept = PlacementTest::stripComments(swept);
-                QVERIFY2(!swept.contains(bridgeUseRe),
-                         qPrintable(QStringLiteral("%1 uses bridge.* but is not in routeFiles — add it or exclude it "
-                                                   "like the ShaderSetsPage route")
-                                        .arg(QFileInfo(path).fileName())));
-            }
-        }
+        const QString libraryDir = QStringLiteral(P_MODULE_QML_DIR "/pages/library");
+        const QStringList routeFiles{libraryDir + QStringLiteral("/LibraryPackTab.qml"),
+                                     libraryDir + QStringLiteral("/LibraryPackDialog.qml")};
         QSet<QString> used;
         static const QRegularExpression bridgeRe(QStringLiteral("\\bbridge\\.([A-Za-z_][A-Za-z0-9_]*)"));
         for (const QString& file : routeFiles) {
@@ -468,7 +345,7 @@ private Q_SLOTS:
             while (it.hasNext())
                 used.insert(it.next().captured(1));
         }
-        QVERIFY2(!used.isEmpty(), "scraped no bridge.* names — the browser tree or receiver name moved");
+        QVERIFY2(!used.isEmpty(), "scraped no bridge.* names — the tab or receiver name moved");
 
         TestHelpers::TimingControllerFixture fx;
         auto& c = fx.c;
@@ -487,7 +364,7 @@ private Q_SLOTS:
                 unreachable.append(name);
         }
         QVERIFY2(unreachable.isEmpty(),
-                 qPrintable(QStringLiteral("the shader browser calls these on its bridge, but the animations "
+                 qPrintable(QStringLiteral("the library calls these on its bridge, but the animations "
                                            "route's controller lacks them: %1")
                                 .arg(unreachable.join(QStringLiteral(", ")))));
     }
@@ -588,8 +465,8 @@ private Q_SLOTS:
     /// An explicit table rather than a directory glob, deliberately: page ids are
     /// not derivable from filenames (AnimationsTransitionsPage →
     /// "animations-transitions", AnimationsMotionPage → "animations-motion"),
-    /// and the library pages resolve to WholeTree/ConfigOnly scopes where the
-    /// subtree assertion would be meaningless. Add a row when a surface page is
+    /// and the General page has a ConfigOnly scope where the subtree assertion
+    /// would be meaningless. Add a row when a surface page is
     /// added; the floor below catches a regex that stopped matching.
     void surfacePageCardsNameRealPathsInTheirOwnScope()
     {
@@ -644,31 +521,6 @@ private Q_SLOTS:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1String("; "))));
     }
 
-    /// The shared detail dialog resets preview STATE early and arms the zone
-    /// renderer LATE, and those two must not be merged.
-    ///
-    /// One dialog serves the zone/overlay browser and the decoration browser,
-    /// and the two want opposite timing from it. That has now broken in both
-    /// directions, each time by moving one line:
-    ///
-    ///   - Resetting state in onOpened (after the enter transition) was too
-    ///     late for the decoration pane, whose Loader activates on `visible`.
-    ///     It composed with the PREVIOUS pack's parameters, then recomposed
-    ///     when the reset landed: preview / unavailable / preview on every open.
-    ///
-    ///   - Moving the WHOLE reset to onAboutToShow fixed that and broke the
-    ///     other side, because it dragged the zone renderer's arm along with
-    ///     it. Creating a ZoneShaderItem compiles and links a shader, and doing
-    ///     that before the popup is visible spent it on a window nobody could
-    ///     see. The dialog appeared only once the compile had finished, with
-    ///     no placeholder phase at all.
-    ///
-    /// So: state in onAboutToShow, arm in onOpened. This pins the split by
-    /// where the call sites are, because neither failure shows up in a headless
-    /// test. Both are timing, and the zone renderer needs a GPU.
-    ///
-    /// Source-scrape, with the limitations this file documents elsewhere: it
-    /// checks WHERE the arm is called from, not what it does.
     /// Every `previewController.<name>` AnimationPreviewPane.qml calls must
     /// exist on AnimationPreviewController. The decoration route carries the
     /// same guard for its own pane and deliberately excludes this file (its
@@ -711,129 +563,35 @@ private Q_SLOTS:
                                 .arg(unreachable.join(QStringLiteral(", ")))));
     }
 
-    void theDetailDialogArmsTheZoneRendererOnOpenedNotAboutToShow()
+    /// The dialog of a pack loads the values before it shows, and makes the
+    /// renderer of an overlay pack after it shows.
+    ///
+    /// A reset in onOpened is too late: the preview of a decoration pack then
+    /// draws with the values of the pack before it. A renderer in
+    /// onAboutToShow is too early: its shader compiles before the dialog is
+    /// visible, so the dialog opens late. The renderer needs a GPU, so this
+    /// test reads the source.
+    void thePackDialogMakesTheZoneRendererAfterItOpens()
     {
-        const QString path = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders/ShaderBrowserDetailDialog.qml");
-        QString src = readFile(path);
-        QVERIFY2(!src.isEmpty(), qPrintable(QStringLiteral("cannot read ") + path));
+        const QString dir = QStringLiteral(P_MODULE_QML_DIR "/pages/library");
+        static const QRegularExpression spaceRe(QStringLiteral("\\s+"));
+        const auto flat = [&dir](const QString& file) {
+            return PlacementTest::stripComments(readFile(dir + file)).replace(spaceRe, QStringLiteral(" "));
+        };
+        const QString dialog = flat(QStringLiteral("/LibraryPackDialog.qml"));
+        QVERIFY(dialog.contains(QLatin1String("onAboutToShow: root._reset()")));
+        const int zoneAt = dialog.indexOf(QLatin1String("ZonePackPreview {"));
+        QVERIFY(zoneAt > 0);
+        const QString zone = dialog.mid(zoneAt, dialog.indexOf(QLatin1Char('}'), zoneAt) - zoneAt);
+        QVERIFY2(zone.contains(QLatin1String("active: root.opened")), qPrintable(zone));
+        // A window without the focus stops the clock. It keeps the preview.
+        QVERIFY2(zone.contains(QLatin1String("animating: root._appActive")), qPrintable(zone));
+        QVERIFY(!dialog.contains(QLatin1String("active: root.opened && root._appActive")));
+        // A new pack gets a new preview.
+        QVERIFY(dialog.contains(QLatin1String("root.packId === root._loadedPack")));
 
-        // Comments carry the rationale for this very split, so leaving them in
-        // would let the prose satisfy the assertions the code has to.
-        src = PlacementTest::stripComments(src);
-
-        const int aboutToShow = src.indexOf(QLatin1String("onAboutToShow:"));
-        const int opened = src.indexOf(QLatin1String("onOpened:"));
-        const int closed = src.indexOf(QLatin1String("onClosed:"));
-        QVERIFY2(aboutToShow >= 0, "onAboutToShow handler not found");
-        QVERIFY2(opened > aboutToShow, "onOpened handler not found after onAboutToShow");
-        QVERIFY2(closed > opened, "onClosed handler not found after onOpened");
-
-        const QString aboutToShowBody = src.mid(aboutToShow, opened - aboutToShow);
-        const QString openedBody = src.mid(opened, closed - opened);
-
-        QVERIFY2(openedBody.contains(QLatin1String("_armZoneRenderer")),
-                 "onOpened must arm the zone renderer: arming it earlier makes the shader compile "
-                 "before the popup is visible, so the dialog appears only once the preview is finished "
-                 "and the placeholder never shows");
-        QVERIFY2(!aboutToShowBody.contains(QLatin1String("_armZoneRenderer")),
-                 "onAboutToShow must NOT arm the zone renderer — see the comment on _armZoneRenderer");
-        QVERIFY2(aboutToShowBody.contains(QLatin1String("_resetPreview")),
-                 "onAboutToShow must reset preview state: resetting it later hands the decoration pane "
-                 "the previous pack's parameters and makes it compose twice");
-
-        // The arm itself must stay gated on `opened`. A guard weakened to
-        // `visible` re-admits the broken ordering without moving the call.
-        QVERIFY2(src.contains(QLatin1String("_rendererActive = root.opened")),
-                 "_armZoneRenderer must gate on `opened`, not `visible`");
-
-        // ── The DECORATION half of the same shared lifecycle ──────────────
-        //
-        // The decoration pane's Loader must gate on the armed flag, not on
-        // `visible` alone: a Popup keeps `visible` true until its exit
-        // transition finishes, so a `visible`-only gate never tears the pane
-        // down on a fast pack switch and the previous pack's stale
-        // composition leads the open (stale / unavailable / preview).
-        // Scoped to the Loader's OWN `active:` line rather than searched for
-        // across the whole file: `root._decorationArmed` also appears in the
-        // arm function and in _teardownPanes, both of which this slot
-        // separately requires, so a whole-file search is satisfied by them and
-        // holds with the gate deleted.
-        static const QRegularExpression decoWsRe(QStringLiteral("\\s+"));
-        const QString flatSrc = QString(src).replace(decoWsRe, QStringLiteral(" "));
-        const int decoLoaderAt = flatSrc.indexOf(QLatin1String("active: root.visible && root._decorationPreview"));
-        QVERIFY2(decoLoaderAt >= 0, "the decoration pane's Loader `active:` binding was not found");
-        QVERIFY2(flatSrc.mid(decoLoaderAt, 120).contains(QLatin1String("root._decorationArmed")),
-                 "the decoration pane's Loader must gate on _decorationArmed — `visible` alone cannot "
-                 "tear it down on a fast pack switch, so the previous pack's stale composition shows first");
-
-        // Teardown of BOTH panes is one shared function, and the reset path
-        // must go through it. One pane's flag written somewhere the other's
-        // is not is how every one of these regressions started.
-        QVERIFY2(src.contains(QLatin1String("function _teardownPanes")),
-                 "_teardownPanes must exist: both panes tear down through one function");
-        const int teardownAt = src.indexOf(QLatin1String("function _teardownPanes"));
-        const QString teardownBody = src.mid(teardownAt, src.indexOf(QLatin1String("}"), teardownAt) - teardownAt);
-        QVERIFY2(teardownBody.contains(QLatin1String("_rendererActive = false"))
-                     && teardownBody.contains(QLatin1String("_decorationArmed = false")),
-                 "_teardownPanes must drop BOTH panes' flags");
-        // The positive, whitespace-insensitive check above covers this: it
-        // finds the binding wherever it sits and requires the third conjunct on
-        // it. The exact-literal negation that used to stand here matched one
-        // spelling including a trailing newline, so any reformat of the gate
-        // defeated it silently.
-
-        // A pack switch on a still-visible dialog must reset: aboutToShow is
-        // not guaranteed to re-fire on a popup that never finished closing.
-        const int effectChanged = src.indexOf(QLatin1String("onEffectChanged:"));
-        QVERIFY2(effectChanged >= 0, "onEffectChanged handler not found");
-        // Brace-counted rather than a fixed character window: a window is wrong
-        // in both directions, letting a statement added ahead of the reset push
-        // it out of range, and letting a short handler spill into whatever
-        // follows and be satisfied from outside it.
-        const QString effectChangedBody = [&] {
-            int depth = 0;
-            bool opened = false;
-            for (int i = effectChanged; i < src.size(); ++i) {
-                if (src.at(i) == QLatin1Char('{')) {
-                    ++depth;
-                    opened = true;
-                } else if (src.at(i) == QLatin1Char('}')) {
-                    --depth;
-                    if (opened && depth == 0) {
-                        return src.mid(effectChanged, i - effectChanged + 1);
-                    }
-                }
-            }
-            return QString();
-        }();
-        QVERIFY2(!effectChangedBody.isEmpty(), "could not delimit the onEffectChanged handler body");
-        QVERIFY2(effectChangedBody.contains(QLatin1String("_resetPreview")),
-                 "onEffectChanged must reset the preview while visible, or a fast pack switch keeps "
-                 "the previous pack's pane alive under the new effect");
-
-        // Focus may FREEZE a preview, never tear it down. Focus loss is not
-        // occlusion (the window is fully exposed under a Plasma applet), and
-        // an `active:` gated on frontmost made every decoration preview
-        // vanish while the overlay previews carried on drawing. The frontmost
-        // check belongs only on pause-class properties (animating /
-        // previewAnimating / a clock's running).
-        QVERIFY2(!src.contains(QLatin1String("active: root.visible && root._appActive")),
-                 "the decoration pane's `active` must not fold in _appActive: focus loss tears the "
-                 "chain down instead of freezing it");
-        const QString browserDir = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders");
-        for (const QString& browserFile :
-             {QStringLiteral("/ShaderBrowserPage.qml"), QStringLiteral("/ShaderBrowserCard.qml")}) {
-            const QString bsrc = readFile(browserDir + browserFile);
-            // Checked before the negations below, which a missing file would
-            // otherwise satisfy vacuously. The exact case they exist to catch
-            // is one of these files being renamed or moved.
-            QVERIFY2(!bsrc.isEmpty(), qPrintable(QStringLiteral("could not read ") + browserFile));
-            QVERIFY2(!bsrc.contains(QLatin1String("previewLive: groupCard.bodyLive && root._appActive"))
-                         && !bsrc.contains(QLatin1String("_inViewport && root._appActive")),
-                     qPrintable(browserFile
-                                + QStringLiteral(": previewLive/_inViewport must not fold in _appActive — "
-                                                 "teardown on focus loss, not a freeze")));
-        }
+        const QString preview = flat(QStringLiteral("/ZonePackPreview.qml"));
+        QVERIFY(preview.contains(QLatin1String("active: root.active && root.packId.length > 0")));
     }
 };
 

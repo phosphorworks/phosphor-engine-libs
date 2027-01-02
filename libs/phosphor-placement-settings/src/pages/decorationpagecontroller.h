@@ -39,8 +39,7 @@ class PointerPreviewController;
 
 /// Q_INVOKABLE surface for the "Decoration" drill-down settings pages
 /// (exposed to QML as a part of the Decoration pages;
-/// this class declares invokables + signals, plus the one `setsBridge`
-/// property that hands QML the decoration-set store).
+/// this class declares invokables + signals).
 ///
 /// ## Scope: PER-SURFACE chains with walk-up inheritance
 ///
@@ -83,14 +82,9 @@ class DecorationPageController : public PhosphorControl::PageController
 {
     Q_OBJECT
 
-    /// The decoration-set store, bound by DecorationSetsPage as its `bridge`.
-    Q_PROPERTY(PhosphorPlacementSettings::ShaderSetStore* setsBridge READ setsBridge CONSTANT)
-
     /// Live-preview data source for the shader browser's detail dialog. The
-    /// pack-agnostic ShaderBrowserDetailDialog reads `bridge.previewController`
-    /// and shows a preview pane when it is non-null. All three shipped
-    /// browsers (zone/overlay, decoration, animation) expose one, and a
-    /// bridge that leaves it null degrades to the read-only parameter list.
+    /// pack-agnostic LibraryPackDialog reads `bridge.previewController`
+    /// and shows a preview when it is non-null.
     /// Typed as QObject* because the dialog is
     /// shared with the zone/overlay browser, whose controller is an unrelated
     /// class; `previewKind` below is what tells the dialog which pane to load.
@@ -101,8 +95,7 @@ class DecorationPageController : public PhosphorControl::PageController
     ///
     /// The zone/overlay bridge exposes a previewController and no
     /// previewKind, so it reads as undefined; the dialog's own fallback is
-    /// what maps that to "zone", and a bridge with neither to an empty
-    /// string and no pane. Adding the property to another bridge is
+    /// what maps that to "zone". Adding the property to another bridge is
     /// therefore a change to that fallback, not a convention it already
     /// follows.
     Q_PROPERTY(QString previewKind READ previewKind CONSTANT)
@@ -317,7 +310,7 @@ public:
     /// inherits this node again. @return the number of overrides cleared.
     Q_INVOKABLE int clearOverrideDescendants(const QString& path);
 
-    // ── Shader-browser bridge (ShaderBrowserPage contract) ──────────────
+    // ── Shader-browser bridge (LibraryPackTab contract) ──────────────
     // Same trio the animations / snapping shader pages implement, over the
     // surface-pack registry and the decoration profile tree.
 
@@ -325,17 +318,14 @@ public:
     /// (~/.local/share/phosphor-works/shaders/surface) via the shared
     /// ShaderPackInstaller. The registry's file watcher rescans on its own.
     Q_INVOKABLE bool installShaderPack(const QString& sourceUrl);
-    /// Open (creating if needed) the user surface-pack directory in the
-    /// file manager.
-    Q_INVOKABLE void openUserShaderDirectory();
     /// Every chain that contains @p effectId, as {path, label} entries sorted
-    /// by label. These are the browser's "Used in" chips. That is every surface whose
+    /// by label. The library shows them. That is every surface whose
     /// DIRECT override uses it, plus a "Global default" entry (empty path) when
     /// the baseline chain does: the baseline is a real chain the resolve walk
     /// falls back to, so a pack used only there is still in use.
     Q_INVOKABLE QVariantList shaderEffectUsages(const QString& effectId) const;
 
-    /// The decoration-set store: the `bridge` ShaderSetsPage binds to.
+    /// The decoration-set store, for LibrarySets.
     /// Named snapshots of the decoration profile tree, persisted as JSON
     /// under ~/.local/share/phosphor-works/decorationsets/<slug>.json.
     /// Applying merges: every entry replaces the DIRECT profile at its
@@ -377,7 +367,7 @@ Q_SIGNALS:
     void profilesChanged();
 
     /// Chrome-toast requests from the browser bridge (install / directory
-    /// failures with the concrete reason). Routed by ShaderBrowserPage.
+    /// failures with the concrete reason). The module shows them.
     void toastRequested(const QString& text);
 
 private:

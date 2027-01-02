@@ -69,16 +69,19 @@ private:
 private Q_SLOTS:
     /// Every `bridge.<name>` the overlays QML calls must exist on
     /// OverlaysPageController. This is what catches a half-finished rename.
-    /// Two files, not the whole directory: the appearance and library pages
-    /// bind their bridge straight through to a shared component and make no
-    /// `bridge.<name>` calls of their own, and the sets page reaches its
-    /// store through its `sets` part, which the C++ suite covers.
+    /// The appearance page makes no `bridge.<name>` call of its own. The
+    /// Library page gives the controller to its tab "Overlays".
     void everyBridgeCallFromTheOverlaysQmlIsReachable()
     {
         const QStringList files{
             cardPath(),
             QStringLiteral(P_MODULE_QML_DIR "/pages/overlays/OverlaysAssignmentsPage.qml"),
+            QStringLiteral(P_MODULE_QML_DIR "/pages/library/LibraryPackTab.qml"),
+            QStringLiteral(P_MODULE_QML_DIR "/pages/library/LibraryPackDialog.qml"),
         };
+        // The dialog asks for these with a guard, and an overlay pack has none.
+        const QSet<QString> documentedOptional{QStringLiteral("previewControllerFor"), QStringLiteral("previewKindFor"),
+                                               QStringLiteral("previewKind")};
         QSet<QString> used;
         for (const QString& path : files) {
             const QString src = readSource(path);
@@ -96,6 +99,8 @@ private Q_SLOTS:
         const QMetaObject* meta = c.metaObject();
         QStringList unreachable;
         for (const QString& name : used) {
+            if (documentedOptional.contains(name))
+                continue;
             const QByteArray raw = name.toUtf8();
             if (meta->indexOfProperty(raw.constData()) >= 0)
                 continue;
@@ -146,8 +151,7 @@ private Q_SLOTS:
 
     /// The zone preview draws the user's wallpaper behind the zones.
     ///
-    /// Parsed rather than rendered, like the assertions above: this lives in
-    /// the SHARED browser dialog, whose zone pane is the overlay preview.
+    /// Parsed rather than rendered, like the assertions above.
     ///
     /// It matters because every overlay pack is translucent somewhere (that is
     /// what an overlay is), so over the flat black ground this pane used to
@@ -157,31 +161,31 @@ private Q_SLOTS:
     /// reason. This one was the odd surface out.
     void theZonePreviewDrawsTheWallpaperBehindTheZones()
     {
-        const QString path = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders/ShaderBrowserDetailDialog.qml");
+        const QString path = QStringLiteral(P_MODULE_QML_DIR "/pages/library/ZonePackPreview.qml");
         const QString src = flattened(readSource(path));
-        QVERIFY2(!src.isEmpty(), "cannot read ShaderBrowserDetailDialog.qml");
+        QVERIFY2(!src.isEmpty(), "cannot read ZonePackPreview.qml");
 
         QVERIFY2(src.contains(QStringLiteral("previewController.wallpaperPath()")),
                  "the zone preview no longer resolves a wallpaper path, so it has nothing to draw");
-        QVERIFY2(src.contains(QStringLiteral("source: root._zoneWallpaperUrl")),
+        QVERIFY2(src.contains(QStringLiteral("source: root._wallpaperUrl")),
                  "nothing binds the zone pane's backdrop image to the resolved wallpaper");
         // The backdrop is for EVERY pack. Gating it on the pack's useWallpaper
         // flag would restore the old behavior for all but a handful of packs,
         // since that flag means "this shader SAMPLES the wallpaper", which is a
-        // different feed entirely (livePreviewPane._wallpaperTex).
+        // different feed (stage.wallpaper).
         //
         // Asserted over the backdrop Image's whole BLOCK rather than against
         // one exact spelling: a re-gate would not be written the way the old
         // code happened to spell it, and it could sit on `visible` or on an
         // enclosing condition just as easily as on `source`. The block is the
         // window from the Image that carries the binding to that Image's close.
-        const int bindingAt = src.indexOf(QStringLiteral("source: root._zoneWallpaperUrl"));
+        const int bindingAt = src.indexOf(QStringLiteral("source: root._wallpaperUrl"));
         QVERIFY(bindingAt > 0);
         const int blockStart = src.lastIndexOf(QStringLiteral("Image {"), bindingAt);
         const int blockEnd = src.indexOf(QLatin1Char('}'), bindingAt);
         QVERIFY(blockStart > 0 && blockEnd > blockStart);
         const QString block = src.mid(blockStart, blockEnd - blockStart);
-        QVERIFY2(!block.contains(QStringLiteral("_shaderInfo")) && !block.contains(QStringLiteral("seWallpaper")),
+        QVERIFY2(!block.contains(QStringLiteral("_info")) && !block.contains(QStringLiteral("seWallpaper")),
                  "the backdrop is gated on the pack sampling the wallpaper, but it must be drawn for every pack");
     }
 

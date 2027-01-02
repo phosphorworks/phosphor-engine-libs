@@ -16,3 +16,17 @@ function handOn(item) {
     const shows = item?.visualFocus ?? [Qt.TabFocusReason, Qt.BacktabFocusReason].includes(item?.focusReason);
     return shows ? Qt.TabFocusReason : Qt.OtherFocusReason;
 }
+
+/**
+ * Gives the keyboard to @p item with @p reason. When a popup closes, Qt gives the
+ * focus back itself, for the reason "popup". The item then has the keyboard
+ * already, and forceActiveFocus() does not change the reason.
+ *
+ * @param {Item} item       - the item to give it to
+ * @param {int} reason      - a Qt.FocusReason, for example from handOn()
+ */
+function give(item, reason) {
+    item.forceActiveFocus(reason);
+    if (item.focusReason !== undefined)
+        item.focusReason = reason;
+}

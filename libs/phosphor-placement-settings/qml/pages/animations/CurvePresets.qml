@@ -20,8 +20,7 @@ import org.phosphor.placementsettings
  *
  * Single source of truth for all preset lists used across:
  *   - AnimationEventCard (inline preset combo)
- *   - CurveEditorDialog (full editor preset combo)
- *   - AnimationsPresetsPage (preset library)
+ *   - LibraryCurvesTab (the curves of the library)
  *
  * Easing presets include bezier curves in "x1,y1,x2,y2" format and named
  * curves like "elastic-out:1.40,0.30". Spring presets use the (omega, zeta)
@@ -168,47 +167,6 @@ QtObject {
                 "in-out": "bounce-in-out:1.00,3"
             }
         })
-    // ── Quick easing presets (out-direction "ready to use" list) ────
-    // Curve strings are stable wire format consumed by both QML
-    // EasingCurve.js and the C++ CurveRegistry.
-    readonly property var quickPresets: [
-        {
-            "label": PlacementI18n.i18n("Standard (Cubic)"),
-            "curve": "0.33,1.00,0.68,1.00"
-        },
-        {
-            "label": PlacementI18n.i18n("Gentle (Sine)"),
-            "curve": "0.61,1.00,0.88,1.00"
-        },
-        {
-            "label": PlacementI18n.i18n("Smooth (Quad)"),
-            "curve": "0.50,1.00,0.89,1.00"
-        },
-        {
-            "label": PlacementI18n.i18n("Snappy (Quart)"),
-            "curve": "0.25,1.00,0.50,1.00"
-        },
-        {
-            "label": PlacementI18n.i18n("Sharp (Quint)"),
-            "curve": "0.23,1.00,0.32,1.00"
-        },
-        {
-            "label": PlacementI18n.i18n("Aggressive (Expo)"),
-            "curve": "0.16,1.00,0.30,1.00"
-        },
-        {
-            "label": PlacementI18n.i18n("Overshoot (Back)"),
-            "curve": "0.18,0.89,0.32,1.28"
-        },
-        {
-            "label": PlacementI18n.i18n("Elastic"),
-            "curve": "elastic-out:1.40,0.30"
-        },
-        {
-            "label": PlacementI18n.i18n("Bounce"),
-            "curve": "bounce-out:1.00,3"
-        }
-    ]
     // ── Spring presets (match C++ Spring::{snappy,smooth,bouncy}) ───
     // Values pinned in `libs/phosphor-animation/src/spring.cpp`.
     readonly property var springPresets: [
@@ -256,28 +214,6 @@ QtObject {
             "styleIndex": -1,
             "dirIndex": 1
         };
-    }
-
-    /// Get the curve string for a style + direction selection
-    function curveForSelection(styleIndex, dirIndex) {
-        if (styleIndex < 0 || styleIndex >= easingStyles.length)
-            return "";
-
-        if (dirIndex < 0 || dirIndex >= easingDirections.length)
-            return "";
-
-        var key = easingStyles[styleIndex].key;
-        var dirKey = easingDirections[dirIndex].key;
-        return easingCurves[key] ? easingCurves[key][dirKey] : "";
-    }
-
-    /// Find quick preset index for a curve string (returns -1 if no match)
-    function quickPresetIndex(curve) {
-        for (var i = 0; i < quickPresets.length; i++) {
-            if (quickPresets[i].curve === curve)
-                return i;
-        }
-        return -1;
     }
 
     /// Find spring preset index for given (omega, zeta). Returns -1 if no

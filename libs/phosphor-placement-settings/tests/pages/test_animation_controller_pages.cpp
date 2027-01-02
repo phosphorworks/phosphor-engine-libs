@@ -3,8 +3,8 @@
 
 /**
  * @file test_animation_controller_pages.cpp
- * @brief The animation event pages and Animations > Presets, ConfigPages with
- *        the animations controller as their `shaders` part.
+ * @brief The animation event pages, ConfigPages with the animations controller
+ *        as their `shaders` part.
  *
  * The composition root makes one ConfigPage for each id of
  * animationControllerPageIds() and registers each one by its id. These cases
@@ -51,13 +51,12 @@ private Q_SLOTS:
     void ids_areAnimationLeaves()
     {
         const QStringList& ids = animationControllerPageIds();
-        QCOMPARE(ids.size(), 3);
+        QCOMPARE(ids.size(), 2);
         QCOMPARE(QSet<QString>(ids.cbegin(), ids.cend()).size(), ids.size());
         for (const QString& id : ids) {
             QVERIFY2(isAnimationPage(id), qPrintable(id));
         }
-        for (const char* other :
-             {"animations-general", "animations-simple", "animations-motionsets", "animations-shaders"}) {
+        for (const char* other : {"animations-general", "animations-simple", "library"}) {
             QVERIFY2(!ids.contains(QLatin1String(other)), other);
         }
     }
@@ -65,21 +64,14 @@ private Q_SLOTS:
     /// The config keys that the dirty mark, Reset and Discard of each page act
     /// on. Transitions has no key of its own: the row that a host adds to it
     /// comes from an extension of the host, with its own domain. General and
-    /// the simple page own the General keys, the library leaves own every
-    /// key, and Motion owns none.
+    /// the simple page own the General keys, and Motion owns none.
     void pageConfigKeys_eachPageOwnsItsKeys()
     {
         QVERIFY(animationPageConfigKeys(QStringLiteral("animations-transitions")).isEmpty());
         for (const char* page : {"animations-general", "animations-simple"}) {
             QCOMPARE(animationPageConfigKeys(QLatin1String(page)), animationGeneralConfigKeys());
         }
-        for (const char* page : {"animations-presets", "animations-motionsets", "animations-shaders"}) {
-            QCOMPARE(animationPageConfigKeys(QLatin1String(page)), animationConfigKeys());
-        }
         for (const QString& id : animationControllerPageIds()) {
-            if (id == QLatin1String("animations-presets")) {
-                continue;
-            }
             QVERIFY2(animationPageConfigKeys(id).isEmpty(), qPrintable(id));
         }
     }
@@ -88,12 +80,15 @@ private Q_SLOTS:
     /// is an animation config key, and no key that the host adds there is:
     /// the host's extension stages it in its own domain. The animation pages are not in
     /// pageOwnedConfigKeys, so test_page_owned_config_keys does not sweep these
-    /// groups. A key left out of animationConfigKeys() gets no dirty mark, no
-    /// Reset and no Discard on any page, and nothing else fails.
+    /// groups. A key that is neither a General key nor one of the two trees of
+    /// the events (animationPageScope()) gets no dirty mark, no Reset and no
+    /// Discard on any page, and nothing else fails.
     void everyAnimationsSchemaKeyIsOwned()
     {
         const PhosphorConfig::Schema schema = buildSettingsSchema();
-        const Settings::ConfigKeyList& owned = animationConfigKeys();
+        Settings::ConfigKeyList owned = animationGeneralConfigKeys();
+        owned.append({ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey()});
+        owned.append({ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey()});
         // The keys that the host adds, from its extension.
         PhosphorConfig::Schema hostSchema;
         PhosphorEngineRuntime::hostSettingsExtension().appendSchema(hostSchema);

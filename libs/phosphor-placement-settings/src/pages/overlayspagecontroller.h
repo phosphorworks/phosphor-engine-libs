@@ -7,8 +7,6 @@
 
 #include <PhosphorControl/PageController.h>
 
-// Complete type, not a forward declaration: moc must see it to register the
-// pointer meta-type for the setsBridge Q_PROPERTY.
 #include "stores/shadersetstore.h"
 
 #include <QObject>
@@ -59,21 +57,17 @@ namespace PhosphorPlacementSettings {
 ///
 /// ## Browser bridge
 ///
-/// Also implements the pack-agnostic `ShaderBrowserPage.qml` duck-typed
-/// bridge contract (`availableShaderEffects`, `installShaderPack`,
-/// `openUserShaderDirectory`, `shaderEffectUsages`,
+/// Also implements the pack-agnostic `LibraryPackTab.qml` duck-typed
+/// bridge contract (`availableShaderEffects`, `installShaderPack`, `shaderEffectUsages`,
 /// `shaderEffectsChanged`) over the overlay registry (`packs/overlay/`
 /// family).
 class OverlaysPageController : public PhosphorControl::PageController
 {
     Q_OBJECT
 
-    /// The overlay-set store, bound by OverlaySetsPage as its `bridge`.
-    Q_PROPERTY(PhosphorPlacementSettings::ShaderSetStore* setsBridge READ setsBridge CONSTANT)
-
     /// The shared zone-shader preview feed for this (zone/overlay) browser, or
     /// null. Present only on the zone-shader bridge. The animation bridge has
-    /// no equivalent, so ShaderBrowserDetailDialog gates its live preview pane
+    /// no equivalent, so LibraryPackDialog gates its live preview
     /// on `bridge.previewController` being set.
     Q_PROPERTY(QObject* previewController READ previewController CONSTANT)
 
@@ -189,19 +183,14 @@ public:
     /// ParameterInfo maps), for the assignment page's parameter editor.
     Q_INVOKABLE QVariantList shaderParameters(const QString& effectId) const;
 
-    // ── Shader-browser bridge (ShaderBrowserPage contract) ────────────────
+    // ── Shader-browser bridge (LibraryPackTab contract) ────────────────
 
     /// Installed overlay shader packs flattened to a QML-friendly list.
     /// Each row carries the same shape as the animations bridge so
-    /// `ShaderBrowserPage.qml` can consume both transparently. The
+    /// `LibraryPackTab.qml` can consume both transparently. The
     /// registry's native `availableShadersVariant()` uses `isUserShader`, and
     /// this method renames it to `isUserEffect` for parity.
     Q_INVOKABLE QVariantList availableShaderEffects() const;
-
-    /// Open the user shader directory in the system file manager,
-    /// creating it first if missing. Forwarded to the registry, which
-    /// already owns the create-and-open primitive.
-    Q_INVOKABLE void openUserShaderDirectory();
 
     /// Install a shader pack from a dropped folder. Mirrors
     /// `AnimationsPageController::installShaderPack` validation +
@@ -209,16 +198,6 @@ public:
     /// (overlay shader subdir instead of the animation subdir).
     /// @return true on success.
     Q_INVOKABLE bool installShaderPack(const QString& sourceUrl);
-
-    /// A readable label for one of a set's coverage tokens.
-    ///
-    /// The store derives coverage from each entry's path, which here is either
-    /// the reserved global-default token or a layout UUID. A UUID means nothing
-    /// on screen, and the QML page has no handle on the layout registry, so the
-    /// mapping lives here: the global token names itself, a live layout gets
-    /// its name, and a layout this machine does not have says so rather than
-    /// printing 36 characters of hex.
-    Q_INVOKABLE QString setCoverageLabel(const QString& token) const;
 
     /// How a layout this machine does not have is named on screen: the id's
     /// leading group, braces stripped, so two absent layouts are still
@@ -236,13 +215,6 @@ public:
     /// layout registry (falls back to the bare UUID for a stale entry).
     /// Sorted by label for deterministic UI order.
     Q_INVOKABLE QVariantList shaderEffectUsages(const QString& effectId) const;
-
-    /// How many LAYOUTS use @p effectId through an override of their own: the
-    /// layout rows of shaderEffectUsages, without its "Global default" row,
-    /// which is not a layout. The browser's "%n layout" chip and the detail
-    /// header count with this, while the dialog still lists the Global
-    /// default row.
-    Q_INVOKABLE int shaderEffectLayoutUsageCount(const QString& effectId) const;
 
 Q_SIGNALS:
     /// Forwarded from `PhosphorShaders::ShaderRegistry::shadersChanged`

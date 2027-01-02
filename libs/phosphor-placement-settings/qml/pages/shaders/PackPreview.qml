@@ -32,6 +32,9 @@ Item {
     /// Whether to cover the stage with the shared placeholder while loading or errored.
     property bool showPlaceholder: true
 
+    /// Show the picture alone, without the frame and the texts that the pane of an animation has.
+    property bool bare: false
+
     readonly property bool showable: {
         if (!root._stageActive)
             return false;
@@ -51,20 +54,17 @@ Item {
         if (!item)
             return false;
 
-        if (root.previewKind === "decoration" || root.previewKind === "pointer")
-            return item.hasError === true;
-
-        return false;
+        return item.hasError === true;
     }
 
     readonly property bool _selfScaling: previewKind === "decoration"
     readonly property bool _selfLayering: previewKind === "decoration" || previewKind === "pointer"
-    readonly property bool _paneShaped: previewKind === "animation"
+    readonly property bool _paneShaped: previewKind === "animation" && !bare
     readonly property real _paneChromeReserve: Metrics.lineBody * 4
 
     readonly property bool _wantsPreview: active && previewKind.length > 0 && packId.length > 0 && previewController !== null
 
-    /// Invokable-call dependency tick. See DecorationPreviewPane._rev.
+    /// A binding reads this to run its invokable call again after a change of the packs.
     readonly property int _rev: previewController ? previewController.previewRevision : 0
 
     readonly property bool _packValid: {
@@ -206,6 +206,7 @@ Item {
             previewController: root.previewController
             packId: root.packId
             liveParams: root.params
+            bare: root.bare
             active: true
             animating: root.animating
         }

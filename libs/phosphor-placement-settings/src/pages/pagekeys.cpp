@@ -45,8 +45,7 @@ bool isLibraryPage(const QString& page)
 bool isMarkOnlyPage(const QString& page)
 {
     return page == QLatin1String("rules") || page == QLatin1String("profiles") || page == QLatin1String("about")
-        || page == QLatin1String("compatibility") || page == QLatin1String("overlays-sets")
-        || page == QLatin1String("overlays-shaders");
+        || page == QLatin1String("compatibility") || page == QLatin1String("library");
 }
 
 // Every animation leaf shares the single AnimationsPageController staging domain
@@ -54,9 +53,9 @@ bool isMarkOnlyPage(const QString& page)
 // whole-tree: each surface leaf owns one event-path subtree (see
 // animationPageScope, which is the list. Do not maintain a second copy of it
 // here), plus the condensed animations-simple page, which takes the same branch
-// across several roots. The general leaf owns only the config keys, and the
-// presets/sets/shaders library leaves act on the whole editable tree. Scoping keeps a Reset on one surface from
-// wiping the others (mirrors the decoration domain below).
+// across several roots. The general leaf owns only the config keys. Scoping
+// keeps a Reset on one surface from wiping the others (mirrors the decoration
+// domain below).
 bool isAnimationPage(const QString& page)
 {
     return pageGroupChildren().value(QStringLiteral("animations")).contains(page);
@@ -67,7 +66,6 @@ const QStringList& animationControllerPageIds()
     static const QStringList ids{
         QStringLiteral("animations-transitions"),
         QStringLiteral("animations-motion"),
-        QStringLiteral("animations-presets"),
     };
     return ids;
 }
@@ -78,7 +76,7 @@ const QStringList& animationControllerPageIds()
 // because it is per-event state scoped through animationPageScope, not a General-page
 // key. The MotionProfileTree key is absent for exactly the same reason: since
 // schema v8 it is a config key too, and it is per-event state scoped the same
-// way. Both appear in animationConfigKeys() below, which is the whole-tree list.
+// way.
 const Settings::ConfigKeyList& animationGeneralConfigKeys()
 {
     // The keys come from the page data of Animations > General.
@@ -86,40 +84,15 @@ const Settings::ConfigKeyList& animationGeneralConfigKeys()
     return keys;
 }
 
-// The WHOLE animation "value" surface. It holds the keys of General PLUS BOTH
-// profile trees. Only the non-surface library leaves (presets, motion sets and
-// shaders) use it, because their Reset and Discard act on the entire editable
-// tree.
-//
-// Both trees must be here. Since schema v8 per-event timing is a config key like
-// everything else, and `revertPending()` no longer restores anything on its own
-// (it drops the page's dirty memo and documents that the caller's
-// `Settings::load()` does the actual revert). Leaving the motion key out meant
-// Discard on those pages silently reverted the pack half and kept the timing
-// half, reported no failure, and left the page badged with no way to clear it.
-const Settings::ConfigKeyList& animationConfigKeys()
-{
-    using CD = ConfigDefaults;
-    static const Settings::ConfigKeyList keys = []() {
-        Settings::ConfigKeyList k = animationGeneralConfigKeys();
-        k.append({CD::animationsGroup(), CD::shaderProfileTreeKey()});
-        k.append({CD::animationsGroup(), CD::motionProfileTreeKey()});
-        return k;
-    }();
-    return keys;
-}
-
 // The config keys that the dirty mark, Reset and Discard of @p page act on,
 // beside its event subtree. General and the simple page, which hosts the cards
-// of General, own the General keys. The library leaves own every key.
+// of General, own the General keys.
 // Transitions and Motion own none of their own (host rows added at extension
 // points carry their own domains).
 Settings::ConfigKeyList animationPageConfigKeys(const QString& page)
 {
     if (page == QLatin1String("animations-general") || page == QLatin1String("animations-simple"))
         return animationGeneralConfigKeys();
-    if (animationPageScope(page).kind == AnimationPageScope::WholeTree)
-        return animationConfigKeys();
     return {};
 }
 
@@ -135,8 +108,7 @@ Settings::ConfigKeyList animationPageConfigKeys(const QString& page)
 // and the pointer), so pageGroupChildren("decorations") (the canonical leaf
 // set) identifies them all. Reset/Discard/dirty are NOT whole-tree, though:
 // the five surface pages each own one root subtree (see decorationSurfaceRoot),
-// so resetting OSDs must not touch the Windows overrides. Only the sets/shaders
-// library leaves act on the whole editable tree.
+// so resetting OSDs must not touch the Windows overrides.
 bool isDecorationPage(const QString& page)
 {
     return pageGroupChildren().value(QStringLiteral("decorations")).contains(page);

@@ -6,7 +6,7 @@
 //     availableShaderEffectsForPath, shaderParameters,
 //     supportsShaderLeg).
 //   * User shader directory + shader-pack install
-//     (userShaderDirectoryPath, openUserShaderDirectory, installShaderPack).
+//     (userShaderDirectoryPath, installShaderPack).
 //   * Per-event shader read + override (rawShaderProfile,
 //     resolvedShaderProfile, inheritedShaderParameters, setShaderOverride, clearShaderOverride,
 //     shaderOverrideDescendantCount, clearShaderOverrideDescendants,
@@ -40,11 +40,9 @@
 #include <PhosphorAnimation/AnimationShaderRegistry.h>
 #include <PhosphorAnimation/ProfilePaths.h>
 
-#include <QDesktopServices>
 #include <QDir>
 #include <QLoggingCategory>
 #include <QStandardPaths>
-#include <QUrl>
 
 #include <algorithm>
 
@@ -112,26 +110,10 @@ QString AnimationsPageController::userShaderDirectoryPath() const
     // cleanPath normalizes away any stray double-slash from a future
     // ConfigDefaults::userAnimationsSubdir() refactor that forgets to
     // strip the leading `/`. Passing a `//<app>/animations`
-    // path to QDir / QDesktopServices on some setups surfaces as
+    // path to QDir on some setups surfaces as
     // confusing "directory not found" downstream.
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     return QDir::cleanPath(base + ConfigDefaults::userAnimationsSubdir());
-}
-
-void AnimationsPageController::openUserShaderDirectory()
-{
-    const QString dir = userShaderDirectoryPath();
-    if (!QDir().mkpath(dir)) {
-        // mkpath failure here is rare (XDG dir not writable, full
-        // partition, etc.) but a silent swallow leaves the user with
-        // an "Open Folder" button that opens nothing. Surface the
-        // reason via the chrome toast so the user knows to look at the
-        // file manager / disk permissions.
-        qCWarning(lcConfig) << "openUserShaderDirectory: mkpath failed for" << dir;
-        Q_EMIT toastRequested(PlacementI18n::tr("Could not create the user shader directory."));
-        return;
-    }
-    QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
 }
 
 bool AnimationsPageController::installShaderPack(const QString& sourceUrl)

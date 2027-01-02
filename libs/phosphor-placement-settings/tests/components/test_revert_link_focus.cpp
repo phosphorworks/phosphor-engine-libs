@@ -51,6 +51,12 @@ Style.ApplicationWindow {
             property real springOmegaMax: 50
             property real springZetaMin: 0.1
             property real springZetaMax: 2
+
+            signal userPresetsChanged
+
+            function userPresets() {
+                return [];
+            }
         }
         shaderPresetBridge: null
         shaderSupportsPresets: false

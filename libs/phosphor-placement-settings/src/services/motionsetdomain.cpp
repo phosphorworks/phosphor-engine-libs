@@ -308,7 +308,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
     //    Active-detection does NOT depend on it: the store indexes live
     //    overrides by path into a hash.
     config.snapshot = [readTimings = std::move(readTimings), readShaders = std::move(readShaders),
-                       resolvedShaderIds = std::move(resolvedShaderIds)]() -> QJsonObject {
+                       resolvedShaderIds = std::move(resolvedShaderIds), knowsEffectId]() -> QJsonObject {
         if (!readTimings) {
             return QJsonObject{};
         }
@@ -316,6 +316,15 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         // timing walk below and then swept for any path that has a pack but no
         // timing override, which would otherwise be missing from the set.
         QVariantMap shaders = readShaders ? readShaders() : QVariantMap{};
+        // An event can name a pack that the user removed. Nothing draws it, and
+        // `validate` refuses it, so one such event would prevent each save. The
+        // set leaves the pack out and keeps the timing.
+        const auto missing = [&knowsEffectId](const QString& effectId) {
+            return !effectId.isEmpty() && knowsEffectId && !knowsEffectId(effectId);
+        };
+        shaders.removeIf([&missing](QVariantMap::iterator it) {
+            return missing(it.value().toMap().value(QString(kEffectIdKey)).toString());
+        });
         QJsonArray overrides;
 
         const QVariantMap tree = readTimings();
@@ -403,7 +412,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
             // is not using while still reading as active, because the live
             // side of the comparison is this same snapshot.
             const QString resolvedId = resolved.value(path).toString();
-            if (resolvedId.isEmpty()) {
+            if (resolvedId.isEmpty() || missing(resolvedId)) {
                 continue;
             }
             QJsonObject shader;
@@ -433,7 +442,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
     //
     //    Each half is compared WHOLE, because apply replaces a half it writes
     //    rather than merging into it.
-    config.entrySatisfied = [](const QJsonObject& setProfile, const QJsonObject& live) -> bool {
+    config.entrySatisfied = [](const QString&, const QJsonObject& setProfile, const QJsonObject& live) -> bool {
         if (setProfile.contains(kShaderKey) && setProfile.value(kShaderKey) != live.value(kShaderKey)) {
             return false;
         }

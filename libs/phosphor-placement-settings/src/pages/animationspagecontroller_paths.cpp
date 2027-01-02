@@ -55,9 +55,7 @@ QString AnimationsPageController::segmentLabel(const QString& segment)
     // (fade, geometry, strip, tab, window-morph), which no caller can reach:
     // the two are eventLabel (a path's last segment) and eventSections (a
     // section key from sectionForPath), and neither ever yields a class token.
-    // They were shipped to translators as strings that render nowhere. The
-    // class tokens the user does see come from ShaderBrowserPage's own
-    // typeCatalog, which spells them differently on purpose.
+    // They were shipped to translators as strings that render nowhere.
     if (segment == QLatin1String("accordionCollapse")) {
         return PlacementI18n::tr("Accordion Collapse", "animation event or section");
     }

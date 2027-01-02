@@ -1221,6 +1221,14 @@ public:
         return QLatin1Char('/') + PhosphorPaths::commonDataSubdir(QStringLiteral("overlaysets"));
     }
 
+    /// Directory of the sets that the Library page saves. One file of it can
+    /// hold animations, decorations and overlays. The three folders above keep
+    /// the sets of one kind that earlier versions saved.
+    static QString userLibrarySetsSubdir()
+    {
+        return QLatin1Char('/') + PhosphorPaths::commonDataSubdir(QStringLiteral("sets"));
+    }
+
     /// Surface shader packs, shared with the other apps that draw them:
     /// `surfacePacksSubdir()` plus the leading slash, so settings cannot drift
     /// from the location the daemon and the compositor scan.

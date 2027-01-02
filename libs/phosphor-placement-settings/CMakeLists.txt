@@ -33,6 +33,8 @@ set(phosphorplacementsettings_SRCS
     # their presets, and the animation preset library.
     src/stores/animationpresetlibrary.h
     src/stores/animationpresetlibrary.cpp
+    src/stores/librarysets.h
+    src/stores/librarysets.cpp
     src/stores/profilestore.h
     src/stores/profilestore.cpp
     src/stores/profilestore_diff.cpp
@@ -373,7 +375,6 @@ set(phosphorplacementsettings_QML
     qml/js/SearchAnchorHelpers.js
     qml/js/SpringPhysics.js
     qml/js/WizardUtils.js
-    qml/pages/animations/AnimatedBoxTrack.qml
     qml/pages/animations/AnimationEventCard.qml
     qml/pages/animations/AnimationEventCardBanners.qml
     qml/pages/animations/AnimationEventCardColumn.qml
@@ -385,23 +386,16 @@ set(phosphorplacementsettings_QML
     qml/pages/animations/AnimationWindowFilterCard.qml
     qml/pages/animations/AnimationsGeneralPage.qml
     qml/pages/animations/AnimationsMotionPage.qml
-    qml/pages/animations/AnimationsMotionSetsPage.qml
-    qml/pages/animations/AnimationsPresetsPage.qml
-    qml/pages/animations/AnimationsShadersPage.qml
     qml/pages/animations/AnimationsSimplePage.qml
     qml/pages/animations/AnimationsTransitionsPage.qml
     qml/pages/animations/CurveEditorDialog.qml
     qml/pages/animations/CurvePresets.qml
     qml/pages/animations/CurveThumbnail.qml
-    qml/pages/animations/EasingPreview.qml
     qml/pages/animations/InertAnimationEventChip.qml
-    qml/pages/animations/SpringPreview.qml
     qml/pages/animations/StockAnimationConflictChip.qml
     qml/pages/decoration/DecorationOsdsPage.qml
     qml/pages/decoration/DecorationPointerPage.qml
     qml/pages/decoration/DecorationPopupsPage.qml
-    qml/pages/decoration/DecorationSetsPage.qml
-    qml/pages/decoration/DecorationShadersPage.qml
     qml/pages/decoration/DecorationShellPage.qml
     qml/pages/decoration/DecorationSurfaceCard.qml
     qml/pages/decoration/DecorationSurfaceCardList.qml
@@ -420,11 +414,17 @@ set(phosphorplacementsettings_QML
     qml/pages/layouts/LayoutThumbnail.qml
     qml/pages/layouts/NewLayoutDialog.qml
     qml/pages/layouts/QuickLayoutSlotsCard.qml
-    qml/pages/overlays/OverlaySetsPage.qml
+    qml/pages/library/LibraryCurvesTab.qml
+    qml/pages/library/LibraryPackCard.qml
+    qml/pages/library/LibraryPackDialog.qml
+    qml/pages/library/LibraryPackTab.qml
+    qml/pages/library/LibraryPage.qml
+    qml/pages/library/LibraryQuestion.qml
+    qml/pages/library/LibrarySetsTab.qml
+    qml/pages/library/ZonePackPreview.qml
     qml/pages/overlays/OverlayShaderAssignmentCard.qml
     qml/pages/overlays/OverlaysAppearancePage.qml
     qml/pages/overlays/OverlaysAssignmentsPage.qml
-    qml/pages/overlays/OverlaysLibraryPage.qml
     qml/pages/priority/PriorityPage.qml
     qml/pages/profiles/ProfileSwitcherHeader.qml
     qml/pages/profiles/ProfilesPage.qml
@@ -474,8 +474,6 @@ set(phosphorplacementsettings_QML
     qml/pages/scrolling/ScrollingZoneSelectorPage.qml
     qml/pages/shaders/AnimationPreviewPane.qml
     qml/pages/shaders/DecorationChainPreview.qml
-    qml/pages/shaders/DecorationPreviewPane.qml
-    qml/pages/shaders/ImportDropCard.qml
     qml/pages/shaders/PackEditorBody.qml
     qml/pages/shaders/PackPreview.qml
     qml/pages/shaders/PlacementPreviewCard.qml
@@ -483,14 +481,8 @@ set(phosphorplacementsettings_QML
     qml/pages/shaders/PlacementShaderParamsEditor.qml
     qml/pages/shaders/PointerPackNotices.qml
     qml/pages/shaders/PointerPreviewCanvas.qml
-    qml/pages/shaders/PointerPreviewPane.qml
     qml/pages/shaders/PresetRow.qml
     qml/pages/shaders/PreviewCanvas.qml
-    qml/pages/shaders/ShaderBrowserCard.qml
-    qml/pages/shaders/ShaderBrowserDetailDialog.qml
-    qml/pages/shaders/ShaderBrowserPage.qml
-    qml/pages/shaders/ShaderSetCard.qml
-    qml/pages/shaders/ShaderSetsPage.qml
     qml/pages/shortcuts/ShortcutsPage.qml
     qml/pages/snapping/SnappingDragTriggerRow.qml
     qml/pages/snapping/SnappingFocusCard.qml

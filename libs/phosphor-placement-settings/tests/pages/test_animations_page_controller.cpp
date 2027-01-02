@@ -428,9 +428,9 @@ private Q_SLOTS:
         QCOMPARE(spy.count(), 0);
     }
 
-    // Backs the per-page "Reset to defaults" on the animation pages: clears
-    // every per-event timing entry, returning them to built-in defaults.
-    void clearAllOverrides_removesEveryEntry()
+    // With the paths of all events, every per-event timing entry goes back to
+    // its built-in default.
+    void clearOverridesUnder_removesEveryEntry()
     {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
@@ -445,11 +445,11 @@ private Q_SLOTS:
         QVERIFY(c.hasOverride(QStringLiteral("editor.snapIn")));
         QVERIFY(c.hasOverride(QStringLiteral("osd.show")));
 
-        QCOMPARE(c.clearAllOverrides(), 2);
+        QCOMPARE(c.clearOverridesUnder(PhosphorAnimation::ProfilePaths::allBuiltInPaths()), 2);
         QVERIFY(!c.hasOverride(QStringLiteral("editor.snapIn")));
         QVERIFY(!c.hasOverride(QStringLiteral("osd.show")));
         // Nothing left. A second sweep removes zero files.
-        QCOMPARE(c.clearAllOverrides(), 0);
+        QCOMPARE(c.clearOverridesUnder(PhosphorAnimation::ProfilePaths::allBuiltInPaths()), 0);
     }
 
     // Per-page kebab Reset: clearing ONE surface's scope must leave every other
@@ -564,7 +564,7 @@ private Q_SLOTS:
         // Second scenario, endpoints DIFFERING, so a signal IS owed. Without
         // this leg the assertion above would also pass if the batch stopped
         // announcing anything at all. Start from clean.
-        QVERIFY(c.clearAllOverrides() >= 0);
+        QVERIFY(c.clearOverridesUnder(PhosphorAnimation::ProfilePaths::allBuiltInPaths()) >= 0);
         fx.settings.save();
         c.refreshDirtyState();
         QVERIFY(!c.hasPendingChanges());

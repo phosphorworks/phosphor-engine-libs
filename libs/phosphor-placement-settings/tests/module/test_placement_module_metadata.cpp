@@ -26,7 +26,7 @@ private Q_SLOTS:
     /// empty list.
     void source_hasPages()
     {
-        QVERIFY(modulePagesFromSource().size() >= 50);
+        QVERIFY(modulePagesFromSource().size() >= 40);
     }
 
     /// The pages of the animations controller in the metadata are the pages
@@ -50,8 +50,8 @@ private Q_SLOTS:
     /// Each group of the metadata is a key of pageGroupChildren() and holds
     /// the same pages there. pageGroupChildren() maps a group to the leaves
     /// under it at any depth, which the dirty mark of the group follows. It
-    /// leaves out the pages that are never dirty: the layout library pages
-    /// (isLibraryPage()) and overlays-sets (see pagetopology.cpp).
+    /// leaves out the layout library pages (isLibraryPage()), which are never
+    /// dirty.
     void groups_matchPageGroupChildren()
     {
         const QStringList groups = modulePagesWhereGroupIs(true);
@@ -62,7 +62,7 @@ private Q_SLOTS:
             QVERIFY2(children != pageGroupChildren().constEnd(), qPrintable(group));
             QSet<QString> fromSource;
             for (const QString& leaf : moduleLeavesUnder(group)) {
-                if (!isLibraryPage(leaf) && leaf != QLatin1String("overlays-sets")) {
+                if (!isLibraryPage(leaf)) {
                     fromSource.insert(leaf);
                 }
             }

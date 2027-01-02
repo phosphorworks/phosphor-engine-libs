@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// DecorationPageController shader-browser bridge: the ShaderBrowserPage
-// contract (install / open-directory / usages) over the surface-pack registry
+// DecorationPageController shader-browser bridge: the LibraryPackTab
+// contract (install / usages) over the surface-pack registry
 // and the decoration profile tree. Mirrors animationspagecontroller_shaders.cpp.
 // The security-sensitive install path is the shared ShaderPackInstaller.
 
@@ -19,7 +19,6 @@
 #include <PhosphorSurface/DecorationProfile.h>
 #include <PhosphorSurface/DecorationProfileTree.h>
 
-#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -152,22 +151,6 @@ bool DecorationPageController::installShaderPack(const QString& sourceUrl)
     // The registry's file watcher rescans on its own; shaderEffectsChanged
     // re-emits from the registry when the new pack lands.
     return true;
-}
-
-void DecorationPageController::openUserShaderDirectory()
-{
-    const QString dir = userShaderDirectoryPath();
-    if (dir.isEmpty()) {
-        qCWarning(lcConfig) << "openUserShaderDirectory (surface): the host set no folder for the surface packs";
-        Q_EMIT toastRequested(PlacementI18n::tr("This program has no folder for surface packs."));
-        return;
-    }
-    if (!QDir().mkpath(dir)) {
-        qCWarning(lcConfig) << "openUserShaderDirectory (surface): mkpath failed for" << dir;
-        Q_EMIT toastRequested(PlacementI18n::tr("Could not create the user shader directory."));
-        return;
-    }
-    QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
 }
 
 QVariantList DecorationPageController::shaderEffectUsages(const QString& effectId) const

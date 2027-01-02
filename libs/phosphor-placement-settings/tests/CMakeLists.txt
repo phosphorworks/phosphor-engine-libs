@@ -247,8 +247,8 @@ target_link_libraries(test_placement_snapping_pages
         Qt6::QuickControls2
 )
 phosphor_append_test_environment(test_placement_snapping_pages "QSG_RHI_BACKEND=software")
-phosphor_placement_settings_add_test(module/test_placement_shaders_browser_sets_pages.cpp MODULE)
-target_link_libraries(test_placement_shaders_browser_sets_pages
+phosphor_placement_settings_add_test(module/test_placement_library_page.cpp MODULE)
+target_link_libraries(test_placement_library_page
     PRIVATE
         PhosphorSurfaceQuickQmlplugin
         PhosphorZoneRenderingQmlplugin
@@ -259,7 +259,7 @@ target_link_libraries(test_placement_shaders_browser_sets_pages
         Qt6::Quick
         Qt6::QuickControls2
 )
-phosphor_append_test_environment(test_placement_shaders_browser_sets_pages "QSG_RHI_BACKEND=software")
+phosphor_append_test_environment(test_placement_library_page "QSG_RHI_BACKEND=software")
 phosphor_placement_settings_add_test(module/test_placement_tiling_pages.cpp MODULE)
 target_link_libraries(test_placement_tiling_pages
     PRIVATE
@@ -494,6 +494,7 @@ target_link_libraries(test_revert_link_focus
         PhosphorZoneRenderingQmlplugin
         PhosphorDesignQmlplugin
         PhosphorStyleQmlplugin
+        PhosphorSettingsQmlplugin
 )
 phosphor_placement_settings_add_test(rules/test_rule_controller.cpp)
 phosphor_placement_settings_add_test(rules/test_rule_controller_overview.cpp)
@@ -513,6 +514,7 @@ phosphor_placement_settings_add_test(services/test_settings_edits.cpp)
 phosphor_placement_settings_add_test(services/test_settings_session.cpp)
 phosphor_placement_settings_add_test(stores/test_decoration_sets.cpp)
 phosphor_placement_settings_add_test(stores/test_decoration_sets_validation.cpp)
+phosphor_placement_settings_add_test(stores/test_librarysets.cpp)
 phosphor_placement_settings_add_test(stores/test_profilestore.cpp)
 phosphor_placement_settings_add_test(stores/test_shaderpresetbridge.cpp)
 phosphor_placement_settings_add_test(test_page_owned_config_keys.cpp)

@@ -25,6 +25,7 @@
 #include "services/pageregistry.h"
 #include "services/settingssession.h"
 #include "services/settingsstagingdomain.h"
+#include "stores/librarysets.h"
 #include "stores/profilestore.h"
 
 #include <PhosphorControl/ApplicationController.h>
@@ -204,6 +205,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     connect(m_animationsPage, &AnimationsPageController::toastRequested, chrome, notify);
     connect(m_decorationPage, &DecorationPageController::toastRequested, chrome, notify);
     connect(m_overlaysPage.get(), &OverlaysPageController::toastRequested, chrome, notify);
+    connect(m_librarySets, &LibrarySets::toastRequested, chrome, notify);
     if (ProfileStore* store = m_profilesPage->bridge()) {
         connect(store, &ProfileStore::toastRequested, chrome, notify);
     }

@@ -718,6 +718,6 @@ bool AnimationsPageController::removeUserPreset(const QString& name)
 }
 
 // Motion sets live entirely in the shared ShaderSetStore reached through
-// `setsBridge()`. QML talks to it directly.
+// `setsBridge()`. LibrarySets uses it.
 
 } // namespace PhosphorPlacementSettings

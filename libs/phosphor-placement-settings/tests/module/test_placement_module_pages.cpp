@@ -56,10 +56,9 @@ private Q_SLOTS:
     void animationPages_areBoundWithTheirParts()
     {
         const QStringList animPages = moduleAnimationControllerPages();
-        QCOMPARE(animPages.size(), 3);
+        QCOMPARE(animPages.size(), 2);
         QVERIFY(animPages.contains(QStringLiteral("animations-transitions")));
         QVERIFY(animPages.contains(QStringLiteral("animations-motion")));
-        QVERIFY(animPages.contains(QStringLiteral("animations-presets")));
         ModuleHarness h;
         QVERIFY2(h.loaded, qPrintable(h.error));
         const QStringList declared = h.declaredPages();

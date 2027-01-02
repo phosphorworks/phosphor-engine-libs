@@ -60,11 +60,7 @@ private Q_SLOTS:
         const QString text = readQml(path);
         QVERIFY2(!text.isEmpty(), qPrintable(path));
         QVERIFY2(text.contains(read), qPrintable(path));
-        // A Sets page declares `controller` in ShaderSetsPage, its root type.
-        const QString declaring = text.contains(QStringLiteral("ShaderSetsPage {"))
-            ? readQml(QStringLiteral("pages/shaders/ShaderSetsPage.qml"))
-            : text;
-        QVERIFY2(declaring.contains(QStringLiteral("required property QtObject controller")), qPrintable(path));
+        QVERIFY2(text.contains(QStringLiteral("required property QtObject controller")), qPrintable(path));
         QVERIFY2(!text.contains(QStringLiteral("settingsController.overlaysPage"))
                      && !text.contains(QStringLiteral("settingsController.animationsPage"))
                      && !text.contains(QStringLiteral("settingsController.decorationPage"))
@@ -78,59 +74,26 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("path");
         QTest::addColumn<QString>("read");
-        QTest::newRow("animations-motionsets")
-            << QStringLiteral("pages/shaders/ShaderSetsPage.qml") << QStringLiteral("controller.parts.sets");
-        QTest::newRow("animations-shaders") << QStringLiteral("pages/animations/AnimationsShadersPage.qml")
-                                            << QStringLiteral("controller.parts.shaders");
-        QTest::newRow("animations-shaders presets") << QStringLiteral("pages/animations/AnimationsShadersPage.qml")
-                                                    << QStringLiteral("presets: page.controller.parts.presets");
-        QTest::newRow("decorations-shaders") << QStringLiteral("pages/decoration/DecorationShadersPage.qml")
-                                             << QStringLiteral("controller.parts.shaders");
-        QTest::newRow("decorations-shaders presets") << QStringLiteral("pages/decoration/DecorationShadersPage.qml")
-                                                     << QStringLiteral("presets: page.controller.parts.presets");
-        QTest::newRow("decorations-shaders pointer presets")
-            << QStringLiteral("pages/decoration/DecorationShadersPage.qml")
-            << QStringLiteral("pointerPresets: page.controller.parts.pointerPresets");
-        QTest::newRow("overlays-shaders") << QStringLiteral("pages/overlays/OverlaysLibraryPage.qml")
-                                          << QStringLiteral("bridge: page.controller.parts.shaders");
-        QTest::newRow("overlays-shaders presets") << QStringLiteral("pages/overlays/OverlaysLibraryPage.qml")
-                                                  << QStringLiteral("presets: page.controller.parts.presets");
-        QTest::newRow("overlays-sets") << QStringLiteral("pages/overlays/OverlaySetsPage.qml")
-                                       << QStringLiteral("controller.parts.overlays");
+        const QString library = QStringLiteral("pages/library/LibraryPage.qml");
+        for (const char* part : {"animations", "decorations", "overlays", "sets", "animationPresets", "surfacePresets",
+                                 "pointerPresets", "overlayPresets"}) {
+            QTest::addRow("library %s", part) << library << QStringLiteral("root._parts.") + QLatin1String(part);
+        }
         QTest::newRow("overlays-assignments") << QStringLiteral("pages/overlays/OverlaysAssignmentsPage.qml")
                                               << QStringLiteral("controller.parts.overlays");
         QTest::newRow("overlays-assignments card") << QStringLiteral("pages/overlays/OverlayShaderAssignmentCard.qml")
                                                    << QStringLiteral("controller.parts.presets");
     }
 
-    /// The detail dialog of the shader browser previews the presets that its
-    /// host page gives, and no longer picks a preset bridge of
-    /// settingsController by the kind of the preview.
-    void detailDialog_takesItsPresetsFromTheHost()
+    /// The dialog of a pack uses the presets that its tab gives.
+    void packDialog_takesItsPresetsFromTheTab()
     {
-        const QString browser = readQml(QStringLiteral("pages/shaders/ShaderBrowserPage.qml"));
-        QVERIFY(browser.contains(QStringLiteral("required property QtObject presets")));
-        QVERIFY(browser.contains(QStringLiteral("presets: root.presets")));
-        QVERIFY(browser.contains(QStringLiteral("pointerPresets: root.pointerPresets")));
-        const QString dialog = readQml(QStringLiteral("pages/shaders/ShaderBrowserDetailDialog.qml"));
-        QVERIFY(!dialog.isEmpty());
+        const QString tab = readQml(QStringLiteral("pages/library/LibraryPackTab.qml"));
+        QVERIFY(tab.contains(QStringLiteral("required property QtObject presets")));
+        QVERIFY(tab.contains(QStringLiteral("presets: root.presets")));
+        QVERIFY(tab.contains(QStringLiteral("pointerPresets: root.pointerPresets")));
+        const QString dialog = readQml(QStringLiteral("pages/library/LibraryPackDialog.qml"));
         QVERIFY(dialog.contains(QStringLiteral("required property QtObject presets")));
-        for (const char* bridge : {"animationPresets", "surfacePresets", "pointerPresets", "overlayPresets"}) {
-            QVERIFY2(!dialog.contains(QStringLiteral("settingsController.") + QLatin1String(bridge)), bridge);
-        }
-    }
-
-    /// The three Sets pages are ShaderSetsPage, which reads the set store
-    /// from the `sets` part, so they no longer bind a bridge of their own.
-    void setsPages_bindNoBridge()
-    {
-        for (const QString& path : {QStringLiteral("pages/overlays/OverlaySetsPage.qml"),
-                                    QStringLiteral("pages/decoration/DecorationSetsPage.qml"),
-                                    QStringLiteral("pages/animations/AnimationsMotionSetsPage.qml")}) {
-            const QString text = readQml(path);
-            QVERIFY2(text.contains(QStringLiteral("ShaderSetsPage {")), qPrintable(path));
-            QVERIFY2(!text.contains(QStringLiteral("bridge:")), qPrintable(path));
-        }
     }
 };
 

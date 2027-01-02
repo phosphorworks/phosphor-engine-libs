@@ -21,8 +21,14 @@ Item {
     /// Dropped-focus freeze: clocks stop, the preview holds its frame.
     property bool animating: true
 
+    /// Show the picture alone: no frame, no caption and no notice.
+    property bool bare: false
+
+    readonly property bool hasError: previewLoader.item !== null && previewLoader.item.configured && previewLoader.item.shaderItem.status === AnimationShaderItem.Error
+
+    readonly property real _frameLine: bare ? 0 : 1
     /// Frame margins + 1px border on each side.
-    readonly property real chromeWidth: 2 * Metrics.space6 + 2
+    readonly property real chromeWidth: bare ? 0 : 2 * Metrics.space6 + 2
 
     implicitWidth: PreviewCanvas.size.width + root.chromeWidth
     implicitHeight: PreviewCanvas.size.height + 2 + 2 * Metrics.space6 + (bottomControls.implicitHeight > 0 ? bottomControls.implicitHeight + Metrics.space6 : 0)
@@ -66,7 +72,7 @@ Item {
         id: paneBody
 
         anchors.fill: parent
-        anchors.margins: Metrics.space6
+        anchors.margins: root.bare ? 0 : Metrics.space6
 
         Rectangle {
             id: previewFrame
@@ -74,10 +80,10 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: Math.max(PreviewCanvas.size.height + 2, parent.height - bottomControls.implicitHeight - (bottomControls.implicitHeight > 0 ? Metrics.space6 : 0))
-            radius: Metrics.radiusInner
+            height: root.bare ? parent.height : Math.max(PreviewCanvas.size.height + 2, parent.height - bottomControls.implicitHeight - (bottomControls.implicitHeight > 0 ? Metrics.space6 : 0))
+            radius: root.bare ? 0 : Metrics.radiusInner
             color: Theme.field
-            border.width: Metrics.lineWidth
+            border.width: root.bare ? 0 : Metrics.lineWidth
             border.color: Theme.line
             clip: true
 
@@ -87,8 +93,8 @@ Item {
                 property bool refreshHold: false
 
                 readonly property real _canvasScale: {
-                    const w = parent.width - 2;
-                    const h = parent.height - 2;
+                    const w = parent.width - 2 * root._frameLine;
+                    const h = parent.height - 2 * root._frameLine;
                     const cw = PreviewCanvas.size.width;
                     const ch = PreviewCanvas.size.height;
                     if (!isFinite(w) || !isFinite(h) || w <= 0 || h <= 0)
@@ -468,6 +474,7 @@ Item {
         Column {
             id: bottomControls
 
+            visible: !root.bare
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: previewFrame.bottom
