@@ -21,6 +21,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -354,21 +355,22 @@ private Q_SLOTS:
             "That set could not be imported. It may need packs or entries this version does not have.");
         QTest::addColumn<QByteArray>("text");
         QTest::addColumn<QString>("message");
-        QTest::newRow("an animation with a missing pack") << QByteArray(R"({"name": "X", "version": 2, "overrides": [
-                {"path": "osd.show", "profile": {"shader": {"effectId": "gone"}}}]})")
-                                                          << missing;
+        QTest::newRow("an animation with an illegal pack id")
+            << QByteArray(R"({"name": "X", "version": 2, "overrides": [
+                {"path": "osd.show", "profile": {"shader": {"effectId": "../gone"}}}]})")
+            << missing;
         QTest::newRow("a newer set of animations") << QByteArray(R"({"name": "X", "version": 3, "overrides": [
                 {"path": "nowhere", "profile": {"duration": 1}}]})")
                                                    << newer;
         QTest::newRow("a newer set of decorations") << QByteArray(R"({"name": "X", "version": 2, "overrides": [
                 {"path": "nowhere", "profile": {"chain": ["glow"]}}]})")
                                                     << newer;
-        QTest::newRow("an overlay with a missing pack") << QByteArray(R"({"name": "X", "version": 1, "overrides": [
-                {"path": "overlay:global", "profile": {"shaderId": "gone"}}]})")
+        QTest::newRow("an overlay with an illegal pack id") << QByteArray(R"({"name": "X", "version": 1, "overrides": [
+                {"path": "overlay:global", "profile": {"shaderId": "../gone"}}]})")
+                                                            << missing;
+        QTest::newRow("a part with an illegal pack id") << QByteArray(R"({"name": "X", "version": 1, "overrides": [
+                {"path": "overlays.overlay:global", "profile": {"shaderId": "../gone"}}]})")
                                                         << missing;
-        QTest::newRow("a part with a missing pack") << QByteArray(R"({"name": "X", "version": 1, "overrides": [
-                {"path": "overlays.overlay:global", "profile": {"shaderId": "gone"}}]})")
-                                                    << missing;
         QTest::newRow("an envelope key that no part takes")
             << QByteArray(R"({"name": "X", "version": 1, "baseline": {}, "overrides": [
                 {"path": "decorations.osd", "profile": {"chain": ["glow"]}}]})")
@@ -396,39 +398,62 @@ private Q_SLOTS:
         QVERIFY(f.sets.availableSets().isEmpty());
     }
 
-    /// An event or a layout can name a pack that the user removed. The set
-    /// leaves that pack out and keeps all other values.
-    void aMissingPackDoesNotPreventASave()
+    /// An event, a surface or a layout can name a pack that is not installed.
+    /// The settings file keeps the name, and a set does too, so the look comes
+    /// back with the pack.
+    void aSetKeepsTheNameOfAMissingPack()
     {
         if (!TestHelpers::PopulatedControllerFixture::dataAvailable()) {
             QSKIP("no animation packs");
         }
+        const QString goneId = QStringLiteral("gone");
+        const QString event = QStringLiteral("osd.show");
         PackFixture f;
-        PhosphorAnimationShaders::ShaderProfileTree shaders;
         PhosphorAnimationShaders::ShaderProfile gone;
-        gone.effectId = QStringLiteral("gone");
-        shaders.setOverride(QStringLiteral("osd.show"), gone);
-        shaders.setOverride(QStringLiteral("window.appearance"), gone);
+        gone.effectId = goneId;
+        gone.parameters = QVariantMap{{QStringLiteral("strength"), 0.5}};
+        PhosphorAnimationShaders::ShaderProfileTree shaders;
+        shaders.setOverride(event, gone);
         f.animations.settings.setShaderProfileTree(shaders);
-        QVERIFY(f.animations.c.setOverride(QStringLiteral("osd.show"), {{QStringLiteral("duration"), 222}}));
-        f.decorations.setChain(kSurface, QStringList{QStringLiteral("glow")});
+        QVERIFY(f.animations.c.setOverride(event, {{QStringLiteral("duration"), 222}}));
+        f.decorations.setChain(kSurface, QStringList{goneId});
+        const OverlayShaderProfile overlay{goneId, {{QStringLiteral("speed"), 2}}};
         OverlayShaderTree overlays;
-        overlays.setBaseline({QStringLiteral("gone"), {}});
+        overlays.setBaseline(overlay);
         f.overlaySettings.setOverlayShaderTree(overlays);
 
         QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
-        const QVariantList rows = f.sets.availableSets();
-        QCOMPARE(rows.size(), 1);
-        const QVariantMap row = rows.first().toMap();
-        QCOMPARE(row.value(QStringLiteral("animations")).toBool(), true);
-        QCOMPARE(row.value(QStringLiteral("overlays")).toInt(), 0);
-        QVERIFY(row.value(QStringLiteral("surfaces")).toInt() > 0);
-        QCOMPARE(row.value(QStringLiteral("active")).toBool(), true);
-        const QByteArray text = readFile(f.animations.guard.dataPath() + ConfigDefaults::userLibrarySetsSubdir()
-                                         + QStringLiteral("/evening.json"));
-        QVERIFY(!text.contains("gone"));
-        QVERIFY(text.contains("222"));
+        const auto row = [&f] {
+            return f.sets.availableSets().value(0).toMap();
+        };
+        QCOMPARE(row().value(QStringLiteral("animations")).toBool(), true);
+        QCOMPARE(row().value(QStringLiteral("overlays")).toInt(), 1);
+        QVERIFY(row().value(QStringLiteral("surfaces")).toInt() > 0);
+        QCOMPARE(row().value(QStringLiteral("active")).toBool(), true);
+
+        // Other values, and then the set again.
+        f.animations.settings.setShaderProfileTree({});
+        f.decorations.setChain(kSurface, QStringList{QStringLiteral("glow")});
+        f.overlaySettings.setOverlayShaderTree({});
+        QCOMPARE(row().value(QStringLiteral("active")).toBool(), false);
         QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
+        QCOMPARE(f.animations.settings.shaderProfileTree().directOverride(event), gone);
+        QCOMPARE(f.decorationSettings.decorationProfileTree().directOverride(kSurface).chain,
+                 std::optional(QStringList{goneId}));
+        QCOMPARE(f.overlaySettings.overlayShaderTree().baseline(), overlay);
+        QCOMPARE(row().value(QStringLiteral("active")).toBool(), true);
+
+        // The same on another computer without the pack.
+        QTemporaryDir other;
+        const QString path = other.filePath(QStringLiteral("evening.json"));
+        QVERIFY(f.sets.exportSet(QStringLiteral("sets/evening"), path));
+        QVERIFY(f.sets.removeSet(QStringLiteral("sets/evening")));
+        QVERIFY(f.sets.importSet(path));
+        QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
+
+        // A card still takes only a pack that it can show.
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("unknown effectId")));
+        QVERIFY(!f.animations.c.setShaderOverride(event, QStringLiteral("other-gone"), {}));
     }
 
     void aSetOfANewerVersionIsRefused()

@@ -993,6 +993,9 @@ private:
     /// writer is the only path QML uses and had silently inherited neither.
     /// @param context names the caller in the diagnostics.
     bool acceptableShaderEffectId(const QString& effectId, QLatin1String context) const;
+    /// setShaderOverride() without the check that the pack is installed. For a set, which keeps the
+    /// name of a missing pack.
+    bool storeShaderOverride(const QString& path, const QString& effectId, const QVariantMap& parameters);
 
     /// Shared body of the two shader-leg group SETTERS
     /// (setShaderOverrideOnPaths and setShaderParametersOnPaths). Everything

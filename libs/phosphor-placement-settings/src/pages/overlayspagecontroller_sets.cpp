@@ -33,6 +33,7 @@
 #include <PhosphorEngineRuntime/ShaderRegistry.h>
 #include <PhosphorEngineRuntime/OverlayShaderTree.h>
 #include "placementi18n.h"
+#include "utils/packidutils.h"
 
 #include <PhosphorZones/IZoneLayoutRegistry.h>
 #include <PhosphorZones/Layout.h>
@@ -128,10 +129,6 @@ void OverlaysPageController::initSetsStore()
         return overlaySetsDirectoryPath();
     };
 
-    const auto missingPack = [this](const QString& shaderId) {
-        return !shaderId.isEmpty() && m_shaderRegistry && m_shaderRegistry->shaderInfo(shaderId).isEmpty();
-    };
-
     // ── Snapshot ─────────────────────────────────────────────────────────────
     // ONE tree read. availableSets() runs this on the GUI thread for the active
     // badge on every setsChanged, and setsChanged re-fires on every live edit;
@@ -139,9 +136,9 @@ void OverlaysPageController::initSetsStore()
     // so deriving the payload from one copy is the difference between one parse
     // per sweep and one per layout.
     //
-    // An entry that names a pack which the user removed is left out. Nothing
-    // draws it, and `validate` refuses it, so it would prevent each save.
-    config.snapshot = [this, missingPack]() {
+    // An entry that names a pack which is not installed stays, as in the
+    // settings file. The overlay comes back with the pack.
+    config.snapshot = [this]() {
         QJsonObject root;
         QJsonArray overrides;
         if (m_settings) {
@@ -149,7 +146,7 @@ void OverlaysPageController::initSetsStore()
             // The baseline leads, so a reader sees the global default first.
             // Captured on PRESENCE, not on emptiness: an empty baseline means
             // "no global overlay", which is a real choice a set may carry.
-            if (!tree.baseline().isEmpty() && !missingPack(tree.baseline().shaderId)) {
+            if (!tree.baseline().isEmpty()) {
                 QJsonObject entry;
                 entry.insert(kSetPathKey, QString(kGlobalPath));
                 entry.insert(kSetProfileKey, profileToJson(tree.baseline()));
@@ -157,9 +154,6 @@ void OverlaysPageController::initSetsStore()
             }
             const QStringList layouts = tree.overriddenLayouts();
             for (const QString& layoutId : layouts) {
-                if (missingPack(tree.directOverride(layoutId).shaderId)) {
-                    continue;
-                }
                 QJsonObject entry;
                 entry.insert(kSetPathKey, layoutId);
                 // NOT gated on the profile being non-empty. An override whose
@@ -182,7 +176,7 @@ void OverlaysPageController::initSetsStore()
     //
     // Gated on the SAME facts the snapshot can produce, or a set would save,
     // list as a row, and be refused by its own validator on every apply.
-    config.validate = [missingPack](const QJsonObject& root) {
+    config.validate = [](const QJsonObject& root) {
         if (root.contains(QLatin1String("baseline")))
             return false; // the global default is an entry, never an envelope key
         const QJsonValue overridesValue = root.value(kSetOverridesKey);
@@ -225,13 +219,9 @@ void OverlaysPageController::initSetsStore()
             if (!paramsValue.isUndefined() && !paramsValue.isObject())
                 return false;
 
-            // An unknown PACK refuses the whole set, matching how motion sets
-            // treat a pack this build does not have: the write would refuse it
-            // anyway, so accepting it here would mean passing validation and
-            // then failing mid-commit. Unlike a layout, a pack id is a global
-            // name. A set naming one this machine lacks is a set this machine
-            // genuinely cannot honor, not merely one describing other layouts.
-            if (missingPack(shaderIdValue.toString()))
+            // Only the form of the id counts. A pack that is not installed is a
+            // legal state of the settings, and the cards show it as missing.
+            if (!isWellFormedPackId(shaderIdValue.toString()))
                 return false;
         }
         return true;

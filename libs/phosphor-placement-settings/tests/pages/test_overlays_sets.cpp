@@ -24,11 +24,8 @@
  *   - apply is ONE settings write, so a failure is honestly all-or-nothing and
  *     the cards refresh once rather than once per layout.
  *
- * NOT covered here: the validator's refusal of a set naming a shader pack this
- * build does not have. The fixture passes a null shader registry (the ctor's
- * documented seam), and that arm short-circuits without one; covering it needs
- * a real ShaderRegistry with a pack directory behind it, which is a fixture
- * this suite would otherwise have no use for.
+ * NOT covered here: a set that names a shader pack which is not installed. It
+ * keeps the name, and test_librarysets.cpp tests it over a real registry.
  */
 
 #include <QSignalSpy>
