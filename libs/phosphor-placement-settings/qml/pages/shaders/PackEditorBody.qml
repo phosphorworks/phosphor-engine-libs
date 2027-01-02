@@ -20,6 +20,8 @@ Item {
     // ── The pack ─────────────────────────────────────────────────────────
     required property string packId
     property string packDisplayName: packId
+    // What the values are for, when a page has more than one editor. A screen reader says it with each control.
+    property string subject: ""
     property var parameters: []
     property var currentValues: ({})
     property alias lockedParams: paramEditor.lockedParams
@@ -30,6 +32,8 @@ Item {
     property bool enableRandomize: true
     property bool enableReset: true
     property bool enableImage: false
+    // The body continues a list of rows: a line is above each part, and no space.
+    property bool asRows: false
 
     // ── Presets ──────────────────────────────────────────────────────────
     required property QtObject presetBridge
@@ -107,6 +111,7 @@ Item {
     signal presetDeleted(string presetId)
 
     readonly property real _previewWidth: Math.max(Metrics.lineBody * 24, PreviewCanvas.size.width + Metrics.space16)
+    readonly property real _gap: root.asRows ? 0 : Metrics.space8
     readonly property bool _hasParams: (root.parameters || []).length > 0
     readonly property bool _hasPreview: root.previewKind.length > 0 && root.previewController !== null && root.packId.length > 0
     readonly property bool _twoColumn: root._hasParams && root._hasPreview && root.width >= root._previewWidth * 2
@@ -118,17 +123,32 @@ Item {
     implicitWidth: Metrics.pageWidth
     implicitHeight: {
         if (root._twoColumn) {
-            const leftH = root._paramsHeight + (root._paramsHeight > 0 && root._presetHeight > 0 ? Metrics.space8 : 0) + root._presetHeight;
+            const leftH = root._paramsHeight + (root._paramsHeight > 0 && root._presetHeight > 0 ? root._gap : 0) + root._presetHeight;
             return Math.max(leftH, root._previewHeight);
         }
         let h = 0;
         if (root._paramsHeight > 0)
             h += root._paramsHeight;
         if (root._previewHeight > 0)
-            h += (h > 0 ? Metrics.space8 : 0) + root._previewHeight;
+            h += (h > 0 ? root._gap : 0) + root._previewHeight;
         if (root._presetHeight > 0)
-            h += (h > 0 ? Metrics.space8 : 0) + root._presetHeight;
+            h += (h > 0 ? root._gap : 0) + root._presetHeight;
         return h;
+    }
+
+    component PartLine: Rectangle {
+        width: root.width
+        height: Metrics.lineWidth
+        color: Theme.line
+    }
+
+    PartLine {
+        visible: root.asRows && paramEditor.visible
+    }
+
+    PartLine {
+        y: presetRow.y
+        visible: root.asRows && presetRow.visible
     }
 
     PlacementShaderParamsEditor {
@@ -146,6 +166,7 @@ Item {
         hasPreset: root.presetId.length > 0
         supportsSingleParamClear: root.supportsSingleParamClear
         effectId: root.packId
+        subject: root.subject
         enableGroups: root.enableGroups
         enableLocking: root.enableLocking
         enableRandomize: root.enableRandomize
@@ -163,7 +184,7 @@ Item {
         visible: root._hasPreview
         width: root._twoColumn ? root._previewWidth : Math.min(root.width, root._previewWidth)
         x: root._twoColumn ? (paramEditor.width + Metrics.space16) : Math.max(0, Math.round((root.width - width) / 2))
-        y: root._twoColumn ? 0 : (root._paramsHeight > 0 ? root._paramsHeight + Metrics.space8 : 0)
+        y: root._twoColumn ? 0 : (root._paramsHeight > 0 ? root._paramsHeight + root._gap : 0)
         spacing: Metrics.space6
 
         PackPreview {
@@ -189,17 +210,18 @@ Item {
         x: 0
         y: {
             if (root._twoColumn)
-                return root._paramsHeight > 0 ? root._paramsHeight + Metrics.space8 : 0;
+                return root._paramsHeight > 0 ? root._paramsHeight + root._gap : 0;
             let top = 0;
             if (root._paramsHeight > 0)
-                top += root._paramsHeight + Metrics.space8;
+                top += root._paramsHeight + root._gap;
             if (root._previewHeight > 0)
-                top += root._previewHeight + Metrics.space8;
+                top += root._previewHeight + root._gap;
             return top;
         }
         width: root._twoColumn ? paramEditor.width : root.width
         packId: root.packId
         packDisplayName: root.packDisplayName
+        subject: root.subject
         presetBridge: root.presetBridge
         supportsPresets: root.supportsPresets
         presetId: root.presetId

@@ -16,6 +16,8 @@ Column {
     required property string packId
     /// Human name for the pack, used for accessible labels.
     property string packDisplayName: packId
+    /// What the preset is for, when a page has more than one of these rows.
+    property string subject: ""
     /// The family's ShaderPresetBridge.
     required property QtObject presetBridge
     /// Whether this host has a preset axis at all.
@@ -35,6 +37,11 @@ Column {
     signal revertRequested
     signal inheritedRevertRequested
     signal presetDeleted(string presetId)
+
+    // The name of a control for a screen reader, with the subject when a page has more than one editor.
+    function _named(text: string): string {
+        return root.subject === "" ? text : PlacementI18n.i18nc("@label %1 is a setting, %2 is an animation event", "%1, %2", text, root.subject);
+    }
 
     readonly property Item _overlay: T.Overlay.overlay
 
@@ -191,6 +198,7 @@ Column {
         objectName: "presetRow"
         width: parent.width
         text: PlacementI18n.i18nc("@label:listbox", "Preset")
+        accessibleName: root._named(text)
 
         Row {
             spacing: Metrics.space6
@@ -216,7 +224,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 180
                 model: root._entries.map(o => o.name)
-                Accessible.name: root.packDisplayName.length > 0 ? PlacementI18n.i18nc("@label:listbox preset picker for one pack", "Shader preset for %1", root.packDisplayName) : PlacementI18n.i18nc("@label:listbox", "Shader preset")
+                Accessible.name: root._named(root.packDisplayName.length > 0 ? PlacementI18n.i18nc("@label:listbox preset picker for one pack", "Shader preset for %1", root.packDisplayName) : PlacementI18n.i18nc("@label:listbox", "Shader preset"))
                 Accessible.description: {
                     if (root._modified)
                         return PlacementI18n.i18nc("@info:whatsthis", "Named parameter preset for this shader pack. This assignment has edits on top of it.");
@@ -279,6 +287,7 @@ Column {
                 visible: root._modified
                 iconName: "undo"
                 text: PlacementI18n.i18nc("@action:button", "Revert to preset")
+                Accessible.name: root._named(text)
                 onClicked: root.revertRequested()
             }
 
@@ -288,6 +297,7 @@ Column {
                 visible: root._inheritedModified
                 iconName: "undo"
                 text: PlacementI18n.i18nc("@action:button %1 is the name of an animation event", "Revert the edits on %1", root.inheritedFrom)
+                Accessible.name: root._named(text)
                 tip: PlacementI18n.i18nc("@info:tooltip %1 is the name of an animation event", "Remove the edits on %1. Then %1 and every event that inherits from it use the values of the preset.", root.inheritedFrom)
                 onClicked: root.inheritedRevertRequested()
             }
@@ -300,6 +310,7 @@ Column {
                 visible: root._currentIsReadOnly && !root._presetMissing
                 iconName: "copy"
                 text: PlacementI18n.i18nc("@action:button", "Duplicate into an editable preset")
+                Accessible.name: root._named(text)
                 onClicked: {
                     const i = root._indexOfId(root.presetId);
                     const sourceName = i >= 0 ? root._rows[i].name : "";
@@ -314,6 +325,7 @@ Column {
                 visible: root._modified && !root._currentIsReadOnly && !root._presetMissing
                 iconName: "save"
                 text: PlacementI18n.i18nc("@action:button", "Update preset")
+                Accessible.name: root._named(text)
                 tip: PlacementI18n.i18nc("@info:tooltip", "Save these values into the preset, for everything using it")
                 onClicked: {
                     if (root.presetBridge && root.presetBridge.updatePreset(root.presetId, root._savePayload))
@@ -328,6 +340,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 iconName: "plus"
                 text: PlacementI18n.i18nc("@action:button", "Save as new preset")
+                Accessible.name: root._named(text)
                 onClicked: root._openPresetDialog("", "saveAs", savePresetBtn)
             }
 
@@ -339,6 +352,7 @@ Column {
                 visible: root._hasPreset && !root._currentIsReadOnly && !root._presetMissing
                 iconName: "edit"
                 text: PlacementI18n.i18nc("@action:button", "Rename preset")
+                Accessible.name: root._named(text)
                 onClicked: {
                     const i = root._indexOfId(root.presetId);
                     root._openPresetDialog(i >= 0 ? root._rows[i].name : "", "rename", renamePresetBtn);
@@ -351,6 +365,7 @@ Column {
                 visible: root._hasPreset && !root._currentIsReadOnly && !root._presetMissing
                 iconName: "trash"
                 text: PlacementI18n.i18nc("@action:button", "Delete preset")
+                Accessible.name: root._named(text)
                 onClicked: {
                     const deletedId = root.presetId;
                     if (root.presetBridge && root.presetBridge.deletePreset(deletedId))

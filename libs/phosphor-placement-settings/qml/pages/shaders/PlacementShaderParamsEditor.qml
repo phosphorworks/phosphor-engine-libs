@@ -27,6 +27,8 @@ Column {
     property bool enableImage: false
     property bool enableGroups: true
     property bool subjectMissing: false
+    // What the parameters are for, when a page has more than one editor.
+    property string subject: ""
     property bool compact: true
     // For an editor with little space for the names: the places of the reset button and of the longest number stay
     // free, and the tracks are shorter.
@@ -295,6 +297,11 @@ Column {
         });
     }
 
+    // The name of a control for a screen reader, with the subject when a page has more than one editor.
+    function _named(text: string): string {
+        return root.subject === "" ? text : PlacementI18n.i18nc("@label %1 is a setting, %2 is an animation event", "%1, %2", text, root.subject);
+    }
+
     function clearSpinFocus(): void {
         root._clearParamSpinFocus("");
     }
@@ -460,6 +467,7 @@ Column {
         width: parent.width
         visible: root._showToolbar
         text: PlacementI18n.i18n("Parameters")
+        accessibleName: root._named(text)
 
         Row {
             spacing: Metrics.space6
@@ -469,6 +477,7 @@ Column {
                 visible: root.enableReset
                 iconName: "restart"
                 text: PlacementI18n.i18n("Reset parameters")
+                Accessible.name: root._named(text)
                 onClicked: {
                     root._clearParamSpinFocus("");
                     root.resetRequested(root._computeDefaults());
@@ -482,6 +491,7 @@ Column {
                 iconName: root._hasAnyLocked ? "lock" : "unlock"
                 color: root._hasAnyLocked ? Theme.accent : Theme.muted
                 text: root._hasAnyLocked ? PlacementI18n.i18n("Unlock all parameters") : PlacementI18n.i18n("Lock all parameters")
+                Accessible.name: root._named(text)
                 onClicked: root._toggleAllLocks()
             }
 
@@ -490,6 +500,7 @@ Column {
                 visible: root.enableRandomize
                 iconName: "sync"
                 text: PlacementI18n.i18n("Randomize parameters")
+                Accessible.name: root._named(text)
                 onClicked: {
                     root._clearParamSpinFocus("");
                     root.randomizeRequested(root._computeRandomized());
@@ -520,6 +531,7 @@ Column {
             objectName: "paramRow_" + flatRow._pId
             width: root.width
             text: flatRow._pName
+            accessibleName: root._named(flatRow._pName)
             lockable: root.enableLocking && flatRow._pType !== "image"
             modified: root._isRowModified(flatRow.modelData)
             reservesReset: root.reservesReset
@@ -615,6 +627,7 @@ Column {
                     objectName: "paramRow_" + groupedRow._pId
                     width: parent ? parent.width : root.width
                     text: groupedRow._pName
+                    accessibleName: root._named(groupedRow._pName)
                     lockable: root.enableLocking && groupedRow._pType !== "image"
                     modified: root._isRowModified(groupedRow.modelData)
                     reservesReset: root.reservesReset
@@ -678,7 +691,7 @@ Column {
             from: root._numberOr(paramData ? paramData.min : 0, 0)
             to: root._numberOr(paramData ? paramData.max : 1, 1)
             stepSize: root._sliderStep(paramData, from, to)
-            Accessible.name: paramName
+            Accessible.name: root._named(paramName)
             onMoved: root.valueChanged(root.effectId, paramId, value)
 
             Binding {
@@ -738,7 +751,7 @@ Column {
             Keys.onReturnPressed: event => event.accepted = true
             Keys.onEnterPressed: event => event.accepted = true
             valueFromText: (text, locale) => root._parseIntSpin(text, locale, paramIntSpin.value, paramIntSpin.minVal, paramIntSpin.maxVal)
-            Accessible.name: paramName
+            Accessible.name: root._named(paramName)
             onValueModified: {
                 if (root._syncingSpinBoxes)
                     return;
@@ -769,7 +782,7 @@ Column {
             readonly property string paramName: parent ? parent.paramName : ""
 
             objectName: "paramSwitch_" + paramId
-            Accessible.name: paramName
+            Accessible.name: root._named(paramName)
             onToggled: root.valueChanged(root.effectId, paramId, checked)
 
             Binding {
@@ -802,7 +815,7 @@ Column {
             model: enumOpts
             // The pack can lose an option that an assignment still has. The combo box then shows the stored value.
             displayText: currentIndex >= 0 ? currentText : String(root._paramValue(paramData) ?? "")
-            Accessible.name: paramName
+            Accessible.name: root._named(paramName)
             onModelChanged: {
                 if (!popup.visible && count > 0)
                     currentIndex = _enumIndex();
@@ -862,6 +875,7 @@ Column {
 
             objectName: "paramColor_" + paramId
             text: paramName
+            Accessible.name: root._named(paramName)
             alpha: true
             onEdited: root.valueChanged(root.effectId, paramId, root._toHexArgb(color))
 
@@ -899,7 +913,7 @@ Column {
                     objectName: "paramImage_" + imageField.paramId
                     width: Math.min(implicitWidth, 200)
                     text: imageField.path === "" ? PlacementI18n.i18nc("@action:button", "Choose image…") : imageField.path.substring(imageField.path.lastIndexOf("/") + 1)
-                    Accessible.name: PlacementI18n.i18nc("@action:button %1 is a shader parameter", "Choose image for %1", imageField.paramName)
+                    Accessible.name: root._named(PlacementI18n.i18nc("@action:button %1 is a shader parameter", "Choose image for %1", imageField.paramName))
                     Accessible.description: imageField.path
                     onClicked: root.requestImagePicker(imageField.paramId)
                 }
@@ -928,7 +942,7 @@ Column {
                 editable: true
                 Keys.onReturnPressed: event => event.accepted = true
                 Keys.onEnterPressed: event => event.accepted = true
-                Accessible.name: PlacementI18n.i18nc("@label:spinbox %1 is a shader parameter", "Longest side of %1", imageField.paramName)
+                Accessible.name: root._named(PlacementI18n.i18nc("@label:spinbox %1 is a shader parameter", "Longest side of %1", imageField.paramName))
                 onValueModified: root.valueChanged(root.effectId, imageField.sizeKey, value)
 
                 Binding {

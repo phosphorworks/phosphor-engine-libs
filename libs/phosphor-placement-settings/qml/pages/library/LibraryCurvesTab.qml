@@ -5,8 +5,6 @@ import QtQuick
 import Phosphor.Design
 import org.phosphor.placementsettings
 import "../../js/FocusReason.js" as FocusReason
-import "../../js/EasingCurve.js" as EasingCurve
-import "../../js/SpringPhysics.js" as SpringPhysics
 
 // The curves that an animation can have: those of the app and those of the user.
 Column {
@@ -177,23 +175,6 @@ Column {
         acceptText: PlacementI18n.i18n("Delete")
         defaultAnswer: "reject"
         onConfirmed: root.animations.removeUserPreset(deleteQuestion.name)
-    }
-
-    component CurvePicture: CurveEditor {
-        id: picture
-
-        required property string curve
-
-        readonly property var _spring: root._isSpring(picture.curve) ? CurvePresets.parseSpring(picture.curve) : null
-        readonly property real _seconds: picture._spring ? SpringPhysics.estimateSettleTime(picture._spring.omega * picture._spring.omega, picture._spring.zeta) : 0
-
-        width: 60
-        height: 32
-        plain: true
-        Accessible.role: Accessible.Graphic
-        low: -0.3
-        high: 1.4
-        samples: picture._spring ? time => SpringPhysics.evaluate(time * picture._seconds, picture._spring.omega * picture._spring.omega, picture._spring.zeta) : time => EasingCurve.evaluate(time, picture.curve)
     }
 
     // A family has a curve for the start, for the end and for the two.

@@ -130,6 +130,7 @@ private Q_SLOTS:
         QStringList files;
         for (const char* component :
              {"AnimationEventCardColumn.qml", "AnimationEventCardList.qml", "AnimationEventCard.qml",
+              "AnimationEventState.qml", "AnimationEventTab.qml", "AnimationEventRow.qml", "AnimationEventRows.qml",
               "AnimationEventCardWriters.qml", "AnimationEventCardShaderIo.qml", "AnimationEventCardBanners.qml",
               "AnimationsTransitionsPage.qml", "AnimationsMotionPage.qml", "AnimationsSimplePage.qml",
               "AnimationProfileEditor.qml", "CurveEditorDialog.qml"}) {
@@ -143,6 +144,9 @@ private Q_SLOTS:
         const QString col = readSource(QStringLiteral("qml/pages/animations/AnimationEventCardColumn.qml"));
         QVERIFY(col.contains(QLatin1String("shaders: col.controller.parts.shaders")));
         QVERIFY(col.contains(QLatin1String("presets: col.controller.parts.presets")));
+        const QString tab = readSource(QStringLiteral("qml/pages/animations/AnimationEventTab.qml"));
+        QCOMPARE(tab.count(QLatin1String("shaders: root.controller.parts.shaders")), 2);
+        QCOMPARE(tab.count(QLatin1String("presets: root.controller.parts.presets")), 2);
         // The profile editor and its curve dialog take the animations
         // controller from their host, and the timing card gives it from the
         // `shaders` part of its page.

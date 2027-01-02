@@ -352,6 +352,7 @@ set(phosphorplacementsettings_QML
     qml/OrderingPage.qml
     qml/PlacementWindow.qml
     qml/ShadersPage.qml
+    qml/components/CurvePicture.qml
     qml/components/FilterMenuButton.qml
     qml/components/FindShortcut.qml
     qml/components/FontPreviewSizeRow.qml
@@ -383,6 +384,10 @@ set(phosphorplacementsettings_QML
     qml/pages/animations/AnimationEventCardShaderIo.qml
     qml/pages/animations/AnimationEventCardTimingIo.qml
     qml/pages/animations/AnimationEventCardWriters.qml
+    qml/pages/animations/AnimationEventRow.qml
+    qml/pages/animations/AnimationEventRows.qml
+    qml/pages/animations/AnimationEventState.qml
+    qml/pages/animations/AnimationEventTab.qml
     qml/pages/animations/AnimationProfileEditor.qml
     qml/pages/animations/AnimationWindowFilterCard.qml
     qml/pages/animations/AnimationsGeneralPage.qml

@@ -362,6 +362,68 @@ private Q_SLOTS:
         QCOMPARE(c.rawProfile(kPrimary).value(QStringLiteral("minDistance")).toInt(), 42);
     }
 
+    /// The list variant takes each field of a profile, in one write, and refuses all of them for one unknown name.
+    void clearFieldsOnPaths_removesTheFieldsOfASet()
+    {
+        TestHelpers::TimingControllerFixture fx;
+        auto& c = fx.c;
+        const QString minDistance = QStringLiteral("minDistance");
+        const QString stagger = QStringLiteral("staggerInterval");
+        const QString duration = QStringLiteral("duration");
+        QVERIFY(c.setOverride(kPrimary, QVariantMap{{duration, 600}, {minDistance, 42}, {stagger, 70}}));
+        QVERIFY(c.setOverride(kMirror, QVariantMap{{minDistance, 42}}));
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("refusing to clear unrecognized field")));
+        QCOMPARE(c.clearFieldsOnPaths(group(), {minDistance, QStringLiteral("name")}), -1);
+        QCOMPARE(c.rawProfile(kPrimary).value(minDistance).toInt(), 42);
+
+        QCOMPARE(c.clearFieldsOnPaths(group(), {minDistance, stagger}), 2);
+        QCOMPARE(c.rawProfile(kPrimary), (QVariantMap{{duration, 600}}));
+        QVERIFY(!c.hasOverride(kMirror));
+        QCOMPARE(c.clearFieldsOnPaths(group(), {minDistance, stagger}), 0);
+    }
+
+    /// "Same as …" is wrong when only a value differs that the event list does not show.
+    void playsSame_comparesAllOfTheTiming()
+    {
+        TestHelpers::TimingControllerFixture fx;
+        auto& c = fx.c;
+        const QString group = QStringLiteral("window.movement");
+        const QString event = QStringLiteral("window.movement.move");
+        const QString mode = QStringLiteral("sequenceMode");
+        const QString stagger = QStringLiteral("staggerInterval");
+        const auto sameWith = [&](const QVariantMap& groupTiming, const QVariantMap& timing) {
+            return c.setOverride(group, groupTiming) && c.setOverride(event, timing) && c.playsSame(event, group);
+        };
+        QVERIFY(c.playsSame(event, group));
+        QVERIFY(!sameWith({{mode, 0}}, {{mode, 1}}));
+        QVERIFY(!sameWith({{mode, 1}, {stagger, 50}}, {{stagger, 80}}));
+        QVERIFY(!sameWith({{mode, 0}}, {{QStringLiteral("minDistance"), 42}}));
+        const QString duration = QStringLiteral("duration");
+        const QString curve = QStringLiteral("curve");
+        const QString spring = QStringLiteral("spring:12.0,0.8");
+        const QString bezier = QStringLiteral("0.10,0.20,0.30,1.00");
+        QVERIFY(!sameWith({{curve, bezier}}, {{curve, spring}}));
+        QVERIFY(!sameWith({{curve, bezier}, {duration, 200}}, {{duration, 300}}));
+        // A spring has no duration.
+        QVERIFY(sameWith({{curve, spring}, {duration, 200}}, {{duration, 300}}));
+        // All windows move at once, so the delay changes nothing.
+        QVERIFY(sameWith({{mode, 0}, {stagger, 50}}, {{stagger, 80}}));
+    }
+
+    /// The General page shows the settings, and not a `global` entry in the tree.
+    void playsSame_globalIsTheGeneralPage()
+    {
+        TestHelpers::TimingControllerFixture fx;
+        auto& c = fx.c;
+        const QString global = QStringLiteral("global");
+        const QString event = QStringLiteral("window.movement");
+        QVERIFY(c.playsSame(event, global));
+        QVERIFY(c.setOverride(global, QVariantMap{{QStringLiteral("duration"), 777}}));
+        QCOMPARE(c.resolvedProfile(event).value(QStringLiteral("duration")).toInt(), 777);
+        QVERIFY(!c.playsSame(event, global));
+    }
+
     // ─── divergentPathCount ───────────────────────────────────────────────
 
     /// Zero when the group agrees, so the banner never renders a stale count.

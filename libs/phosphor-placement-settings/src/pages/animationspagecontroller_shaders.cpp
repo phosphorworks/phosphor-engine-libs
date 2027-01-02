@@ -109,6 +109,22 @@ QVariantList AnimationsPageController::shaderParameters(const QString& effectId)
     return result;
 }
 
+QVariantList AnimationsPageController::shaderParametersForPath(const QString& effectId, const QString& path) const
+{
+    const QLatin1String fade("fade");
+    QVariantList result = shaderParameters(effectId);
+    if (effectId != fade || PhosphorAnimation::ProfilePaths::defaultShaderEffectIdForPath(path) != fade)
+        return result;
+    for (QVariant& entry : result) {
+        QVariantMap parameter = entry.toMap();
+        if (parameter.value(QLatin1String("id")) == QLatin1String("scaleAmount")) {
+            parameter.insert(QStringLiteral("default"), surfaceScaleDepth(path));
+            entry = parameter;
+        }
+    }
+    return result;
+}
+
 QString AnimationsPageController::userShaderDirectoryPath() const
 {
     // cleanPath normalizes away any stray double-slash from a future
@@ -210,7 +226,9 @@ QVariantMap AnimationsPageController::inheritedShaderParameters(const QString& p
     const PhosphorAnimationShaders::ShaderProfileTree& tree = shaderTree();
     if (tree.hasOverride(path) && tree.directOverride(path).parameters.has_value())
         return {};
-    return ancestorShaderParameters(path);
+    // The baseline of the tree has no path, so no reset of an event can remove its values.
+    const QVariantMap above = ancestorShaderParameters(path);
+    return above.value(QLatin1String("path")).toString().isEmpty() ? QVariantMap() : above;
 }
 
 QVariantMap AnimationsPageController::ancestorShaderParameters(const QString& path) const
@@ -241,10 +259,15 @@ QVariantMap AnimationsPageController::ancestorShaderParameters(const QString& pa
             }
         }
         if (cursor == isolationRoot)
-            break;
+            return {};
         cursor = PhosphorAnimation::ProfilePaths::parentPath(cursor);
     }
-    return {};
+    const ShaderProfile baseline = tree.baseline();
+    if (!isolationRoot.isEmpty() || !baseline.parameters.has_value() || baseline.parameters->isEmpty())
+        return {};
+    return {{QStringLiteral("path"), QString()},
+            {QStringLiteral("label"), QString()},
+            {QStringLiteral("parameters"), *baseline.parameters}};
 }
 
 QVariantMap AnimationsPageController::parametersFromAncestor(const QString& path) const
@@ -259,7 +282,7 @@ bool AnimationsPageController::playsSameParameters(const QString& path, const QV
     // This controller does not know the values of a preset, so with a preset only equal maps play the same.
     const QVariantMap resolved = resolvedShaderProfile(path);
     const QString effectId = resolved.value(QLatin1String("effectId")).toString();
-    const QVariantList declared = shaderParameters(effectId);
+    const QVariantList declared = shaderParametersForPath(effectId, path);
     if (declared.isEmpty() || !resolved.value(QLatin1String("presetId")).toString().isEmpty())
         return QJsonValue::fromVariant(left) == QJsonValue::fromVariant(right);
     return std::ranges::all_of(declared, [&](const QVariant& entry) {
@@ -274,21 +297,28 @@ bool AnimationsPageController::playsSameParameters(const QString& path, const QV
 bool AnimationsPageController::playsSame(const QString& path, const QString& other) const
 {
     using PhosphorAnimation::Profile;
+    const bool general = other == PhosphorAnimation::ProfilePaths::Global;
     const QVariantMap timing = resolvedProfile(path);
-    const QVariantMap otherTiming = resolvedProfile(other);
+    const QVariantMap otherTiming = general ? generalTiming() : resolvedProfile(other);
+    const auto same = [&](const char* field) {
+        return timing.value(QLatin1String(field)).toInt() == otherTiming.value(QLatin1String(field)).toInt();
+    };
     const QString curve = timing.value(QLatin1String(Profile::JsonFieldCurve)).toString();
     if (curve != otherTiming.value(QLatin1String(Profile::JsonFieldCurve)).toString())
         return false;
-    // A spring has no duration.
-    const QLatin1String durationKey(Profile::JsonFieldDuration);
-    if (!curve.startsWith(QLatin1String("spring:"))
-        && timing.value(durationKey).toInt() != otherTiming.value(durationKey).toInt()) {
+    // A spring has no duration, and the delay is only for windows that move one by one.
+    if (!curve.startsWith(QLatin1String("spring:")) && !same(Profile::JsonFieldDuration))
+        return false;
+    if (!same(Profile::JsonFieldMinDistance) || !same(Profile::JsonFieldSequenceMode))
+        return false;
+    if (timing.value(QLatin1String(Profile::JsonFieldSequenceMode)).toInt() != 0
+        && !same(Profile::JsonFieldStaggerInterval)) {
         return false;
     }
     if (!supportsShaderLeg(path))
         return true;
     const QVariantMap shader = resolvedShaderProfile(path);
-    const QVariantMap otherShader = supportsShaderLeg(other) ? resolvedShaderProfile(other) : QVariantMap();
+    const QVariantMap otherShader = !general && supportsShaderLeg(other) ? resolvedShaderProfile(other) : QVariantMap();
     const QString effectId = shader.value(QLatin1String("effectId")).toString();
     if (effectId != otherShader.value(QLatin1String("effectId")).toString())
         return false;

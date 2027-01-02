@@ -189,10 +189,15 @@ private Q_SLOTS:
     /// a Reset button that clears both shader and timing overrides.
     void eventCardHasNoOverrideSwitchAndDirectEditingContractsHold()
     {
-        const QString qmlPath = QStringLiteral(P_MODULE_QML_DIR "/pages/animations/AnimationEventCard.qml");
-        QString src = readFile(qmlPath);
-        QVERIFY2(!src.isEmpty(), qPrintable(QStringLiteral("could not read ") + qmlPath));
-        src = PlacementTest::stripComments(src);
+        // The card is the look, and AnimationEventState has the state and the writers.
+        QString src;
+        for (const char* file :
+             {"/pages/animations/AnimationEventState.qml", "/pages/animations/AnimationEventCard.qml"}) {
+            const QString qmlPath = QStringLiteral(P_MODULE_QML_DIR) + QLatin1String(file);
+            const QString text = readFile(qmlPath);
+            QVERIFY2(!text.isEmpty(), qPrintable(QStringLiteral("could not read ") + qmlPath));
+            src += PlacementTest::stripComments(text);
+        }
         static const QRegularExpression wsRe(QStringLiteral("\\s+"));
         const QString flat = QString(src).replace(wsRe, QStringLiteral(" "));
 
@@ -243,7 +248,10 @@ private Q_SLOTS:
 
         const QString cardPath = QStringLiteral(P_MODULE_QML_DIR "/pages/animations/AnimationEventCard.qml");
         const QString editorPath = QStringLiteral(P_MODULE_QML_DIR "/pages/animations/AnimationProfileEditor.qml");
-        const QString card = flattened(cardPath);
+        const QString statePath = QStringLiteral(P_MODULE_QML_DIR "/pages/animations/AnimationEventState.qml");
+        const QString state = flattened(statePath);
+        QVERIFY2(!state.isEmpty(), qPrintable(QStringLiteral("could not read ") + statePath));
+        const QString card = state + flattened(cardPath);
         const QString editor = flattened(editorPath);
         // Read failures first: without this every contains() below fails with a
         // message about the contract rather than about the missing file.

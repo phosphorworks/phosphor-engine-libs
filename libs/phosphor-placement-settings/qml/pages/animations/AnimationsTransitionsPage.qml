@@ -86,23 +86,12 @@ SettingsFlickable {
     }
 
     Component {
-        id: focusedEventSlot
-
-        ExtensionSlot {
-            settingsApp: root.settingsApp
-            pageId: "placement:animations-transitions"
-            slot: "focused-event"
-        }
-    }
-
-    Component {
         id: windowsTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "transitionsWindowsTab"
             Accessible.name: PlacementI18n.i18n("Window transition animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "windows"
             onTabActiveChanged: {
@@ -113,45 +102,46 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "window.appearance",
-                    "eventLabel": PlacementI18n.i18n("All windows"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All windows")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all windows")
+            events: [
                 {
                     "eventPath": "window.appearance.open",
-                    "eventLabel": PlacementI18n.i18n("Opened"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Opened")
                 },
                 {
                     "eventPath": "window.appearance.close",
-                    "eventLabel": PlacementI18n.i18n("Closed"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Closed")
                 },
                 {
                     "eventPath": "window.appearance.minimize",
-                    "eventLabel": PlacementI18n.i18n("Minimized"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Minimized")
                 },
                 {
                     "eventPath": "window.appearance.focus",
-                    "eventLabel": PlacementI18n.i18n("Focused"),
-                    "isParentNode": false,
-                    "extraComponent": focusedEventSlot
+                    "eventLabel": PlacementI18n.i18n("Focused")
                 }
             ]
+
+            ExtensionSlot {
+                width: parent.width
+                settingsApp: root.settingsApp
+                pageId: "placement:animations-transitions"
+                slot: "focused-event"
+            }
         }
     }
 
     Component {
         id: osdsTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "transitionsOsdsTab"
             Accessible.name: PlacementI18n.i18n("On-screen display transition animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "osds"
             onTabActiveChanged: {
@@ -162,26 +152,23 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "osd",
-                    "eventLabel": PlacementI18n.i18n("All on-screen displays"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All on-screen displays")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all on-screen displays")
+            events: [
                 {
                     "eventPath": "osd.show",
-                    "eventLabel": PlacementI18n.i18n("Shown"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Shown")
                 },
                 {
                     "eventPath": "osd.pop",
-                    "eventLabel": PlacementI18n.i18n("Shown again"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Shown again")
                 },
                 {
                     "eventPath": "osd.hide",
-                    "eventLabel": PlacementI18n.i18n("Hidden"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Hidden")
                 }
             ]
         }
@@ -190,11 +177,10 @@ SettingsFlickable {
     Component {
         id: overlaysTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "transitionsOverlaysTab"
             Accessible.name: PlacementI18n.i18n("Overlay transition animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "overlays"
             onTabActiveChanged: {
@@ -205,51 +191,43 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "popup",
-                    "eventLabel": PlacementI18n.i18n("All overlays"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All overlays")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all overlays")
+            events: [
                 {
                     "eventPath": "popup.zoneSelector.show",
-                    "eventLabel": PlacementI18n.i18n("Drag selector shown"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Drag selector shown")
                 },
                 {
                     "eventPath": "popup.zoneSelector.hide",
-                    "eventLabel": PlacementI18n.i18n("Drag selector hidden"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Drag selector hidden")
                 },
                 {
                     "eventPath": "popup.layoutPicker.show",
-                    "eventLabel": PlacementI18n.i18n("Layout picker shown"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Layout picker shown")
                 },
                 {
                     "eventPath": "popup.layoutPicker.hide",
-                    "eventLabel": PlacementI18n.i18n("Layout picker hidden"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Layout picker hidden")
                 },
                 {
                     "eventPath": "popup.snapAssist.show",
-                    "eventLabel": PlacementI18n.i18n("Window picker shown"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Window picker shown")
                 },
                 {
                     "eventPath": "popup.snapAssist.hide",
-                    "eventLabel": PlacementI18n.i18n("Window picker hidden"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Window picker hidden")
                 },
                 {
                     "eventPath": "popup.cheatsheet.show",
-                    "eventLabel": PlacementI18n.i18n("Shortcut list shown"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Shortcut list shown")
                 },
                 {
                     "eventPath": "popup.cheatsheet.hide",
-                    "eventLabel": PlacementI18n.i18n("Shortcut list hidden"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Shortcut list hidden")
                 }
             ]
         }
@@ -258,11 +236,10 @@ SettingsFlickable {
     Component {
         id: workspacesTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "transitionsWorkspacesTab"
             Accessible.name: PlacementI18n.i18n("Workspace transition animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "workspaces"
             onTabActiveChanged: {
@@ -273,21 +250,19 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "desktop",
-                    "eventLabel": PlacementI18n.i18n("All workspaces"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18n("All workspaces")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all workspaces")
+            events: [
                 {
                     "eventPath": "desktop.switch",
-                    "eventLabel": PlacementI18n.i18n("Workspace changes"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Workspace changes")
                 },
                 {
                     "eventPath": "desktop.peek",
-                    "eventLabel": PlacementI18n.i18n("Desktop shows"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Desktop shows")
                 }
             ]
         }
@@ -296,11 +271,10 @@ SettingsFlickable {
     Component {
         id: shellTabComponent
 
-        AnimationEventCardColumn {
+        AnimationEventTab {
             objectName: "transitionsShellTab"
             Accessible.name: PlacementI18n.i18n("Shell transition animations")
             controller: root.controller
-            settingsApp: root.settingsApp
             anchorHost: root
             tabActive: tabSlot.currentTabId === "shell"
             onTabActiveChanged: {
@@ -311,22 +285,19 @@ SettingsFlickable {
                 if (root.searchAnchorsClosed !== true)
                     root._trackActiveColumn(this, tabActive);
             }
-            headerText: PlacementI18n.i18n("Window shaders do not apply to shell surfaces. The desktop shell animates them until you pick a shader.")
-            eventModel: [
-                {
+            group: ({
                     "eventPath": "shell",
-                    "eventLabel": PlacementI18n.i18nc("@item the category root card that every shell surface inherits from", "All shell surfaces"),
-                    "isParentNode": true
-                },
+                    "eventLabel": PlacementI18n.i18nc("@item the category root card that every shell surface inherits from", "All shell surfaces")
+                })
+            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all shell surfaces")
+            events: [
                 {
                     "eventPath": "shell.appletPopup.show",
-                    "eventLabel": PlacementI18n.i18n("Bar popup shown"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Bar popup shown")
                 },
                 {
                     "eventPath": "shell.appletPopup.hide",
-                    "eventLabel": PlacementI18n.i18n("Bar popup hidden"),
-                    "isParentNode": false
+                    "eventLabel": PlacementI18n.i18n("Bar popup hidden")
                 }
             ]
         }

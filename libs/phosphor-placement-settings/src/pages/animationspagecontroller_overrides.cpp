@@ -176,27 +176,31 @@ QVariantMap AnimationsPageController::resolvedProfile(const QString& path) const
     // Global card shows their real value, so the two disagree on one screen.
     // Lowest precedence: mergeMissingFields only fills fields no ancestor
     // supplied, so a real override at any level still wins.
+    mergeMissingFields(merged, generalTiming());
+    return merged;
+}
+
+QVariantMap AnimationsPageController::generalTiming() const
+{
+    using P = PhosphorAnimation::Profile;
+    QVariantMap timing;
     if (m_settings != nullptr) {
         // Every Global field ISettings exposes; presetName is daemon-side only
         // and has no ISettings accessor. sequenceMode and staggerInterval are
         // editable on the Global card while minDistance is config-backed;
         // seeding only duration+curve left the other three resolving to library
         // defaults here while the daemon animated with the user's value.
-        using P = Profile;
-        QVariantMap settingsGlobal;
-        settingsGlobal.insert(QLatin1String(P::JsonFieldDuration), m_settings->animationDuration());
-        settingsGlobal.insert(QLatin1String(P::JsonFieldMinDistance), m_settings->animationMinDistance());
-        settingsGlobal.insert(QLatin1String(P::JsonFieldSequenceMode), m_settings->animationSequenceMode());
-        settingsGlobal.insert(QLatin1String(P::JsonFieldStaggerInterval), m_settings->animationStaggerInterval());
+        timing.insert(QLatin1String(P::JsonFieldDuration), m_settings->animationDuration());
+        timing.insert(QLatin1String(P::JsonFieldMinDistance), m_settings->animationMinDistance());
+        timing.insert(QLatin1String(P::JsonFieldSequenceMode), m_settings->animationSequenceMode());
+        timing.insert(QLatin1String(P::JsonFieldStaggerInterval), m_settings->animationStaggerInterval());
         const QString curve = m_settings->animationEasingCurve();
         if (!curve.isEmpty()) {
-            settingsGlobal.insert(QLatin1String(P::JsonFieldCurve), curve);
+            timing.insert(QLatin1String(P::JsonFieldCurve), curve);
         }
-        mergeMissingFields(merged, settingsGlobal);
     }
-
-    fillLibraryDefaults(merged);
-    return merged;
+    fillLibraryDefaults(timing);
+    return timing;
 }
 
 bool AnimationsPageController::setOverride(const QString& path, const QVariantMap& profileJson)

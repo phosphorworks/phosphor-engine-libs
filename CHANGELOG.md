@@ -292,6 +292,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   file does. The look comes back with the pack. Before, a set with such a name could not be used or imported.
   A set of animations also replaces all of the effect of an event. Before, a preset that the user picked later stayed.
   ([workspace#455](https://github.com/phosphorworks/workspace/issues/455))
+- `phosphor-placement-settings`: the pages `animations-transitions` and `animations-motion` show the values for all events
+  of a tab at the top, and each event as a closed row below. A row tells if the event has the same values, or it names its
+  own curve, duration and shader pack. It opens to change them, and each own value has a reset button. The extension point
+  `focused-event` is now below the events. Both pages also mark, reset and discard the values that the settings file has
+  for `global` and `window`. An event has no live preview there any more: the Library has the preview of each pack. The
+  messages about values from other events are gone, and the two buttons that removed the values of all events below a group
+  are gone with them. ([workspace#438](https://github.com/phosphorworks/workspace/issues/438))
 - `phosphor-placement-ipc`: the description of each query without an event of its own names the event that covers it, or
   tells the reason why there is none. ([workspace#199](https://github.com/phosphorworks/workspace/issues/199))
 - `phosphor-placement-ipc`: while the session is locked, the answers of `placement.windows` and `placement.window` have no
@@ -470,6 +477,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   ([workspace#465](https://github.com/phosphorworks/workspace/issues/465))
 - `phosphor-placement-settings`: the preview in the dialog of a pack has round corners.
   ([workspace#455](https://github.com/phosphorworks/workspace/issues/455))
+- `phosphor-placement-settings`: the first change of a shader parameter on an animation event keeps the other values that
+  the event has from the events above it. Before, they went to the defaults of the pack. When all values are again those
+  from above, the event follows the events above it again.
+  ([workspace#460](https://github.com/phosphorworks/workspace/issues/460))
+- `phosphor-placement-settings`: the zoom of the pack `fade` on an overlay or an on-screen display shows the value that
+  plays when the event has none of its own. Before, it showed the default of the pack.
+  ([workspace#438](https://github.com/phosphorworks/workspace/issues/438))
 - `phosphor-pack-validate`: a `usesHighlights` of a surface pack that is not true or false gives a warning, as the other
   flags do. ([workspace#332](https://github.com/phosphorworks/workspace/issues/332))
 - `phosphor-placement-settings`: Update preset keeps each value of the preset that you did not change, also when you

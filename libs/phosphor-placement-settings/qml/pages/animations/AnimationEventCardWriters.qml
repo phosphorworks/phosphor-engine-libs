@@ -95,6 +95,18 @@ QtObject {
         }
     }
 
+    /// The same for more than one field, in one write. It takes each field of a profile, also those of an animation set.
+    function _clearFieldsOnAll(fields) {
+        card._committing = true;
+        try {
+            return card.shaders.clearFieldsOnPaths(card._writePaths, fields) >= 0;
+        } finally {
+            card._committing = false;
+            card._inheritRev++;
+            card.refreshFromTree();
+        }
+    }
+
     /// Remove the override on every write path outright, in ONE controller
     /// call rather than clearOverride in a loop: the batch entry point removes
     /// every entry in a single tree write and emits one dirty signal for the
@@ -199,6 +211,21 @@ QtObject {
         const blockInherited = presetId.length === 0 && card._primaryPresetId.length === 0 && card.currentShaderPresetId.length > 0;
         try {
             return card.shaders.setShaderPresetOnPaths(card._writePaths, presetId, blockInherited) >= 0;
+        } finally {
+            card._committingShader = false;
+            card.refreshShaderFromTree();
+            card.refreshFromTree();
+        }
+    }
+
+    /// Remove the preset from each write path that stores @p presetId itself. The other paths stay as they are.
+    function _dropPresetOnOwners(presetId) {
+        const owners = card._writePaths.filter(path => card.shaders.rawShaderProfile(path).presetId === presetId);
+        if (owners.length === 0)
+            return;
+        card._committingShader = true;
+        try {
+            card.shaders.setShaderPresetOnPaths(owners, "", false);
         } finally {
             card._committingShader = false;
             card.refreshShaderFromTree();

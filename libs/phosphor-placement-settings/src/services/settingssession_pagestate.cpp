@@ -437,7 +437,8 @@ bool SettingsSession::isPageDirty(const QString& page) const
 
     // Animation pages share one staging domain and one ShaderProfileTree key, but
     // dirty is value-based PER SCOPE so a revert on one surface never lights
-    // another's badge (mirrors the decoration domain below). A surface leaf is
+    // another's badge (mirrors the decoration domain below). The exception is
+    // `global` and `window`, which Transitions and Motion share. A surface leaf is
     // dirty iff its own event subtree carries a staged timing override, a config
     // key the page owns diverges (animationPageConfigKeys), or its shader tree
     // diverges from baseline within scope. General is dirty iff its config keys
