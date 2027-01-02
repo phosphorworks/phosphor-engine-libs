@@ -57,8 +57,9 @@ ZoneShaderRenderer {
 - **One source of truth for include paths and the vertex stage.** `ZoneShaderItem` and the warm bake must compile
   against identical inputs, or their bake-cache keys are different. Thus neither one derives them by hand.
 - **The app names its overlay pack directory** with `setOverlayPackDataSubdir()` (`OverlayPackLocation.h`) at
-  startup. For the engine runtime, it is `ConfigDefaults::overlaysSubdir()`. Until the app names it, no installed
-  overlay root is trusted. The library is below the engine runtime and does not link it.
+  startup. For the engine runtime, it is `ConfigDefaults::overlaysSubdir()`, and `registerEngineRuntime()` sets it.
+  Until the app names it, no installed overlay root is trusted. The library is below the engine runtime and does not
+  link it.
 - **Logging** is under `phosphor.zonerendering`.
 - **Reusable frame buffers.** `ZoneShaderItem` parses each `QVariantMap` in one pass with cached `QString` keys and
   swaps double-buffered scratch vectors into the snapshot. It caches intrinsic highlight flags for zero-allocation hover

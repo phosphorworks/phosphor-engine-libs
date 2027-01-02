@@ -545,12 +545,15 @@ target_link_libraries(test_placement_module_host_discovery
     PRIVATE
         PhosphorConfig::PhosphorConfig
         PhosphorControl::PhosphorControl
+        PhosphorEngineRules::PhosphorEngineRules
         PhosphorEngineRuntime::PhosphorEngineRuntime
         PhosphorIpc::PhosphorIpcCore
         PhosphorPaths::PhosphorPaths
         PhosphorProtocol::Types
         PhosphorRegistry::PhosphorRegistry
+        PhosphorRules::PhosphorRules
         PhosphorSurface::PhosphorSurface
+        PhosphorZoneRendering::PhosphorZoneRendering
         Qt6::Core
         Qt6::Gui
         Qt6::Qml

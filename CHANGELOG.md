@@ -463,6 +463,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: a settings program that only loads the placement module now shows the surface packs and
+  the previews of the overlay packs. It also keeps each decoration of the config file, and knows the rule actions and
+  fields of placement. Before, only a program that registered them itself did. The registrations are in one function,
+  `PhosphorEngineRuntime::registerEngineRuntime()`, and the placement session calls it.
+  ([workspace#465](https://github.com/phosphorworks/workspace/issues/465))
 - `phosphor-placement-settings`: the preview in the dialog of a pack has round corners.
   ([workspace#455](https://github.com/phosphorworks/workspace/issues/455))
 - `phosphor-pack-validate`: a `usesHighlights` of a surface pack that is not true or false gives a warning, as the other
