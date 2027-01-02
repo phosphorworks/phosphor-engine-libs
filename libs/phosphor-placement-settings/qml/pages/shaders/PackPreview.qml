@@ -28,6 +28,9 @@ Item {
     property bool focused: true
     property string cardTitle: PlacementI18n.i18nc("@title sample window in a shader preview", "Sample Window")
     property bool showCursor: true
+    /// The curve (wire text) and the duration in milliseconds of the event, for an animation pack.
+    property string curve: ""
+    property int duration: 0
 
     /// Whether to cover the stage with the shared placeholder while loading or errored.
     property bool showPlaceholder: true
@@ -207,6 +210,8 @@ Item {
             packId: root.packId
             liveParams: root.params
             bare: root.bare
+            curve: root.curve
+            duration: root.duration
             active: true
             animating: root.animating
         }

@@ -15,6 +15,8 @@ Item {
     property string previewKind: ""
     property QtObject previewController: null
     property bool previewActive: false
+    property string previewCurve: ""
+    property int previewDuration: 0
     readonly property bool _appActive: Qt.application.state === Qt.ApplicationActive
 
     // ── The pack ─────────────────────────────────────────────────────────
@@ -193,6 +195,8 @@ Item {
             previewController: root.previewController
             packId: root.packId
             params: root._effectiveValues
+            curve: root.previewCurve
+            duration: root.previewDuration
             active: root._hasPreview && root.previewActive
             animating: root._appActive
         }

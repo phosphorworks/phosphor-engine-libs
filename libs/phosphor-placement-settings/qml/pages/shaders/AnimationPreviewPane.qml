@@ -16,6 +16,13 @@ Item {
     required property string packId
     /// Live (transient) friendly parameter map from the host's editor.
     property var liveParams: ({})
+    /// The timing of the event: the wire text of its curve, and its duration
+    /// in milliseconds. With no curve, the pane plays a neutral ease. A drag
+    /// and a scroll have no such timing, so these classes ignore both.
+    property string curve: ""
+    property int duration: 0
+    /// How long the preview holds after the last change, in milliseconds.
+    property int editHold: 400
     /// Gated by the host: false while the pane is hidden.
     property bool active: false
     /// Dropped-focus freeze: clocks stop, the preview holds its frame.
@@ -52,20 +59,126 @@ Item {
         return p.length > 0 ? "file://" + encodeURI(p).replace(/#/g, "%23").replace(/\?/g, "%3F") : "";
     }
 
-    onLiveParamsChanged: {
-        if (previewLoader.item && previewLoader.item.configured)
-            previewController.updatePreviewParams(previewLoader.item.shaderItem, packId, liveParams);
+    readonly property bool _usesTiming: root.curve.length > 0 && root._class !== "move" && root._class !== "strip"
+    // Only the timing that the pane plays: a spring has no duration, and a drag has no timing.
+    readonly property string _timingKey: root._usesTiming && root.previewController ? root.curve + "|" + root.previewController.legDurationMs(root.curve, root.duration) : ""
+
+    // After the first edit, each leg keeps the same random pattern, so the user can compare two values.
+    property bool _edited: false
+
+    /// The legs of the loop: the value at the start and the end, and the pause after it in milliseconds.
+    readonly property var _legs: {
+        switch (root._class) {
+        case "desktop":
+            return [
+                {
+                    "from": 0,
+                    "to": 1,
+                    "pause": 900,
+                    "direction": 1
+                },
+                {
+                    "from": 1,
+                    "to": 0,
+                    "pause": 900,
+                    "direction": -1
+                }
+            ];
+        case "geometry":
+        case "tab":
+            return [
+                {
+                    "from": 0,
+                    "to": 1,
+                    "pause": 1100
+                }
+            ];
+        case "move":
+            return [
+                {
+                    "from": -1,
+                    "to": 1,
+                    "pause": 650
+                },
+                {
+                    "from": 1,
+                    "to": -1,
+                    "pause": 650
+                }
+            ];
+        case "strip":
+            return [
+                {
+                    "from": 0,
+                    "to": 1.6,
+                    "pause": 0,
+                    "direction": 1
+                },
+                {
+                    "from": 0,
+                    "to": 1.6,
+                    "pause": 0,
+                    "direction": -1
+                }
+            ];
+        default:
+            // Open, minimize, restore, close.
+            return [
+                {
+                    "from": 0,
+                    "to": 1,
+                    "pause": 800
+                },
+                {
+                    "from": 1,
+                    "to": 0,
+                    "pause": 700,
+                    "reversed": true,
+                    "icon": true
+                },
+                {
+                    "from": 0,
+                    "to": 1,
+                    "pause": 700,
+                    "icon": true
+                },
+                {
+                    "from": 1,
+                    "to": 0,
+                    "pause": 800,
+                    "reversed": true
+                }
+            ];
+        }
     }
 
-    on_RevChanged: {
-        if (previewLoader.active) {
-            previewLoader.refreshHold = true;
-            Qt.callLater(function () {
-                if (!previewLoader)
-                    return;
-                previewLoader.refreshHold = false;
-            });
-        }
+    // A new shader item, because the item gets the sources of its pack only once. The hold also applies while no item
+    // exists, so the item of a new pack starts with all the values that the host writes in this turn.
+    function _rebuild(): void {
+        previewLoader.refreshHold = true;
+        Qt.callLater(function () {
+            if (!previewLoader)
+                return;
+            previewLoader.refreshHold = false;
+        });
+    }
+
+    function _showEdit(): void {
+        if (!previewLoader.item || !previewLoader.item.configured)
+            return;
+        root._edited = true;
+        previewLoader.item.showEdit();
+    }
+
+    onLiveParamsChanged: {
+        if (previewLoader.item && previewLoader.item.configured && previewController.updatePreviewParams(previewLoader.item.shaderItem, packId, liveParams))
+            root._showEdit();
+    }
+    on_TimingKeyChanged: root._showEdit()
+    on_RevChanged: root._rebuild()
+    onPackIdChanged: {
+        root._edited = false;
+        root._rebuild();
     }
 
     Item {
@@ -239,174 +352,177 @@ Item {
                         }
                     }
 
-                    // appearance loop: open, minimize, restore, close
-                    SequentialAnimation {
-                        running: field.configured && root.animating && root._class === "appearance"
-                        loops: Animation.Infinite
+                    // ── The loop ─────────────────────────────────────────
+                    property int leg: 0
+                    property real clock: 0
+                    /// True while the user changes a setting: the preview shows the part of the animation with the most effect.
+                    property bool holding: false
+                    readonly property bool looping: field.configured && root.animating && !field.holding
 
-                        ScriptAction {
-                            script: {
-                                field.iconPhase = false;
-                                root.previewController.startLeg(shaderItem, false);
-                            }
-                        }
-                        NumberAnimation {
-                            target: shaderItem
-                            property: "iTime"
-                            from: 0
-                            to: 1
-                            duration: 1200
-                            easing.type: Easing.InOutQuad
-                        }
-                        PauseAnimation {
-                            duration: 800
-                        }
-                        ScriptAction {
-                            script: {
-                                field.iconPhase = true;
-                                root.previewController.startLeg(shaderItem, true);
-                            }
-                        }
-                        NumberAnimation {
-                            target: shaderItem
-                            property: "iTime"
-                            from: 1
-                            to: 0
-                            duration: 1200
-                            easing.type: Easing.InOutQuad
-                        }
-                        PauseAnimation {
-                            duration: 700
-                        }
-                        ScriptAction {
-                            script: root.previewController.startLeg(shaderItem, false)
-                        }
-                        NumberAnimation {
-                            target: shaderItem
-                            property: "iTime"
-                            from: 0
-                            to: 1
-                            duration: 1200
-                            easing.type: Easing.InOutQuad
-                        }
-                        PauseAnimation {
-                            duration: 700
-                        }
-                        ScriptAction {
-                            script: {
-                                field.iconPhase = false;
-                                root.previewController.startLeg(shaderItem, true);
-                            }
-                        }
-                        NumberAnimation {
-                            target: shaderItem
-                            property: "iTime"
-                            from: 1
-                            to: 0
-                            duration: 1200
-                            easing.type: Easing.InOutQuad
-                        }
-                        PauseAnimation {
-                            duration: 800
-                        }
+                    onLoopingChanged: {
+                        legClock.stop();
+                        legPause.stop();
+                        if (field.looping)
+                            field.playLeg(0);
+                    }
+                    onClockChanged: {
+                        if (legClock.running)
+                            field.showProgress(field.clock);
                     }
 
-                    // desktop switch loop
-                    SequentialAnimation {
-                        running: field.configured && root.animating && root._class === "desktop"
-                        loops: Animation.Infinite
-
-                        ScriptAction {
-                            script: {
-                                root.previewController.startLeg(shaderItem, false);
-                                root.previewController.driveTransitionState(shaderItem, {
-                                    "switchDelta": Qt.vector4d(1, 0, 1, 0)
-                                });
-                            }
+                    function beginLeg(index: int): void {
+                        const next = root._legs[index];
+                        field.leg = index;
+                        field.iconPhase = next.icon === true;
+                        if (root._class === "move") {
+                            // A drag is one leg, so its frame counter continues from one movement to the next.
+                            shaderItem.iTime = 1;
+                            return;
                         }
-                        NumberAnimation {
-                            target: shaderItem
-                            property: "iTime"
-                            from: 0
-                            to: 1
-                            duration: 1400
-                            easing.type: Easing.InOutQuad
-                        }
-                        PauseAnimation {
-                            duration: 900
-                        }
-                        ScriptAction {
-                            script: {
-                                root.previewController.startLeg(shaderItem, false);
-                                root.previewController.driveTransitionState(shaderItem, {
-                                    "switchDelta": Qt.vector4d(-1, 0, -1, 0)
-                                });
-                            }
-                        }
-                        NumberAnimation {
-                            target: shaderItem
-                            property: "iTime"
-                            from: 1
-                            to: 0
-                            duration: 1400
-                            easing.type: Easing.InOutQuad
-                        }
-                        PauseAnimation {
-                            duration: 900
-                        }
+                        root.previewController.startLeg(shaderItem, next.reversed === true, root._edited);
+                        if (root._class === "desktop")
+                            root.previewController.driveTransitionState(shaderItem, {
+                                "switchDelta": Qt.vector4d(next.direction, 0, next.direction, 0)
+                            });
                     }
 
-                    // geometry / tab forward loop
-                    SequentialAnimation {
-                        running: field.configured && root.animating && (root._class === "geometry" || root._class === "tab")
-                        loops: Animation.Infinite
-
-                        ScriptAction {
-                            script: root.previewController.startLeg(shaderItem, false)
-                        }
-                        NumberAnimation {
-                            target: shaderItem
-                            property: "iTime"
-                            from: 0
-                            to: 1
-                            duration: 1200
-                            easing.type: Easing.InOutQuad
-                        }
-                        PauseAnimation {
-                            duration: 1100
-                        }
+                    function playLeg(index: int): void {
+                        legPause.stop();
+                        field.beginLeg(index);
+                        field.showProgress(0);
+                        legClock.restart();
                     }
 
-                    // move glide loop
+                    function playNextLeg(): void {
+                        field.playLeg((field.leg + 1) % root._legs.length);
+                    }
+
+                    function showProgress(time: real): void {
+                        const current = root._legs[field.leg];
+                        const progress = root._usesTiming ? root.previewController.legProgress(root.curve, time) : time;
+                        const value = current.from + (current.to - current.from) * progress;
+                        if (root._class === "move")
+                            cardHolder.glide = value;
+                        else if (root._class === "strip")
+                            field.driveStrip(value, current.direction);
+                        else
+                            shaderItem.iTime = value;
+                    }
+
+                    // The scroll impulse of a strip: an offset that decays.
+                    function driveStrip(phase: real, direction: int): void {
+                        const k = 5.0;
+                        const off = field.width * 0.35 * direction * Math.exp(-k * phase);
+                        const vel = -k * off;
+                        root.previewController.driveTransitionState(shaderItem, {
+                            "stripMotion": Qt.vector4d(off, vel, off / Math.max(field.width, 1), vel / Math.max(field.width, 1))
+                        });
+                    }
+
+                    // An edit must show at once, and the animation plays again after the last change. While the values
+                    // change, a window moves slowly back and forth through the first part of its leg. A pack can be
+                    // done before the middle. The other classes hold the middle. A drag and a scroll show only
+                    // while the subject moves, so for these the next movement starts early.
+                    function showEdit(): void {
+                        if (root._class === "move" || root._class === "strip") {
+                            if (field.looping && (legPause.running || (root._class === "strip" && field.clock > 0.4)))
+                                field.playNextLeg();
+                            return;
+                        }
+                        if (!field.holding) {
+                            field.sweep = 0.3;
+                            field.holding = true;
+                            if (root._class === "appearance") {
+                                field.beginLeg(field.leg);
+                                field.showSweep();
+                            } else {
+                                field.beginLeg(0);
+                                shaderItem.iTime = 0.5;
+                            }
+                        }
+                        editSettled.restart();
+                    }
+
+                    /// How far the leg is while the user changes a setting, 0 to 1.
+                    property real sweep: 0.3
+                    onSweepChanged: {
+                        if (field.holding)
+                            field.showSweep();
+                    }
+
+                    function showSweep(): void {
+                        const current = root._legs[field.leg];
+                        shaderItem.iTime = current.from + (current.to - current.from) * field.sweep;
+                    }
+
                     SequentialAnimation {
-                        running: field.configured && root.animating && root._class === "move"
+                        running: field.holding && root.animating && root._class === "appearance"
                         loops: Animation.Infinite
 
-                        ScriptAction {
-                            script: shaderItem.iTime = 1
+                        NumberAnimation {
+                            target: field
+                            property: "sweep"
+                            from: 0.3
+                            to: 0.02
+                            duration: 500
                         }
                         NumberAnimation {
-                            target: cardHolder
-                            property: "glide"
-                            from: -1
-                            to: 1
-                            duration: 1100
-                            easing.type: Easing.InOutBack
+                            target: field
+                            property: "sweep"
+                            to: 0.65
+                            duration: 1150
                         }
-                        PauseAnimation {
+                        NumberAnimation {
+                            target: field
+                            property: "sweep"
+                            to: 0.3
                             duration: 650
                         }
-                        NumberAnimation {
-                            target: cardHolder
-                            property: "glide"
-                            from: 1
-                            to: -1
-                            duration: 1100
-                            easing.type: Easing.InOutBack
+                    }
+
+                    NumberAnimation {
+                        id: legClock
+
+                        target: field
+                        property: "clock"
+                        from: 0
+                        to: 1
+                        duration: {
+                            if (root._usesTiming && root.previewController)
+                                return root.previewController.legDurationMs(root.curve, root.duration);
+                            switch (root._class) {
+                            case "desktop":
+                                return 1400;
+                            case "move":
+                                return 1100;
+                            case "strip":
+                                return 1600;
+                            }
+                            return 1200;
                         }
-                        PauseAnimation {
-                            duration: 650
+                        easing.type: {
+                            if (root._usesTiming || root._class === "strip")
+                                return Easing.Linear;
+                            return root._class === "move" ? Easing.InOutBack : Easing.InOutQuad;
                         }
+                        onFinished: {
+                            field.showProgress(1);
+                            legPause.start();
+                        }
+                    }
+
+                    Timer {
+                        id: legPause
+
+                        interval: root._legs[field.leg]?.pause ?? 0
+                        onTriggered: field.playNextLeg()
+                    }
+
+                    Timer {
+                        id: editSettled
+
+                        interval: root.editHold
+                        onTriggered: field.holding = false
                     }
 
                     Timer {
@@ -423,39 +539,6 @@ Item {
                             root.previewController.driveFrameClock(shaderItem, dt);
                             if (root._class === "move")
                                 root.previewController.driveMoveState(shaderItem, cardHolder.x + field.canvasPad, cardHolder.y + field.canvasPad, field.innerW, field.innerH, dt);
-                        }
-                    }
-
-                    // strip scroll impulse loop
-                    property real stripPhase: 0
-                    property real stripDir: 1
-                    onStripPhaseChanged: {
-                        if (root._class !== "strip" || !configured)
-                            return;
-                        const A = field.width * 0.35 * stripDir;
-                        const k = 5.0;
-                        const off = A * Math.exp(-k * stripPhase);
-                        const vel = -k * off;
-                        root.previewController.driveTransitionState(shaderItem, {
-                            "stripMotion": Qt.vector4d(off, vel, off / Math.max(field.width, 1), vel / Math.max(field.width, 1))
-                        });
-                    }
-                    SequentialAnimation {
-                        running: field.configured && root.animating && root._class === "strip"
-                        loops: Animation.Infinite
-
-                        NumberAnimation {
-                            target: field
-                            property: "stripPhase"
-                            from: 0
-                            to: 1.6
-                            duration: 1600
-                        }
-                        ScriptAction {
-                            script: {
-                                field.stripDir = -field.stripDir;
-                                root.previewController.startLeg(shaderItem, false);
-                            }
                         }
                     }
                 }

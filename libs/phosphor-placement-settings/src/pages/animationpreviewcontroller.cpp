@@ -4,6 +4,7 @@
 #include "animationpreviewcontroller.h"
 #include "placementsettingsnamespace.h"
 
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
@@ -15,6 +16,8 @@
 #include <PhosphorAnimation/AnimationShaderItemConfig.h>
 #include <PhosphorAnimation/AnimationShaderRegistry.h>
 #include <PhosphorAnimation/AnimationUniformExtension.h>
+#include <PhosphorAnimation/Curve.h>
+#include <PhosphorAnimation/CurveRegistry.h>
 #include <PhosphorAudio/PipeWireSpectrumProvider.h>
 #include <PhosphorAudio/IAudioSpectrumProvider.h>
 #include <PhosphorRendering/ShaderEffect.h>
@@ -247,7 +250,7 @@ QVariantMap AnimationPreviewController::packInfo(const QString& packId) const
     return info;
 }
 
-void AnimationPreviewController::startLeg(QQuickItem* item, bool reversed)
+void AnimationPreviewController::startLeg(QQuickItem* item, bool reversed, bool keepSeed)
 {
     auto* shaderItem = qobject_cast<PhosphorRendering::ShaderEffect*>(item);
     if (!shaderItem) {
@@ -257,7 +260,43 @@ void AnimationPreviewController::startLeg(QQuickItem* item, bool reversed)
     m_clockItem = nullptr;
     m_clockFrame = 0;
     shaderItem->setIsReversed(reversed);
-    shaderItem->setLegSeed(PhosphorAnimationShaders::AnimationShaderContract::drawLegSeed());
+    if (!keepSeed) {
+        shaderItem->setLegSeed(PhosphorAnimationShaders::AnimationShaderContract::drawLegSeed());
+    }
+}
+
+std::shared_ptr<const PhosphorAnimation::Curve> AnimationPreviewController::curveFor(const QString& spec) const
+{
+    // The pane asks on each frame, so the last curve stays parsed.
+    if (spec != m_curveSpec) {
+        m_curveSpec = spec;
+        m_curve = ConfigDefaults::fallbackCurveRegistry().tryCreate(spec);
+    }
+    return m_curve;
+}
+
+int AnimationPreviewController::legDurationMs(const QString& curve, int nominalMs) const
+{
+    const auto parsed = curveFor(curve);
+    const int lifetime = (parsed && parsed->isStateful()) ? qRound(parsed->settleTime() * 1000.0) : nominalMs;
+    return qBound(PhosphorAnimation::Limits::MinAnimationDurationMs, lifetime,
+                  PhosphorAnimation::Limits::MaxAnimationDurationMs);
+}
+
+qreal AnimationPreviewController::legProgress(const QString& curve, qreal t) const
+{
+    const auto parsed = curveFor(curve);
+    if (!parsed || t <= 0.0 || t >= 1.0) {
+        return qBound(0.0, t, 1.0);
+    }
+    // evaluate() spreads the whole settle time of a spring over 0 to 1. A leg has a limited length, so a soft spring is
+    // cut where the compositor cuts it, and not played faster.
+    qreal time = t;
+    if (parsed->isStateful() && parsed->settleTime() > 0.0) {
+        time *= legDurationMs(curve, 0) / (parsed->settleTime() * 1000.0);
+    }
+    const qreal progress = parsed->evaluate(time);
+    return parsed->overshoots() ? PhosphorAnimation::boundCurveProgress(progress) : qBound(0.0, progress, 1.0);
 }
 
 bool AnimationPreviewController::configurePreviewItem(QQuickItem* item, const QString& packId,
@@ -295,22 +334,24 @@ bool AnimationPreviewController::configurePreviewItem(QQuickItem* item, const QS
     return true;
 }
 
-void AnimationPreviewController::updatePreviewParams(QQuickItem* item, const QString& packId,
+bool AnimationPreviewController::updatePreviewParams(QQuickItem* item, const QString& packId,
                                                      const QVariantMap& friendlyParams) const
 {
     auto* shaderItem = qobject_cast<PhosphorRendering::ShaderEffect*>(item);
     if (!shaderItem || !m_registry || packId.isEmpty() || !m_registry->hasEffect(packId)) {
-        return;
+        return false;
     }
     const PhosphorAnimationShaders::AnimationShaderEffect effect = m_registry->effect(packId);
     if (!effect.isValid()) {
-        return;
+        return false;
     }
     const QVariantMap translated =
         PhosphorAnimationShaders::AnimationShaderRegistry::translateAnimationParams(effect, friendlyParams);
-    if (!translated.isEmpty()) {
-        shaderItem->setShaderParams(translated);
+    if (translated.isEmpty() || translated == shaderItem->shaderParams()) {
+        return false;
     }
+    shaderItem->setShaderParams(translated);
+    return true;
 }
 
 void AnimationPreviewController::syncPreviewGeometry(QQuickItem* item, bool surfaceExtent, qreal cardX, qreal cardY,
