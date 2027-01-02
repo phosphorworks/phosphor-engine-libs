@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-settings`: the dialog of a pack has the button "Delete pack" when the pack is one that the user
+  added. The folder of the pack goes to the trash, and nothing is deleted for good. A setting or a rule that uses the
+  pack goes on with "None", and a chain goes on with its other packs. These changes wait for Apply. When an included
+  pack has the same id, the settings go on with that pack. The settings of another program that uses the same packs do
+  not change. ([workspace#481](https://github.com/phosphorworks/workspace/issues/481))
 - `phosphor-placement-settings`, `phosphor-engine-runtime`: the page `library` shows the effects, the decorations, the
   overlays, the curves and the sets in one place, with a tab for each. The dialog of a pack shows its preview and its
   parameters, and it saves the values as a preset. A set holds the animations, the decorations and the overlays

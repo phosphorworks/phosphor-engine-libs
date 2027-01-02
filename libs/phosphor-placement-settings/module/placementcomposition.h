@@ -61,6 +61,7 @@ class DirtyState;
 class EditActions;
 class FallbackModeSearchProvider;
 class LibrarySets;
+class PackRemoval;
 class WorkspaceShortcutsSearchProvider;
 class LayoutLibrary;
 class LayoutStore;
@@ -218,6 +219,7 @@ private:
     AnimationsPageController* m_animationsPage = nullptr;
     DecorationPageController* m_decorationPage = nullptr;
     LibrarySets* m_librarySets = nullptr;
+    PackRemoval* m_packRemoval = nullptr;
     RuleController* m_rulesPage = nullptr;
 
     // The page controllers, as children of m_pagesOwner, by local id.

@@ -51,6 +51,7 @@
 #include "search/searchproviders.h"
 #include "services/algorithmservice.h"
 #include "services/layoutstore.h"
+#include "services/packremoval.h"
 #include "services/pageregistry.h"
 #include "services/stagingservice.h"
 #include "shaderpreview/shaderpreviewcontroller.h"
@@ -597,6 +598,7 @@ void PlacementComposition::build()
                                    + ConfigDefaults::userLibrarySetsSubdir());
         },
         parts);
+    m_packRemoval = new PackRemoval(m_rulesPage, parts);
 
     // The algorithm tuning, the algorithm list and the layout library.
     m_algorithmTuning = std::make_unique<AlgorithmTuning>(
@@ -876,6 +878,7 @@ void PlacementComposition::buildPages()
           {QStringLiteral("decorations"), part(m_decorationPage)},
           {QStringLiteral("overlays"), part(m_overlaysPage.get())},
           {QStringLiteral("sets"), part(m_librarySets)},
+          {QStringLiteral("packRemoval"), part(m_packRemoval)},
           {QStringLiteral("animationPresets"), part(m_animationPresets.get())},
           {QStringLiteral("surfacePresets"), part(m_surfacePresets.get())},
           {QStringLiteral("pointerPresets"), part(m_pointerPresets.get())},

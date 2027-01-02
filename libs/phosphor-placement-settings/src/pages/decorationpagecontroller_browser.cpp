@@ -17,7 +17,10 @@
 #include "services/shaderpackinstaller.h"
 
 #include <PhosphorSurface/DecorationProfile.h>
+#include <PhosphorPointer/PointerShaderRegistry.h>
 #include <PhosphorSurface/DecorationProfileTree.h>
+#include <PhosphorSurface/DecorationSurfaceRegistry.h>
+#include <PhosphorSurface/SurfaceShaderRegistry.h>
 
 #include <QDir>
 #include <QFile>
@@ -97,6 +100,12 @@ QString DecorationPageController::userShaderDirectoryPath() const
     return QDir::cleanPath(base + ConfigDefaults::userSurfaceSubdir());
 }
 
+QString DecorationPageController::userPointerDirectoryPath() const
+{
+    return QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                           + ConfigDefaults::userPointerSubdir());
+}
+
 namespace {
 
 /// Which family a dropped pack belongs to, read from its own metadata.
@@ -131,9 +140,7 @@ bool DecorationPageController::installShaderPack(const QString& sourceUrl)
     // user ever sees: the install reports success and the pack simply never
     // appears, because the pointer registry scans a different root.
     const bool pointer = droppedPackIsPointer(sourceUrl);
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    const QString target =
-        pointer ? QDir::cleanPath(base + ConfigDefaults::userPointerSubdir()) : userShaderDirectoryPath();
+    const QString target = pointer ? userPointerDirectoryPath() : userShaderDirectoryPath();
 
     if (target.isEmpty()) {
         qCWarning(lcConfig) << "installShaderPack (surface): the host set no folder for the surface packs";
@@ -188,6 +195,110 @@ QVariantList DecorationPageController::shaderEffectUsages(const QString& effectI
         return a.toMap().value(QLatin1String("label")).toString() < b.toMap().value(QLatin1String("label")).toString();
     });
     return out;
+}
+
+namespace {
+
+bool isPointerType(const QString& type)
+{
+    return type == QLatin1String("pointer");
+}
+
+} // namespace
+
+std::optional<PackFamily> DecorationPageController::ruleFamily(const QString& type) const
+{
+    // The chain of a rule is for a window, and only surface packs draw there.
+    return isPointerType(type) ? std::nullopt : std::optional(PackFamily::Decoration);
+}
+
+std::optional<PackPlace> DecorationPageController::ownPack(const QString& id, const QString& type) const
+{
+    const auto place = [&id](const auto& registry, const QString& userFolder) -> std::optional<PackPlace> {
+        if (!registry || !registry->hasEffect(id)) {
+            return std::nullopt;
+        }
+        const auto effect = registry->effect(id);
+        if (!effect.isUserEffect) {
+            return std::nullopt;
+        }
+        return PackPlace{.name = effect.name.isEmpty() ? id : effect.name,
+                         .folder = effect.sourceDir,
+                         .userFolder = userFolder,
+                         .searchPaths = registry->searchPaths()};
+    };
+    return isPointerType(type) ? place(m_pointerRegistry, userPointerDirectoryPath())
+                               : place(m_registry, userShaderDirectoryPath());
+}
+
+bool DecorationPageController::rescanForPack(const QString& id, const QString& type)
+{
+    const auto rescan = [&id](auto* registry) {
+        if (!registry) {
+            return false;
+        }
+        registry->refresh();
+        return registry->hasEffect(id);
+    };
+    return isPointerType(type) ? rescan(m_pointerRegistry) : rescan(m_registry);
+}
+
+QStringList DecorationPageController::storedChainAt(const QString& path) const
+{
+    const auto profile = path.isEmpty() ? tree().baseline() : tree().directOverride(path);
+    return profile.chain.value_or(QStringList());
+}
+
+QList<PackUse> DecorationPageController::packUses(const QString& id, const QString& type) const
+{
+    QList<PackUse> uses;
+    for (const QVariant& usage : shaderEffectUsages(id)) {
+        const QVariantMap map = usage.toMap();
+        const QString path = map.value(QLatin1String("path")).toString();
+        // A surface pack and a pointer pack can have the same id.
+        if ((path == PhosphorSurfaceShaders::decorationPointerPath()) != isPointerType(type)) {
+            continue;
+        }
+        uses.append(PackUse{.label = map.value(QLatin1String("label")).toString(),
+                            .hasOthers = std::ranges::any_of(storedChainAt(path), [&id](const QString& pack) {
+                                return pack != id;
+                            })});
+    }
+    return uses;
+}
+
+void DecorationPageController::dropPack(const QString& id, const QString& type)
+{
+    if (!m_settings) {
+        return;
+    }
+    // Not setChain(): it refuses a chain that has a pack of the other kind, and
+    // then the chain would keep the pack that is gone.
+    PhosphorSurfaceShaders::DecorationProfileTree next = tree();
+    for (const QVariant& usage : shaderEffectUsages(id)) {
+        const QString path = usage.toMap().value(QLatin1String("path")).toString();
+        if ((path == PhosphorSurfaceShaders::decorationPointerPath()) != isPointerType(type)) {
+            continue;
+        }
+        PhosphorSurfaceShaders::DecorationProfile profile =
+            path.isEmpty() ? next.baseline() : next.directOverride(path);
+        profile.chain->removeAll(id);
+        if (profile.parameters) {
+            profile.parameters->remove(id);
+        }
+        if (profile.presetIds) {
+            profile.presetIds->remove(id);
+        }
+        if (profile.disabledPacks) {
+            profile.disabledPacks->removeAll(id);
+        }
+        if (path.isEmpty()) {
+            next.setBaseline(profile);
+        } else {
+            next.setOverride(path, profile);
+        }
+    }
+    m_settings->setDecorationProfileTree(next);
 }
 
 } // namespace PhosphorPlacementSettings

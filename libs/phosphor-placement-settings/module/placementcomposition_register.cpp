@@ -22,6 +22,7 @@
 #include "search/searchproviders.h"
 #include "services/algorithmservice.h"
 #include "services/layoutstore.h"
+#include "services/packremoval.h"
 #include "services/pageregistry.h"
 #include "services/settingssession.h"
 #include "services/settingsstagingdomain.h"
@@ -206,6 +207,7 @@ void PlacementComposition::registerInto(PhosphorControl::ModuleContext& context)
     connect(m_decorationPage, &DecorationPageController::toastRequested, chrome, notify);
     connect(m_overlaysPage.get(), &OverlaysPageController::toastRequested, chrome, notify);
     connect(m_librarySets, &LibrarySets::toastRequested, chrome, notify);
+    connect(m_packRemoval, &PackRemoval::toastRequested, chrome, notify);
     if (ProfileStore* store = m_profilesPage->bridge()) {
         connect(store, &ProfileStore::toastRequested, chrome, notify);
     }

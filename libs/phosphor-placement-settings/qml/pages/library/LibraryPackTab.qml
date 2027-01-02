@@ -16,6 +16,8 @@ Column {
     required property QtObject presets
     /// The presets of the pointer packs. Only the decorations have these.
     property QtObject pointerPresets: null
+    /// Deletes a pack of the user, a PackRemoval.
+    required property QtObject removal
     property bool tabActive: true
 
     property var effects: root.bridge.availableShaderEffects()
@@ -98,7 +100,8 @@ Column {
             root._refreshUses();
             if (!packDialog.opened)
                 return;
-            const fresh = root.effects.find(effect => effect.id === packDialog.packId);
+            // A surface pack and a pointer pack can have the same id.
+            const fresh = root.effects.find(effect => effect.id === packDialog.packId && effect.type === packDialog.effect.type);
             if (fresh)
                 packDialog.reload(fresh);
             else
@@ -221,6 +224,7 @@ Column {
         fallbackFocus: search
         host: root
         bridge: root.bridge
+        removal: root.removal
         presets: root.presets
         pointerPresets: root.pointerPresets
     }

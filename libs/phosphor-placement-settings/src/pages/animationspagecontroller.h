@@ -7,6 +7,7 @@
 
 // Not forward-declared: moc needs the complete type to register the
 // ShaderSetStore* Q_PROPERTY below as a pointer meta-type.
+#include "services/packowner.h"
 #include "stores/shadersetstore.h"
 
 // By value rather than forward-declared: applyShaderGroupWrite's builder
@@ -77,7 +78,7 @@ class AnimationPreviewController;
 /// (motion-set CRUD). The preset library's signals are forwarded to the
 /// controller's own signals via `connect()` so QML rebinds without poking
 /// at it directly. LibrarySets uses the set store as `setsBridge()`.
-class AnimationsPageController : public PhosphorControl::PageController
+class AnimationsPageController : public PhosphorControl::PageController, public IPackOwner
 {
     Q_OBJECT
 
@@ -837,6 +838,13 @@ public:
     /// references are intentionally NOT included. Only direct
     /// overrides count, mirroring the existing tree-walk semantics.
     Q_INVOKABLE QVariantList shaderEffectUsages(const QString& effectId) const;
+
+    // ── IPackOwner ────────────────────────────────────────────────────────
+    std::optional<PackFamily> ruleFamily(const QString& type) const override;
+    std::optional<PackPlace> ownPack(const QString& id, const QString& type) const override;
+    bool rescanForPack(const QString& id, const QString& type) override;
+    QList<PackUse> packUses(const QString& id, const QString& type) const override;
+    void dropPack(const QString& id, const QString& type) override;
 
     /// See the stockSuppressedEvents Q_PROPERTY. Evaluates the effect's
     /// per-event ownership gate (animations enabled, tree-resolved effectId

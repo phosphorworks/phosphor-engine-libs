@@ -7,6 +7,7 @@
 
 #include <PhosphorControl/PageController.h>
 
+#include "services/packowner.h"
 #include "stores/shadersetstore.h"
 
 #include <QObject>
@@ -61,7 +62,7 @@ namespace PhosphorPlacementSettings {
 /// bridge contract (`availableShaderEffects`, `installShaderPack`, `shaderEffectUsages`,
 /// `shaderEffectsChanged`) over the overlay registry (`packs/overlay/`
 /// family).
-class OverlaysPageController : public PhosphorControl::PageController
+class OverlaysPageController : public PhosphorControl::PageController, public IPackOwner
 {
     Q_OBJECT
 
@@ -215,6 +216,13 @@ public:
     /// layout registry (falls back to the bare UUID for a stale entry).
     /// Sorted by label for deterministic UI order.
     Q_INVOKABLE QVariantList shaderEffectUsages(const QString& effectId) const;
+
+    // ── IPackOwner ────────────────────────────────────────────────────────
+    std::optional<PackFamily> ruleFamily(const QString& type) const override;
+    std::optional<PackPlace> ownPack(const QString& id, const QString& type) const override;
+    bool rescanForPack(const QString& id, const QString& type) override;
+    QList<PackUse> packUses(const QString& id, const QString& type) const override;
+    void dropPack(const QString& id, const QString& type) override;
 
 Q_SIGNALS:
     /// Forwarded from `PhosphorShaders::ShaderRegistry::shadersChanged`

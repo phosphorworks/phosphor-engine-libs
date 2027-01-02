@@ -43,14 +43,19 @@ set(phosphorplacementsettings_SRCS
     src/stores/shaderpresetbridge.cpp
     src/stores/shadersetstore.h
     src/stores/shadersetstore.cpp
-    # The services: Luau algorithm scaffolds and copies, shader pack installs,
-    # the motion-set domain of the animation sets, and the connection of every
+    # The services: Luau algorithm scaffolds and copies, shader pack installs
+    # and deletes, the motion-set domain of the animation sets, and the connection of every
     # edit signal of Settings to a sink.
     src/services/algorithmscaffold.h
     src/services/algorithmservice.h
     src/services/algorithmservice.cpp
     src/services/motionsetdomain.h
     src/services/motionsetdomain.cpp
+    src/services/packowner.h
+    src/services/packremoval.h
+    src/services/packremoval.cpp
+    src/services/packtrash.h
+    src/services/packtrash.cpp
     src/services/settingsedits.h
     src/services/settingsedits.cpp
     src/services/shaderpackinstaller.h
@@ -186,6 +191,7 @@ set(phosphorplacementsettings_SRCS
     src/rules/rulecontroller.cpp
     src/rules/rulecontroller.h
     src/rules/rulecontroller_baseline.cpp
+    src/rules/rulecontroller_packs.cpp
     src/rules/rulecontroller_lookups.cpp
     src/rules/rulecontroller_views.cpp
     src/rules/rulelookups.cpp

@@ -35,6 +35,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -431,6 +432,40 @@ Q_SIGNALS:
     void shaderProfileChanged(const QString& path);
 };
 
+// The delete of a pack. The test chooses the question and the result.
+class FakePackRemoval : public QObject
+{
+    Q_OBJECT
+
+public:
+    using QObject::QObject;
+
+    Q_INVOKABLE QString question(QObject* bridge, const QVariantMap& effect)
+    {
+        m_bridge = bridge;
+        m_asked.append(effect.value(QStringLiteral("id")).toString());
+        return m_question;
+    }
+
+    Q_INVOKABLE bool remove(QObject* bridge, const QVariantMap& effect)
+    {
+        m_bridge = bridge;
+        m_removed.append(effect.value(QStringLiteral("id")).toString());
+        if (m_succeeds && m_rescan) {
+            m_rescan();
+        }
+        return m_succeeds;
+    }
+
+    QObject* m_bridge = nullptr;
+    QString m_question = QStringLiteral("The pack goes to the trash. Pointer goes on with “None”.");
+    bool m_succeeds = true;
+    /// The real delete reads the pack folders again before it returns.
+    std::function<void()> m_rescan;
+    QStringList m_asked;
+    QStringList m_removed;
+};
+
 // Deterministic ShaderPresetBridge test double.
 class FakeShaderPresetBridge : public QObject
 {
@@ -712,6 +747,7 @@ struct LibraryWindow
     FakeShaderPresetBridge presets;
     FakeShaderPresetBridge pointerPresets;
     FakeLibrarySets sets;
+    FakePackRemoval removal;
     std::unique_ptr<ProxyPageController> controller;
     QStringList warnings;
     QQmlEngine engine;
@@ -734,6 +770,7 @@ struct LibraryWindow
                         {QStringLiteral("decorations"), object(&packs)},
                         {QStringLiteral("overlays"), object(&packs)},
                         {QStringLiteral("sets"), object(&sets)},
+                        {QStringLiteral("packRemoval"), object(&removal)},
                         {QStringLiteral("animationPresets"), object(&presets)},
                         {QStringLiteral("surfacePresets"), object(&presets)},
                         {QStringLiteral("pointerPresets"), object(&pointerPresets)},
@@ -1232,6 +1269,215 @@ private Q_SLOTS:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
+    void onlyAPackOfTheUserHasADelete_data()
+    {
+        QTest::addColumn<QString>("tabId");
+        QTest::addColumn<QByteArray>("content");
+        QTest::newRow("effects") << QStringLiteral("effects") << QByteArray("libraryEffectsTab");
+        QTest::newRow("decorations") << QStringLiteral("decorations") << QByteArray("libraryDecorationsTab");
+        QTest::newRow("overlays") << QStringLiteral("overlays") << QByteArray("libraryOverlaysTab");
+    }
+
+    void onlyAPackOfTheUserHasADelete()
+    {
+        QFETCH(QString, tabId);
+        QFETCH(QByteArray, content);
+        LibraryWindow w;
+        QVERIFY2(w.load(), qPrintable(w.warnings.join(QLatin1Char('\n'))));
+        QQuickItem* const tab = w.openTab(tabId, content.constData());
+        QVERIFY(tab != nullptr);
+        QTRY_COMPARE(LibraryWindow::packsIn(tab).size(), 3);
+        QObject* const dialog = tab->findChild<QObject*>(QStringLiteral("libraryPackDialog"));
+        QObject* const question = tab->findChild<QObject*>(QStringLiteral("libraryDeletePack"));
+        QVERIFY(dialog != nullptr && question != nullptr);
+        QQuickItem* const card = LibraryWindow::card(dialog);
+
+        QVERIFY(LibraryWindow::click(w.item("libraryPackCard_border-neon", tab)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(card->property("acceptText").toString(), QString());
+        QCOMPARE(card->property("rejectText").toString(), QStringLiteral("Close"));
+        QTest::keyClick(w.window, Qt::Key_Return);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+
+        QVERIFY(LibraryWindow::click(w.item("libraryPackCard_cursor-halo", tab)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(card->property("acceptText").toString(), QStringLiteral("Delete pack"));
+        QCOMPARE(card->property("rejectText").toString(), QStringLiteral("Close"));
+        // Return takes "Close", and never the delete.
+        QTest::keyClick(w.window, Qt::Key_Return);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(!question->property("visible").toBool());
+        QVERIFY(w.removal.m_asked.isEmpty());
+        QVERIFY(w.removal.m_removed.isEmpty());
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warnings.join(QLatin1Char('\n'))));
+    }
+
+    void theUserDeletesAPack()
+    {
+        LibraryWindow w;
+        QVERIFY2(w.load(), qPrintable(w.warnings.join(QLatin1Char('\n'))));
+        QQuickItem* const tab = w.openTab(QStringLiteral("decorations"), "libraryDecorationsTab");
+        QVERIFY(tab != nullptr);
+        QTRY_COMPARE(LibraryWindow::packsIn(tab).size(), 3);
+        QObject* const dialog = tab->findChild<QObject*>(QStringLiteral("libraryPackDialog"));
+        QObject* const question = tab->findChild<QObject*>(QStringLiteral("libraryDeletePack"));
+        QVERIFY(dialog != nullptr && question != nullptr);
+        QVERIFY(LibraryWindow::click(w.item("libraryPackCard_cursor-halo", tab)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QQuickItem* const card = LibraryWindow::card(dialog);
+        QQuickItem* const answer = LibraryWindow::card(question);
+        const auto askDelete = [card] {
+            return QMetaObject::invokeMethod(card, "accepted");
+        };
+
+        // The pack is gone from its folder: there is nothing to ask.
+        const QString text = std::exchange(w.removal.m_question, QString());
+        QVERIFY(askDelete());
+        QCOMPARE(w.removal.m_asked.size(), 1);
+        QVERIFY(!question->property("visible").toBool());
+
+        w.removal.m_question = text;
+        QVERIFY(askDelete());
+        QTRY_VERIFY(question->property("opened").toBool());
+        QCOMPARE(w.removal.m_bridge, &w.packs);
+        QCOMPARE(w.removal.m_asked.last(), QStringLiteral("cursor-halo"));
+        QCOMPARE(answer->property("title").toString(),
+                 QStringLiteral("Delete %1?").arg(card->property("title").toString()));
+        QCOMPARE(answer->property("text").toString(), text);
+        QCOMPARE(answer->property("acceptText").toString(), QStringLiteral("Delete"));
+        QCOMPARE(answer->property("rejectText").toString(), QStringLiteral("Cancel"));
+        // Return takes the safe answer, and the dialog of the pack stays.
+        QTest::keyClick(w.window, Qt::Key_Return);
+        QTRY_VERIFY(!question->property("visible").toBool());
+        QVERIFY(w.removal.m_removed.isEmpty());
+        QVERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(card->hasActiveFocus() || card->isAncestorOf(w.window->activeFocusItem()));
+
+        // After a failure both dialogs close, so that the toast with the reason shows.
+        w.removal.m_succeeds = false;
+        QVERIFY(askDelete());
+        QTRY_VERIFY(question->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(answer, "accepted"));
+        QTRY_VERIFY(!question->property("visible").toBool());
+        QCOMPARE(w.removal.m_removed, QStringList{QStringLiteral("cursor-halo")});
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(w.item("libraryPackCard_cursor-halo", tab)->hasActiveFocus());
+        QVERIFY(LibraryWindow::click(w.item("libraryPackCard_cursor-halo", tab)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+
+        w.removal.m_succeeds = true;
+        w.removal.m_rescan = [&w] {
+            w.packs.m_effects.removeLast();
+            Q_EMIT w.packs.shaderEffectsChanged();
+        };
+        QVERIFY(askDelete());
+        QTRY_VERIFY(question->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(answer, "accepted"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(w.removal.m_removed.size(), 2);
+        QTRY_COMPARE(LibraryWindow::packsIn(tab).size(), 2);
+        QTRY_VERIFY(w.item("librarySearchField", tab)->hasActiveFocus());
+
+        // The pack goes away while the question is open: both dialogs close.
+        w.packs.m_effects.last() = [effect = w.packs.m_effects.last().toMap()]() mutable {
+            effect.insert(QStringLiteral("isUserEffect"), true);
+            return effect;
+        }();
+        Q_EMIT w.packs.shaderEffectsChanged();
+        const QString last = w.packs.m_effects.last().toMap().value(QStringLiteral("id")).toString();
+        QQuickItem* lastCard = nullptr;
+        QTRY_VERIFY((lastCard = findVisualChild(tab, QStringLiteral("libraryPackCard_") + last)) != nullptr);
+        QVERIFY(LibraryWindow::click(lastCard));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(askDelete());
+        QTRY_VERIFY(question->property("opened").toBool());
+        w.packs.m_effects.removeLast();
+        Q_EMIT w.packs.shaderEffectsChanged();
+        QTRY_VERIFY(!question->property("visible").toBool());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(w.removal.m_removed.size(), 2);
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warnings.join(QLatin1Char('\n'))));
+    }
+
+    /// A scan while the question is open can put another pack in the place of the open one.
+    void theQuestionFollowsThePack()
+    {
+        LibraryWindow w;
+        QVERIFY2(w.load(), qPrintable(w.warnings.join(QLatin1Char('\n'))));
+        const auto halo = w.packs.m_effects.last().toMap();
+        const auto with = [&halo](const QString& key, const QVariant& value) {
+            QVariantMap row = halo;
+            row.insert(key, value);
+            return row;
+        };
+        const QString type = QStringLiteral("type");
+        w.packs.m_effects.last() = with(type, QStringLiteral("surface"));
+        Q_EMIT w.packs.shaderEffectsChanged();
+        QQuickItem* const tab = w.openTab(QStringLiteral("decorations"), "libraryDecorationsTab");
+        QVERIFY(tab != nullptr);
+        QTRY_COMPARE(LibraryWindow::packsIn(tab).size(), 3);
+        QObject* const dialog = tab->findChild<QObject*>(QStringLiteral("libraryPackDialog"));
+        QObject* const question = tab->findChild<QObject*>(QStringLiteral("libraryDeletePack"));
+        QQuickItem* const card = LibraryWindow::card(dialog);
+        QVERIFY(LibraryWindow::click(w.item("libraryPackCard_cursor-halo", tab)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(card, "accepted"));
+        QTRY_VERIFY(question->property("opened").toBool());
+
+        // A pointer pack with the same id comes first in the list: the dialog keeps its pack.
+        w.packs.m_effects.prepend(with(type, QStringLiteral("pointer")));
+        w.removal.m_question = QStringLiteral("Another text.");
+        Q_EMIT w.packs.shaderEffectsChanged();
+        QCOMPARE(dialog->property("effect").toMap().value(type).toString(), QStringLiteral("surface"));
+        QVERIFY(question->property("opened").toBool());
+        QCOMPARE(LibraryWindow::card(question)->property("text").toString(), QStringLiteral("Another text."));
+
+        // An included pack takes the place: there is nothing to delete.
+        QVariantMap included = with(type, QStringLiteral("surface"));
+        included.insert(QStringLiteral("isUserEffect"), false);
+        w.packs.m_effects.last() = included;
+        w.removal.m_question.clear();
+        Q_EMIT w.packs.shaderEffectsChanged();
+        QTRY_VERIFY(!question->property("visible").toBool());
+        QVERIFY(dialog->property("opened").toBool());
+        QCOMPARE(card->property("acceptText").toString(), QString());
+        QTRY_VERIFY(card->hasActiveFocus() || card->isAncestorOf(w.window->activeFocusItem()));
+        QVERIFY(w.removal.m_removed.isEmpty());
+        QVERIFY2(w.warnings.isEmpty(), qPrintable(w.warnings.join(QLatin1Char('\n'))));
+    }
+
+    /// The whole way, with the real controllers: the folder goes to the trash in the data folder of the test.
+    void aDeletedOverlayPackGoesToTheTrash()
+    {
+        QVERIFY(writeOverlayPack("Aurora"));
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QString pack = overlayPackId(h);
+        QVERIFY(!pack.isEmpty());
+        const QVariantMap parts = h.parts(QStringLiteral("library"));
+        QObject* const overlays = parts.value(QStringLiteral("overlays")).value<QObject*>();
+        QObject* const removal = parts.value(QStringLiteral("packRemoval")).value<QObject*>();
+        QVERIFY(overlays != nullptr && removal != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(overlays, "setShaderOverride", Q_ARG(QString, QString()),
+                                          Q_ARG(QString, pack), Q_ARG(QVariantMap, QVariantMap())));
+        const QVariantMap effect{{QStringLiteral("id"), pack}};
+        QString question;
+        QVERIFY(QMetaObject::invokeMethod(removal, "question", Q_RETURN_ARG(QString, question),
+                                          Q_ARG(QObject*, overlays), Q_ARG(QVariantMap, effect)));
+        QCOMPARE(question, QStringLiteral("The pack goes to the trash. Global default goes on with “None”."));
+        bool removed = false;
+        QVERIFY(QMetaObject::invokeMethod(removal, "remove", Q_RETURN_ARG(bool, removed), Q_ARG(QObject*, overlays),
+                                          Q_ARG(QVariantMap, effect)));
+        QVERIFY(removed);
+        QVERIFY(QFileInfo::exists(m_data->path() + QStringLiteral("/Trash/files/aurora/metadata.json")));
+        QVariantList usages{1};
+        QVERIFY(QMetaObject::invokeMethod(overlays, "shaderEffectUsages", Q_RETURN_ARG(QVariantList, usages),
+                                          Q_ARG(QString, pack)));
+        QVERIFY(usages.isEmpty());
+        // The page sees that the folder is gone.
+        QTRY_VERIFY_WITH_TIMEOUT(overlayPackId(h).isEmpty(), 15000);
+    }
+
     void theUserDeletesACurve()
     {
         LibraryWindow w;
@@ -1525,6 +1771,29 @@ private Q_SLOTS:
                 QTRY_VERIFY(list->property("opened").toBool());
                 picture("pack-presets");
                 closeAll(list);
+            }
+            if (qstrcmp(name, "pack-pointer") == 0) {
+                QObject* const question = tab->findChild<QObject*>(QStringLiteral("libraryDeletePack"));
+                const QString toTrash = QStringLiteral("The pack goes to the trash. ");
+                const QList<std::pair<const char*, QString>> questions{
+                    {"pack-delete", toTrash.trimmed()},
+                    {"pack-delete-one", toTrash + QStringLiteral("Pointer goes on with “None”.")},
+                    {"pack-delete-several",
+                     toTrash + QStringLiteral("These places go on with “None”: Windows, Pop-ups, rule “Files”.")},
+                    {"pack-delete-chain", toTrash + QStringLiteral("Tiled windows goes on without it.")},
+                    {"pack-delete-both",
+                     toTrash
+                         + QStringLiteral("These places go on with “None”: Windows, rule “Files”. These places go on "
+                                          "without it: Tiled windows, Pop-ups.")},
+                    {"pack-delete-included", toTrash + QStringLiteral("The included pack “Halo” takes its place.")},
+                };
+                for (const auto& [shot, text] : questions) {
+                    w.removal.m_question = text;
+                    QVERIFY(QMetaObject::invokeMethod(LibraryWindow::card(dialog), "accepted"));
+                    QTRY_VERIFY(question->property("opened").toBool());
+                    picture(shot);
+                    closeAll(question);
+                }
             }
             closeAll(dialog);
         }

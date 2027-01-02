@@ -594,4 +594,54 @@ QVariantList AnimationsPageController::shaderEffectUsages(const QString& effectI
     return out;
 }
 
+std::optional<PackFamily> AnimationsPageController::ruleFamily(const QString& type) const
+{
+    Q_UNUSED(type);
+    return PackFamily::Animation;
+}
+
+std::optional<PackPlace> AnimationsPageController::ownPack(const QString& id, const QString& type) const
+{
+    Q_UNUSED(type);
+    if (!m_shaderRegistry || !m_shaderRegistry->hasEffect(id)) {
+        return std::nullopt;
+    }
+    const auto effect = m_shaderRegistry->effect(id);
+    if (!effect.isUserEffect) {
+        return std::nullopt;
+    }
+    return PackPlace{.name = effect.name.isEmpty() ? id : effect.name,
+                     .folder = effect.sourceDir,
+                     .userFolder = userShaderDirectoryPath(),
+                     .searchPaths = m_shaderRegistry->searchPaths()};
+}
+
+bool AnimationsPageController::rescanForPack(const QString& id, const QString& type)
+{
+    Q_UNUSED(type);
+    if (!m_shaderRegistry) {
+        return false;
+    }
+    m_shaderRegistry->refresh();
+    return m_shaderRegistry->hasEffect(id);
+}
+
+QList<PackUse> AnimationsPageController::packUses(const QString& id, const QString& type) const
+{
+    Q_UNUSED(type);
+    QList<PackUse> uses;
+    for (const QVariant& usage : shaderEffectUsages(id)) {
+        uses.append(PackUse{.label = usage.toMap().value(QLatin1String("label")).toString()});
+    }
+    return uses;
+}
+
+void AnimationsPageController::dropPack(const QString& id, const QString& type)
+{
+    Q_UNUSED(type);
+    for (const QVariant& usage : shaderEffectUsages(id)) {
+        setShaderOverride(usage.toMap().value(QLatin1String("path")).toString(), QString(), {});
+    }
+}
+
 } // namespace PhosphorPlacementSettings

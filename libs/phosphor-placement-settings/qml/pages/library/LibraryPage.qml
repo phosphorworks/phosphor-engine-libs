@@ -96,6 +96,7 @@ SettingsFlickable {
         required property string tabId
         required property string anchor
 
+        removal: root._parts.packRemoval
         tabActive: tabSlot.currentTabId === packTab.tabId
         onTabActiveChanged: root._trackTab(packTab, tabActive)
         onAboutToRebuild: root.holdContentHeight()

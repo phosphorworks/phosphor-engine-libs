@@ -7,6 +7,7 @@
 
 // Not forward-declared: moc needs the complete type to register the
 // ShaderSetStore* Q_PROPERTY below as a pointer meta-type.
+#include "services/packowner.h"
 #include "stores/shadersetstore.h"
 
 #include <PhosphorControl/PageController.h>
@@ -78,7 +79,7 @@ class PointerPreviewController;
 /// `isDirty()` is always false, and `apply()` / `discard()` change nothing
 /// and report success. Apply /
 /// Discard / Defaults are driven globally by `SettingsSession`.
-class DecorationPageController : public PhosphorControl::PageController
+class DecorationPageController : public PhosphorControl::PageController, public IPackOwner
 {
     Q_OBJECT
 
@@ -325,6 +326,13 @@ public:
     /// falls back to, so a pack used only there is still in use.
     Q_INVOKABLE QVariantList shaderEffectUsages(const QString& effectId) const;
 
+    // ── IPackOwner ────────────────────────────────────────────────────────
+    std::optional<PackFamily> ruleFamily(const QString& type) const override;
+    std::optional<PackPlace> ownPack(const QString& id, const QString& type) const override;
+    bool rescanForPack(const QString& id, const QString& type) override;
+    QList<PackUse> packUses(const QString& id, const QString& type) const override;
+    void dropPack(const QString& id, const QString& type) override;
+
     /// The decoration-set store, for LibrarySets.
     /// Named snapshots of the decoration profile tree, persisted as JSON
     /// under ~/.local/share/phosphor-works/decorationsets/<slug>.json.
@@ -376,6 +384,9 @@ private:
     void initSetsStore();
 
     QString userShaderDirectoryPath() const;
+    QString userPointerDirectoryPath() const;
+    /// The chain that is stored at @p path, with the packs that are off.
+    QStringList storedChainAt(const QString& path) const;
     QString decorationSetsDirectoryPath() const;
 
     /// Whether @p effectId names a pointer pack: the one predicate behind
