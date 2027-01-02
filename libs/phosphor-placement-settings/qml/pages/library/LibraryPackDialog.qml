@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Effects
 import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Style as Style
@@ -457,12 +458,36 @@ T.Popup {
                     status: _failed ? "error" : "ready"
                     text: _failed ? PlacementI18n.i18nc("@info shader preview", "The shader of this pack did not compile") : ""
 
-                    Loader {
-                        id: preview
+                    Item {
+                        anchors.fill: parent
+                        // The frame cuts its content to a rectangle, so the picture would cover the round
+                        // corners. The software renderer has no effects, so it gets no mask.
+                        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: corners
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 1
+                        }
+
+                        Loader {
+                            id: preview
+
+                            anchors.fill: parent
+                            active: root.visible && root.packId !== "" && root.packId === root._loadedPack && root._previewController !== null
+                            sourceComponent: root._kind === "zone" ? zonePreview : packPreview
+                        }
+                    }
+
+                    Rectangle {
+                        id: corners
 
                         anchors.fill: parent
-                        active: root.visible && root.packId !== "" && root.packId === root._loadedPack && root._previewController !== null
-                        sourceComponent: root._kind === "zone" ? zonePreview : packPreview
+                        visible: false
+                        layer.enabled: true
+                        layer.smooth: true
+                        radius: frame.radius
+                        color: "black"
                     }
                 }
 
