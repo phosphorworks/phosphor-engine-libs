@@ -24,6 +24,7 @@ duplicate socket reconnection, service status probing, or page-session coordinat
 | --- | --- |
 | `ResolvedPlacementHost` | The resolved placement host: its source, config file path, IPC socket path, schema version, descriptor, and capability helpers. |
 | `HostCapability` (namespace) | Well-known host capability tokens such as `DynamicWorkspaces`, `ExternalWindowDecorations`, `KWinEffects`, `CompositorOutputs`, and `VirtualScreens`. |
+| `HostProgram` (namespace) | Well-known keys of the program names of a host, such as `LayoutEditor`. |
 | `PlacementControlSession` | Per-application session owning `RuleStore`, `RuleStoreWatcher`, `PlacementIpcClient`, `PlacementServiceWatcher`, and `PlacementCoreSettings` over one shared config backend. |
 | `PlacementIpcClient` | Asynchronous reconnecting client for the placement IPC socket with deduplicated subscriptions. |
 | `PlacementServiceWatcher` | Tracks whether the placement service answers `placement.status()` as running over `PlacementIpcClient`. |

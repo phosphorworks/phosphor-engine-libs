@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-settings`, `phosphor-placement-control-core`: the last tab of the page Motion has the name that the
+  host gives its layout editor, in `ProgramNames` of its descriptor with the key `layout-editor`. Without one, the tab is
+  "Layout editor" as before. `ResolvedPlacementHost::programName()` gives the name of a program of the host.
+  ([workspace#476](https://github.com/phosphorworks/workspace/issues/476))
 - `phosphor-placement-settings`, `phosphor-engine-runtime`: the page `library` shows the effects, the decorations, the
   overlays, the curves and the sets in one place, with a tab for each. The dialog of a pack shows its preview and its
   parameters, and it saves the values as a preset. A set holds the animations, the decorations and the overlays

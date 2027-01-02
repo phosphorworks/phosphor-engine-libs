@@ -39,6 +39,7 @@
 
 using PhosphorConfig::HostDescriptor;
 namespace HostCapability = PhosphorPlacementControlCore::HostCapability;
+namespace HostProgram = PhosphorPlacementControlCore::HostProgram;
 using PhosphorPlacementControlCore::ISettingsSession;
 using PhosphorPlacementControlCore::PlacementControlSession;
 using PhosphorPlacementControlCore::PlacementIpcClient;
@@ -261,9 +262,10 @@ private Q_SLOTS:
         const HostDescriptor alpha =
             makeHost(QStringLiteral("host-alpha"), QStringLiteral("Host Alpha"), {QStringLiteral("DesktopAlpha")},
                      {QString(HostCapability::DynamicWorkspaces), QString(HostCapability::KWinEffects)});
-        const HostDescriptor beta =
+        HostDescriptor beta =
             makeHost(QStringLiteral("host-beta"), QStringLiteral("Host Beta"), {QStringLiteral("DesktopBeta")},
                      {QString(HostCapability::CompositorOutputs), QString(HostCapability::ExternalWindowDecorations)});
+        beta.programNames.insert(QString(HostProgram::LayoutEditor), QStringLiteral("Zone Painter"));
 
         const ResolvedPlacementHost resolvedAlpha =
             resolvePlacementHost({alpha, beta}, std::nullopt, 0, {QStringLiteral("DesktopAlpha")}, false);
@@ -285,6 +287,8 @@ private Q_SLOTS:
         QVERIFY(resolvedBeta.hasCapability(HostCapability::ExternalWindowDecorations));
         QVERIFY(!resolvedBeta.hasCapability(HostCapability::DynamicWorkspaces));
         QCOMPARE(resolvedBeta.configPath, root.filePath(QStringLiteral("phosphor-works/host-beta/config.json")));
+        QCOMPARE(resolvedBeta.programName(HostProgram::LayoutEditor), QStringLiteral("Zone Painter"));
+        QVERIFY(resolvedAlpha.programName(HostProgram::LayoutEditor).isEmpty());
         QVERIFY(resolvedAlpha != resolvedBeta);
         QCOMPARE(resolvedAlpha, resolvedAlpha);
 
@@ -297,6 +301,7 @@ private Q_SLOTS:
         QVERIFY(resolvedLegacy.isValid());
         QVERIFY(resolvedLegacy.hostId().isEmpty());
         QVERIFY(resolvedLegacy.capabilities().isEmpty());
+        QVERIFY(resolvedLegacy.programName(HostProgram::LayoutEditor).isEmpty());
         QVERIFY(!resolvedLegacy.hasCapability(HostCapability::KWinEffects));
     }
 

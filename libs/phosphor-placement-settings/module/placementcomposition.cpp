@@ -884,8 +884,12 @@ void PlacementComposition::buildPages()
     // The pages of the shader domains, each over its domain controller. The
     // animation event pages edit the per-event trees, whose dirty mark, Reset
     // and Discard the Animations tree keeps (animationPageScope()).
-    const QVariantMap animationParts{{QStringLiteral("shaders"), part(m_animationsPage)},
-                                     {QStringLiteral("presets"), part(m_animationPresets.get())}};
+    // The name that the host gives its layout editor is the title of a tab of Motion.
+    const QVariantMap animationParts{
+        {QStringLiteral("shaders"), part(m_animationsPage)},
+        {QStringLiteral("presets"), part(m_animationPresets.get())},
+        {QStringLiteral("layoutEditorName"),
+         m_controlSession->programName(PhosphorPlacementControlCore::HostProgram::LayoutEditor)}};
     static const QHash<QString, QString> animationPageFiles{
         {QStringLiteral("animations-transitions"), QStringLiteral("pages/animations/AnimationsTransitionsPage.qml")},
         {QStringLiteral("animations-motion"), QStringLiteral("pages/animations/AnimationsMotionPage.qml")},

@@ -30,6 +30,11 @@ inline constexpr QLatin1StringView CompositorOutputs{"compositor-outputs"};
 inline constexpr QLatin1StringView VirtualScreens{"virtual-screens"};
 } // namespace HostCapability
 
+/// Well-known keys of a placement host descriptor's `ProgramNames` object.
+namespace HostProgram {
+inline constexpr QLatin1StringView LayoutEditor{"layout-editor"};
+} // namespace HostProgram
+
 /// The placement host that placement settings modules edit: its config file,
 /// its IPC socket, its descriptor and capabilities, and how the host was chosen.
 struct PHOSPHORPLACEMENTCONTROLCORE_EXPORT ResolvedPlacementHost
@@ -77,6 +82,13 @@ struct PHOSPHORPLACEMENTCONTROLCORE_EXPORT ResolvedPlacementHost
     [[nodiscard]] QString hostName() const
     {
         return descriptor.has_value() ? descriptor->name : QString();
+    }
+
+    /// The name of the program @p program of the host, such as
+    /// HostProgram::LayoutEditor. Empty when the host gives none.
+    [[nodiscard]] QString programName(QLatin1StringView program) const
+    {
+        return descriptor.has_value() ? descriptor->programNames.value(program) : QString();
     }
 
     [[nodiscard]] QStringList capabilities() const

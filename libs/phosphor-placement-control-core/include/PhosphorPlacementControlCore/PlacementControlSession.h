@@ -136,6 +136,10 @@ public:
     {
         return m_host.hostName();
     }
+    [[nodiscard]] QString programName(QLatin1StringView program) const
+    {
+        return m_host.programName(program);
+    }
     [[nodiscard]] QStringList capabilities() const
     {
         return m_host.capabilities();

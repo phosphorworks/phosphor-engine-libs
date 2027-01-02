@@ -195,7 +195,8 @@ struct IsolatedSessionEnv
 
     bool writeDescriptor(const QString& id, const QString& name, const QStringList& desktops,
                          const QString& socketRole = QStringLiteral("phosphor-placement"),
-                         std::optional<int> configVersion = std::nullopt, const QStringList& capabilities = {}) const
+                         std::optional<int> configVersion = std::nullopt, const QStringList& capabilities = {},
+                         const QJsonObject& programNames = {}) const
     {
         const QString dirPath = root.filePath(QStringLiteral("sysdata/phosphor-works/placement-hosts"));
         if (!QDir().mkpath(dirPath)) {
@@ -222,6 +223,9 @@ struct IsolatedSessionEnv
                 capArr.append(cap);
             }
             obj.insert(QStringLiteral("Capabilities"), capArr);
+        }
+        if (!programNames.isEmpty()) {
+            obj.insert(QStringLiteral("ProgramNames"), programNames);
         }
 
         QFile file(dirPath + QLatin1Char('/') + id + QStringLiteral(".json"));
@@ -395,6 +399,38 @@ private Q_SLOTS:
         QTRY_VERIFY(!load.app.isDirty());
         QVERIFY2(QFile::exists(expectedConfig), qPrintable(expectedConfig));
         QVERIFY(!QFile::exists(env.configPathFor(QStringLiteral("neutral-settings-host"))));
+    }
+
+    /// The page Motion gets the name that the host gives its layout editor. It
+    /// is empty for a descriptor without the name, such as one of an older version.
+    void motionPage_getsTheNameOfTheLayoutEditor_data()
+    {
+        QTest::addColumn<QJsonObject>("programNames");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("no names") << QJsonObject() << QString();
+        QTest::newRow("another program") << QJsonObject{{QStringLiteral("other-program"), QStringLiteral("Other")}}
+                                         << QString();
+        QTest::newRow("named") << QJsonObject{{QStringLiteral("layout-editor"), QStringLiteral("Zone Painter")}}
+                               << QStringLiteral("Zone Painter");
+    }
+
+    void motionPage_getsTheNameOfTheLayoutEditor()
+    {
+        QFETCH(QJsonObject, programNames);
+        QFETCH(QString, expected);
+        IsolatedSessionEnv env;
+        QVERIFY(env.root.isValid());
+        QVERIFY(env.writeDescriptor(QStringLiteral("alpha"), QStringLiteral("Alpha Host"),
+                                    {QStringLiteral("DesktopAlpha")}, QStringLiteral("phosphor-placement"),
+                                    std::nullopt, {}, programNames));
+        env.desktop.set("DesktopAlpha");
+
+        NeutralHostLoad load;
+        QVERIFY2(load.loaded, qPrintable(load.error));
+        QCOMPARE(configFilePathOf(load), env.configPathFor(QStringLiteral("alpha")));
+        const QVariantMap parts = load.parts(QStringLiteral("animations-motion"));
+        QVERIFY(parts.contains(QStringLiteral("layoutEditorName")));
+        QCOMPARE(parts.value(QStringLiteral("layoutEditorName")).toString(), expected);
     }
 
     /// A neutral host registers nothing of the engine. The module then finds the

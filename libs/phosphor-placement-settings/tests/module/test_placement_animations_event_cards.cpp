@@ -43,7 +43,10 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -256,6 +259,22 @@ std::unique_ptr<QObject> createWindowHost(QQmlEngine& engine, const QUrl& pageSo
 }
 
 } // namespace
+
+/// A page controller that has only the parts that a test gives.
+class PartsController : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap parts MEMBER m_parts CONSTANT)
+
+public:
+    explicit PartsController(const QVariantMap& parts)
+        : m_parts(parts)
+    {
+    }
+
+private:
+    QVariantMap m_parts;
+};
 
 class TestPlacementAnimationsEventCards : public QObject
 {
@@ -879,6 +898,85 @@ private Q_SLOTS:
         QCOMPARE(profileEditor->isVisible(), true);
         QCOMPARE(durationSlider->isVisible(), true);
 
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void motionPage_namesTheLayoutEditorAsTheHostDoes_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("accessibleName");
+        QTest::addColumn<QString>("heading");
+        QTest::addColumn<QString>("sameText");
+        QTest::newRow("no name") << QString() << QStringLiteral("Layout editor")
+                                 << QStringLiteral("Layout editor motion animations")
+                                 << QStringLiteral("All layout editor events")
+                                 << QStringLiteral("Same as all layout editor events");
+        QTest::newRow("name") << QStringLiteral("Zone Painter") << QStringLiteral("Zone Painter")
+                              << QStringLiteral("Zone Painter motion animations")
+                              << QStringLiteral("All Zone Painter events")
+                              << QStringLiteral("Same as all Zone Painter events");
+    }
+
+    /// The host gives the name of its layout editor. Without a name, the texts are neutral.
+    void motionPage_namesTheLayoutEditorAsTheHostDoes()
+    {
+        QFETCH(QString, name);
+        QFETCH(QString, title);
+        QFETCH(QString, accessibleName);
+        QFETCH(QString, heading);
+        QFETCH(QString, sameText);
+
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QString pageId = QStringLiteral("animations-motion");
+        QVariantMap parts = h.parts(pageId);
+        QVERIFY(parts.contains(QStringLiteral("layoutEditorName")));
+        parts.insert(QStringLiteral("layoutEditorName"), name);
+        PartsController controller(parts);
+
+        QStringList warnings;
+        QQmlEngine engine;
+        connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError>& list) {
+            for (const QQmlError& err : list) {
+                warnings.append(err.toString());
+            }
+        });
+        std::unique_ptr<QObject> winObj = createWindowHost(engine, h.qmlSource(pageId), &controller, &h.app);
+        QVERIFY(winObj != nullptr);
+        QQuickWindow* window = nullptr;
+        QQuickItem* page = nullptr;
+        QVERIFY(waitReady(winObj.get(), window, page));
+
+        bool switched = false;
+        QVERIFY(QMetaObject::invokeMethod(page, "selectTab", Q_RETURN_ARG(bool, switched),
+                                          Q_ARG(QString, QStringLiteral("layout-editor"))));
+        QVERIFY(switched);
+        QQuickItem* tab = nullptr;
+        QTRY_VERIFY((tab = findVisualChild(page, QStringLiteral("motionLayoutEditorTab"))) != nullptr);
+        QCOMPARE(QQmlProperty::read(tab, QStringLiteral("Accessible.name"), qmlContext(tab)).toString(),
+                 accessibleName);
+        QCOMPARE(tab->property("sameText").toString(), sameText);
+        QQuickItem* group = nullptr;
+        QTRY_VERIFY((group = findVisualChild(page, QStringLiteral("animationEventGroup_editor"))) != nullptr);
+        QCOMPARE(group->property("text").toString(), heading);
+
+        QQuickItem* tabSlot = findVisualChild(page, QStringLiteral("animationsMotionTabSlot"));
+        QVERIFY(tabSlot != nullptr);
+        QQmlExpression editorTab(qmlContext(tabSlot), tabSlot,
+                                 QStringLiteral("builtInTabs.find(tab => tab.tabId === \"layout-editor\").title"));
+        QCOMPARE(editorTab.evaluate().toString(), title);
+        QVERIFY2(!editorTab.hasError(), qPrintable(editorTab.error().toString()));
+
+        const QString renderDir = qEnvironmentVariable("PHOSPHOR_RENDER_DIR");
+        if (!renderDir.isEmpty()) {
+            QVERIFY(QDir().mkpath(renderDir));
+            // The mark of the selected tab moves on a spring.
+            QTest::qWait(1500);
+            const QString file = name.isEmpty() ? QStringLiteral("animations-motion-editor-without-name.png")
+                                                : QStringLiteral("animations-motion-editor-with-name.png");
+            QVERIFY(window->grabWindow().save(renderDir + QLatin1Char('/') + file));
+        }
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 

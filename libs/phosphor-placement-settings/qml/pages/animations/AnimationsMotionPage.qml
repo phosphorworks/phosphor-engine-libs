@@ -17,6 +17,9 @@ SettingsFlickable {
 
     property Item _activeTabColumn: null
 
+    // The name that the host gives its layout editor. Empty without one.
+    readonly property string _editorName: String(root.controller?.parts?.layoutEditorName ?? "")
+
     function selectTab(tabId: string): bool {
         return tabSlot.selectTab(tabId);
     }
@@ -83,7 +86,7 @@ SettingsFlickable {
                 },
                 {
                     "tabId": "layout-editor",
-                    "title": PlacementI18n.i18n("Layout editor"),
+                    "title": root._editorName || PlacementI18n.i18n("Layout editor"),
                     "order": 60,
                     "tabComponent": layoutEditorTabComponent
                 }
@@ -351,7 +354,7 @@ SettingsFlickable {
 
         AnimationEventTab {
             objectName: "motionLayoutEditorTab"
-            Accessible.name: PlacementI18n.i18n("Layout editor motion animations")
+            Accessible.name: root._editorName === "" ? PlacementI18n.i18n("Layout editor motion animations") : PlacementI18n.i18nc("@title %1 is the name of the layout editor", "%1 motion animations", root._editorName)
             controller: root.controller
             anchorHost: root
             tabActive: tabSlot.currentTabId === "layout-editor"
@@ -365,9 +368,9 @@ SettingsFlickable {
             }
             group: ({
                     "eventPath": "editor",
-                    "eventLabel": PlacementI18n.i18n("All layout editor events")
+                    "eventLabel": root._editorName === "" ? PlacementI18n.i18n("All layout editor events") : PlacementI18n.i18nc("@title %1 is the name of the layout editor", "All %1 events", root._editorName)
                 })
-            sameText: PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all layout editor events")
+            sameText: root._editorName === "" ? PlacementI18n.i18nc("@info an animation event has the values of its group", "Same as all layout editor events") : PlacementI18n.i18nc("@info an animation event has the values of its group, %1 is the name of the layout editor", "Same as all %1 events", root._editorName)
             events: [
                 {
                     "eventPath": "editor.snapIn",
