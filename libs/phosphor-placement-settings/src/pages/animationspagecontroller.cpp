@@ -174,8 +174,11 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         // pack from cascading in, and setShaderOverride stores exactly that for
         // an empty id. Routing it to clearShaderOverride would drop the entry
         // and silently re-enable inheritance.
-        if (shader.contains(JsonEffectIdKey))
-            return applyPreset(setShaderOverride(path, shader.value(JsonEffectIdKey).toString(), params));
+        if (shader.contains(JsonEffectIdKey)) {
+            // A set keeps the name of a pack that is not installed, as the settings file does. So this
+            // write does not ask the registry. The set domain checked the form of the id.
+            return applyPreset(storeShaderOverride(path, shader.value(JsonEffectIdKey).toString(), params));
+        }
         // A PRESET-ONLY half: the event inherits its pack and owns no parameters, so
         // there is nothing for either writer below to do and the preset is the whole
         // entry. Without this the params writer stored an engaged-empty parameter map,
@@ -236,21 +239,6 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
                                PhosphorAnimationShaders::resolveShaderWithDefault(tree, path).effectiveEffectId());
                 }
                 return out;
-            },
-            [this](const QString& effectId) {
-                // Mirrors acceptableShaderEffectId's
-                // membership gate, including its
-                // startup grace: an unscanned
-                // registry answers "known" for
-                // everything, because refusing
-                // every set during that window
-                // would be worse than accepting
-                // one that the write then checks
-                // again anyway.
-                if (effectId.isEmpty() || m_shaderRegistry == nullptr || m_shaderRegistry->effectIds().isEmpty()) {
-                    return true;
-                }
-                return m_shaderRegistry->hasEffect(effectId);
             }),
         this);
     // Live-preview data source for the shader browser's detail dialog. Both

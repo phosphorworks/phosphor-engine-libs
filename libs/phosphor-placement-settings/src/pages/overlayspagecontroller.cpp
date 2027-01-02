@@ -12,6 +12,7 @@
 #include "placementi18n.h"
 #include "services/shaderpackinstaller.h"
 #include "shaderpreview/shaderpreviewcontroller.h"
+#include "utils/packidutils.h"
 
 #include <PhosphorShaders/ShaderRegistry.h>
 #include <PhosphorZones/IZoneLayoutRegistry.h>
@@ -214,8 +215,7 @@ bool OverlaysPageController::acceptableShaderEffectId(const QString& effectId) c
     // The schema validator already bounds the length, but it deliberately does
     // not judge the shape or the membership, so both are checked here. This is the
     // same gate the animations sibling applies for the same reason.
-    if (effectId.size() > 256 || effectId.contains(QLatin1Char('/')) || effectId.contains(QLatin1Char('\\'))
-        || effectId.contains(QLatin1String("..")) || effectId.contains(QLatin1Char('\0'))) {
+    if (!isWellFormedPackId(effectId)) {
         return false;
     }
     // Skipped while the registry is still empty (startup, tests), or a pack

@@ -218,6 +218,7 @@ set(phosphorplacementsettings_SRCS
     src/utils/animationfileutils.cpp
     src/utils/modifierutils.h
     src/utils/modifierutils.cpp
+    src/utils/packidutils.h
     src/utils/placementipcclient.h
     src/utils/screenhelper.h
     src/utils/screenhelper.cpp

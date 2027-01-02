@@ -83,20 +83,15 @@ namespace PhosphorPlacementSettings::motionset {
 ///                         path rebuilds the whole ShaderProfileTree from the
 ///                         store, and the sweep runs on the GUI thread on every
 ///                         setsChanged.
-/// @param knowsEffectId   Whether this build has the named pack installed.
-///                        Validation refuses a set naming a pack the recipient
-///                        does not have, rather than letting the write refuse
-///                        it mid-batch after earlier entries already landed.
-///                        That is the same whole-set promise the shader-leg gate keeps.
-///                        Must answer true for an empty id (the "no pack"
-///                        sentinel) and true while the registry is still
-///                        unscanned, so an early call cannot reject everything.
+///
+/// A set keeps the name of a pack that is not installed, as the settings file
+/// does, so the look comes back with the pack. @p writeShader must therefore
+/// accept such a name.
 ShaderSetStore::Config
 makeConfig(std::function<QVariantMap()> readTimings, std::function<QString()> setsDir,
            std::function<bool(const QList<QPair<QString, QVariantMap>>& /*edits*/)> writeOverrides,
            std::function<QVariantMap()> readShaders,
            std::function<bool(const QString& /*path*/, const QVariantMap& /*shader*/)> writeShader,
-           std::function<QVariantMap()> resolvedShaderIds,
-           std::function<bool(const QString& /*effectId*/)> knowsEffectId);
+           std::function<QVariantMap()> resolvedShaderIds);
 
 } // namespace PhosphorPlacementSettings::motionset

@@ -27,6 +27,7 @@
 #include <PhosphorEngineRuntime/Utils.h>
 #include "placementi18n.h"
 #include "utils/animationfileutils.h"
+#include "utils/packidutils.h"
 #include "animations_controller_detail.h"
 #include "services/shaderpackinstaller.h"
 
@@ -297,9 +298,7 @@ bool AnimationsPageController::acceptableShaderEffectId(const QString& effectId,
     // multi-KB string into the shader-profile tree where it would surface much
     // later as a corrupt resolve. 256 chars is well above any legitimate effect
     // id length and well below the cost of letting garbage through.
-    if (!effectId.isEmpty()
-        && (effectId.size() > 256 || effectId.contains(QLatin1Char('/')) || effectId.contains(QLatin1Char('\\'))
-            || effectId.contains(QLatin1String("..")) || effectId.contains(QLatin1Char('\0')))) {
+    if (!isWellFormedPackId(effectId)) {
         qCWarning(lcConfig) << context
                             << ": rejecting effectId with illegal length/character; size=" << effectId.size();
         return false;
@@ -329,13 +328,16 @@ bool AnimationsPageController::acceptableShaderEffectId(const QString& effectId,
 bool AnimationsPageController::setShaderOverride(const QString& path, const QString& effectId,
                                                  const QVariantMap& parameters)
 {
+    return acceptableShaderEffectId(effectId, QLatin1String("setShaderOverride"))
+        && storeShaderOverride(path, effectId, parameters);
+}
+
+bool AnimationsPageController::storeShaderOverride(const QString& path, const QString& effectId,
+                                                   const QVariantMap& parameters)
+{
     using namespace PhosphorAnimationShaders;
     if (!m_settings || path.isEmpty())
         return false;
-
-    if (!acceptableShaderEffectId(effectId, QLatin1String("setShaderOverride"))) {
-        return false;
-    }
 
     // Reject writes on paths the daemon's overlay service doesn't
     // consume as a shader-leg surface. Defense in depth: the QML UI

@@ -12,6 +12,7 @@
 #include "motionsetdomain.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "placementsettingsnamespace.h"
+#include "utils/packidutils.h"
 
 #include <PhosphorEngineRuntime/Logging.h>
 
@@ -115,8 +116,7 @@ const QSet<QString>& knownEventPaths()
 /// malformed entry rejects the set rather than committing partial state.
 /// Shared by validate (import / apply gate) and apply (the commit), so the
 /// two can never drift apart on what counts as a valid entry.
-bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
-                  const std::function<bool(const QString&)>& knowsEffectId)
+bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged)
 {
     staged->clear();
     // Motion has no baseline: there is no global default profile to apply one
@@ -217,17 +217,10 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
                 qCWarning(lcConfig) << "motionset: path carries a shader half but supports no shader leg" << path;
                 return false;
             }
-            // Same argument one step further out: the WRITE refuses an effectId
-            // this build does not have installed, so a set naming a pack the
-            // sender has and the recipient does not passed validation and then
-            // failed mid-commit, with the entries before it already written and the
-            // event that failed left carrying the set's new timing over its old
-            // pack. Refuse the whole set here instead, which is the promise the
-            // header makes and the only outcome a user can act on.
-            const QString effectId = shader.value(kEffectIdKey).toString();
-            if (!effectId.isEmpty() && knowsEffectId && !knowsEffectId(effectId)) {
-                qCWarning(lcConfig) << "motionset: set names a pack this build does not have" << effectId << "for path"
-                                    << path;
+            // Only the form of the id counts. A pack that is not installed is a
+            // legal state of the settings, and the look comes back with it.
+            if (!isWellFormedPackId(shader.value(kEffectIdKey).toString())) {
+                qCWarning(lcConfig) << "motionset: shader effectId has an illegal length or character for path" << path;
                 return false;
             }
             out.hasShader = true;
@@ -276,8 +269,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
                                   std::function<bool(const QList<QPair<QString, QVariantMap>>&)> writeOverrides,
                                   std::function<QVariantMap()> readShaders,
                                   std::function<bool(const QString&, const QVariantMap&)> writeShader,
-                                  std::function<QVariantMap()> resolvedShaderIds,
-                                  std::function<bool(const QString&)> knowsEffectId)
+                                  std::function<QVariantMap()> resolvedShaderIds)
 {
     // The domain cannot function without these: a missing callable is a wiring
     // bug, not a runtime condition. Assert in debug; the lambdas below still
@@ -287,13 +279,10 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
     Q_ASSERT(writeOverrides);
     Q_ASSERT(readShaders);
     Q_ASSERT(writeShader);
-    // Both of these degrade SILENTLY rather than loudly, which is why they are
-    // asserted alongside the rest: a null resolvedShaderIds skips the entire
-    // self-containment sweep, so the set saves with almost nothing in it, and a
-    // null knowsEffectId drops the pack-installed gate, putting mid-batch
-    // refusals back. Neither surfaces as an obvious failure at the callsite.
+    // This one degrades SILENTLY rather than loudly, which is why it is asserted
+    // alongside the rest: a null resolvedShaderIds skips the entire
+    // self-containment sweep, so the set saves with almost nothing in it.
     Q_ASSERT(resolvedShaderIds);
-    Q_ASSERT(knowsEffectId);
 
     ShaderSetStore::Config config;
     // Named rather than left to the default, so a future format bump is a
@@ -308,7 +297,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
     //    Active-detection does NOT depend on it: the store indexes live
     //    overrides by path into a hash.
     config.snapshot = [readTimings = std::move(readTimings), readShaders = std::move(readShaders),
-                       resolvedShaderIds = std::move(resolvedShaderIds), knowsEffectId]() -> QJsonObject {
+                       resolvedShaderIds = std::move(resolvedShaderIds)]() -> QJsonObject {
         if (!readTimings) {
             return QJsonObject{};
         }
@@ -316,15 +305,6 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         // timing walk below and then swept for any path that has a pack but no
         // timing override, which would otherwise be missing from the set.
         QVariantMap shaders = readShaders ? readShaders() : QVariantMap{};
-        // An event can name a pack that the user removed. Nothing draws it, and
-        // `validate` refuses it, so one such event would prevent each save. The
-        // set leaves the pack out and keeps the timing.
-        const auto missing = [&knowsEffectId](const QString& effectId) {
-            return !effectId.isEmpty() && knowsEffectId && !knowsEffectId(effectId);
-        };
-        shaders.removeIf([&missing](QVariantMap::iterator it) {
-            return missing(it.value().toMap().value(QString(kEffectIdKey)).toString());
-        });
         QJsonArray overrides;
 
         const QVariantMap tree = readTimings();
@@ -412,7 +392,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
             // is not using while still reading as active, because the live
             // side of the comparison is this same snapshot.
             const QString resolvedId = resolved.value(path).toString();
-            if (resolvedId.isEmpty() || missing(resolvedId)) {
+            if (resolvedId.isEmpty()) {
                 continue;
             }
             QJsonObject shader;
@@ -456,22 +436,22 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         return setTiming == liveTiming;
     };
 
-    config.validate = [knowsEffectId](const QJsonObject& root) -> bool {
+    config.validate = [](const QJsonObject& root) -> bool {
         QList<StagedEntry> staged;
-        return stageEntries(root, &staged, knowsEffectId);
+        return stageEntries(root, &staged);
     };
 
     // ── Apply: validate everything up-front, then write each entry. Both
     //    halves are config keys, so a mid-batch failure leaves the settings
     //    baseline untouched and Discard reverts the whole page in one
     //    `Settings::load()`. This is the same guarantee decoration has.
-    config.apply = [writeOverrides = std::move(writeOverrides), writeShader = std::move(writeShader),
-                    knowsEffectId](const QJsonObject& root) -> bool {
+    config.apply = [writeOverrides = std::move(writeOverrides),
+                    writeShader = std::move(writeShader)](const QJsonObject& root) -> bool {
         if (!writeOverrides || !writeShader) {
             return false;
         }
         QList<StagedEntry> staged;
-        if (!stageEntries(root, &staged, knowsEffectId)) {
+        if (!stageEntries(root, &staged)) {
             return false;
         }
 
