@@ -730,6 +730,17 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(shadersPart, "userPresets", Q_RETURN_ARG(QVariantList, savedPresets)));
         QCOMPARE(savedPresets.size(), 1);
 
+        // The card shows the focus ring only when the button that opened the field showed the focus.
+        QTRY_VERIFY(dialogCard->hasActiveFocus());
+        QVERIFY(!dialogCard->property("visualFocus").toBool());
+        saveAsBtn->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(saveField->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(dialogCard->hasActiveFocus());
+        QVERIFY(dialogCard->property("visualFocus").toBool());
+        QCOMPARE(curveDialog->property("opened").toBool(), true);
+
         // Apply easing curve -> updates editor, closes modal, restores focus to customizeBtn.
         const int curveEditsBefore = winObj->property("curveEdits").toInt();
         QVERIFY(QMetaObject::invokeMethod(dialogCard, "accepted"));

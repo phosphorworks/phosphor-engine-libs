@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design
 import Phosphor.Settings
+import "../../js/FocusReason.js" as FocusReason
 import org.phosphor.placementsettings
 
 /**
@@ -62,8 +63,9 @@ T.Popup {
         flick.contentY = -flick.topMargin;
     }
 
+    /// The card takes the focus from a control in it, and shows the ring when that control showed the focus.
     function takeKeyboard(): void {
-        dialogCard.forceActiveFocus();
+        dialogCard.forceActiveFocus(FocusReason.handOn(dialogCard.Window.activeFocusItem));
     }
 
     function _onChosen(ruleJson: var): void {
@@ -149,7 +151,7 @@ T.Popup {
 
     onOpened: {
         root.scrollToTop();
-        root.takeKeyboard();
+        dialogCard.forceActiveFocus();
     }
 
     onClosed: {

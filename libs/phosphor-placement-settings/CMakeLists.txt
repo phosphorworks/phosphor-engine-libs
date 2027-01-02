@@ -363,6 +363,7 @@ set(phosphorplacementsettings_QML
     qml/js/AlgorithmCapabilities.js
     qml/js/EasingCurve.js
     qml/js/ExportFileName.js
+    qml/js/FocusReason.js
     qml/js/GroupSortLogic.js
     qml/js/LayoutFilterLogic.js
     qml/js/MatchWireValue.js

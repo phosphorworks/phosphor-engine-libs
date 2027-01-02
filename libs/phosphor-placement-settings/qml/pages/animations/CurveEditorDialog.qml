@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import "../../js/EasingCurve.js" as Easing
+import "../../js/FocusReason.js" as FocusReason
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Window
@@ -47,6 +48,8 @@ T.Popup {
     property real _workingDuration: 0
     property bool _dirty: false
     property bool _savingPreset: false
+    // The field for the name hands the reason on when it closes.
+    property int _saveFocusReason: Qt.OtherFocusReason
     property Item _capturedFocusReturn: null
 
     readonly property Item _host: root.overlayParent ?? root.parent
@@ -82,15 +85,20 @@ T.Popup {
             profile.curve = "spring:" + root._workingOmega.toFixed(2) + "," + root._workingZeta.toFixed(2);
         }
         if (root.animations.addUserPreset(trimmed, profile)) {
-            root._savingPreset = false;
-            dialogCard.forceActiveFocus();
+            root._endSaving();
         }
+    }
+
+    function _endSaving(): void {
+        const reason = FocusReason.handOn(dialogCard.Window.activeFocusItem);
+        root._savingPreset = false;
+        dialogCard.forceActiveFocus(reason);
     }
 
     function _focusSaveFieldLater(): void {
         if (!root || !root.opened || !root._savingPreset)
             return;
-        saveNameField.forceActiveFocus();
+        saveNameField.forceActiveFocus(root._saveFocusReason);
     }
 
     objectName: "curveEditorDialog"
@@ -192,6 +200,7 @@ T.Popup {
                 Accessible.name: PlacementI18n.i18n("Save current curve as preset")
                 visible: !root._savingPreset
                 onClicked: {
+                    root._saveFocusReason = FocusReason.handOn(saveAsPresetButton.Window.activeFocusItem);
                     root._savingPreset = true;
                     saveNameField.text = "";
                     Qt.callLater(root._focusSaveFieldLater);
@@ -218,9 +227,8 @@ T.Popup {
                         root._savePreset();
                 }
                 Keys.onEscapePressed: event => {
-                    root._savingPreset = false;
                     event.accepted = true;
-                    dialogCard.forceActiveFocus();
+                    root._endSaving();
                 }
             }
 
@@ -240,10 +248,7 @@ T.Popup {
                 visible: root._savingPreset
                 iconName: "close"
                 text: PlacementI18n.i18n("Cancel saving preset")
-                onClicked: {
-                    root._savingPreset = false;
-                    dialogCard.forceActiveFocus();
-                }
+                onClicked: root._endSaving()
             }
         }
 

@@ -894,6 +894,29 @@ private Q_SLOTS:
         QTRY_COMPARE(dialog->property("currentStep").toInt(), 0);
         QCOMPARE(dialog->property("errorText").toString(), QString());
         QTRY_VERIFY(dialogCard->hasActiveFocus());
+        QVERIFY(!dialogCard->property("visualFocus").toBool());
+
+        // A button "Back" that shows the focus hands the ring on to the card.
+        QVERIFY(QMetaObject::invokeMethod(dialogCard, "accepted"));
+        QTRY_VERIFY(nameField->hasActiveFocus());
+        const auto backButton = [](this const auto& self, QQuickItem* top) -> QQuickItem* {
+            for (QQuickItem* child : top->childItems()) {
+                if (child->isVisible() && child->property("flat").isValid()
+                    && child->property("text").toString() == QLatin1String("Back")) {
+                    return child;
+                }
+                if (QQuickItem* found = self(child)) {
+                    return found;
+                }
+            }
+            return nullptr;
+        };
+        QQuickItem* back = backButton(dialogCard);
+        QVERIFY(back != nullptr);
+        back->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(dialogCard->hasActiveFocus());
+        QVERIFY(dialogCard->property("visualFocus").toBool());
 
         // Advance back to step 2 and submit via Key_Return on nameField.
         QVERIFY(QMetaObject::invokeMethod(dialogCard, "accepted"));
