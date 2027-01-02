@@ -473,6 +473,10 @@ public:
     /// write would pin every preset value as this assignment's own delta. Written
     /// up in full beside the implementation.
     ///
+    /// The first edit on a path without a map of its own takes the values of the
+    /// ancestor along, because a map replaces the inherited one whole. An edit
+    /// that gives the values of the ancestor again removes the map.
+    ///
     /// Same return contract as every sibling here, -1 included.
     Q_INVOKABLE int setShaderParameterOnPaths(const QStringList& rawPaths, const QString& paramId,
                                               const QVariant& value);
@@ -758,6 +762,13 @@ public:
     /// map, when no ancestor stores a non-empty one, and for an invalid path.
     Q_INVOKABLE QVariantMap inheritedShaderParameters(const QString& path) const;
 
+    /// Whether @p path and @p other play the same: the curve, the duration, and the pack with its values. A path
+    /// without a shader leg has no pack.
+    Q_INVOKABLE bool playsSame(const QString& path, const QString& other) const;
+
+    /// The same answer for a @p path that stores a parameter map of its own: what it plays again without that map.
+    Q_INVOKABLE QVariantMap ancestorShaderParameters(const QString& path) const;
+
     /// Assign @p effectId (with optional @p parameters) to @p path.
     /// An empty @p effectId writes an explicit "no effect" sentinel at this
     /// path, which BLOCKS inheritance from every ancestor for it and its
@@ -1014,6 +1025,16 @@ private:
                               const std::function<bool()>& preflight,
                               const std::function<std::optional<PhosphorAnimationShaders::ShaderProfile>(
                                   const PhosphorAnimationShaders::ShaderProfile& stored, bool hasStored)>& build);
+    /// The same, with a @p build that also receives the path.
+    int applyShaderGroupWrite(
+        const QStringList& rawPaths, QLatin1String context, const std::function<bool()>& preflight,
+        const std::function<std::optional<PhosphorAnimationShaders::ShaderProfile>(
+            const QString& path, const PhosphorAnimationShaders::ShaderProfile& stored, bool hasStored)>& build);
+
+    QVariantMap parametersFromAncestor(const QString& path) const;
+
+    /// Whether the pack of @p path plays the same with the two parameter maps.
+    bool playsSameParameters(const QString& path, const QVariantMap& left, const QVariantMap& right) const;
 
     /// Body of clearOverridesUnder: clears every
     /// override among @p eventPaths in ONE tree write, then emits.

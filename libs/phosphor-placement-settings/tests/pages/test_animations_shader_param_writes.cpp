@@ -921,6 +921,129 @@ private Q_SLOTS:
         QVERIFY(c.inheritedShaderParameters(child).isEmpty());
     }
 
+    /// A map of its own replaces the inherited map whole. So the first edit of
+    /// one parameter takes the other inherited values along.
+    void setShaderParameterOnPaths_firstEditKeepsTheInheritedValues()
+    {
+        ControllerFixture fx;
+        [[maybe_unused]] auto& [guard, settings, registry, c] = fx;
+
+        const QString parent = PP::WindowAppearance;
+        const QString child = PP::WindowOpen;
+        QVERIFY(
+            c.setShaderOverride(parent, QStringLiteral("pixelate"),
+                                QVariantMap{{QStringLiteral("hexSize"), 20.0}, {QStringLiteral("edgeGlow"), 0.49}}));
+
+        QCOMPARE(c.setShaderParameterOnPaths({child}, QStringLiteral("edgeGlow"), 0.8), 1);
+
+        const QVariantMap stored = c.rawShaderProfile(child);
+        QVERIFY2(!storesEffectId(stored), "a parameter edit pinned the pack of the parent");
+        QCOMPARE(stored.value(QStringLiteral("parameters")).toMap(),
+                 (QVariantMap{{QStringLiteral("hexSize"), 20.0}, {QStringLiteral("edgeGlow"), 0.8}}));
+        QCOMPARE(c.rawShaderProfile(parent).value(QStringLiteral("parameters")).toMap(),
+                 (QVariantMap{{QStringLiteral("hexSize"), 20.0}, {QStringLiteral("edgeGlow"), 0.49}}));
+
+        // The values above stay readable, for the reset button of each parameter.
+        QCOMPARE(c.ancestorShaderParameters(child).value(QStringLiteral("parameters")).toMap(),
+                 (QVariantMap{{QStringLiteral("hexSize"), 20.0}, {QStringLiteral("edgeGlow"), 0.49}}));
+        QVERIFY(c.inheritedShaderParameters(child).isEmpty());
+    }
+
+    /// The values of the events above again: the event follows them, and a later
+    /// change above applies to it too.
+    void setShaderParameterOnPaths_backToTheInheritedValuesFollowsAgain()
+    {
+        ControllerFixture fx;
+        [[maybe_unused]] auto& [guard, settings, registry, c] = fx;
+
+        const QString parent = PP::WindowAppearance;
+        const QString child = PP::WindowOpen;
+        QVERIFY(c.setShaderOverride(parent, QStringLiteral("pixelate"),
+                                    QVariantMap{{QStringLiteral("hexSize"), 20}, {QStringLiteral("edgeGlow"), 0.49}}));
+        QCOMPARE(c.setShaderParameterOnPaths({child}, QStringLiteral("hexSize"), 31.0), 1);
+        QVERIFY(!c.rawShaderProfile(child).isEmpty());
+
+        // The file has the integer 20, and a slider writes 20.0.
+        QCOMPARE(c.setShaderParameterOnPaths({child}, QStringLiteral("hexSize"), 20.0), 1);
+        QVERIFY(c.rawShaderProfile(child).isEmpty());
+
+        QCOMPARE(c.setShaderParameterOnPaths({parent}, QStringLiteral("hexSize"), 44.0), 1);
+        QCOMPARE(c.resolvedShaderProfile(child)
+                     .value(QStringLiteral("parameters"))
+                     .toMap()
+                     .value(QStringLiteral("hexSize"))
+                     .toDouble(),
+                 44.0);
+    }
+
+    /// An event with a pack of its own keeps its values, which are for that pack,
+    /// and it takes none from the events above.
+    void setShaderParameterOnPaths_anOwnPackTakesNoInheritedValues()
+    {
+        ControllerFixture fx;
+        [[maybe_unused]] auto& [guard, settings, registry, c] = fx;
+
+        const QString parent = PP::WindowAppearance;
+        const QString child = PP::WindowOpen;
+        QVERIFY(
+            c.setShaderOverride(parent, QStringLiteral("pixelate"), QVariantMap{{QStringLiteral("hexSize"), 20.0}}));
+        QVERIFY(c.setShaderOverride(child, QStringLiteral("dissolve"), {}));
+
+        QCOMPARE(c.setShaderParameterOnPaths({child}, QStringLiteral("strength"), 0.7), 1);
+        const QVariantMap stored = c.rawShaderProfile(child);
+        QCOMPARE(stored.value(QStringLiteral("effectId")).toString(), QStringLiteral("dissolve"));
+        QCOMPARE(stored.value(QStringLiteral("parameters")).toMap(), (QVariantMap{{QStringLiteral("strength"), 0.7}}));
+    }
+
+    /// With a preset from above, a value that the map does not have plays the
+    /// value of the preset. So an edit to the default of the pack is a change.
+    void setShaderParameterOnPaths_theDefaultOfThePackIsAnEditUnderAnInheritedPreset()
+    {
+        if (!PopulatedControllerFixture::dataAvailable())
+            QSKIP("the animation packs are not available");
+        PopulatedControllerFixture fx;
+        auto& c = fx.c;
+        const QString parent = PP::WindowAppearance;
+        const QString child = PP::WindowOpen;
+        const QString id = QStringLiteral("grain");
+        QVariant packDefault;
+        for (const QVariant& entry : c.shaderParameters(QStringLiteral("dissolve"))) {
+            if (entry.toMap().value(QStringLiteral("id")).toString() == id)
+                packDefault = entry.toMap().value(QStringLiteral("default"));
+        }
+        QVERIFY(packDefault.isValid());
+        QVERIFY(c.setShaderOverride(parent, QStringLiteral("dissolve"), {}));
+
+        // Without a preset, the default of the pack is what the event plays, so nothing stays stored.
+        QCOMPARE(c.setShaderParameterOnPaths({child}, id, packDefault.toDouble() + 1.0), 1);
+        QVERIFY(!c.rawShaderProfile(child).isEmpty());
+        QCOMPARE(c.setShaderParameterOnPaths({child}, id, packDefault), 1);
+        QVERIFY(c.rawShaderProfile(child).isEmpty());
+
+        QCOMPARE(c.setShaderPresetOnPaths({parent}, QStringLiteral("rough")), 1);
+        QCOMPARE(c.setShaderParameterOnPaths({child}, id, packDefault), 1);
+        QCOMPARE(c.rawShaderProfile(child).value(QStringLiteral("parameters")).toMap(),
+                 (QVariantMap{{id, packDefault}}));
+    }
+
+    /// An event with a pack of its own plays the inherited values that its pack
+    /// has, so the first edit keeps those and no other.
+    void setShaderParameterOnPaths_anOwnPackKeepsTheValuesThatItHas()
+    {
+        if (!PopulatedControllerFixture::dataAvailable())
+            QSKIP("the animation packs are not available");
+        PopulatedControllerFixture fx;
+        auto& c = fx.c;
+        const QString parent = PP::WindowAppearance;
+        const QString child = PP::WindowOpen;
+        QVERIFY(c.setShaderOverride(parent, QStringLiteral("dissolve"),
+                                    QVariantMap{{QStringLiteral("grain"), 7.0}, {QStringLiteral("foreign"), 1.0}}));
+        QVERIFY(c.setShaderOverride(child, QStringLiteral("dissolve"), {}));
+        QCOMPARE(c.setShaderParameterOnPaths({child}, QStringLiteral("softness"), 0.3), 1);
+        QCOMPARE(c.rawShaderProfile(child).value(QStringLiteral("parameters")).toMap(),
+                 (QVariantMap{{QStringLiteral("grain"), 7.0}, {QStringLiteral("softness"), 0.3}}));
+    }
+
     /// The shell subtree inherits only from its own root, so the parameters of
     /// an ancestor above that root do not reach it.
     void inheritedShaderParameters_stopsAtTheIsolationRoot()
