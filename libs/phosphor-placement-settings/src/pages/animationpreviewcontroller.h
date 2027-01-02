@@ -120,8 +120,8 @@ public:
 
     /// The length of a leg in milliseconds for the timing of an event: the
     /// settle time for a spring, which has no duration of its own, and
-    /// @p nominalMs for every other curve. Held in the range that a real
-    /// transition has.
+    /// @p nominalMs for every other curve. Held in the range that the
+    /// compositor gives to the events of the windows and the desktops.
     Q_INVOKABLE int legDurationMs(const QString& curve, int nominalMs) const;
 
     /// The progress of a leg at the linear time @p t (0 to 1) on @p curve, the
@@ -258,6 +258,8 @@ private:
     QImage desktopToImage() const;
     QImage stripSceneImage() const;
     QImage oldWindowImage() const;
+    /// The curve of @p spec, or null when the text names none.
+    std::shared_ptr<const PhosphorAnimation::Curve> curveFor(const QString& spec) const;
 
     SceneColors m_sceneColors;
     mutable QImage m_desktopFromCache;
@@ -291,8 +293,7 @@ private:
     QObject* m_clockItem = nullptr;
     int m_clockFrame = 0;
 
-    /// The curve of @p spec, or null when the text names none.
-    std::shared_ptr<const PhosphorAnimation::Curve> curveFor(const QString& spec) const;
+    // The last curve that curveFor() parsed, and its text.
     mutable QString m_curveSpec;
     mutable std::shared_ptr<const PhosphorAnimation::Curve> m_curve;
 };

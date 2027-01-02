@@ -21,6 +21,8 @@ Item {
     /// and a scroll have no such timing, so these classes ignore both.
     property string curve: ""
     property int duration: 0
+    /// How long the preview holds after the last change, in milliseconds.
+    property int editHold: 400
     /// Gated by the host: false while the pane is hidden.
     property bool active: false
     /// Dropped-focus freeze: clocks stop, the preview holds its frame.
@@ -58,7 +60,8 @@ Item {
     }
 
     readonly property bool _usesTiming: root.curve.length > 0 && root._class !== "move" && root._class !== "strip"
-    readonly property string _timingKey: root.curve + "|" + root.duration
+    // Only the timing that the pane plays: a spring has no duration, and a drag has no timing.
+    readonly property string _timingKey: root._usesTiming && root.previewController ? root.curve + "|" + root.previewController.legDurationMs(root.curve, root.duration) : ""
 
     // After the first edit, each leg keeps the same random pattern, so the user can compare two values.
     property bool _edited: false
@@ -149,10 +152,9 @@ Item {
         }
     }
 
-    // A new shader item, because the item gets the sources of its pack only once.
+    // A new shader item, because the item gets the sources of its pack only once. The hold also applies while no item
+    // exists, so the item of a new pack starts with all the values that the host writes in this turn.
     function _rebuild(): void {
-        if (!previewLoader.active)
-            return;
         previewLoader.refreshHold = true;
         Qt.callLater(function () {
             if (!previewLoader)
@@ -372,13 +374,16 @@ Item {
                         const next = root._legs[index];
                         field.leg = index;
                         field.iconPhase = next.icon === true;
+                        if (root._class === "move") {
+                            // A drag is one leg, so its frame counter continues from one movement to the next.
+                            shaderItem.iTime = 1;
+                            return;
+                        }
                         root.previewController.startLeg(shaderItem, next.reversed === true, root._edited);
                         if (root._class === "desktop")
                             root.previewController.driveTransitionState(shaderItem, {
                                 "switchDelta": Qt.vector4d(next.direction, 0, next.direction, 0)
                             });
-                        else if (root._class === "move")
-                            shaderItem.iTime = 1;
                     }
 
                     function playLeg(index: int): void {
@@ -415,8 +420,8 @@ Item {
                     }
 
                     // An edit must show at once, and the animation plays again after the last change. While the values
-                    // change, a window moves slowly back and forth through the first part of its leg, because a pack
-                    // can be done before the middle. The other classes hold the middle. A drag and a scroll show only
+                    // change, a window moves slowly back and forth through the first part of its leg. A pack can be
+                    // done before the middle. The other classes hold the middle. A drag and a scroll show only
                     // while the subject moves, so for these the next movement starts early.
                     function showEdit(): void {
                         if (root._class === "move" || root._class === "strip") {
@@ -516,7 +521,7 @@ Item {
                     Timer {
                         id: editSettled
 
-                        interval: 400
+                        interval: root.editHold
                         onTriggered: field.holding = false
                     }
 

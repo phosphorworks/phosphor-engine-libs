@@ -22,15 +22,19 @@
 #include "pages/animationpreviewcontroller.h"
 #include "helpers/TestHost.h"
 #include <PhosphorAnimation/AnimationLimits.h>
+#include <PhosphorAnimation/AnimationShaderRegistry.h>
 #include <PhosphorAnimation/AnimationUniformExtension.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorRendering/ShaderEffect.h>
 
+#include <QDir>
+#include <QFile>
 #include <QObject>
 #include <cmath>
 #include <cstring>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QVariantMap>
 #include <QtTest/QtTest>
 
@@ -49,6 +53,7 @@ private Q_SLOTS:
     void startLegSetsDirectionAndDrawsANewSeed();
     void startLegKeepsTheSeedOnRequest();
     void legTimingFollowsTheCurve();
+    void updatePreviewParamsTellsAnEditFromARepeatedWrite();
     void startLegRestartsTheFrameClock();
     void startLegIgnoresNonShaderItems();
     void moveStateStepsTheHostLattice();
@@ -197,6 +202,37 @@ void TestAnimationPreviewController::legTimingFollowsTheCurve()
     QCOMPARE(c.legProgress(soft, 1.0), 1.0);
     // A text that names no curve gives the linear time.
     QCOMPARE(c.legProgress(QStringLiteral("no-such-curve:1"), 0.3), 0.3);
+}
+
+void TestAnimationPreviewController::updatePreviewParamsTellsAnEditFromARepeatedWrite()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QVERIFY(QDir(tmp.path()).mkdir(QStringLiteral("pack")));
+    QFile metadata(tmp.filePath(QStringLiteral("pack/metadata.json")));
+    QVERIFY(metadata.open(QIODevice::WriteOnly));
+    metadata.write(R"({"id": "pack", "name": "Pack", "fragmentShader": "effect.frag", "parameters": [
+        {"id": "amount", "name": "Amount", "type": "float", "slot": 0, "default": 1.0, "min": 0.0, "max": 10.0}]})");
+    metadata.close();
+    QFile fragment(tmp.filePath(QStringLiteral("pack/effect.frag")));
+    QVERIFY(fragment.open(QIODevice::WriteOnly));
+    fragment.write("// stub\n");
+    fragment.close();
+    PhosphorAnimationShaders::AnimationShaderRegistry registry;
+    registry.addSearchPaths(QStringList{tmp.path()}, PhosphorFsLoader::LiveReload::Off);
+    const QString pack = QStringLiteral("pack");
+    QVERIFY(registry.hasEffect(pack));
+
+    AnimationPreviewController c(&registry, nullptr);
+    PhosphorRendering::ShaderEffect item;
+    const QString amount = QStringLiteral("amount");
+    QVERIFY(c.updatePreviewParams(&item, pack, {{amount, 2.0}}));
+    const QVariantMap first = item.shaderParams();
+    QVERIFY(!c.updatePreviewParams(&item, pack, {{amount, 2.0}}));
+    QVERIFY(c.updatePreviewParams(&item, pack, {{amount, 3.0}}));
+    QVERIFY(item.shaderParams() != first);
+    QVERIFY(!c.updatePreviewParams(&item, pack, {{amount, 3}}));
+    QVERIFY(!c.updatePreviewParams(&item, QStringLiteral("other"), {{amount, 4.0}}));
 }
 
 void TestAnimationPreviewController::startLegRestartsTheFrameClock()

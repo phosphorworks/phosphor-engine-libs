@@ -4,6 +4,7 @@
 #include "animationpreviewcontroller.h"
 #include "placementsettingsnamespace.h"
 
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
@@ -269,8 +270,7 @@ std::shared_ptr<const PhosphorAnimation::Curve> AnimationPreviewController::curv
     // The pane asks on each frame, so the last curve stays parsed.
     if (spec != m_curveSpec) {
         m_curveSpec = spec;
-        static const PhosphorAnimation::CurveRegistry registry;
-        m_curve = spec.isEmpty() ? nullptr : registry.tryCreate(spec);
+        m_curve = ConfigDefaults::fallbackCurveRegistry().tryCreate(spec);
     }
     return m_curve;
 }
