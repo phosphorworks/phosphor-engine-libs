@@ -59,7 +59,7 @@ public:
     Q_INVOKABLE QString existingSetName(const QString& name) const;
 
     /// Save the current values as a set. With @p overwrite false, a name that
-    /// is in use is refused.
+    /// is in use is refused. A set that is replaced keeps its description.
     Q_INVOKABLE bool saveCurrentAsSet(const QString& name, bool overwrite = false);
 
     Q_INVOKABLE bool removeSet(const QString& id);
