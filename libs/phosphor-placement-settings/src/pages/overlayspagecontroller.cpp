@@ -418,4 +418,55 @@ QVariantList OverlaysPageController::shaderEffectUsages(const QString& effectId)
     return out;
 }
 
+std::optional<PackFamily> OverlaysPageController::ruleFamily(const QString& type) const
+{
+    Q_UNUSED(type);
+    return PackFamily::Overlay;
+}
+
+std::optional<PackPlace> OverlaysPageController::ownPack(const QString& id, const QString& type) const
+{
+    Q_UNUSED(type);
+    if (!m_shaderRegistry) {
+        return std::nullopt;
+    }
+    const auto shader = m_shaderRegistry->shader(id);
+    if (shader.id != id || !shader.isUserShader) {
+        return std::nullopt;
+    }
+    return PackPlace{.name = shader.name.isEmpty() ? id : shader.name,
+                     .folder = shader.packDir,
+                     .userFolder = userShaderDirectoryPath(),
+                     .searchPaths = m_shaderRegistry->searchPaths(),
+                     .isOverlay = true};
+}
+
+bool OverlaysPageController::rescanForPack(const QString& id, const QString& type)
+{
+    Q_UNUSED(type);
+    if (!m_shaderRegistry) {
+        return false;
+    }
+    m_shaderRegistry->refresh();
+    return m_shaderRegistry->shader(id).id == id;
+}
+
+QList<PackUse> OverlaysPageController::packUses(const QString& id, const QString& type) const
+{
+    Q_UNUSED(type);
+    QList<PackUse> uses;
+    for (const QVariant& usage : shaderEffectUsages(id)) {
+        uses.append(PackUse{.label = usage.toMap().value(QLatin1String("label")).toString()});
+    }
+    return uses;
+}
+
+void OverlaysPageController::dropPack(const QString& id, const QString& type)
+{
+    Q_UNUSED(type);
+    for (const QVariant& usage : shaderEffectUsages(id)) {
+        setShaderOverride(usage.toMap().value(QLatin1String("path")).toString(), QString(), {});
+    }
+}
+
 } // namespace PhosphorPlacementSettings

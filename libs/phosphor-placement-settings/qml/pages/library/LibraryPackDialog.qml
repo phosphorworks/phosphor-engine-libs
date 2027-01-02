@@ -19,6 +19,8 @@ T.Popup {
     /// The page controller of the kind of the pack.
     required property var bridge
     required property QtObject presets
+    /// Deletes a pack of the user, a PackRemoval.
+    required property QtObject removal
     property QtObject pointerPresets: null
 
     property var effect: null
@@ -118,6 +120,14 @@ T.Popup {
         editor.syncEditors();
         if (root.opened)
             root._listen(root._appActive);
+        // Another pack can have the place of the one that the question names.
+        if (deleteQuestion.opened) {
+            deleteQuestion.text = root.removal.question(root.bridge, root.effect);
+            if (deleteQuestion.text === "") {
+                deleteQuestion.close();
+                FocusReason.give(card, Qt.OtherFocusReason);
+            }
+        }
     }
 
     /// Close the dialog. The popup takes the focus away before it tells that it hides, so the reason
@@ -126,6 +136,7 @@ T.Popup {
         const reason = FocusReason.handOn(card.Window.activeFocusItem);
         // The pack can go away while the question for the name of a preset is open.
         presetName.close();
+        deleteQuestion.close();
         root._focusReason = reason;
         root.close();
     }
@@ -186,6 +197,21 @@ T.Popup {
             return;
         root._loadPresets();
         root._usePreset(id);
+    }
+
+    function _askDelete(): void {
+        deleteQuestion.text = root.removal.question(root.bridge, root.effect);
+        // The pack can be gone from its folder.
+        if (deleteQuestion.text !== "")
+            deleteQuestion.ask(card.Window.activeFocusItem ?? card);
+    }
+
+    function _delete(): void {
+        // The card of the pack goes away with the pack, so the focus goes to the search.
+        if (root.removal.remove(root.bridge, root.effect))
+            root._opener = null;
+        // After a failure, the page tells the reason in a toast, which would be behind this dialog.
+        root.dismiss();
     }
 
     function _listen(on: bool): void {
@@ -267,9 +293,11 @@ T.Popup {
 
         width: root.width
         title: root.effect ? String(root.effect.name || root.effect.id || "") : ""
-        acceptText: PlacementI18n.i18n("Close")
-        rejectText: ""
-        onAccepted: root.dismiss()
+        // "Close" is the safe answer: Return and Escape take it, and it is the last button.
+        defaultAnswer: "reject"
+        rejectText: PlacementI18n.i18n("Close")
+        acceptText: root.effect && root.effect.isUserEffect ? PlacementI18n.i18nc("@action:button", "Delete pack") : ""
+        onAccepted: root._askDelete()
         onRejected: root.dismiss()
 
         tools: Row {
@@ -608,6 +636,17 @@ T.Popup {
         nameLabel: PlacementI18n.i18nc("@info:placeholder", "Preset name")
         nameUsable: name => root._presetBridge !== null && root._presetBridge.canUsePresetName(name)
         onConfirmed: name => root._savePreset(name)
+    }
+
+    LibraryQuestion {
+        id: deleteQuestion
+
+        objectName: "libraryDeletePack"
+        host: root.host
+        title: PlacementI18n.i18nc("@title:window %1 is the name of a pack", "Delete %1?", card.title)
+        acceptText: PlacementI18n.i18n("Delete")
+        defaultAnswer: "reject"
+        onConfirmed: root._delete()
     }
 
     FileDialog {

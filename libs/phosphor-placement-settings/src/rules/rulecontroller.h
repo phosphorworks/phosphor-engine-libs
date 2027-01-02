@@ -21,6 +21,7 @@
 #include <PhosphorZones/AssignmentEntry.h>
 
 #include "rulemodel.h"
+#include "services/packowner.h"
 
 namespace PhosphorRules {
 class RuleStore;
@@ -364,6 +365,13 @@ public:
     /// Used by the settings-profiles feature when a profile is activated. The
     /// whole-set replacement matches the whole-set rule persistence contract.
     void stageUserRules(const QList<PhosphorRules::Rule>& userRules);
+
+    /// The staged rules of the user with an action that names the pack @p id,
+    /// by the title that the Rules page shows.
+    QList<PackUse> packUses(PackFamily family, const QString& id) const;
+    /// Stage these rules without the pack: an action that chooses one pack then
+    /// chooses none, and a chain keeps its other packs.
+    void dropPack(PackFamily family, const QString& id);
 
     /// Moves the desktops that the staged rules and the saved snapshot name
     /// after KWin renumbered its desktops, as the daemon moves its saved
