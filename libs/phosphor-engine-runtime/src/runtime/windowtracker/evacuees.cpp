@@ -23,8 +23,8 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorEngine/ScrollEngineBase.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/LayoutRegistry.h>

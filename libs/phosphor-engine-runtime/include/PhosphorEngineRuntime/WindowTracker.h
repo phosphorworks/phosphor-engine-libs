@@ -52,10 +52,6 @@ class Zone;
 class LayoutRegistry;
 }
 
-namespace PhosphorTileEngine {
-class AutotileEngine;
-}
-
 namespace PhosphorSnapEngine {
 class SnapEngine;
 class SnapNavigationTargetResolver;
@@ -63,6 +59,7 @@ class SnapNavigationTargetResolver;
 
 namespace PhosphorEngine {
 class ScrollEngineBase;
+class TileEngineBase;
 }
 
 namespace PhosphorWorkspaces {
@@ -2649,7 +2646,7 @@ private:
     QList<QPointer<PhosphorEngine::PlacementEngineBase>> m_wiredCustomEngines;
     QPointer<const PhosphorEngine::PlacementModeRegistry> m_modeRegistry;
     QPointer<PhosphorSnapEngine::SnapEngine> m_cachedSnapEngine;
-    QPointer<PhosphorTileEngine::AutotileEngine> m_cachedAutotileEngine;
+    QPointer<PhosphorEngine::TileEngineBase> m_cachedAutotileEngine;
     QPointer<PhosphorEngine::ScrollEngineBase> m_cachedScrollEngine;
     void disconnectEngines();
     bool m_layoutRemovalPending = false; ///< layoutRemoved .. layoutsChanged

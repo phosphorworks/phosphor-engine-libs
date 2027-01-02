@@ -17,7 +17,6 @@
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorRules/RuleEvaluator.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <QHash>
 #include <QSet>
 

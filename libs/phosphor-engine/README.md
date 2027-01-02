@@ -71,9 +71,10 @@ void focusLeft(IPlacementEngine* engine, const QString& windowId, const QString&
 - **Data-oriented window and placement storage.** `WindowRegistry` wraps `WindowRegistryTable`, which packs boolean
   window flags and canonical mappings into contiguous Structure-of-Arrays (SoA) columns. `WindowPlacementStore` stores
   placements in dense arrays indexed by O(1) open-addressed instance and app-ID tables.
-- **The settings interfaces are here, not in the engine libraries.** `ISnapSettings` and `IAutotileSettings` are
-  declared in the `PhosphorEngine` namespace, but the engine libraries ship them. Thus the daemon can give the same
-  settings adaptor to the active engine with no engine-specific casts.
+- **The settings and engine contracts live here.** `IAutotileSettings`, `IScrollSettings`, `AutotileContractTypes.h`,
+  `ScrollContractTypes.h`, `TileEngineBase` and `ScrollEngineBase` live in `phosphor-engine`. `ISnapSettings` is also
+  declared in the `PhosphorEngine` namespace while `phosphor-snap-engine` ships its header. Thus the runtime passes the
+  same settings adaptor and interacts with mode engines without linking concrete mode engine libraries.
 
 ## Dependencies
 

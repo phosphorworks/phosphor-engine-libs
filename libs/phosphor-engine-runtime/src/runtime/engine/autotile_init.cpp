@@ -26,9 +26,9 @@
 #include <PhosphorEngine/WindowPlacement.h>
 #include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
@@ -674,7 +674,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     } else {
         updateLayoutFilter();
         // The screen does not tile, so the order for its first tile is not for a later one.
-        if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine());
+        if (auto* const tile = qobject_cast<PhosphorEngine::TileEngineBase*>(autotileEngine());
             tile && targetId == PhosphorLayout::ModeId::Autotile) {
             tile->clearPendingInitialOrder(screenId);
         }

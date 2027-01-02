@@ -6,14 +6,14 @@
 #include <PhosphorEngineRuntime/Logging.h>
 
 #include <PhosphorEngine/PlacementEngineBase.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/ITileAlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 
 namespace PhosphorEngineRuntime {
 
-AutotileService::AutotileService(PhosphorTileEngine::AutotileEngine* engine,
+AutotileService::AutotileService(PhosphorEngine::TileEngineBase* engine,
                                  PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry, QObject* parent)
     : QObject(parent)
     , m_engine(engine)

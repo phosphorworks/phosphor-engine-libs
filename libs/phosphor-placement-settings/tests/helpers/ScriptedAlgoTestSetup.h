@@ -81,14 +81,12 @@ public:
         qputenv("XDG_DATA_DIRS", m_xdgRoot.path().toUtf8());
         qputenv("XDG_DATA_HOME", m_xdgRoot.path().toUtf8());
 
-        // Reuse the test-process-wide testRegistry() so engines built
-        // via createEngineWithWindows (or any direct AutotileEngine
-        // construction with testRegistry()) see the same registered
-        // algorithms this loader populates. The previous design owned
-        // a separate registry; that worked when AlgorithmRegistry was
-        // a singleton, but per-instance ownership means engines built
-        // against testRegistry() can't see scripts loaded into a
-        // different instance.
+        // Reuse the test-process-wide testRegistry() so any AutotileEngine or
+        // tiling test using testRegistry() sees the same registered algorithms
+        // this loader populates. The previous design owned a separate registry;
+        // that worked when AlgorithmRegistry was a singleton, but per-instance
+        // ownership means engines built against testRegistry() can't see scripts
+        // loaded into a different instance.
         m_loader = std::make_unique<PhosphorTiles::ScriptedAlgorithmLoader>(QStringLiteral("phosphor-works/algorithms"),
                                                                             registry());
         m_loader->scanAndRegister();

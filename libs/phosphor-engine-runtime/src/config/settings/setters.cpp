@@ -10,7 +10,6 @@
 #include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
-#include <PhosphorTileEngine/AutotileConfig.h>
 
 #include <utility>
 

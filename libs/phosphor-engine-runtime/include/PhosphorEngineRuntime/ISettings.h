@@ -195,10 +195,9 @@ public:
     virtual void setScrollingWheelViewTriggers(const QVariantList& triggers) = 0;
 
     // Per-algorithm autotile settings map. Settings inherits from
-    // PhosphorEngine::IAutotileSettings (which also declares these),
-    // so the override in Settings covers both bases — the redundant
-    // declaration here is the price of letting page controllers
-    // depend on ISettings without dragging in PhosphorTileEngine.
+    // PhosphorEngine::IAutotileSettings (which also declares these), so the
+    // override in Settings covers both bases. The redundant declaration here
+    // lets page controllers depend on ISettings alone.
     virtual QVariantMap autotilePerAlgorithmSettings() const = 0;
     virtual void setAutotilePerAlgorithmSettings(const QVariantMap& settings) = 0;
 

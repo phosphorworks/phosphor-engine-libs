@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorEngine/AutotileContractTypes.h>
 #include <PhosphorLayoutApi/GapKeys.h>
 #include <QLatin1String>
 #include <QMetaType>
@@ -33,31 +34,37 @@ namespace PhosphorTiles {
  * the application config layer may surface.
  */
 namespace AutotileDefaults {
-// Default values used by tiling primitives when no setting is supplied.
-// The application config layer surfaces these as the user-facing defaults
-// (see ConfigDefaults::autotile{SplitRatio,MasterCount,MaxWindows} in
-// PhosphorEngineRuntime, which delegate here).
-constexpr qreal DefaultSplitRatio = 0.5; ///< 50/50 split when nothing else specified
-constexpr int DefaultMasterCount = 1; ///< Single master window
-constexpr int DefaultMaxWindows = 5; ///< Maximum tiled windows before overflow
+// Contract defaults re-exported from PhosphorEngine/AutotileContractTypes.h so
+// algorithm and config layers share one source of truth.
+using PhosphorEngine::AutotileDefaults::DefaultAlgorithmId;
+using PhosphorEngine::AutotileDefaults::DefaultInnerGap;
+using PhosphorEngine::AutotileDefaults::DefaultMasterCount;
+using PhosphorEngine::AutotileDefaults::DefaultMaxWindows;
+using PhosphorEngine::AutotileDefaults::DefaultOuterGap;
+using PhosphorEngine::AutotileDefaults::DefaultSplitRatio;
+using PhosphorEngine::AutotileDefaults::DefaultSplitRatioStep;
+using PhosphorEngine::AutotileDefaults::isNumericMetaType;
+using PhosphorEngine::AutotileDefaults::MaxGap;
+using PhosphorEngine::AutotileDefaults::MaxInsertPosition;
+using PhosphorEngine::AutotileDefaults::MaxMasterCount;
+using PhosphorEngine::AutotileDefaults::MaxMaxWindows;
+using PhosphorEngine::AutotileDefaults::MaxOverflowBehavior;
+using PhosphorEngine::AutotileDefaults::MaxSplitRatio;
+using PhosphorEngine::AutotileDefaults::MaxSplitRatioStep;
+using PhosphorEngine::AutotileDefaults::MinGap;
+using PhosphorEngine::AutotileDefaults::MinInsertPosition;
+using PhosphorEngine::AutotileDefaults::MinMasterCount;
+using PhosphorEngine::AutotileDefaults::MinMaxWindows;
+using PhosphorEngine::AutotileDefaults::MinOverflowBehavior;
+using PhosphorEngine::AutotileDefaults::MinSplitRatio;
+using PhosphorEngine::AutotileDefaults::MinSplitRatioStep;
+using PhosphorEngine::AutotileDefaults::UnlimitedMaxWindowsSentinel;
+
 /// Window cap for a scripted algorithm whose metadata omits `defaultMaxWindows`.
 /// Scripted layouts carry more windows comfortably than the built-in default of
 /// 5, so they resolve to this instead. Shared with the settings app's blank
 /// scaffold, which writes this value into every algorithm it generates.
 constexpr int ScriptedDefaultMaxWindows = 6;
-inline constexpr QLatin1String DefaultAlgorithmId{"bsp"}; ///< Default tiling algorithm
-constexpr qreal DefaultSplitRatioStep = 0.05;
-constexpr qreal MinSplitRatioStep = 0.01;
-constexpr qreal MaxSplitRatioStep = 0.25;
-
-constexpr qreal MinSplitRatio = 0.1;
-constexpr qreal MaxSplitRatio = 0.9;
-constexpr int MinMasterCount = 1;
-constexpr int MaxMasterCount = 5;
-constexpr int DefaultInnerGap = 8;
-constexpr int DefaultOuterGap = 8;
-constexpr int MinGap = 0;
-constexpr int MaxGap = 200;
 /// Smallest rect the tiling primitives will emit on either axis.
 /// DUPLICATED, not shared: `PhosphorGeometry::GeometryDefaults::MinRectSizePx`
 /// backs the daemon's enforceMinSizes and `MIN_ZONE_SIZE` in
@@ -72,18 +79,6 @@ constexpr int GapEdgeThresholdPx = 5;
 /// the same value) so it can be tuned for 1.5×/1.75× fractional scaling later
 /// without perturbing gap snapping.
 constexpr int ResizeEdgeMoveThresholdPx = 5;
-constexpr int MinMaxWindows = 1;
-/// Bounds the CONFIG-sourced window cap (the settings spin box, the per-screen
-/// override, and AutotileConfig::fromJson). It is NOT a system-wide ceiling: a
-/// scripted algorithm's own `defaultMaxWindows` metadata is bounded by the
-/// MinMetadataWindows / MaxMetadataWindows pair below instead, so a script may
-/// declare, and resolve to, a cap above this one.
-constexpr int MaxMaxWindows = 12;
-// Sentinel returned by PerScreenConfigResolver::effectiveMaxWindows() when the
-// user has selected AutotileOverflowBehavior::Unlimited. INT_MAX/2 — not
-// INT_MAX — so any caller that does `effectiveMaxWindows(...) + 1` (e.g.
-// growth-headroom calculations) can't overflow.
-constexpr int UnlimitedMaxWindowsSentinel = std::numeric_limits<int>::max() / 2;
 /// Ceiling on zones in one LAYOUT. Distinct from, and larger than, the overlay
 /// shader's `PhosphorRendering::MaxZones` (64), which bounds a UBO array rather
 /// than the layout; the zone shader item clamps to that one independently and
@@ -111,113 +106,60 @@ constexpr qint64 MaxScriptSizeBytes = 1024 * 1024;
 /// the registry while LuauTileAlgorithm builds its own and strips this back off
 /// for the display-name fallback, and the two must agree on the spelling.
 inline constexpr QLatin1String ScriptIdPrefix{"script:"};
-constexpr int MinInsertPosition = 0;
-constexpr int MaxInsertPosition = 2;
-// Bounds for AutotileOverflowBehavior (Float=0 .. NextScreenThenDesktop=4), defined below.
-// Kept in lockstep with that enum so a per-screen override clamp has a named
-// range like MinInsertPosition/MaxInsertPosition rather than a bare literal.
-constexpr int MinOverflowBehavior = 0;
-constexpr int MaxOverflowBehavior = 4;
-// Animation duration + stagger limits previously lived here for
-// historical reasons but are NOT autotile-specific — they bound every
-// animation in the system. Moved to
-// libs/phosphor-animation/include/PhosphorAnimation/AnimationLimits.h
-// (PhosphorAnimation::Limits namespace). Consumers that need them
-// should include that header directly; ConfigDefaults already does.
 /// Watchdog deadline for a single Luau call (tile / lifecycle hook) issued via
 /// LuauEngine::callModule. Generous enough for ARM / slow systems where
 /// first-call warmup can take tens of milliseconds. Exposed here so operators
 /// tuning for their target hardware don't need to recompile the binding TU.
 constexpr int ScriptWatchdogTimeoutMs = 100;
-
-/// Returns true if typeId is a numeric QMetaType (Double, Float, Int, UInt, LongLong, ULongLong).
-/// Two uses: gating untrusted Luau metadata/override returns before they are
-/// accepted as numbers (the primary use since the finiteNumber validation),
-/// and fuzzy-comparing QVariant values after JSON round-trip type drift.
-constexpr bool isNumericMetaType(int typeId)
-{
-    return typeId == QMetaType::Double || typeId == QMetaType::Float || typeId == QMetaType::Int
-        || typeId == QMetaType::UInt || typeId == QMetaType::LongLong || typeId == QMetaType::ULongLong;
-}
 } // namespace AutotileDefaults
 
 /**
  * @brief JSON keys for autotile CONFIG serialization.
  *
- * Placement state itself is never serialized, so there are no TilingState keys
- * here. The layout values below are per-algorithm config defaults, not a
- * snapshot of a live state.
+ * Re-exported from PhosphorEngine/AutotileContractTypes.h.
  */
 namespace AutotileJsonKeys {
-// Per-algorithm layout keys
-inline constexpr QLatin1String MasterCount{"masterCount"};
-inline constexpr QLatin1String SplitRatio{"splitRatio"};
-inline constexpr QLatin1String SplitRatioStep{"splitRatioStep"};
-inline constexpr QLatin1String CustomParams{"customParams"};
-
-// AutotileConfig keys
-inline constexpr QLatin1String PerAlgorithmSettings{"perAlgorithmSettings"};
-inline constexpr QLatin1String AlgorithmId{"algorithmId"};
-inline constexpr QLatin1String InnerGap{"innerGap"};
-inline constexpr QLatin1String OuterGap{"outerGap"};
-
-// Per-side outer-gap keys — canonical definition in phosphor-layout-api's
-// GapKeys.h (shared with phosphor-zones ZoneJsonKeys). Re-exported here so
-// AutotileJsonKeys callers can keep their fully-qualified references
-// unchanged while both libraries consume a single source of truth.
-using PhosphorLayout::GapKeys::OuterGapBottom; ///< canonical: PhosphorLayoutApi/GapKeys.h
-using PhosphorLayout::GapKeys::OuterGapLeft; ///< canonical: PhosphorLayoutApi/GapKeys.h
-using PhosphorLayout::GapKeys::OuterGapRight; ///< canonical: PhosphorLayoutApi/GapKeys.h
-using PhosphorLayout::GapKeys::OuterGapTop; ///< canonical: PhosphorLayoutApi/GapKeys.h
-using PhosphorLayout::GapKeys::UsePerSideOuterGap; ///< canonical: PhosphorLayoutApi/GapKeys.h
-
-inline constexpr QLatin1String SmartGaps{"smartGaps"};
-inline constexpr QLatin1String FocusNewWindows{"focusNewWindows"};
-inline constexpr QLatin1String FocusFollowsMouse{"focusFollowsMouse"};
-inline constexpr QLatin1String InsertPosition{"insertPosition"};
-inline constexpr QLatin1String RespectMinimumSize{"respectMinimumSize"};
-inline constexpr QLatin1String MaxWindows{"maxWindows"};
-inline constexpr QLatin1String OverflowBehavior{"overflowBehavior"};
-inline constexpr QLatin1String SingleWindowAspect{"singleWindowAspect"};
+using PhosphorEngine::AutotileJsonKeys::AlgorithmId;
+using PhosphorEngine::AutotileJsonKeys::CustomParams;
+using PhosphorEngine::AutotileJsonKeys::FocusFollowsMouse;
+using PhosphorEngine::AutotileJsonKeys::FocusNewWindows;
+using PhosphorEngine::AutotileJsonKeys::InnerGap;
+using PhosphorEngine::AutotileJsonKeys::InsertPosition;
+using PhosphorEngine::AutotileJsonKeys::MasterCount;
+using PhosphorEngine::AutotileJsonKeys::MaxWindows;
+using PhosphorEngine::AutotileJsonKeys::OuterGap;
+using PhosphorEngine::AutotileJsonKeys::OuterGapBottom;
+using PhosphorEngine::AutotileJsonKeys::OuterGapLeft;
+using PhosphorEngine::AutotileJsonKeys::OuterGapRight;
+using PhosphorEngine::AutotileJsonKeys::OuterGapTop;
+using PhosphorEngine::AutotileJsonKeys::OverflowBehavior;
+using PhosphorEngine::AutotileJsonKeys::PerAlgorithmSettings;
+using PhosphorEngine::AutotileJsonKeys::RespectMinimumSize;
+using PhosphorEngine::AutotileJsonKeys::SingleWindowAspect;
+using PhosphorEngine::AutotileJsonKeys::SmartGaps;
+using PhosphorEngine::AutotileJsonKeys::SplitRatio;
+using PhosphorEngine::AutotileJsonKeys::SplitRatioStep;
+using PhosphorEngine::AutotileJsonKeys::UsePerSideOuterGap;
 } // namespace AutotileJsonKeys
 
 /**
  * @brief JSON value strings (enum-ish discriminants) paired with the keys above.
  *
- * Split out from @ref AutotileJsonKeys so consumers can disambiguate between
- * "the config key string" and "a value that gets stored under that key". Keeps
- * the `using namespace` ergonomics used by callers like AutotileConfig.cpp.
+ * Re-exported from PhosphorEngine/AutotileContractTypes.h.
  */
 namespace AutotileJsonValues {
-// OverflowBehavior values
-inline constexpr QLatin1String OverflowFloat{"float"};
-inline constexpr QLatin1String OverflowUnlimited{"unlimited"};
-inline constexpr QLatin1String OverflowNextScreen{"nextScreen"};
-inline constexpr QLatin1String OverflowNextDesktop{"nextDesktop"};
-inline constexpr QLatin1String OverflowNextScreenThenDesktop{"nextScreenThenDesktop"};
-// InsertPosition values
-inline constexpr QLatin1String InsertEnd{"end"};
-inline constexpr QLatin1String InsertAfterFocused{"afterFocused"};
-inline constexpr QLatin1String InsertAsMaster{"asMaster"};
+using PhosphorEngine::AutotileJsonValues::InsertAfterFocused;
+using PhosphorEngine::AutotileJsonValues::InsertAsMaster;
+using PhosphorEngine::AutotileJsonValues::InsertEnd;
+using PhosphorEngine::AutotileJsonValues::OverflowFloat;
+using PhosphorEngine::AutotileJsonValues::OverflowNextDesktop;
+using PhosphorEngine::AutotileJsonValues::OverflowNextScreen;
+using PhosphorEngine::AutotileJsonValues::OverflowNextScreenThenDesktop;
+using PhosphorEngine::AutotileJsonValues::OverflowUnlimited;
 } // namespace AutotileJsonValues
 
-enum class AutotileOverflowBehavior {
-    Float = 0,
-    Unlimited = 1,
-    NextScreen = 2,
-    NextDesktop = 3,
-    NextScreenThenDesktop = 4
-};
-
-enum class AutotileInsertPosition {
-    End = 0,
-    AfterFocused = 1,
-    AsMaster = 2
-};
-
-enum class AutotileDragBehavior {
-    Float = 0,
-    Reorder = 1
-};
+using PhosphorEngine::AutotileDragBehavior;
+using PhosphorEngine::AutotileInsertPosition;
+using PhosphorEngine::AutotileOverflowBehavior;
 
 } // namespace PhosphorTiles

@@ -85,7 +85,6 @@
 #include <sys/stat.h>
 
 #include <PhosphorEngineRuntime/EngineFactory.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorSnapEngine/SnapEngine.h>

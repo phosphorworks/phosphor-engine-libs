@@ -31,7 +31,7 @@ The engine manages these areas:
 |------|---------|
 | `PhosphorTileEngine::AutotileEngine`          | Concrete `IPlacementEngine` for autotile screens |
 | `PhosphorTileEngine::AutotileConfig`          | Global config: default algorithm, gaps, master count, per-algorithm `AlgorithmSettings` map |
-| `PhosphorEngine::IAutotileSettings`           | Settings contract the engine reads (declared in `PhosphorEngine`, this library ships the implementation) |
+| `PhosphorEngine::IAutotileSettings`           | Settings contract the engine reads (declared and shipped by `phosphor-engine`, re-exported via `PhosphorTileEngine/IAutotileSettings.h`) |
 | `PhosphorTileEngine::NavigationController`    | Stateless helper for focus, swap, rotate, split ratio and master count |
 | `PhosphorTileEngine::OverflowManager`         | Record, for each screen and tiling context, of the windows auto-floated past `maxWindows` or past the minimum sizes |
 | `PhosphorTileEngine::PerScreenConfigResolver` | Resolves per-screen overrides over the global config |
@@ -61,8 +61,8 @@ The daemon then sends each screen's events to the engine of that screen. In phos
 
 ## Design notes
 
-- **Inherits `PlacementEngineBase`.** As the snap engine does, it uses the shared plumbing of the base (settings
-  injection, pruning, common signals). It adds the intent dispatch for autotile.
+- **Inherits `TileEngineBase` (which inherits `PlacementEngineBase`).** It uses the shared plumbing of the base
+  (settings injection, pruning, common signals) and implements the virtual autotile engine contract.
 - **`NavigationController` is stateless.** Each method sends reads and writes back to the engine. The controller
   holds only a back-pointer. Thus it isolates the navigation logic and copies no member state.
 - **`OverflowManager` does not change `TilingState`.** It returns the lists of windows to float and unfloat. The

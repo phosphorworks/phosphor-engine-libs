@@ -1226,6 +1226,7 @@ private Q_SLOTS:
         {
             QVERIFY(isolateXdg(QStringLiteral("case-custom")));
             auto plugins = EngineRuntime::defaultBuiltInModePlugins();
+            plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
             plugins.append(std::make_shared<IpcCustomModePlugin>());
             std::unique_ptr<EngineRuntime> customRuntime = buildRuntime(std::move(plugins));
             QVERIFY(customRuntime != nullptr);

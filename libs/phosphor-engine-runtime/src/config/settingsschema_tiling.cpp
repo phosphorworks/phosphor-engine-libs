@@ -12,7 +12,7 @@
 
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
-#include <PhosphorTileEngine/AutotileConfig.h>
+#include <PhosphorEngine/AutotileContractTypes.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Enums.h>
@@ -36,8 +36,8 @@ namespace {
 /// @c perAlgoToVariantMap(perAlgoFromVariantMap(x)) == perAlgoToVariantMap(perAlgoFromVariantMap(it)).
 QVariant sanitizePerAlgorithmSettings(const QVariant& v)
 {
-    return QVariant(PhosphorTileEngine::AutotileConfig::perAlgoToVariantMap(
-        PhosphorTileEngine::AutotileConfig::perAlgoFromVariantMap(v.toMap())));
+    return QVariant(PhosphorEngine::AutotileConfig::perAlgoToVariantMap(
+        PhosphorEngine::AutotileConfig::perAlgoFromVariantMap(v.toMap())));
 }
 
 } // namespace

@@ -43,12 +43,12 @@
 #include <PhosphorZones/ZoneDetector.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorEngine/ScrollEngineBase.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorContext/ContextResolver.h>
 #include <PhosphorScreens/Swapper.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ExclusionRules.h>
 #include <PhosphorRules/RuleAction.h>
@@ -181,7 +181,7 @@ void EngineRuntime::initEnginesAndWiring()
         });
     }
 
-    auto* autotileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(this->autotileEngine());
+    auto* autotileEngine = qobject_cast<PhosphorEngine::TileEngineBase*>(this->autotileEngine());
     auto* snapEngine = qobject_cast<PhosphorSnapEngine::SnapEngine*>(this->snapEngine());
     auto* scrollEngine = qobject_cast<PhosphorEngine::ScrollEngineBase*>(this->scrollEngine());
 
@@ -896,7 +896,7 @@ void EngineRuntime::initEnginesAndWiring()
             return isFocusedContextGatedForMode(screenId, PhosphorZones::AssignmentEntry::Scrolling);
         });
         m_scrollingService->setAutotileScreenResolver(
-            [engine = QPointer<PhosphorTileEngine::AutotileEngine>(autotileEngine)](const QString& screenId) {
+            [engine = QPointer<PhosphorEngine::TileEngineBase>(autotileEngine)](const QString& screenId) {
                 return engine && engine->isActiveOnScreen(screenId);
             });
     }
@@ -941,11 +941,11 @@ void EngineRuntime::initEnginesAndWiring()
     }
 
     if (autotileEngine) {
-        connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::windowsTiled, m_tilingService,
+        connect(autotileEngine, &PhosphorEngine::TileEngineBase::windowsTiled, m_tilingService,
                 &TilingService::relayTileRequestsJson);
-        connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::hiddenWindowsTiled, m_tilingService,
+        connect(autotileEngine, &PhosphorEngine::TileEngineBase::hiddenWindowsTiled, m_tilingService,
                 &TilingService::relayHiddenTileRequestsJson);
-        connect(autotileEngine, &PhosphorTileEngine::AutotileEngine::autotileScreensChanged, m_tilingService,
+        connect(autotileEngine, &PhosphorEngine::TileEngineBase::autotileScreensChanged, m_tilingService,
                 [adaptor = m_tilingService](const QStringList&, bool isDesktopSwitch) {
                     adaptor->notifyEngineScreensChanged(isDesktopSwitch);
                 });

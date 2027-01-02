@@ -38,7 +38,6 @@
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorEngine/ScrollEngineBase.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>

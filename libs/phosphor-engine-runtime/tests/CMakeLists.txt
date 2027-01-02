@@ -3,6 +3,10 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
+if(NOT TARGET PhosphorTileEngine::PhosphorTileEngine)
+    find_package(PhosphorTileEngine CONFIG REQUIRED)
+endif()
+
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe
 # open and hangs ctest after the test itself passed) plus a per-target XDG
@@ -281,14 +285,18 @@ set_property(TEST test_engineruntime_benchmark APPEND PROPERTY LABELS "benchmark
 if(TARGET PhosphorSnapModePlugin)
     foreach(_core_plugin_test IN ITEMS
         test_config_autoreload
+        test_desktop_id_moves
         test_engine_placement_transport
         test_engine_policy
+        test_gestures_settings
+        test_overflow_move
         test_tiled_count_context)
         target_compile_definitions(${_core_plugin_test}
             PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorSnapModePlugin>\"")
-        add_dependencies(${_core_plugin_test}
-            PhosphorSnapModePlugin
-            PhosphorAutotileModePlugin)
+        add_dependencies(${_core_plugin_test} PhosphorSnapModePlugin)
+        if(TARGET PhosphorAutotileModePlugin)
+            add_dependencies(${_core_plugin_test} PhosphorAutotileModePlugin)
+        endif()
     endforeach()
 endif()
 

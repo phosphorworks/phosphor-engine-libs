@@ -27,8 +27,8 @@
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/WindowPlacement.h>
 #include <PhosphorEngine/ScrollEngineBase.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -533,7 +533,7 @@ void EngineRuntime::updateEngineScreens()
     if (auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine())) {
         snap->syncFrozenFloats();
     }
-    if (auto* const concreteAutotile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(tileEngine)) {
+    if (auto* const concreteAutotile = qobject_cast<PhosphorEngine::TileEngineBase*>(tileEngine)) {
         concreteAutotile->dropGrantsOutsideMode();
     }
     if (auto* const concreteScroll = qobject_cast<PhosphorEngine::ScrollEngineBase*>(sEngine)) {

@@ -52,8 +52,8 @@
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorContext/ContextResolver.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorEngine/ScrollEngineBase.h>
+#include <PhosphorEngine/TileEngineBase.h>
 
 #include <QGuiApplication>
 #include <QSignalBlocker>
@@ -719,8 +719,8 @@ void EngineRuntime::stop()
     // stay installed on purpose: its scroll slots refuse once clearEngine nulls
     // the engine), exactly like the SnapEngine exclude-rule borrow above.
     // `m_autotileEngine` is base-typed `PlacementEngineBase*`;
-    // setContextGapProvider lives on the concrete engine.
-    if (auto* concreteAutotile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine())) {
+    // setContextGapProvider lives on `TileEngineBase`.
+    if (auto* concreteAutotile = qobject_cast<PhosphorEngine::TileEngineBase*>(autotileEngine())) {
         concreteAutotile->setContextGapProvider({});
         concreteAutotile->setContextModeResolver({});
         concreteAutotile->setCrossSurfaceResolver(nullptr);

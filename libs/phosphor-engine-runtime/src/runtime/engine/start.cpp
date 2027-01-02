@@ -27,9 +27,9 @@
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/GeometryUtils.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
@@ -1263,7 +1263,7 @@ void EngineRuntime::onVirtualScreensReconfigured(const QString& physicalScreenId
     // contexts, stashed bags, evacuee-park entries, per-screen context maps)
     // AFTER updateEngineScreens() has released the in-view contexts and
     // cleared m_updateEngineScreensInProgress / m_floatsBeforeRelease.
-    if (auto* const tileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine())) {
+    if (auto* const tileEngine = qobject_cast<PhosphorEngine::TileEngineBase*>(autotileEngine())) {
         tileEngine->pruneOrphanedVirtualScreens(physicalScreenId);
     }
 

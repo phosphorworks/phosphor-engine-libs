@@ -14,8 +14,8 @@ namespace PhosphorTiles {
 class ITileAlgorithmRegistry;
 }
 
-namespace PhosphorTileEngine {
-class AutotileEngine;
+namespace PhosphorEngine {
+class TileEngineBase;
 }
 
 namespace PhosphorEngineRuntime {
@@ -55,13 +55,13 @@ public:
     /**
      * @brief Construct an AutotileService
      *
-     * @param engine The AutotileEngine to expose via D-Bus. Borrowed.
+     * @param engine The TileEngineBase to expose via D-Bus. Borrowed.
      * @param algorithmRegistry Injected tile-algorithm registry. Borrowed —
      *        composition root owns lifetime, must outlive the adaptor.
      *        Used for algorithm validation/enumeration on the D-Bus surface.
      * @param parent Parent QObject (typically the daemon)
      */
-    explicit AutotileService(PhosphorTileEngine::AutotileEngine* engine,
+    explicit AutotileService(PhosphorEngine::TileEngineBase* engine,
                              PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry, QObject* parent = nullptr);
     ~AutotileService() override = default;
 
@@ -225,7 +225,7 @@ private:
      */
     bool ensureRegistry(const char* methodName) const;
 
-    PhosphorTileEngine::AutotileEngine* m_engine = nullptr; ///< Borrowed; cleared on shutdown
+    PhosphorEngine::TileEngineBase* m_engine = nullptr; ///< Borrowed; cleared on shutdown
     PhosphorTiles::ITileAlgorithmRegistry* m_algorithmRegistry = nullptr; ///< Borrowed; outlives adaptor
 };
 

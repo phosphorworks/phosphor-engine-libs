@@ -9,8 +9,9 @@
 #include <PhosphorEngine/IWindowRegistry.h>
 #include <PhosphorEngine/IWindowTrackingService.h>
 #include <PhosphorEngine/PerScreenStates.h>
-#include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/ScreenContextTracker.h>
+#include <PhosphorEngine/TileEngineBase.h>
+#include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTileEngine/IAutotileSettings.h>
 #include <PhosphorTiles/SingleWindowAspect.h>
 #include <PhosphorTiles/TilingState.h>
@@ -46,10 +47,8 @@ Q_MOC_INCLUDE("PhosphorZones/Layout.h")
 
 namespace PhosphorTileEngine {
 
-struct AutotileConfig;
 struct TileEvacueePark;
 struct TileInteractiveResizeTable;
-struct TuningSettings;
 
 class NavigationController;
 class PerScreenConfigResolver;
@@ -78,7 +77,7 @@ namespace PhosphorTileEngine {
  *
  * @see PhosphorTiles::TilingAlgorithm, PhosphorTiles::TilingState, PhosphorTiles::AlgorithmRegistry
  */
-class PHOSPHORTILEENGINE_EXPORT AutotileEngine : public PhosphorEngine::PlacementEngineBase
+class PHOSPHORTILEENGINE_EXPORT AutotileEngine : public PhosphorEngine::TileEngineBase
 {
     Q_OBJECT
     Q_PROPERTY(bool enabled READ isEnabled NOTIFY enabledChanged)
@@ -198,10 +197,10 @@ public:
      * reports the mode-transition MARKER (autotile-originated float), not the
      * live TilingState float.
      */
-    bool isWindowFloatingInAutotile(const QString& windowId) const;
+    bool isWindowFloatingInAutotile(const QString& windowId) const override;
     /// Whether the user made the float that isWindowFloatingInAutotile() answers for. A capture also counts the float
     /// of a window that a float rule matches as the engine's (EngineSlot::engineDecided).
-    bool isUserFloat(const QString& windowId) const;
+    bool isUserFloat(const QString& windowId) const override;
 
     /**
      * @brief All windows currently floating in autotile across every tracked state.
@@ -428,7 +427,7 @@ public:
      * after setAutotileScreens() to reap any remaining hidden-desktop states
      * and metadata for removed virtual screens.
      */
-    void setHostDrivenVirtualScreens(bool hostDriven) noexcept
+    void setHostDrivenVirtualScreens(bool hostDriven) noexcept override
     {
         m_hostDrivenVirtualScreens = hostDriven;
     }
@@ -441,7 +440,7 @@ public:
      * overrides, and per-screen context entries for virtual screens of
      * @p physicalScreenId that no longer exist in ScreenManager.
      */
-    void pruneOrphanedVirtualScreens(const QString& physicalScreenId);
+    void pruneOrphanedVirtualScreens(const QString& physicalScreenId) override;
 
     /**
      * @brief Re-file everything keyed on the output @p oldPhysicalId (its
@@ -482,7 +481,7 @@ public:
      * @brief Get current algorithm ID
      * @return Algorithm identifier (e.g., "master-stack")
      */
-    QString algorithm() const noexcept;
+    QString algorithm() const noexcept override;
 
     /**
      * @brief Set the tiling algorithm
@@ -524,7 +523,7 @@ public:
      * @brief Get the autotile configuration
      * @return Pointer to configuration
      */
-    AutotileConfig* config() const noexcept;
+    AutotileConfig* config() const noexcept override;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Session Persistence
@@ -561,7 +560,7 @@ public:
      * @param saveFn Called by saveState() to persist tiling state
      * @param loadFn Called by loadState() to restore tiling state
      */
-    void setPersistenceDelegate(std::function<void()> saveFn, std::function<void()> loadFn)
+    void setPersistenceDelegate(std::function<void()> saveFn, std::function<void()> loadFn) override
     {
         m_persistSaveFn = std::move(saveFn);
         m_persistLoadFn = std::move(loadFn);
@@ -588,11 +587,11 @@ public:
      * Empty is legal and means "ask the daemon's own fallbacks" for an
      * already-tracked window.
      */
-    using RestorePositionPredicate = std::function<bool(const QString& windowId, const QString& screenIdHint)>;
+    using RestorePositionPredicate = PhosphorEngine::TileEngineBase::RestorePositionPredicate;
 
     /// Inject the floated-position-restore gate. Clear with `{}` before destroying
     /// any state captured by the closure (the daemon honors this on re-wire).
-    void setRestorePositionPredicate(RestorePositionPredicate predicate)
+    void setRestorePositionPredicate(RestorePositionPredicate predicate) override
     {
         m_restorePositionPredicate = std::move(predicate);
     }
@@ -613,9 +612,9 @@ public:
     /// Takes the OPENING SCREEN as well, so the resolver can stamp ScreenId
     /// and derive Mode — without which a rule pairing either with Float is
     /// silently inert.
-    using FloatPredicate = std::function<bool(const QString& windowId, const QString& screenId)>;
+    using FloatPredicate = PhosphorEngine::TileEngineBase::FloatPredicate;
 
-    void setFloatPredicate(FloatPredicate predicate)
+    void setFloatPredicate(FloatPredicate predicate) override
     {
         m_floatPredicate = std::move(predicate);
     }
@@ -706,7 +705,7 @@ public:
 
     // Inject the per-context (window-rule) gap-override provider, forwarded to PerScreenConfigResolver. The daemon
     // supplies the screen's current-context gap overrides so tiled windows honor context gap rules like snapping does.
-    void setContextGapProvider(std::function<QVariantMap(const QString& screenId)> provider);
+    void setContextGapProvider(std::function<QVariantMap(const QString& screenId)> provider) override;
 
     /// Whether a (screenId, desktop, activity) context tiles, as the daemon resolves it (feature switch, disabled
     /// cascade, autotile:none). Read through contextRunsAutotile for a context its screen does not show, where
@@ -714,8 +713,8 @@ public:
     /// handoffReceive takes an arrival for a background context (a refused handoff's re-home) only when it does
     /// (C101). Unset, the raw assignment decides, and with no layout manager either, every context tiles. A bool
     /// keeps the zones-layer mode type out of this header. Clear with {} at teardown.
-    using ContextTilesResolver = std::function<bool(const QString& screenId, int desktop, const QString& activity)>;
-    void setContextModeResolver(ContextTilesResolver resolver)
+    using ContextTilesResolver = PhosphorEngine::TileEngineBase::ContextTilesResolver;
+    void setContextModeResolver(ContextTilesResolver resolver) override
     {
         m_contextModeResolver = std::move(resolver);
     }
@@ -768,7 +767,7 @@ public:
     /// The seed is keyed by bare screen id but probed and consumed against the
     /// screen's CONTEXT, so anything that moves the context invalidates it —
     /// otherwise one desktop's saved order is applied to another's layout.
-    void clearPendingInitialOrder(const QString& screenId);
+    void clearPendingInitialOrder(const QString& screenId) override;
 
     /// Give @p state the focus seed of @p screenId when the seed names
     /// @p windowId, which the state holds. The seed is then used up. Returns
@@ -813,10 +812,10 @@ public:
     // Manual tiling operations
     // ═══════════════════════════════════════════════════════════════════════════
 
-    void setInnerGap(int gap);
-    void setOuterGap(int gap);
-    void setSmartGaps(bool enabled);
-    void setFocusNewWindows(bool enabled);
+    void setInnerGap(int gap) override;
+    void setOuterGap(int gap) override;
+    void setSmartGaps(bool enabled) override;
+    void setFocusNewWindows(bool enabled) override;
 
     /// Whether the host reports each change of a window's minimum size at
     /// once (windowMinSizeUpdated()), also while the window floats. When
@@ -824,11 +823,11 @@ public:
     /// holds, so the first layout after the return respects it. When false
     /// (the default), the return drops the minimum, because it can be stale,
     /// and the host reports it again when the window cannot fill its tile.
-    void setLiveMinSizeReports(bool live) noexcept
+    void setLiveMinSizeReports(bool live) noexcept override
     {
         m_liveMinSizeReports = live;
     }
-    [[nodiscard]] bool liveMinSizeReports() const noexcept
+    [[nodiscard]] bool liveMinSizeReports() const noexcept override
     {
         return m_liveMinSizeReports;
     }
@@ -848,7 +847,7 @@ public:
      * @param windowId1 First window ID
      * @param windowId2 Second window ID
      */
-    Q_INVOKABLE void swapWindows(const QString& windowId1, const QString& windowId2);
+    Q_INVOKABLE void swapWindows(const QString& windowId1, const QString& windowId2) override;
 
     /**
      * @brief Promote a window to the master area
@@ -858,7 +857,7 @@ public:
      *
      * @param windowId Window to promote
      */
-    Q_INVOKABLE void promoteToMaster(const QString& windowId);
+    Q_INVOKABLE void promoteToMaster(const QString& windowId) override;
 
     /**
      * @brief Demote a window from the master area
@@ -867,7 +866,7 @@ public:
      *
      * @param windowId Window to demote
      */
-    Q_INVOKABLE void demoteFromMaster(const QString& windowId);
+    Q_INVOKABLE void demoteFromMaster(const QString& windowId) override;
 
     /**
      * @brief Toggle a tiled window's maximize-to-edges state
@@ -896,7 +895,7 @@ public:
      *
      * @return true when the state changed and a retile was issued
      */
-    bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId);
+    bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId) override;
 
     /// Whether the window is maximized to the edges (see toggleMaximizeToEdges). Also true for a tile whose maximize
     /// comes back with the next layout in view, after a float that ended out of view.
@@ -949,14 +948,14 @@ public:
      *
      * Cycles forward through the tiled window list.
      */
-    Q_INVOKABLE void focusNext();
+    Q_INVOKABLE void focusNext() override;
 
     /**
      * @brief Focus the previous tiled window
      *
      * Cycles backward through the tiled window list.
      */
-    Q_INVOKABLE void focusPrevious();
+    Q_INVOKABLE void focusPrevious() override;
 
     /**
      * @brief Focus the master window
@@ -1023,7 +1022,7 @@ public:
      *
      * @param ratio New split ratio (clamped to valid range)
      */
-    void setGlobalSplitRatio(qreal ratio);
+    void setGlobalSplitRatio(qreal ratio) override;
 
     /**
      * @brief Set master count globally (config + every state, every desktop)
@@ -1035,7 +1034,7 @@ public:
      *
      * @param count New master count (clamped to valid range)
      */
-    void setGlobalMasterCount(int count);
+    void setGlobalMasterCount(int count) override;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Master count adjustment
@@ -1290,7 +1289,7 @@ public:
     /// Drops granted places on contexts that no longer run autotile. An in-view
     /// context stashes its order and tuning first. A hidden context drops only
     /// floating grants so tile order survives a round trip back to autotile.
-    void dropGrantsOutsideMode();
+    void dropGrantsOutsideMode() override;
 
     /// A window's minimum size changed after windowOpened (0 when
     /// unconstrained): retiles when it differs from the stored value.
@@ -1513,27 +1512,9 @@ public:
      */
     void retileAfterOperation(const QString& screenId, bool operationSucceeded);
 
-Q_SIGNALS:
-    /**
-     * @brief Emitted when the enabled state changes
-     * @param enabled New enabled state
-     */
-    void enabledChanged(bool enabled);
-
-    /**
-     * @brief Emitted when the set of autotile screens changes
-     *
-     * Also RE-EMITTED with an unchanged set on a desktop/activity switch
-     * between two contexts whose autotile sets are identical (with
-     * isDesktopSwitch=true, discussion #219) — a wire-contract wakeup for
-     * the compositor effect's catch-scan, not a set change. Receivers must
-     * be idempotent for the same-set case.
-     *
-     * @param screenIds List of screen IDs using autotile
-     * @param isDesktopSwitch True if caused by desktop/activity switch (not user toggle)
-     */
-    void autotileScreensChanged(const QStringList& screenIds, bool isDesktopSwitch);
-
+    // enabledChanged(bool), autotileScreensChanged(const QStringList&, bool),
+    // windowsTiled(const QString&), and hiddenWindowsTiled(const QString&) are
+    // inherited from TileEngineBase.
     // algorithmChanged(const QString&) — inherited from PlacementEngineBase.
     // placementChanged(const QString&) — inherited from PlacementEngineBase.
     //   Replaces the former tilingChanged signal; all internal emitters now
@@ -1556,21 +1537,6 @@ Q_SIGNALS:
     // windowsBatchFloated is emitted when overflow windows are batch-floated
     // during applyTiling; the daemon handler updates WTS state directly.
 
-    /**
-     * @brief Emitted when windows are tiled to new geometries (batch)
-     *
-     * JSON array of objects with windowId, x, y, width, height.
-     * The adaptor forwards to KWin effect.
-     *
-     * @param tileRequestsJson JSON array of {windowId,x,y,width,height}
-     */
-    void windowsTiled(const QString& tileRequestsJson);
-    /// The layout of a desktop that changed while it is not in view, in the
-    /// form of windowsTiled. It has the tiles only, and no window that is also
-    /// in view. The state does not change, and the desktop is laid out again
-    /// when it shows.
-    void hiddenWindowsTiled(const QString& tileRequestsJson);
-
 public:
     // ═══════════════════════════════════════════════════════════════════════════
     // Autotile-float origin tracking (ephemeral, not persisted)
@@ -1582,9 +1548,9 @@ public:
     /// that comes from outside this engine, such as one of a window whose
     /// output went away. The state of the window's primary context keeps the
     /// mark, and it ends with the float (TilingState::markEngineFloat).
-    void markEngineFloat(const QString& rawWindowId);
+    void markEngineFloat(const QString& rawWindowId) override;
     /// End the mark of markEngineFloat(): the float is the user's from now on.
-    void markUserFloat(const QString& rawWindowId);
+    void markUserFloat(const QString& rawWindowId) override;
     void clearAutotileFloated(const QString& rawWindowId);
     bool isAutotileFloated(const QString& rawWindowId) const;
 

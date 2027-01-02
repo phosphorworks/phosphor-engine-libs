@@ -86,8 +86,10 @@ if(NOT COMMAND phosphor_install_targets)
     find_package(PhosphorPaths REQUIRED)
 endif()
 add_library(PhosphorEngine SHARED
+    include/PhosphorEngine/AutotileContractTypes.h
     include/PhosphorEngine/CenteredResize.h
     include/PhosphorEngine/DesktopRemap.h
+    include/PhosphorEngine/IAutotileSettings.h
     include/PhosphorEngine/IPlacementModePlugin.h
     include/PhosphorEngine/IScrollSettings.h
     include/PhosphorEngine/PlacementEngineBase.h
@@ -108,12 +110,14 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/ScreenContextTracker.h
     include/PhosphorEngine/ScreenRename.h
     include/PhosphorEngine/StripAxis.h
+    include/PhosphorEngine/TileEngineBase.h
     include/PhosphorEngine/TouchpadGestures.h
     include/PhosphorEngine/WindowMetadata.h
     include/PhosphorEngine/WindowPlacement.h
     include/PhosphorEngine/WindowPlacementStore.h
     include/PhosphorEngine/WindowRegistry.h
     include/PhosphorEngine/WindowRegistryTable.h
+    src/AutotileConfig.cpp
     src/DesktopRemap.cpp
     src/LayerFocusSwitch.cpp
     src/OverflowTarget.cpp
@@ -122,6 +126,7 @@ add_library(PhosphorEngine SHARED
     src/PlacementModeRegistry.cpp
     src/ScreenContextTracker.cpp
     src/ScrollEngineBase.cpp
+    src/TileEngineBase.cpp
     src/TouchpadGestures.cpp
     src/WindowPlacementStore.cpp
     src/WindowPlacementStore_serialize.cpp

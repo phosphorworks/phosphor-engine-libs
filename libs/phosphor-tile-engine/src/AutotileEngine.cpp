@@ -46,7 +46,7 @@ AutotileEngine::AutotileEngine(PhosphorZones::LayoutRegistry* layoutManager,
                                PhosphorEngine::IWindowTrackingService* windowTracker,
                                PhosphorScreens::ScreenManager* screenManager,
                                PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry, QObject* parent)
-    : PlacementEngineBase(parent)
+    : TileEngineBase(parent)
     , m_layoutManager(layoutManager)
     , m_windowTracker(windowTracker)
     , m_screenManager(screenManager)

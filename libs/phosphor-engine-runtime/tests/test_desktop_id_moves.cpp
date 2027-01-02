@@ -47,7 +47,7 @@
 #include <PhosphorSnapEngine/PlacementDirective.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorWorkspaces/IActivityBackend.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
@@ -485,7 +485,14 @@ struct World
         activities = activityService.get();
         platform.activities = std::move(activityService);
         platform.useGeometrySensors = false;
+        platform.discoverModePlugins = true;
+        platform.hostCapabilities = {QStringLiteral("zones"), QStringLiteral("tiling"), QStringLiteral("scrolling"),
+                                     QStringLiteral("drag-insert")};
+#ifdef PHOSPHOR_CORE_MODE_PLUGIN_DIR
+        platform.pluginSearchDirs = {QStringLiteral(PHOSPHOR_CORE_MODE_PLUGIN_DIR)};
+#else
         platform.modePlugins = EngineRuntime::defaultBuiltInModePlugins();
+#endif
         runtime = std::make_unique<EngineRuntime>(std::move(platform));
         liveRuntimes().append(runtime.get());
     }
@@ -3456,7 +3463,7 @@ private Q_SLOTS:
         QVERIFY(world.start());
         const PhosphorZones::Layout* const layout = world.addColumns(2);
         world.useAllModes(layout);
-        auto* const engine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(world.runtime->autotileEngine());
+        auto* const engine = qobject_cast<PhosphorEngine::TileEngineBase*>(world.runtime->autotileEngine());
         QVERIFY(engine);
         const auto setMode = [&world](int desktop, const QString& id) {
             world.runtime->layoutManager()->assignLayoutById(kScreen, desktop, QString(), id);
@@ -3477,9 +3484,9 @@ private Q_SLOTS:
         setMode(2, QStringLiteral("autotile:bsp"));
         world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
         settle();
-        const PhosphorTiles::TilingState* const state = engine->tilingStateForScreen(kScreen);
+        const PhosphorEngine::IPlacementState* const state = engine->stateForScreen(kScreen);
         QVERIFY(state && state->isFloating(kWindowId));
-        QVERIFY(!state->isEngineFloat(kWindowId));
+        QVERIFY(engine->isUserFloat(kWindowId));
         // Once the float rule is gone, capturePlacement still sees the user's float rather than an engine-decided one.
         QVERIFY(world.runtime->ruleService()->removeRule(ruleId.toString()));
         settle();
@@ -10660,7 +10667,7 @@ private Q_SLOTS:
         settle();
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
         const PhosphorEngine::PlacementEngineBase* const engine = world.runtime->autotileEngine();
-        qobject_cast<PhosphorTileEngine::AutotileEngine*>(world.runtime->autotileEngine())->markEngineFloat(kWindowId);
+        qobject_cast<PhosphorEngine::TileEngineBase*>(world.runtime->autotileEngine())->markEngineFloat(kWindowId);
         show(2);
         const auto floats = [engine] {
             const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, 2, QString());
@@ -10716,7 +10723,7 @@ private Q_SLOTS:
         settle();
         show(2);
         world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
-        qobject_cast<PhosphorTileEngine::AutotileEngine*>(world.runtime->autotileEngine())->markEngineFloat(kWindowId);
+        qobject_cast<PhosphorEngine::TileEngineBase*>(world.runtime->autotileEngine())->markEngineFloat(kWindowId);
         settle();
         show(1);
         QCOMPARE(floats(1), std::optional(false));
