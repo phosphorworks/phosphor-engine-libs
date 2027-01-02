@@ -8,7 +8,7 @@
 //   * User shader directory + shader-pack install
 //     (userShaderDirectoryPath, installShaderPack).
 //   * Per-event shader read + override (rawShaderProfile,
-//     resolvedShaderProfile, inheritedShaderParameters, setShaderOverride, clearShaderOverride,
+//     resolvedShaderProfile, inheritedShaderParameters, setShaderOverride, storeShaderOfSet, clearShaderOverride,
 //     shaderOverrideDescendantCount, clearShaderOverrideDescendants,
 //     shaderEffectUsages).
 //
@@ -30,6 +30,8 @@
 #include "utils/packidutils.h"
 #include "animations_controller_detail.h"
 #include "services/shaderpackinstaller.h"
+
+#include <QJsonObject>
 
 // IMPORTANT: include via the project-local path (PhosphorAnimation/),
 // not the system PhosphorAnimationShaders/ path. There are two copies

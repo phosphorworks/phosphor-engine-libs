@@ -62,10 +62,9 @@ namespace PhosphorPlacementSettings::motionset {
 ///                        One call per snapshot, not one per path.
 /// @param writeShader     Commits one entry's SHADER half, receiving it in the
 ///                        same map shape `rawShaderProfile()` returns. The
-///                        closure owns the three-state dispatch (assigned pack
-///                        / engaged-empty "no pack" / parameters-only over an
-///                        inherited pack), because each state needs a different
-///                        controller API.
+///                        closure stores it as it is, or clears the override of
+///                        the path when that gives the same pack. The entry of a
+///                        parent comes before the entries of its children.
 /// @param resolvedShaderIds What every shader-supported path renders with,
 ///                         keyed by path, ancestor chain and built-in default
 ///                         included
