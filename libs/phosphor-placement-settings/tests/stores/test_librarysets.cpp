@@ -430,24 +430,30 @@ private Q_SLOTS:
         f.decorations.setChain(kSurface, QStringList{goneId});
         f.overlaySettings.setOverlayShaderTree(overlays);
 
-        const auto row = [&f] {
-            return f.sets.availableSets().value(0).toMap();
+        // A lambda that captures the fixture gives a warning in a unity build, because its type has no name outside.
+        auto& sets = f.sets;
+        auto& animationSettings = f.animations.settings;
+        auto& decorations = f.decorations;
+        auto& decorationSettings = f.decorationSettings;
+        auto& overlaySettings = f.overlaySettings;
+        const auto row = [&] {
+            return sets.availableSets().value(0).toMap();
         };
-        const auto setOtherValues = [&f] {
-            f.animations.settings.setShaderProfileTree({});
-            f.decorations.setChain(kSurface, QStringList{QStringLiteral("glow")});
-            f.overlaySettings.setOverlayShaderTree({});
+        const auto setOtherValues = [&] {
+            animationSettings.setShaderProfileTree({});
+            decorations.setChain(kSurface, QStringList{QStringLiteral("glow")});
+            overlaySettings.setOverlayShaderTree({});
         };
         const auto checkValues = [&] {
-            const auto tree = f.animations.settings.shaderProfileTree();
+            const auto tree = animationSettings.shaderProfileTree();
             QCOMPARE(tree.directOverride(event), tuned);
             QCOMPARE(tree.directOverride(group), gone);
             // An event of the group continues to get the pack from the group.
             QVERIFY(!tree.hasOverride(group + QStringLiteral(".open")));
-            QCOMPARE(f.decorationSettings.decorationProfileTree().directOverride(kSurface).chain,
+            QCOMPARE(decorationSettings.decorationProfileTree().directOverride(kSurface).chain,
                      std::optional(QStringList{goneId}));
-            QCOMPARE(f.overlaySettings.overlayShaderTree().baseline(), overlay);
-            QCOMPARE(f.overlaySettings.overlayShaderTree().directOverride(layoutId), overlay);
+            QCOMPARE(overlaySettings.overlayShaderTree().baseline(), overlay);
+            QCOMPARE(overlaySettings.overlayShaderTree().directOverride(layoutId), overlay);
             QCOMPARE(row().value(QStringLiteral("active")).toBool(), true);
         };
 
@@ -542,6 +548,63 @@ private Q_SLOTS:
         QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
         QCOMPARE(f.animations.settings.shaderProfileTree().directOverride(event), profile(effect));
         QVERIFY(f.active());
+    }
+
+    /// An event with a duration comes first in the file, and its group later.
+    /// "Use" must not compare the event with the old pack of the group.
+    void useSetsAGroupBeforeItsEvents()
+    {
+        const QString event = QStringLiteral("osd.show");
+        const QString group = QStringLiteral("osd");
+        const auto pack = [](const QString& id) {
+            PhosphorAnimationShaders::ShaderProfile profile;
+            profile.effectId = id;
+            return profile;
+        };
+        Fixture f;
+        PhosphorAnimationShaders::ShaderProfileTree tree;
+        tree.setOverride(event, pack(QStringLiteral("first")));
+        tree.setOverride(group, pack(QStringLiteral("second")));
+        f.animations.settings.setShaderProfileTree(tree);
+        QVERIFY(f.animations.c.setOverride(event, {{QStringLiteral("duration"), 222}}));
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
+
+        PhosphorAnimationShaders::ShaderProfileTree other;
+        other.setOverride(group, pack(QStringLiteral("first")));
+        f.animations.settings.setShaderProfileTree(other);
+        QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
+        QCOMPARE(f.animations.settings.shaderProfileTree().resolve(event).effectiveEffectId(), QStringLiteral("first"));
+        QCOMPARE(f.animations.settings.shaderProfileTree().resolve(group).effectiveEffectId(),
+                 QStringLiteral("second"));
+        QVERIFY(f.active());
+    }
+
+    /// "Use" leaves out an effect that the event gets from its group. The set is
+    /// active all the same, also when the event has a duration.
+    void aSetWithAnInheritedEffectIsActiveAfterUse()
+    {
+        const QString event = QStringLiteral("osd.show");
+        PhosphorAnimationShaders::ShaderProfile pack;
+        pack.effectId = QStringLiteral("first");
+        Fixture f;
+        PhosphorAnimationShaders::ShaderProfileTree tree;
+        tree.setOverride(event, pack);
+        tree.setOverride(QStringLiteral("osd"), pack);
+        f.animations.settings.setShaderProfileTree(tree);
+        QVERIFY(f.animations.c.setOverride(event, {{QStringLiteral("duration"), 222}}));
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
+        QVERIFY(f.active());
+
+        QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
+        QVERIFY(!f.animations.settings.shaderProfileTree().hasOverride(event));
+        QVERIFY(f.active());
+
+        // The set holds the pack for the event too, so another group does not change it.
+        pack.effectId = QStringLiteral("second");
+        tree = {};
+        tree.setOverride(QStringLiteral("osd"), pack);
+        f.animations.settings.setShaderProfileTree(tree);
+        QVERIFY(!f.active());
     }
 
     void aSetOfANewerVersionIsRefused()

@@ -21,6 +21,7 @@
 #include <PhosphorAnimation/Profile.h>
 #include <PhosphorAnimation/ProfilePaths.h>
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
@@ -29,6 +30,7 @@
 
 #include <QStringList>
 
+#include <algorithm>
 #include <utility>
 
 namespace PhosphorPlacementSettings::motionset {
@@ -95,9 +97,7 @@ struct StagedEntry
     bool hasShader = false;
     /// The shader half verbatim, in the same map shape
     /// `AnimationsPageController::rawShaderProfile()` returns. Passed straight
-    /// through rather than pre-split, because which of the three states it
-    /// represents decides WHICH controller API applies it, and that dispatch
-    /// belongs next to those APIs rather than here.
+    /// through rather than pre-split, because the controller stores it as it is.
     QVariantMap shader;
 };
 
@@ -189,10 +189,10 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged)
                 qCWarning(lcConfig) << "motionset: shader presetId is not a string for path" << path;
                 return false;
             }
-            // BOUNDED here, where a refusal still fails the whole set. The controller's
-            // writer refuses an over-long id and returns -1, and an imported set that got
-            // that far would commit its timing and pack halves and silently lose the
-            // preset. That is the mid-commit partial this validator exists to prevent.
+            // BOUNDED here, where a refusal still fails the whole set. The settings drop
+            // an over-long id, and an imported set that got that far would commit its
+            // timing and pack halves and silently lose the preset. That is the
+            // mid-commit partial this validator exists to prevent.
             if (shader.value(kPresetIdKey).toString().size() > kMaxPresetIdChars) {
                 qCWarning(lcConfig) << "motionset: shader presetId is too long for path" << path;
                 return false;
@@ -208,7 +208,7 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged)
             }
             // The shader half has its OWN taxonomy, narrower than the motion
             // one: allBuiltInPaths() covers widget.*, cursor.*, panel.* and
-            // editor.*, none of which has a shader leg. setShaderOverride
+            // editor.*, none of which has a shader leg. The controller
             // refuses those paths, so accepting one here passed validation and
             // then failed mid-commit, after earlier entries had already written
             // their timing files. Gate it at validate time instead, which is
@@ -346,10 +346,6 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         // Paths carrying a pack but NO timing override. Without this sweep an event
         // whose only override is its shader would be dropped from the set, and
         // the set would then read as "clean" against a live state that is not.
-        QSet<QString> emitted;
-        for (const QJsonValue& v : std::as_const(overrides)) {
-            emitted.insert(v.toObject().value(kPathKey).toString());
-        }
         for (auto it = shaders.cbegin(); it != shaders.cend(); ++it) {
             if (!knownEventPaths().contains(it.key()) || !eventPathSupportsShaderLeg(it.key())) {
                 continue;
@@ -360,7 +356,6 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
             entry.insert(kPathKey, it.key());
             entry.insert(kProfileKey, profile);
             overrides.append(entry);
-            emitted.insert(it.key());
         }
 
         // ── Built-in per-path defaults, so a set is SELF-CONTAINED. ──
@@ -378,17 +373,25 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         // customization of those legs standing, so the set did not reproduce
         // the sender's look at all.
         //
-        // A path that already emitted above is skipped, so a deliberate
+        // A path whose entry already has an effect is skipped, so a deliberate
         // "no pack here" (the engaged-empty sentinel) is never overwritten by
-        // the default it was chosen to suppress.
+        // the default it was chosen to suppress. An entry with only timing gets
+        // the resolved pack too: "Use" clears an override that gives the same pack,
+        // and the set must still show as active then.
         // Resolved ONCE for the whole sweep, like readShaders above. Resolving
         // a single path rebuilds the entire ShaderProfileTree out of the store
         // (a read, a fromVariantMap, a fromJson and a prune walk), so asking
         // per path made this a full rebuild per supported path, on the GUI
         // thread, on every setsChanged.
         const QVariantMap resolved = resolvedShaderIds ? resolvedShaderIds() : QVariantMap{};
+        QHash<QString, qsizetype> entryOf;
+        for (qsizetype i = 0; i < overrides.size(); ++i) {
+            entryOf.insert(overrides.at(i).toObject().value(kPathKey).toString(), i);
+        }
         for (const QString& path : shaderSupportedEventPaths()) {
-            if (emitted.contains(path)) {
+            const qsizetype index = entryOf.value(path, -1);
+            QJsonObject profile = overrides.at(index).toObject().value(kProfileKey).toObject();
+            if (profile.contains(kShaderKey)) {
                 continue;
             }
             // The RESOLVED pack, not the built-in default: a leaf inheriting
@@ -402,12 +405,15 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
             }
             QJsonObject shader;
             shader.insert(kEffectIdKey, resolvedId);
-            QJsonObject profile;
             profile.insert(kShaderKey, shader);
             QJsonObject entry;
             entry.insert(kPathKey, path);
             entry.insert(kProfileKey, profile);
-            overrides.append(entry);
+            if (index < 0) {
+                overrides.append(entry);
+            } else {
+                overrides.replace(index, entry);
+            }
         }
 
         QJsonObject root;
@@ -479,10 +485,12 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
             return false;
         }
 
+        // The writer compares an entry with the pack that the path inherits at that
+        // moment, so the parents come first. The path of a parent is the start of
+        // the path of its child.
+        std::ranges::stable_sort(staged, {}, &StagedEntry::path);
         QStringList committedPaths;
-        for (const StagedEntry& e : staged) {
-            // Which of the three states this is decides which controller API
-            // applies it; the closure owns that dispatch.
+        for (const StagedEntry& e : std::as_const(staged)) {
             if (e.hasShader && !writeShader(e.path, e.shader)) {
                 qCWarning(lcConfig) << "motionset apply: shader write failed for path" << e.path;
                 if (!committedPaths.isEmpty()) {
