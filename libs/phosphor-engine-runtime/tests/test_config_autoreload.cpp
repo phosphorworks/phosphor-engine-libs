@@ -11,7 +11,6 @@
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/Constants.h>
-#include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
@@ -335,13 +334,8 @@ struct LayoutChangeFixture
     const QString third = QUuid::createUuid().toString();
     /// The saved layout of the other monitor. Empty for none.
     QString otherLayout;
-    /// Save a rule for a window of another app too.
-    bool otherWindowRule = false;
     const QString window = QStringLiteral("org.example.app|1");
-    const QString otherWindow = QStringLiteral("org.example.app|2");
     IsolatedXdgGuard xdg;
-    /// The context of a connection that ends before the runtime stops.
-    QObject receiver;
     std::unique_ptr<EngineRuntime> runtime;
     FakePhysicalScreenSource* monitors = nullptr;
 
@@ -350,7 +344,6 @@ struct LayoutChangeFixture
     ~LayoutChangeFixture()
     {
         if (runtime) {
-            runtime->windowTracker()->disconnect(&receiver);
             runtime->stop();
         }
     }
@@ -526,18 +519,6 @@ struct LayoutChangeFixture
             rules.append(PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
                 QStringLiteral("Other"), otherScreenId, 0, QString(), QStringLiteral("snapping"), otherLayout,
                 QString(), 90, QString()));
-        }
-        if (otherWindowRule) {
-            PhosphorRules::Rule other;
-            other.id = QUuid::createUuid();
-            other.name = QStringLiteral("Another app");
-            other.priority = 5;
-            other.match = PhosphorRules::MatchExpression::makeLeaf(
-                PhosphorRules::Field::AppId, PhosphorRules::Operator::Equals, QStringLiteral("org.example.other"));
-            PhosphorRules::RuleAction action;
-            action.type = QString(PhosphorEngineRules::ActionType::Float);
-            other.actions.append(action);
-            rules.append(other);
         }
         if (withGapRule) {
             PhosphorRules::Rule gap;
@@ -2856,163 +2837,6 @@ private Q_SLOTS:
         QCOMPARE(applied.count(), 1);
     }
 
-    /// A master switch in config.json, alone or saved with a rule that is no
-    /// assignment. The switch moves the monitor between zones and tiling, and
-    /// the settings lay it out, once.
-    void outsideModeSwitch_isLaidOutOnce_data()
-    {
-        // The saved layout of the monitor: zones, tiling, or none for the
-        // default.
-        QTest::addColumn<QString>("saved");
-        QTest::addColumn<QString>("change");
-        QTest::addColumn<bool>("withRule");
-        for (const bool withRule : {false, true}) {
-            const char* const rule = withRule ? ", with a rule" : "";
-            QTest::addRow("tiling off%s", rule) << QStringLiteral("tiling") << QStringLiteral("tiling off") << withRule;
-            QTest::addRow("tiling off, new default%s", rule)
-                << QStringLiteral("tiling") << QStringLiteral("tiling off, new default") << withRule;
-            QTest::addRow("snapping on%s", rule) << QString() << QStringLiteral("snapping on") << withRule;
-            QTest::addRow("snapping on, new default%s", rule)
-                << QString() << QStringLiteral("snapping on, new default") << withRule;
-            QTest::addRow("snapping off%s", rule)
-                << QStringLiteral("zones") << QStringLiteral("snapping off") << withRule;
-            QTest::addRow("snapping off, default%s", rule) << QString() << QStringLiteral("snapping off") << withRule;
-        }
-    }
-
-    void outsideModeSwitch_isLaidOutOnce()
-    {
-        QFETCH(QString, saved);
-        QFETCH(QString, change);
-        QFETCH(bool, withRule);
-        LayoutChangeFixture f;
-        QVERIFY(f.start());
-        Settings* const settings = f.runtime->settings();
-        settings->setDefaultLayoutId(f.first);
-        settings->setScrollingEnabled(true);
-        QVERIFY(settings->save());
-        f.saveOutside(QString());
-        QTest::qWait(100);
-        QCOMPARE(f.current(), f.first);
-        QVERIFY(f.snapWindow());
-        QVERIFY(f.snapWindow(f.otherWindow, f.otherScreenId, 2700));
-        const QString firstZone = f.zoneOf(f.window);
-
-        if (change.startsWith(QLatin1String("snapping on"))) {
-            settings->setSnappingEnabled(false);
-            QVERIFY(settings->save());
-        }
-        const QString layout = saved == QLatin1String("zones") ? f.first
-            : saved == QLatin1String("tiling")                 ? QStringLiteral("autotile:bsp")
-                                                               : QString();
-        f.saveOutside(layout);
-        QTest::qWait(150);
-        const bool toTiling = change == QLatin1String("snapping off");
-        QCOMPARE(f.runtime->windowTracker()->snapEngine()->isActiveOnScreen(f.screenId), toTiling);
-
-        QSignalSpy applied(f.runtime->layoutService(), &LayoutService::assignmentChangesApplied);
-        QHash<QString, int> moves;
-        connect(f.runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch, &f.receiver,
-                [&moves](const PhosphorProtocol::WindowGeometryList& windows) {
-                    for (const auto& entry : windows) {
-                        ++moves[entry.windowId];
-                    }
-                });
-        Settings writer;
-        if (change.startsWith(QLatin1String("tiling off"))) {
-            writer.setAutotileEnabled(false);
-        } else {
-            writer.setSnappingEnabled(!toTiling);
-        }
-        const bool newDefault = change.endsWith(QLatin1String("new default"));
-        if (newDefault) {
-            writer.setDefaultLayoutId(f.second);
-        }
-        QVERIFY(writer.save());
-        if (withRule) {
-            f.otherWindowRule = true;
-            f.saveOutside(layout);
-        }
-        QTRY_COMPARE_WITH_TIMEOUT(f.runtime->windowTracker()->snapEngine()->isActiveOnScreen(f.screenId), !toTiling,
-                                  2000);
-        QTest::qWait(150);
-        QVERIFY(!applied.contains(QVariantList{QStringList{f.screenId}}));
-        // Only the new default of the other monitor can be applied.
-        for (const QVariantList& screens : std::as_const(applied)) {
-            QCOMPARE(screens.at(0).toStringList(), QStringList{f.otherScreenId});
-        }
-        if (toTiling) {
-            return;
-        }
-        QCOMPARE(f.current(), newDefault ? f.second : f.first);
-        QCOMPARE(moves.value(f.window), 1);
-        QCOMPARE(f.zoneOf(f.window), f.shownZone(f.screenId));
-        // The other monitor tiled too when the default was tiling. Otherwise it
-        // showed the old default, and the reconcile of the rule applies the new.
-        const bool otherMoves = saved.isEmpty() || (newDefault && withRule);
-        QCOMPARE(moves.value(f.otherWindow), otherMoves ? 1 : 0);
-        QCOMPARE(f.zoneOf(f.otherWindow), otherMoves ? f.shownZone(f.otherScreenId) : firstZone);
-    }
-
-    /// Two edits at once, tiling and then the zones of before. The tiling took
-    /// the window, so it goes back to its zone.
-    void outsideTilingInBetween_putsTheWindowsBack_data()
-    {
-        // The second edit also ends a session switch of the other monitor. Then
-        // the monitor leaves tiling before the reconcile.
-        QTest::addColumn<bool>("other");
-        // A setting saved with the edits lays the monitor out already.
-        QTest::addColumn<bool>("setting");
-        QTest::newRow("one monitor") << false << false;
-        QTest::newRow("one monitor, setting") << false << true;
-        QTest::newRow("two monitors") << true << false;
-    }
-
-    void outsideTilingInBetween_putsTheWindowsBack()
-    {
-        QFETCH(bool, other);
-        QFETCH(bool, setting);
-        LayoutChangeFixture f;
-        QVERIFY(f.start());
-        f.saveOutside(f.second);
-        f.switchForTheSession(f.first);
-        if (other) {
-            f.switchForTheSession(f.otherScreenId, f.second);
-        }
-        QTest::qWait(100);
-        QVERIFY(f.snapWindow());
-        PhosphorEngineRuntime::WindowTracker* const tracker = f.runtime->windowTracker();
-
-        QSignalSpy applied(f.runtime->layoutService(), &LayoutService::assignmentChangesApplied);
-        QStringList moved;
-        connect(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch, this,
-                [&moved](const PhosphorProtocol::WindowGeometryList& windows) {
-                    for (const auto& entry : windows) {
-                        moved.append(entry.windowId);
-                    }
-                });
-        if (setting) {
-            Settings writer;
-            writer.setAdjacentThreshold(writer.adjacentThreshold() == 24 ? 32 : 24);
-            QVERIFY(writer.save());
-        }
-        f.saveOutside(QStringLiteral("autotile:bsp"));
-        if (other) {
-            f.otherLayout = f.third;
-        }
-        f.saveOutside(f.first);
-        QCOMPARE(f.layouts()->sessionAssignmentCount(), 0);
-        QCOMPARE(f.current(), f.first);
-        QTRY_VERIFY_WITH_TIMEOUT(moved.contains(f.window), 2000);
-        QTest::qWait(100);
-        QCOMPARE(moved.count(f.window), 1);
-        QCOMPARE(applied.count(), other ? 1 : 0);
-        if (other) {
-            QCOMPARE(applied.at(0).at(0).toStringList(), QStringList{f.otherScreenId});
-        }
-        tracker->disconnect(this);
-    }
-
     /// The user picks a layout before the reconcile of an edit runs. The pick
     /// moved the windows already.
     void pickAfterAnOutsideEdit_isNotAppliedAgain_data()
@@ -3020,7 +2844,6 @@ private Q_SLOTS:
         QTest::addColumn<QString>("with");
         QTest::newRow("layout picker") << QStringLiteral("picker");
         QTest::newRow("zone selector") << QStringLiteral("selector");
-        QTest::newRow("mode toggle") << QStringLiteral("toggle");
     }
 
     void pickAfterAnOutsideEdit_isNotAppliedAgain()
@@ -3028,21 +2851,15 @@ private Q_SLOTS:
         QFETCH(QString, with);
         LayoutChangeFixture f;
         QVERIFY(f.start());
-        // The toggle then writes the assignment with no signal of its own.
-        f.runtime->settings()->setDefaultAutotileAlgorithm(QString(PhosphorZones::NoTilingAlgorithm));
-        QVERIFY(f.runtime->settings()->save());
         f.saveOutside(f.first);
         QTest::qWait(100);
         QSignalSpy applied(f.runtime->layoutService(), &LayoutService::assignmentChangesApplied);
         f.saveOutside(f.second);
-        QString picked = f.third;
+        const QString picked = f.third;
         if (with == QLatin1String("picker")) {
             Q_EMIT f.runtime->overlayService()->layoutPickerSelected(f.third, f.screenId);
-        } else if (with == QLatin1String("selector")) {
-            f.runtime->dragResolver()->pickLayout(f.screenId, 1, QString(), f.layouts()->layoutById(QUuid(f.third)));
         } else {
-            picked = QStringLiteral("autotile:none");
-            QVERIFY(f.runtime->controlService()->toggleAutotileForScreen(f.screenId));
+            f.runtime->dragResolver()->pickLayout(f.screenId, 1, QString(), f.layouts()->layoutById(QUuid(f.third)));
         }
         QCOMPARE(f.current(), picked);
         QTest::qWait(150);

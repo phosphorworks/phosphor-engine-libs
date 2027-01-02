@@ -3,10 +3,6 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
-if(NOT TARGET PhosphorTileEngine::PhosphorTileEngine)
-    find_package(PhosphorTileEngine CONFIG REQUIRED)
-endif()
-
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe
 # open and hangs ctest after the test itself passed) plus a per-target XDG
@@ -130,14 +126,8 @@ phosphorengineruntime_add_parted_test(test_overflow_move 5
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/connector-screen.json")
 target_link_libraries(test_overflow_move PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                                                  PhosphorSnapEngine::PhosphorSnapEngine
-                                                 PhosphorTileEngine::PhosphorTileEngine PhosphorTiles::PhosphorTiles
                                                  PhosphorZones::PhosphorZones)
 target_compile_definitions(test_overflow_move
-    PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
-phosphorengineruntime_add_test(test_tiled_count_context)
-target_link_libraries(test_tiled_count_context
-    PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules PhosphorZones::PhosphorZones)
-target_compile_definitions(test_tiled_count_context
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
 phosphorengineruntime_add_test(test_placement_modes)
 target_link_libraries(test_placement_modes
@@ -154,7 +144,6 @@ target_link_libraries(test_placement_modes
         PhosphorScreens::PhosphorScreens
         PhosphorShortcuts::PhosphorShortcuts
         PhosphorSnapEngine::PhosphorSnapEngine
-        PhosphorTileEngine::PhosphorTileEngine
         PhosphorWorkspaces::PhosphorWorkspaces
         PhosphorZones::PhosphorZones
 )
@@ -164,9 +153,7 @@ phosphorengineruntime_add_test(test_conversion_elsewhere)
 target_link_libraries(test_conversion_elsewhere PRIVATE PhosphorEngineRules::PhosphorEngineRules
                                                         PhosphorRules::PhosphorRules PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_interactive_resize)
-target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine)
-target_compile_definitions(test_interactive_resize
-    PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
+target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles)
 phosphorengineruntime_add_test(test_known_desktops_save)
 target_link_libraries(test_known_desktops_save PRIVATE PhosphorPlacement::PhosphorPlacement PhosphorRules::PhosphorRules
                                                        PhosphorZones::PhosphorZones)
@@ -289,14 +276,10 @@ if(TARGET PhosphorSnapModePlugin)
         test_engine_placement_transport
         test_engine_policy
         test_gestures_settings
-        test_overflow_move
-        test_tiled_count_context)
+        test_overflow_move)
         target_compile_definitions(${_core_plugin_test}
             PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorSnapModePlugin>\"")
         add_dependencies(${_core_plugin_test} PhosphorSnapModePlugin)
-        if(TARGET PhosphorAutotileModePlugin)
-            add_dependencies(${_core_plugin_test} PhosphorAutotileModePlugin)
-        endif()
     endforeach()
 endif()
 

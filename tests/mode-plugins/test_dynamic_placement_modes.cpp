@@ -670,7 +670,6 @@ private Q_SLOTS:
         QVERIFY(dir.isValid());
 
         QVERIFY(copyPlugin(QStringLiteral(PHOSPHOR_CORE_MODE_PLUGIN_DIR), QStringLiteral("snapping.so"), dir.path()));
-        QVERIFY(copyPlugin(QStringLiteral(PHOSPHOR_CORE_MODE_PLUGIN_DIR), QStringLiteral("autotile.so"), dir.path()));
         QVERIFY(copyPlugin(QStringLiteral(PHOSPHOR_FIXTURE_MODE_PLUGIN_DIR), QStringLiteral("fixture_monocle_mode.so"),
                            dir.path()));
         QVERIFY(copyPlugin(QStringLiteral(PHOSPHOR_FIXTURE_MODE_PLUGIN_DIR), QStringLiteral("fixture_bad_abi_mode.so"),
@@ -690,11 +689,9 @@ private Q_SLOTS:
             PlacementModePluginLoader loader(opts);
             PlacementModeRegistry registry;
             const int loaded = loader.scanAndLoad(registry);
-            QCOMPARE(loaded, 3);
-            QCOMPARE(loader.loadedPluginIds(),
-                     QStringList({QStringLiteral("snapping"), QStringLiteral("autotile"), QStringLiteral("monocle")}));
-            QCOMPARE(registry.modeIds(),
-                     QStringList({QStringLiteral("snapping"), QStringLiteral("autotile"), QStringLiteral("monocle")}));
+            QCOMPARE(loaded, 2);
+            QCOMPARE(loader.loadedPluginIds(), QStringList({QStringLiteral("snapping"), QStringLiteral("monocle")}));
+            QCOMPARE(registry.modeIds(), QStringList({QStringLiteral("snapping"), QStringLiteral("monocle")}));
 
             // Neither rejected plugin was mapped into the process.
             QVERIFY(!isLibraryLoadedInProcess(badAbiPath));
@@ -727,10 +724,10 @@ private Q_SLOTS:
             PlacementModePluginLoader loader(opts);
             PlacementModeRegistry registry;
             const int loaded = loader.scanAndLoad(registry);
-            QCOMPARE(loaded, 4);
+            QCOMPARE(loaded, 3);
             QCOMPARE(loader.loadedPluginIds(),
-                     QStringList({QStringLiteral("snapping"), QStringLiteral("autotile"), QStringLiteral("monocle"),
-                                  QStringLiteral("capability-demo")}));
+                     QStringList(
+                         {QStringLiteral("snapping"), QStringLiteral("monocle"), QStringLiteral("capability-demo")}));
             QVERIFY(!isLibraryLoadedInProcess(badAbiPath));
             QCOMPARE(loader.rejectedPlugins().size(), 1);
             QCOMPARE(QFileInfo(loader.rejectedPlugins().first().filePath).fileName(),
@@ -741,7 +738,7 @@ private Q_SLOTS:
     void endToEndDynamicPluginWithIpc()
     {
         DynamicWorld world;
-        QVERIFY(world.start({QStringLiteral("snapping.so"), QStringLiteral("autotile.so")},
+        QVERIFY(world.start({QStringLiteral("snapping.so")},
                             {QStringLiteral("fixture_monocle_mode.so"), QStringLiteral("fixture_bad_abi_mode.so"),
                              QStringLiteral("fixture_capability_mode.so")},
                             {QStringLiteral("zones"), QStringLiteral("tiling"), QStringLiteral("scrolling"),
@@ -762,13 +759,13 @@ private Q_SLOTS:
         QVERIFY(hasShortcutId(world.runtime->shortcutManager()->shortcutCatalog(), QStringLiteral("monocle_cycle")));
         QVERIFY(hasShortcutId(world.runtime->shortcutManager()->cheatsheetModel(), QStringLiteral("monocle_cycle")));
 
-        // modes.list exposes all 3 loaded modes, fallback, host capabilities, and rejected diagnostics.
+        // modes.list exposes both loaded modes, fallback, host capabilities, and rejected diagnostics.
         const IpcReply listReply = world.call(IpcTarget::Modes, QStringLiteral("list"));
         QVERIFY2(!listReply.isError(), qPrintable(listReply.errorMessage));
         const QJsonObject listObj = listReply.result.toObject();
         QCOMPARE(listObj.value(QStringLiteral("fallbackModeId")).toString(), QStringLiteral("snapping"));
         const QJsonArray modesArray = listObj.value(QStringLiteral("modes")).toArray();
-        QCOMPARE(modesArray.size(), 3);
+        QCOMPARE(modesArray.size(), 2);
         QStringList modeIds;
         QJsonObject monocleDesc;
         for (const QJsonValue& val : modesArray) {
@@ -778,8 +775,7 @@ private Q_SLOTS:
                 monocleDesc = obj;
             }
         }
-        QCOMPARE(modeIds,
-                 QStringList({QStringLiteral("snapping"), QStringLiteral("autotile"), QStringLiteral("monocle")}));
+        QCOMPARE(modeIds, QStringList({QStringLiteral("snapping"), QStringLiteral("monocle")}));
         QCOMPARE(monocleDesc.value(QStringLiteral("name")).toString(), QStringLiteral("Monocle"));
         QCOMPARE(monocleDesc.value(QStringLiteral("layoutSupport")).toString(), QStringLiteral("placement"));
         QCOMPARE(monocleDesc.value(QStringLiteral("dragModel")).toString(), QStringLiteral("engineBypass"));
@@ -792,7 +788,7 @@ private Q_SLOTS:
         QVERIFY(!statusBeforeReply.isError());
         const auto statusBefore = PlacementStatus::fromJson(statusBeforeReply.result.toObject());
         QVERIFY(statusBefore.has_value());
-        QCOMPARE(statusBefore->modes.size(), 3);
+        QCOMPARE(statusBefore->modes.size(), 2);
         QCOMPARE(statusBefore->activeModeByScreen.value(kScreen), QStringLiteral("snapping"));
 
         // Subscribe to modes.changed and modes.stateChanged.
@@ -800,7 +796,7 @@ private Q_SLOTS:
         QVERIFY(!world.subscribe(IpcTarget::Modes, IpcEvent::StateChanged).isError());
         world.events.clear();
 
-        // Switch kScreen to the dynamically loaded 3rd mode "monocle" via modes.setScreenMode.
+        // Switch kScreen to the dynamically loaded custom mode "monocle" via modes.setScreenMode.
         const IpcReply switchReply = world.call(IpcTarget::Modes, QStringLiteral("setScreenMode"),
                                                 QJsonArray{kScreen, QStringLiteral("monocle"), 1, QString(), true});
         QVERIFY2(!switchReply.isError(), qPrintable(switchReply.errorMessage));
@@ -893,7 +889,7 @@ private Q_SLOTS:
         const IpcReply lockedListReply = world.call(IpcTarget::Modes, QStringLiteral("list"));
         QVERIFY2(!lockedListReply.isError(), qPrintable(lockedListReply.errorMessage));
         const QJsonObject lockedListObj = lockedListReply.result.toObject();
-        QCOMPARE(lockedListObj.value(QStringLiteral("modes")).toArray().size(), 3);
+        QCOMPARE(lockedListObj.value(QStringLiteral("modes")).toArray().size(), 2);
         QVERIFY(!lockedListObj.contains(QStringLiteral("rejectedPlugins")));
         const QByteArray lockedJson = QJsonDocument(lockedListObj).toJson(QJsonDocument::Compact);
         QVERIFY(!lockedJson.contains("filePath"));
@@ -915,8 +911,7 @@ private Q_SLOTS:
     void setScreenModeAndStatusEvents()
     {
         DynamicWorld world;
-        QVERIFY(world.start({QStringLiteral("snapping.so"), QStringLiteral("autotile.so")},
-                            {QStringLiteral("fixture_monocle_mode.so")},
+        QVERIFY(world.start({QStringLiteral("snapping.so")}, {QStringLiteral("fixture_monocle_mode.so")},
                             {QStringLiteral("zones"), QStringLiteral("tiling"), QStringLiteral("scrolling"),
                              QStringLiteral("drag-insert"), QStringLiteral("overview")}));
 
@@ -941,14 +936,14 @@ private Q_SLOTS:
                  QStringLiteral("INVALID_ARG"));
 
         // Disabled mode fails with MODE_UNAVAILABLE.
-        world.runtime->settings()->setAutotileEnabled(false);
+        world.runtime->settings()->setSnappingEnabled(false);
         QCoreApplication::processEvents();
         QCOMPARE(world
                      .call(IpcTarget::Modes, QStringLiteral("setScreenMode"),
-                           QJsonArray{kScreen, QStringLiteral("autotile"), 1, QString(), true})
+                           QJsonArray{kScreen, QStringLiteral("snapping"), 1, QString(), true})
                      .errorCode,
                  QString(IpcError::ModeUnavailable));
-        world.runtime->settings()->setAutotileEnabled(true);
+        world.runtime->settings()->setSnappingEnabled(true);
         QCoreApplication::processEvents();
 
         // desktop = 0 resolves current desktop and sessionOnly = false persists to rules.
@@ -1041,8 +1036,7 @@ private Q_SLOTS:
     void invokeValidationAndErrors()
     {
         DynamicWorld world;
-        QVERIFY(world.start({QStringLiteral("snapping.so"), QStringLiteral("autotile.so")},
-                            {QStringLiteral("fixture_monocle_mode.so")},
+        QVERIFY(world.start({QStringLiteral("snapping.so")}, {QStringLiteral("fixture_monocle_mode.so")},
                             {QStringLiteral("zones"), QStringLiteral("tiling"), QStringLiteral("scrolling"),
                              QStringLiteral("drag-insert"), QStringLiteral("overview")}));
 
@@ -1137,12 +1131,13 @@ private Q_SLOTS:
         const QStringList caps{QStringLiteral("zones"), QStringLiteral("tiling"), QStringLiteral("scrolling"),
                                QStringLiteral("drag-insert")};
 
-        // 1. Without a scrolling mode plugin installed, scrolling is omitted cleanly from EngineRuntime and IPC.
+        // 1. Without out-of-tree scrolling or autotile plugins, both are omitted cleanly from EngineRuntime and IPC.
         {
             DynamicWorld world;
-            QVERIFY(world.start({QStringLiteral("snapping.so"), QStringLiteral("autotile.so")}, {}, caps));
+            QVERIFY(world.start({QStringLiteral("snapping.so")}, {}, caps));
             QVERIFY(world.runtime->snapEngine() != nullptr);
-            QVERIFY(world.runtime->autotileEngine() != nullptr);
+            QVERIFY(world.runtime->autotileEngine() == nullptr);
+            QVERIFY(world.runtime->autotileService() == nullptr);
             QVERIFY(world.runtime->scrollEngine() == nullptr);
             QVERIFY(world.runtime->scrollingService() == nullptr);
 
@@ -1150,22 +1145,25 @@ private Q_SLOTS:
                                          .result.toObject()
                                          .value(QStringLiteral("modes"))
                                          .toArray();
-            QCOMPARE(modes.size(), 2);
+            QCOMPARE(modes.size(), 1);
             QCOMPARE(modes.at(0).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("snapping"));
-            QCOMPARE(modes.at(1).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("autotile"));
             QCOMPARE(
                 world.call(IpcTarget::Modes, QStringLiteral("state"), QJsonArray{kScreen, QStringLiteral("scrolling")})
+                    .errorCode,
+                QString(IpcError::ModeUnavailable));
+            QCOMPARE(
+                world.call(IpcTarget::Modes, QStringLiteral("state"), QJsonArray{kScreen, QStringLiteral("autotile")})
                     .errorCode,
                 QString(IpcError::ModeUnavailable));
 
             const auto status =
                 PlacementStatus::fromJson(world.call(IpcTarget::Placement, QStringLiteral("status")).result.toObject());
             QVERIFY(status.has_value());
-            QCOMPARE(status->modes.size(), 2);
+            QCOMPARE(status->modes.size(), 1);
             QVERIFY(status->scrollingScreens.isEmpty());
         }
 
-        // 2. Removing autotile.so omits autotile cleanly and leaves snapping + monocle working.
+        // 2. Snapping + out-of-tree monocle fixture coexist cleanly without autotile or scrolling.
         {
             DynamicWorld world;
             QVERIFY(world.start({QStringLiteral("snapping.so")}, {QStringLiteral("fixture_monocle_mode.so")}, caps));
@@ -1187,25 +1185,24 @@ private Q_SLOTS:
                 QString(IpcError::ModeUnavailable));
         }
 
-        // 3. Removing snapping.so omits snapping cleanly and leaves autotile + monocle working.
+        // 3. Removing snapping.so omits snapping cleanly and leaves monocle working.
         {
             DynamicWorld world;
-            QVERIFY(world.start({QStringLiteral("autotile.so")}, {QStringLiteral("fixture_monocle_mode.so")}, caps));
+            QVERIFY(world.start({}, {QStringLiteral("fixture_monocle_mode.so")}, caps));
             QVERIFY(world.runtime->snapEngine() == nullptr);
             QVERIFY(world.runtime->snapService() == nullptr);
-            QVERIFY(world.runtime->autotileEngine() != nullptr);
+            QVERIFY(world.runtime->autotileEngine() == nullptr);
             QVERIFY(world.runtime->engine(QStringLiteral("monocle")) != nullptr);
 
             const QJsonObject listObj = world.call(IpcTarget::Modes, QStringLiteral("list")).result.toObject();
             QCOMPARE(listObj.value(QStringLiteral("fallbackModeId")).toString(), QString());
-            QCOMPARE(listObj.value(QStringLiteral("modes")).toArray().size(), 2);
+            QCOMPARE(listObj.value(QStringLiteral("modes")).toArray().size(), 1);
 
-            const IpcReply switchReply =
-                world.call(IpcTarget::Modes, QStringLiteral("setScreenMode"),
-                           QJsonArray{kScreen, QStringLiteral("autotile"), 1, QString(), true});
+            const IpcReply switchReply = world.call(IpcTarget::Modes, QStringLiteral("setScreenMode"),
+                                                    QJsonArray{kScreen, QStringLiteral("monocle"), 1, QString(), true});
             QVERIFY2(!switchReply.isError(), qPrintable(switchReply.errorMessage));
             QCOMPARE(switchReply.result.toObject().value(QStringLiteral("activeModeId")).toString(),
-                     QStringLiteral("autotile"));
+                     QStringLiteral("monocle"));
         }
 
         // 4. Removing all .so plugins falls back cleanly to modeless floating with zero crashes.

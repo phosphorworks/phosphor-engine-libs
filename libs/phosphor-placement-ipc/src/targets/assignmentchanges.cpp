@@ -9,7 +9,6 @@
 #include <PhosphorPlacementIpc/Names.h>
 
 #include <PhosphorContext/ContextResolver.h>
-#include <PhosphorEngineRuntime/AutotileService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
@@ -18,6 +17,7 @@
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
@@ -292,7 +292,7 @@ std::optional<QString> knownLayout(const EngineRuntime& engine, AssignmentEntry:
             return std::nullopt;
         }
         const QString algorithm = PhosphorLayout::LayoutId::extractAlgorithmId(id);
-        return engine.autotileService() && engine.autotileService()->availableAlgorithms().contains(algorithm)
+        return engine.algorithmRegistry() && engine.algorithmRegistry()->hasAlgorithm(algorithm)
             ? std::optional(algorithm)
             : std::nullopt;
     }

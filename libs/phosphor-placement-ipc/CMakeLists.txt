@@ -69,6 +69,9 @@ else()
     if(NOT TARGET PhosphorZones::PhosphorZones)
         find_package(PhosphorZones CONFIG REQUIRED)
     endif()
+    if(NOT TARGET PhosphorTiles::PhosphorTiles)
+        find_package(PhosphorTiles CONFIG REQUIRED)
+    endif()
     if(NOT TARGET PhosphorEngine::PhosphorEngine)
         find_package(PhosphorEngine CONFIG REQUIRED)
     endif()
@@ -224,6 +227,7 @@ if(NOT PHOSPHOR_ENGINE_LIBS_CLIENT_ONLY)
             PhosphorLayoutApi::PhosphorLayoutApi
             PhosphorRules::PhosphorRules
             PhosphorScreens::PhosphorScreens
+            PhosphorTiles::PhosphorTiles
             PhosphorWorkspaces::PhosphorWorkspaces
             PhosphorZones::PhosphorZones
     )

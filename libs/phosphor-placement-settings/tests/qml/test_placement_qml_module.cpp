@@ -367,8 +367,7 @@ private Q_SLOTS:
                 unknown.append(where + QLatin1String(": ") + icon);
             }
         };
-        for (const char* source : {"module/placement-module.json", "snapping-module/placement-snapping-module.json",
-                                   "tiling-module/placement-tiling-module.json"}) {
+        for (const char* source : {"module/placement-module.json", "snapping-module/placement-snapping-module.json"}) {
             const QString file = QString::fromLatin1(source);
             const QJsonObject metadata = QJsonDocument::fromJson(PlacementTest::readModuleFile(file).toUtf8()).object();
             const QJsonArray pages = metadata.value(QLatin1String("Pages")).toArray();

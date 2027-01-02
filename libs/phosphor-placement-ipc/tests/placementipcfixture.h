@@ -819,34 +819,6 @@ protected:
             .value(QLatin1StringView("layout"))
             .toString();
     }
-    /// Desktop 2 of the first screen has a tile, which gives it another layout by a
-    /// rule. The screen shows desktop 1.
-    void tileOnAHiddenDesktop()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
-        PhosphorRules::Rule rule;
-        rule.id = QUuid::createUuid();
-        rule.name = QStringLiteral("One tile");
-        rule.enabled = true;
-        rule.priority = 1000000;
-        rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorEngineRules::MatchField::TiledWindowCount,
-                                                              PhosphorRules::Operator::GreaterThan, 0);
-        PhosphorRules::RuleAction action;
-        action.type = QString(PhosphorEngineRules::ActionType::SetTilingAlgorithm);
-        action.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::Algorithm), QStringLiteral("columns")}};
-        rule.actions.append(action);
-        QVERIFY(m_runtime->ruleService()->addRule(
-            QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact))));
-        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 2);
-        QTest::qWait(50);
-        pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600), 2);
-        m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
-        QTRY_COMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:columns"));
-        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 1);
-        QTest::qWait(50);
-        QCOMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:columns"));
-        QCOMPARE(layoutOf(kScreenA, 1), QStringLiteral("autotile:bsp"));
-    }
     void subscribe(QLatin1StringView target, QLatin1StringView event)
     {
         // Nothing of the start comes as an event. The queries read what changed.

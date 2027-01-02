@@ -2,22 +2,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // A float that the engine decided floats only its own window. These tests pin
-// the two writers of that mark on a tiling screen (the close of a window
-// outside its engine, and the autotile capture of a rule float) and the
-// autotile reopen that reads it.
+// WindowTrackingService and WindowPlacementStore float-reopen semantics: the
+// close of a window outside its engine, open-claim filtering, close-collapse
+// isolation, and capacity eviction order.
 
 #include <PhosphorEngine/WindowPlacement.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorRules/RuleStore.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
-#include <PhosphorTiles/AlgorithmRegistry.h>
-#include <PhosphorTiles/TilingState.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
-#include <QCoreApplication>
 #include <QLoggingCategory>
 #include <QRect>
-#include <QSignalSpy>
 #include <QString>
 #include <QTemporaryDir>
 #include <QTest>
@@ -27,7 +22,6 @@
 using PhosphorEngine::EngineSlot;
 using PhosphorEngine::WindowPlacement;
 using PhosphorPlacement::WindowTrackingService;
-using PhosphorTileEngine::AutotileEngine;
 
 namespace {
 
@@ -179,44 +173,6 @@ private Q_SLOTS:
         QCOMPARE(claimed->windowId, old.windowId);
     }
 
-    // The user floats a window that never moves, and it closes. After a save
-    // and a load, the app's next window floats, and the one after it tiles.
-    void autotileUserFloatWithoutAPositionReopens()
-    {
-        Fixture fx;
-        PhosphorTiles::AlgorithmRegistry registry;
-        AutotileEngine engine(nullptr, fx.wts.get(), nullptr, &registry);
-        engine.setAutotileScreens({Screen});
-        const QString first = QStringLiteral("browser|first");
-        engine.windowOpened(first, Screen);
-        QCoreApplication::processEvents();
-        engine.setWindowFloat(first, true, Screen);
-        QCoreApplication::processEvents();
-        const auto captured = engine.capturePlacement(first);
-        QVERIFY(captured);
-        QVERIFY(!captured->anyFreeGeometry().isValid());
-        QVERIFY(captured->slotFor(autotile()).userFloat);
-
-        auto& store = fx.wts->placementStore();
-        QVERIFY(store.record(WindowPlacement::fromJson(AppId, captured->toJson())));
-        engine.windowClosed(first);
-        QCoreApplication::processEvents();
-
-        const QString second = QStringLiteral("browser|second");
-        const QString third = QStringLiteral("browser|third");
-        store.setLiveInstanceProbe([&](const QString& id) {
-            return id == second || id == third;
-        });
-        engine.windowOpened(second, Screen);
-        engine.windowOpened(third, Screen);
-        QCoreApplication::processEvents();
-        PhosphorTiles::TilingState* state = engine.tilingStateForScreen(Screen);
-        QVERIFY(state);
-        QVERIFY2(state->isFloating(second), "the app's next window floats");
-        QVERIFY(state->containsWindow(third));
-        QVERIFY2(!state->isFloating(third), "one float floats one window");
-    }
-
     // The mark also covers a user float slot when the caller says the float
     // is the engine's now (an exclude rule matches the window at close). The
     // plain close keeps the slot's own mark, so a user float stays the user's.
@@ -260,144 +216,6 @@ private Q_SLOTS:
         fx.wts->recordFloatingClose(user, QStringLiteral("DP-9"), frame);
         QCOMPARE(entries(), 0);
         QVERIFY(fx.wts->placementStore().peekExact(user)->slotFor(engine).zonesByDesktop.isEmpty());
-    }
-
-    // The autotile reopen refuses another window's engine float and opens the
-    // window tiled. A user float of the app still floats the next window.
-    void autotileReopenRefusesAnotherWindowsEngineFloat()
-    {
-        Fixture fx;
-        PhosphorTiles::AlgorithmRegistry registry;
-        AutotileEngine engine(nullptr, fx.wts.get(), nullptr, &registry);
-        engine.setAutotileScreens({Screen});
-        auto& store = fx.wts->placementStore();
-        QVERIFY(store.record(floatingRecord(QStringLiteral("browser|popout"), QRect(716, 280, 488, 666), true)));
-
-        engine.windowOpened(QStringLiteral("browser|main"), Screen);
-        QCoreApplication::processEvents();
-        PhosphorTiles::TilingState* state = engine.tilingStateForScreen(Screen);
-        QVERIFY(state);
-        QVERIFY(state->containsWindow(QStringLiteral("browser|main")));
-        QVERIFY2(!state->isFloating(QStringLiteral("browser|main")),
-                 "the main window must tile, not float at the pop-out's frame");
-        QVERIFY2(store.contains(QStringLiteral("browser|popout")), "the refused record is not consumed");
-
-        QVERIFY(store.record(floatingRecord(QStringLiteral("browser|floated"), QRect(200, 150, 900, 700), false)));
-        engine.windowOpened(QStringLiteral("browser|next"), Screen);
-        QCoreApplication::processEvents();
-        QVERIFY2(state->isFloating(QStringLiteral("browser|next")), "a user float still floats the next window");
-    }
-
-    // The window's own engine float restores it floating, and the capture
-    // keeps the mark, so the float does not become a user float that the
-    // app's next window could take.
-    void autotileOwnEngineFloatKeepsItsMark()
-    {
-        Fixture fx;
-        PhosphorTiles::AlgorithmRegistry registry;
-        AutotileEngine engine(nullptr, fx.wts.get(), nullptr, &registry);
-        engine.setAutotileScreens({Screen});
-        const QString window = QStringLiteral("browser|own");
-        QVERIFY(fx.wts->placementStore().record(floatingRecord(window, QRect(300, 200, 640, 480), true)));
-
-        engine.windowOpened(window, Screen);
-        QCoreApplication::processEvents();
-        PhosphorTiles::TilingState* state = engine.tilingStateForScreen(Screen);
-        QVERIFY(state);
-        QVERIFY2(state->isFloating(window), "the own record restores the window floating");
-        // What EngineRuntime::syncAutotileFloatStatePassive does for the restored float.
-        engine.markModeSpecificFloated(window);
-
-        const auto captured = engine.capturePlacement(window);
-        QVERIFY(captured);
-        const EngineSlot slot = captured->slotFor(autotile());
-        QCOMPARE(slot.state, QString(WindowPlacement::stateFloating()));
-        QVERIFY2(slot.engineDecided, "the capture keeps the engine's mark");
-    }
-
-    // A "Float this app" rule float is the engine's verdict, also with the
-    // user-float marker that the daemon's passive float sync sets on it. A
-    // float of a window that no rule matches stays the user's.
-    void autotileCaptureMarksARuleFloat()
-    {
-        Fixture fx;
-        PhosphorTiles::AlgorithmRegistry registry;
-        AutotileEngine engine(nullptr, fx.wts.get(), nullptr, &registry);
-        engine.setAutotileScreens({Screen});
-        const QString ruled = QStringLiteral("browser|ruled");
-        const QString user = QStringLiteral("browser|user");
-        engine.setFloatPredicate([ruled](const QString& windowId, const QString&) {
-            return windowId == ruled;
-        });
-
-        engine.windowOpened(ruled, Screen);
-        engine.windowOpened(user, Screen);
-        QCoreApplication::processEvents();
-        // What EngineRuntime::syncAutotileFloatStatePassive does for the rule float.
-        engine.markModeSpecificFloated(ruled);
-        engine.markModeSpecificFloated(user);
-        engine.setWindowFloat(user, true, Screen);
-        QCoreApplication::processEvents();
-        PhosphorTiles::TilingState* state = engine.tilingStateForScreen(Screen);
-        QVERIFY(state);
-        QVERIFY(state->isFloating(ruled));
-        QVERIFY(state->isFloating(user));
-
-        const auto ruledRec = engine.capturePlacement(ruled);
-        QVERIFY(ruledRec);
-        QVERIFY2(ruledRec->slotFor(autotile()).engineDecided, "a rule float is the engine's");
-        const auto userRec = engine.capturePlacement(user);
-        QVERIFY(userRec);
-        QCOMPARE(userRec->slotFor(autotile()).state, QString(WindowPlacement::stateFloating()));
-        QVERIFY2(!userRec->slotFor(autotile()).engineDecided, "a float the user made stays the user's");
-    }
-
-    // The app's next window that a float rule matches takes the rule float's
-    // record and floats back to its position. A window that no rule matches
-    // takes nothing from it (autotileReopenRefusesAnotherWindowsEngineFloat).
-    void autotileRuleFloatReopensAtItsPosition()
-    {
-        Fixture fx;
-        PhosphorTiles::AlgorithmRegistry registry;
-        AutotileEngine engine(nullptr, fx.wts.get(), nullptr, &registry);
-        engine.setAutotileScreens({Screen});
-        engine.setFloatPredicate([](const QString&, const QString&) {
-            return true;
-        });
-        const QRect frame(300, 200, 640, 480);
-        QVERIFY(fx.wts->placementStore().record(floatingRecord(QStringLiteral("browser|before"), frame, true)));
-
-        QSignalSpy restoreSpy(&engine, &AutotileEngine::geometryRestoreRequested);
-        const QString next = QStringLiteral("browser|next");
-        engine.windowOpened(next, Screen);
-        QCoreApplication::processEvents();
-        QCOMPARE(restoreSpy.count(), 1);
-        QCOMPARE(restoreSpy.first().at(0).toString(), next);
-        QCOMPARE(restoreSpy.first().at(1).toRect(), frame);
-    }
-
-    // A rule float that is minimized before a save captured it is still the
-    // engine's float.
-    void autotileMinimizedRuleFloatKeepsTheMark()
-    {
-        Fixture fx;
-        PhosphorTiles::AlgorithmRegistry registry;
-        AutotileEngine engine(nullptr, fx.wts.get(), nullptr, &registry);
-        engine.setAutotileScreens({Screen});
-        const QString ruled = QStringLiteral("browser|ruled");
-        engine.setFloatPredicate([ruled](const QString& windowId, const QString&) {
-            return windowId == ruled;
-        });
-        engine.windowOpened(ruled, Screen);
-        QCoreApplication::processEvents();
-        engine.markModeSpecificFloated(ruled);
-        fx.wts->markSuspensionFloat(ruled);
-        QVERIFY(!fx.wts->placementStore().contains(ruled));
-
-        const auto captured = engine.capturePlacement(ruled);
-        QVERIFY(captured);
-        QCOMPARE(captured->slotFor(autotile()).state, QString(WindowPlacement::stateFloating()));
-        QVERIFY2(captured->slotFor(autotile()).engineDecided, "a minimized rule float is the engine's");
     }
 
     // The close of a user float folds the app's closed pure floats into it,

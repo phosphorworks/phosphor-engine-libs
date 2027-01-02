@@ -10,9 +10,9 @@ the `ILayoutSource` adapter that publishes autotile output to the daemon.
 
 Zones are static layouts that the user draws in an editor. Autotiling is the *dynamic* counterpart. As windows open
 and close, a tiling algorithm calculates the zone boundaries again. This library owns the **algorithm vocabulary**
-and the **per-screen tiling state**. The runtime engine that drives them is in
-[`phosphor-tile-engine`](../phosphor-tile-engine/README.md). The generic Luau host (sandbox, watchdog, marshalling)
-is in [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
+and the **per-screen tiling state**. The runtime engine that drives them ships in the out-of-tree tiling mode plugin.
+The generic Luau host (sandbox, watchdog, marshalling) is in
+[`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -98,9 +98,8 @@ return pluau.algorithm {
 ## Design notes
 
 - **The library holds the algorithms and the state. The engine and the host are elsewhere.** The runtime engine
-  that drives tiling (window-open, focus and float events) is
-  [`phosphor-tile-engine`](../phosphor-tile-engine/README.md). The generic Luau VM host is
-  [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
+  that drives tiling (window-open, focus and float events) ships in the out-of-tree tiling mode plugin. The generic Luau
+  VM host is [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
   Because of this split, a settings-UI preview does not link the engine to render a thumbnail. Also, the Luau host
   can be used for more than tiling.
 - **The sandbox is defensive.** `LuauEngine` freezes the global table and the `pluau` stdlib (`luaL_sandbox`)
@@ -130,7 +129,7 @@ return pluau.algorithm {
 
 ## See also
 
-- [`phosphor-tile-engine`](../phosphor-tile-engine/README.md): the runtime engine that drives algorithms when
-  window events occur.
+- [`phosphor-engine`](../phosphor-engine/README.md): `TileEngineBase` and `IPlacementState` (`TilingState` implements
+  it).
 - [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md):
   the generic embedded Luau host.

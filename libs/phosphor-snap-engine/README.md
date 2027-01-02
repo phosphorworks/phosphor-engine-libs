@@ -107,5 +107,5 @@ The daemon then sends each screen's events to the engine of that screen. In phos
 
 ## See also
 
-- [`phosphor-tile-engine`](../phosphor-tile-engine/README.md): the sibling autotile engine. Both implement the same
-  `IPlacementEngine` contract.
+- [`phosphor-engine`](../phosphor-engine/README.md): the shared `IPlacementEngine` contract that snapping and
+  out-of-tree mode plugins implement.

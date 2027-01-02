@@ -8,10 +8,10 @@ every engine uses: the window registry, window tracking, virtual desktops and ge
 
 ## Responsibility
 
-The manual snap engine ([`phosphor-snap-engine`](../phosphor-snap-engine/README.md)) and the automatic autotile
-engine ([`phosphor-tile-engine`](../phosphor-tile-engine/README.md)) do the same kinds of work when a user presses a
-shortcut or a window opens or closes. They move focus, swap windows, assign a window to a zone, and react to the
-window event. Without a shared interface, a daemon must branch on the current mode for each event.
+The manual snap engine ([`phosphor-snap-engine`](../phosphor-snap-engine/README.md)) and out-of-tree mode plugins do
+the same work. This includes tiling and scrolling plugins when a user presses a shortcut or a window opens or closes.
+They move focus, swap windows, assign a window to a zone, and react to the window event. Without a shared interface, a
+daemon must branch on the current mode for each event.
 `phosphor-engine` names each of those operations as a user *intent*. Each engine fulfills the intent in its own
 terms, so the hot path of the daemon is one polymorphic call.
 
@@ -87,4 +87,5 @@ void focusLeft(IPlacementEngine* engine, const QString& windowId, const QString&
 
 - [`phosphor-snap-engine`](../phosphor-snap-engine/README.md): manual zone snapping. `SnapState` implements
   `IPlacementState`.
-- [`phosphor-tile-engine`](../phosphor-tile-engine/README.md): autotile. `TilingState` implements `IPlacementState`.
+- [`phosphor-tiles`](../phosphor-tiles/README.md): autotile algorithm models and `TilingState`, which implements
+  `IPlacementState`.

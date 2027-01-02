@@ -62,15 +62,16 @@ private Q_SLOTS:
         }
 
         // Only the part of the event, with the change of before.
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
+        m_host->setSessionLocked(true);
         QTest::qWait(20);
         QCOMPARE(taken(), QStringList());
         m_client->subscribe(QString(Target::Placement), QString(Event::StatusChanged), {});
         QTRY_COMPARE(m_events.size(), 1);
-        QVERIFY(m_events.at(0).second.value(QLatin1StringView("managedScreens")).toArray().contains(kScreenA));
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("locked")).toBool(), true);
         QCOMPARE(taken(), QStringList{QStringLiteral("status")});
-        // The new mode tiles again after a delay, and that is a change of the status too.
-        QTRY_VERIFY(taken().isEmpty() && (QTest::qWait(200), reads.parts().isEmpty()));
+        m_host->setSessionLocked(false);
+        QTRY_COMPARE(m_events.size(), 2);
+        QCOMPARE(taken(), QStringList{QStringLiteral("status")});
         pushWindow(QStringLiteral("Third"), QRect(100, 100, 800, 600), 2);
         QTest::qWait(20);
         QCOMPARE(taken(), QStringList());
@@ -262,10 +263,9 @@ private Q_SLOTS:
     void statusChanges()
     {
         subscribe(Target::Placement, Event::StatusChanged);
-        const bool enabled = !m_runtime->settings()->autotileEnabled();
-        m_runtime->settings()->setAutotileEnabled(enabled);
+        m_host->setSessionLocked(true);
         QTRY_COMPARE(m_events.size(), 1);
-        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("tilingEnabled")).toBool(), enabled);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("locked")).toBool(), true);
         // The focus alone sends nothing, and status() has it.
         m_runtime->windowTracker()->windowActivated(kWindow, kScreenB);
         QCOMPARE(currentStatus()->focusedWindow, kWindow);
@@ -615,33 +615,21 @@ private Q_SLOTS:
 
     void windowOnAMonitorThatIsOff_data()
     {
-        QTest::addColumn<int>("mode");
         QTest::addColumn<QString>("state");
-        QTest::newRow("in no zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Free);
-        QTest::newRow("in a zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Snapped);
-        QTest::newRow("a float") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Floating);
-        QTest::newRow("tiling") << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Tiled);
+        QTest::newRow("in no zone") << QString(WindowState::Free);
+        QTest::newRow("in a zone") << QString(WindowState::Snapped);
+        QTest::newRow("a float") << QString(WindowState::Floating);
     }
 
     // The host tells the monitor. The window has its state from before when the host stops to tell it.
     void windowOnAMonitorThatIsOff()
     {
-        QFETCH(const int, mode);
         QFETCH(const QString, state);
         const QString kOff = QStringLiteral("Test:monitor:off");
         PhosphorEngineRuntime::WindowTracker* const tracker = m_runtime->windowTracker();
-        QStringList zones;
-        if (mode == PhosphorZones::AssignmentEntry::Snapping) {
-            zones = useZones(kScreenA);
-        } else {
-            useMode(kScreenA, PhosphorZones::AssignmentEntry::Mode(mode));
-        }
+        const QStringList zones = useZones(kScreenA);
         pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600));
-        if (mode != PhosphorZones::AssignmentEntry::Snapping) {
-            QTRY_VERIFY(currentStatus()->managedScreens.contains(kScreenA)
-                        || currentStatus()->scrollingScreens.contains(kScreenA));
-            m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
-        } else if (state != WindowState::Free) {
+        if (state != WindowState::Free) {
             m_runtime->snapService()->windowSnapped(kWindow, zones.at(1), kScreenA);
             tracker->setWindowFloatingForScreen(kWindow, kScreenA, state == WindowState::Floating);
         }
@@ -683,64 +671,27 @@ private Q_SLOTS:
 
     void dialogOnAMonitorThatIsOff_data()
     {
-        QTest::addColumn<int>("mode");
         QTest::addColumn<QString>("state");
-        QTest::addColumn<QString>("what");
-        QTest::newRow("in no zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString() << QString();
-        QTest::newRow("in a zone") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Snapped)
-                                   << QString();
-        QTest::newRow("a float") << int(PhosphorZones::AssignmentEntry::Snapping) << QString(WindowState::Floating)
-                                 << QString();
-        QTest::newRow("tiling") << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Tiled)
-                                << QString();
-        QTest::newRow("a float on a tiling desktop")
-            << int(PhosphorZones::AssignmentEntry::Autotile) << QString(WindowState::Floating) << QString();
-        for (const char* const what : {"rule", "rule, no taskbar"}) {
-            QTest::addRow("a tiling float, %s", what) << int(PhosphorZones::AssignmentEntry::Autotile)
-                                                      << QString(WindowState::Floating) << QString::fromLatin1(what);
-        }
+        QTest::newRow("in no zone") << QString();
+        QTest::newRow("in a zone") << QString(WindowState::Snapped);
+        QTest::newRow("a float") << QString(WindowState::Floating);
     }
 
     // A dialog is in the list only while an engine holds it. The engine lets it go with the monitor, and the list keeps
     // it.
     void dialogOnAMonitorThatIsOff()
     {
-        QFETCH(const int, mode);
         QFETCH(const QString, state);
-        QFETCH(const QString, what);
-        const bool isByRule = what.startsWith(QLatin1StringView("rule"));
-        const bool isListed = !state.isEmpty() && !what.endsWith(QLatin1StringView("no taskbar"));
+        const bool isListed = !state.isEmpty();
         PhosphorEngineRuntime::WindowTracker* const tracker = m_runtime->windowTracker();
-        if (isByRule) {
-            const QJsonObject rule{{QStringLiteral("name"), QStringLiteral("Float")},
-                                   {QStringLiteral("match"),
-                                    QJsonObject{{QStringLiteral("field"), QStringLiteral("appId")},
-                                                {QStringLiteral("op"), QStringLiteral("equals")},
-                                                {QStringLiteral("value"), kApp}}},
-                                   {QStringLiteral("actions"),
-                                    QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("float")}}}}};
-            const PhosphorIpc::IpcReply saved = call(Target::Rules, QStringLiteral("save"), {rule});
-            QVERIFY2(!saved.isError(), qPrintable(saved.errorMessage));
-        }
-        const bool isSnapping = mode == PhosphorZones::AssignmentEntry::Snapping;
-        QStringList zones;
-        if (isSnapping) {
-            zones = useZones(kScreenB);
-        } else {
-            useMode(kScreenB, PhosphorZones::AssignmentEntry::Mode(mode));
-            QTRY_VERIFY(currentStatus()->managedScreens.contains(kScreenB)
-                        || currentStatus()->scrollingScreens.contains(kScreenB));
-        }
+        const QStringList zones = useZones(kScreenB);
         const QString skips(PhosphorProtocol::Service::WindowMetadataKey::SkipTaskbar);
-        pushWindow(QStringLiteral("Dialog"), QRect(2700, 100, 800, 600), 1,
-                   {{skips, what.endsWith(QLatin1StringView("no taskbar"))}}, {}, PhosphorProtocol::WindowType::Dialog);
-        if (!isSnapping) {
-            // The service takes no dialog.
-            m_runtime->autotileEngine()->windowOpened(kWindow, kScreenB, 0, 0);
-        } else if (!state.isEmpty()) {
+        pushWindow(QStringLiteral("Dialog"), QRect(2700, 100, 800, 600), 1, {{skips, false}}, {},
+                   PhosphorProtocol::WindowType::Dialog);
+        if (!state.isEmpty()) {
             m_runtime->snapService()->windowSnapped(kWindow, zones.at(1), kScreenB);
         }
-        if (state == WindowState::Floating && !isByRule) {
+        if (state == WindowState::Floating) {
             tracker->setWindowFloatingForScreen(kWindow, kScreenB, true);
         }
         QTRY_COMPARE(tracker->isWindowFloating(kWindow), state == WindowState::Floating);
@@ -812,35 +763,6 @@ private Q_SLOTS:
                      .result.toArray()
                      .size(),
                  1);
-    }
-
-    void tilesOfAScreen()
-    {
-        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
-        QTRY_VERIFY(currentStatus()->managedScreens.contains(kScreenA));
-        subscribe(Target::Placement, Event::TilesChanged);
-        pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600));
-        m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
-        const auto tiles = [this] {
-            return listFromJson<TileInfo>(
-                call(Target::Placement, QStringLiteral("tiles"), {kScreenA}).result.toArray());
-        };
-        QTRY_COMPARE(tiles().size(), 1);
-        QCOMPARE(tiles().at(0).windowId, kWindow);
-        QVERIFY(tiles().at(0).geometry.width() > 1280);
-        QVERIFY(!tiles().at(0).floating);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("screen"), kScreenA}}));
-        QCOMPARE(windows().value(0).state, QString(WindowState::Tiled));
-        QVERIFY(call(Target::Placement, QStringLiteral("zones"), {kScreenA}).result.toArray().isEmpty());
-
-        // The screen stops to tile.
-        QCoreApplication::processEvents();
-        m_events.clear();
-        useZones(kScreenA);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QVERIFY(tiles().isEmpty());
-        QTRY_COMPARE(windows().value(0).state, QString(WindowState::Free));
     }
 
     void shortcuts()
@@ -1045,25 +967,6 @@ private Q_SLOTS:
         QCOMPARE(m_events.constLast().second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenB});
         QCOMPARE(resolve({kScreenB, 2})->templateId, templateId);
 
-        // The user turns only tiling off for a desktop that tiles. It snaps, so its placement is still on.
-        useMode(kScreenB, PhosphorZones::AssignmentEntry::Autotile);
-        const auto running = [this] {
-            const QJsonArray states = call(Target::Assignments, QStringLiteral("states")).result.toArray();
-            const auto state = std::ranges::find_if(states, [](const QJsonValue& value) {
-                return value[QLatin1StringView("screen")].toString() == kScreenB;
-            });
-            return state == states.end() ? QStringLiteral("no state")
-                                         : (*state)[QLatin1StringView("activeAlgorithmId")].toString();
-        };
-        QTRY_COMPARE(running(), QStringLiteral("bsp"));
-        QTest::qWait(50);
-        m_events.clear();
-        QVERIFY(m_runtime->settings()->setDisabledDesktops(PhosphorZones::AssignmentEntry::Autotile,
-                                                           {kScreenB + QStringLiteral("/3")}));
-        QTRY_COMPARE(running(), QString());
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.constLast().second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenB});
-        QVERIFY(m_runtime->settings()->setDisabledDesktops(PhosphorZones::AssignmentEntry::Autotile, {}));
         m_host->setSessionLocked(true);
         QVERIFY(!call(Target::Assignments, QStringLiteral("list")).isError());
         QVERIFY(!call(Target::Assignments, QStringLiteral("slots")).isError());
@@ -1135,76 +1038,6 @@ private Q_SLOTS:
         QTRY_COMPARE(m_events.size(), 1);
         QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
         QCOMPARE(mode(), QString(Mode::Tiling));
-    }
-
-    // A rule gives a desktop with a tile another algorithm. The desktop is out of
-    // view when its window closes.
-    void assignmentForTheTilesOfAHiddenDesktop()
-    {
-        tileOnAHiddenDesktop();
-        subscribe(Target::Assignments, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        {
-            // The number of tiles stays, so the assignments are not read.
-            ReadCounter reads;
-            Q_EMIT m_runtime->tilingService()->tilingChanged(kScreenA);
-            QTest::qWait(20);
-            QCOMPARE(reads.parts(), QStringList{QStringLiteral("tile counts")});
-        }
-        m_runtime->tilingService()->windowClosed(kWindow);
-        m_runtime->windowTracker()->windowClosed(kWindow, kScreenA);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
-        QCOMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:bsp"));
-    }
-
-    // The window stays open, so only the engine tells of the tile that it lost.
-    void assignmentForAHiddenTileThatLeaves()
-    {
-        tileOnAHiddenDesktop();
-        subscribe(Target::Assignments, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        m_runtime->autotileEngine()->handoffRelease(kWindow);
-        QTRY_VERIFY(!m_events.isEmpty());
-        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
-        QCOMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:bsp"));
-    }
-
-    void assignmentForAHiddenTileOnAnotherMonitor()
-    {
-        useMode(kScreenB, PhosphorZones::AssignmentEntry::Autotile);
-        tileOnAHiddenDesktop();
-        subscribe(Target::Assignments, Event::Changed);
-        QTest::qWait(50);
-        m_events.clear();
-        m_runtime->windowTracker()->reportWindowScreenCrossing(kWindow, kScreenA, kScreenB);
-        QTRY_COMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:bsp"));
-        QTRY_VERIFY(!m_events.isEmpty());
-        QVERIFY(m_events.at(0).second.value(QLatin1StringView("screens")).toArray().contains(kScreenA));
-    }
-
-    // A subscriber gets the change that came before it, also one of the tiles.
-    void assignmentThatChangedBeforeTheSubscription()
-    {
-        tileOnAHiddenDesktop();
-        readAll(Target::Assignments);
-        QTest::qWait(50);
-        {
-            // Nobody waits, so not even the tiles are counted.
-            ReadCounter reads;
-            Q_EMIT m_runtime->tilingService()->tilingChanged(kScreenA);
-            QTest::qWait(20);
-            QCOMPARE(reads.parts(), QStringList());
-        }
-        m_runtime->tilingService()->windowClosed(kWindow);
-        m_runtime->windowTracker()->windowClosed(kWindow, kScreenA);
-        QTest::qWait(50);
-        QCOMPARE(m_events.size(), 0);
-        m_client->subscribe(QString(Target::Assignments), QString(Event::Changed), {});
-        QTRY_COMPARE(m_events.size(), 1);
-        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
     }
 
     // A client that waits for one event leaves the change of the other event.

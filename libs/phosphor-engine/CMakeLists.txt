@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# PhosphorEngine — Unified placement engine contracts + base class.
+# PhosphorEngine: unified placement engine contracts and base class.
 #
 # Shared library providing IPlacementEngine, IPlacementState,
 # NavigationContext, LayerFocusSwitch, and PlacementEngineBase. Placement
-# engines (in-tree phosphor-snap-engine and phosphor-tile-engine, plus
-# out-of-tree mode plugins such as scrolling) inherit PlacementEngineBase so
-# daemons and compositor plugins get the shared placement-engine plumbing
-# (settings injection, stale-window pruning, common signals) for free.
+# engines inherit PlacementEngineBase, including in-tree phosphor-snap-engine
+# and out-of-tree tiling and scrolling plugins. Daemons and compositor plugins
+# get shared placement-engine plumbing for free (settings injection,
+# stale-window pruning and common signals).
 #
 # Depends on Qt6::Core (QString, QStringList, QRect, QJsonObject, QObject).
 

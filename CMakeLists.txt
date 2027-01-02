@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Phosphor engine libraries: the window-placement engines (snap, tile), the
-# placement-engine contracts, their zone, tiling-algorithm and workspace models,
-# placement state, the zone overlays and the engine runtime a host embeds. They
-# build on phosphor-libs.
+# Phosphor engine libraries hold the window-placement snap engine and the
+# placement-engine contracts. They also provide zone, tiling-algorithm and
+# workspace models, placement state, zone overlays and the host runtime.
+# They build on phosphor-libs.
 #
 # Two ways in:
 #
@@ -229,7 +229,6 @@ else()
     # these stay in this order.
     add_subdirectory(libs/phosphor-engine)           # unified placement engine contracts + window registry (SHARED lib)
     add_subdirectory(libs/phosphor-workspaces)       # virtual desktop / workspace management
-    add_subdirectory(libs/phosphor-tile-engine)      # autotile placement engine (implements TileEngineBase)
     add_subdirectory(libs/phosphor-snap-engine)      # zone-based snap placement engine
     add_subdirectory(libs/phosphor-placement)        # window placement state tracking
     add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones
@@ -303,8 +302,6 @@ else()
         PhosphorZones
         PhosphorSnapEngine
         PhosphorSnapModePlugin
-        PhosphorTileEngine
-        PhosphorAutotileModePlugin
         PhosphorEngine
         PhosphorWorkspaces
         PhosphorWorkspacesPlasma
@@ -326,8 +323,6 @@ else()
         PhosphorPlacementSettingsModule
         PhosphorPlacementSnapping
         PhosphorPlacementSnappingModule
-        PhosphorPlacementTiling
-        PhosphorPlacementTilingModule
     )
     if(TARGET PhosphorZoneRenderingQmlShared)
         list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)

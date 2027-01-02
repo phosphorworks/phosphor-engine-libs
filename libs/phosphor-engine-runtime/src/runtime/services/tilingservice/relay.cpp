@@ -302,6 +302,13 @@ void TilingService::relayWindowsReleased(const QStringList& windowIds)
 
 void TilingService::notifyEngineScreensChanged(bool isDesktopSwitch)
 {
+    // With no tiling-family engines registered (a snapping-only install or
+    // after clearEngine()), there is no screens announce to coalesce. Setting
+    // m_screensAnnouncePending here would hold SnapService work behind a
+    // lambda that drops m_workHeldForAnnounce when m_lifecycleEngines is empty.
+    if (m_lifecycleEngines.isEmpty()) {
+        return;
+    }
     // Coalesce (see header doc): a mode flip fires this once per engine in
     // one synchronous pass; emitting eagerly would broadcast an intermediate
     // union that momentarily drops the flipping screen and triggers the

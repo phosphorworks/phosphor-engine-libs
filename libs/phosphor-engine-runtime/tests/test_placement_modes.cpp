@@ -10,7 +10,6 @@
 #include <PhosphorEngine/PlacementModeDescriptor.h>
 #include <PhosphorEngine/PlacementModeRegistry.h>
 #include <PhosphorEngine/PlacementModeServices.h>
-#include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/EngineFactory.h>
 #include <PhosphorEngineRuntime/EngineRouting.h>
@@ -38,8 +37,6 @@
 #include <PhosphorShortcuts/IBackend.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapModePlugin.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
-#include <PhosphorTileEngine/AutotileModePlugin.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/AssignmentEntry.h>
@@ -58,7 +55,6 @@
 #include <QUuid>
 #include <QtTest/QtTest>
 
-#include <limits>
 #include <memory>
 #include <vector>
 
@@ -866,30 +862,26 @@ private Q_SLOTS:
     {
         using namespace PlacementModesTest;
         QList<std::shared_ptr<IPlacementModePlugin>> plugins;
-        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
         plugins.append(std::make_shared<MonocleModePlugin>());
 
         World world(std::move(plugins));
         QVERIFY(world.start());
         QCOMPARE(world.runtime->snapEngine(), nullptr);
         QCOMPARE(world.runtime->snapService(), nullptr);
-        QVERIFY(world.runtime->autotileEngine() != nullptr);
+        QCOMPARE(world.runtime->autotileEngine(), nullptr);
         QVERIFY(world.runtime->engine(kMonocleModeId) != nullptr);
         QVERIFY(world.runtime->modeRegistry()->fallbackModeId().isEmpty());
 
-        world.assignMode(1, Mode::Autotile);
-        QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), QString(PhosphorLayout::ModeId::Autotile));
+        world.assignModeId(1, kMonocleModeId, QStringLiteral("focus"));
+        QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), kMonocleModeId);
         const QString w1 = world.openWindow(QStringLiteral("w-nosnap-1"));
-        QVERIFY(world.runtime->autotileEngine()->isWindowTracked(w1));
+        QVERIFY(world.runtime->engine(kMonocleModeId)->isWindowTracked(w1));
 
         const auto dragPolicy = DragResolver::computeDragPolicy(
             world.runtime->settings(), world.runtime->modeRegistry(), w1, kScreen, world.runtime->contextResolver(),
             /*reorderMode=*/false, /*activeLayoutSuppressed=*/false);
         QVERIFY(!dragPolicy.showOverlay);
         QCOMPARE(dragPolicy.bypassReason, PhosphorProtocol::DragBypassReason::EngineOwnedScreen);
-
-        world.assignModeId(1, kMonocleModeId, QStringLiteral("focus"));
-        QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), kMonocleModeId);
 
         // Assigning Snapping when snapping is omitted degrades cleanly without crashing.
         world.assignMode(1, Mode::Snapping);
@@ -934,12 +926,11 @@ private Q_SLOTS:
         using namespace PlacementModesTest;
         QList<std::shared_ptr<IPlacementModePlugin>> plugins;
         plugins.append(std::make_shared<PhosphorSnapEngine::SnapModePlugin>());
-        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
+        plugins.append(std::make_shared<MonocleModePlugin>());
 
         World world(std::move(plugins));
         QVERIFY(world.start());
         QVERIFY(world.runtime->snapEngine() != nullptr);
-        QVERIFY(world.runtime->autotileEngine() != nullptr);
         QCOMPARE(world.runtime->scrollEngine(), nullptr);
         QCOMPARE(world.runtime->scrollingService(), nullptr);
 
@@ -947,10 +938,10 @@ private Q_SLOTS:
         world.assignMode(1, Mode::Scrolling);
         QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), QString(PhosphorLayout::ModeId::Snapping));
 
-        world.assignMode(1, Mode::Autotile);
-        QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), QString(PhosphorLayout::ModeId::Autotile));
+        world.assignModeId(1, kMonocleModeId, QStringLiteral("focus"));
+        QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), kMonocleModeId);
         const QString w1 = world.openWindow(QStringLiteral("w-noscroll-1"));
-        QVERIFY(world.runtime->autotileEngine()->isWindowTracked(w1));
+        QVERIFY(world.runtime->engine(kMonocleModeId)->isWindowTracked(w1));
         world.closeWindow(w1);
     }
 
@@ -987,7 +978,6 @@ private Q_SLOTS:
     {
         using namespace PlacementModesTest;
         QList<std::shared_ptr<IPlacementModePlugin>> plugins = EngineRuntime::defaultBuiltInModePlugins();
-        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
         plugins.append(std::make_shared<MonocleModePlugin>());
 
         World world(std::move(plugins));
@@ -995,8 +985,7 @@ private Q_SLOTS:
 
         const PlacementModeRegistry* registry = world.runtime->modeRegistry();
         QVERIFY(registry != nullptr);
-        QCOMPARE(registry->modeIds(),
-                 QStringList({QStringLiteral("snapping"), QStringLiteral("autotile"), kMonocleModeId}));
+        QCOMPARE(registry->modeIds(), QStringList({QStringLiteral("snapping"), kMonocleModeId}));
         QCOMPARE(registry->shortcutScopeForMode(kMonocleModeId), kMonocleModeId);
         QCOMPARE(registry->overviewActionsForMode(kMonocleModeId).size(), 1);
         QCOMPARE(registry->overviewActionsForMode(kMonocleModeId).first().id, QStringLiteral("monocle-cycle"));
@@ -1145,9 +1134,8 @@ private Q_SLOTS:
     {
         using namespace PlacementModesTest;
 
-        // Verify built-in plugin descriptors.
+        // Verify built-in plugin descriptor.
         PhosphorSnapEngine::SnapModePlugin snapPlugin;
-        PhosphorTileEngine::AutotileModePlugin autotilePlugin;
 
         const PlacementModeDescriptor snapDesc = snapPlugin.descriptor();
         QVERIFY(snapDesc.isValid());
@@ -1156,29 +1144,19 @@ private Q_SLOTS:
         QVERIFY(snapDesc.layoutIdPrefix.isEmpty());
         QCOMPARE(snapDesc.dragModel, PlacementModeDragModel::ZoneOverlay);
 
-        const PlacementModeDescriptor autoDesc = autotilePlugin.descriptor();
-        QVERIFY(autoDesc.isValid());
-        QCOMPARE(autoDesc.id, QString(PhosphorLayout::ModeId::Autotile));
-        QVERIFY(!autoDesc.fallbackEligible);
-        QCOMPARE(autoDesc.layoutIdPrefix, QStringLiteral("autotile:"));
-        QCOMPARE(autoDesc.dragModel, PlacementModeDragModel::DragInsert);
-
         auto plugins = EngineRuntime::defaultBuiltInModePlugins();
         QCOMPARE(plugins.size(), 1);
-        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
         World world(std::move(plugins));
         QVERIFY(world.start());
 
         auto* snap = world.runtime->snapEngine();
-        auto* autotile = world.runtime->autotileEngine();
         QVERIFY(snap != nullptr);
-        QVERIFY(autotile != nullptr);
+        QCOMPARE(world.runtime->autotileEngine(), nullptr);
 
         // --- SnapEngine hooks ---
         world.assignMode(1, Mode::Snapping);
         QVERIFY(snap->isActiveOnScreen(kScreen));
         QCOMPARE(snap->dragPolicyForScreen(kScreen), PlacementModeDragModel::ZoneOverlay);
-        QCOMPARE(autotile->dragPolicyForScreen(kScreen), PlacementModeDragModel::Passthrough);
 
         const QUuid sampleUuid = QUuid::createUuid();
         const QString bracedUuid = sampleUuid.toString();
@@ -1209,56 +1187,12 @@ private Q_SLOTS:
         QCOMPARE(snap->queryModeState(kScreen).value(QStringLiteral("modeId")).toString(),
                  QString(PhosphorLayout::ModeId::Snapping));
         QVERIFY(!snap->invokeModeAction(QStringLiteral("unknownAction"), {}).value(QStringLiteral("handled")).toBool());
-
-        // --- AutotileEngine hooks ---
-        world.assignMode(1, Mode::Autotile);
-        QVERIFY(autotile->isActiveOnScreen(kScreen));
-        QCOMPARE(autotile->dragPolicyForScreen(kScreen), PlacementModeDragModel::DragInsert);
-        QCOMPARE(snap->dragPolicyForScreen(kScreen), PlacementModeDragModel::Passthrough);
-        QCOMPARE(autotile->formatActiveLayoutId(QStringLiteral("bsp")), QStringLiteral("autotile:bsp"));
-        QCOMPARE(autotile->parseLayoutId(QStringLiteral("autotile:bsp")),
-                 std::optional<QString>(QStringLiteral("bsp")));
-        QVERIFY(!autotile->parseLayoutId(QStringLiteral("scrolling:none")).has_value());
-        QVERIFY(!autotile->availablePresets(kScreen).isEmpty());
-        QVERIFY(!autotile->applyPreset(kScreen, QStringLiteral("scrolling:none"), false));
-        QVERIFY(!autotile->applyPreset(kScreen, QStringLiteral("autotile:nonexistent-algo"), false));
-        QVERIFY(autotile->applyPreset(kScreen, QStringLiteral("autotile:bsp"), true));
-        QCOMPARE(autotile->overlayVisualModel(kScreen, QStringLiteral("tile"), {})
-                     .value(QStringLiteral("modeId"))
-                     .toString(),
-                 QString(PhosphorLayout::ModeId::Autotile));
-        QCOMPARE(autotile->describeContextOsd(kScreen, QStringLiteral("bsp"))
-                     .value(QStringLiteral("algorithmId"))
-                     .toString(),
-                 QStringLiteral("bsp"));
-        QCOMPARE(autotile->handoffMetadata(QStringLiteral("w-none")).value(QStringLiteral("modeId")).toString(),
-                 QString(PhosphorLayout::ModeId::Autotile));
-        QCOMPARE(autotile->queryModeState(kScreen).value(QStringLiteral("modeId")).toString(),
-                 QString(PhosphorLayout::ModeId::Autotile));
-        QVERIFY(!autotile
-                     ->invokeModeAction(QStringLiteral("increaseMasterRatio"),
-                                        {{QStringLiteral("screenId"), kScreen},
-                                         {QStringLiteral("delta"), QStringLiteral("not-a-number")}})
-                     .value(QStringLiteral("handled"))
-                     .toBool());
-        QVERIFY(!autotile
-                     ->invokeModeAction(QStringLiteral("increaseMasterRatio"),
-                                        {{QStringLiteral("screenId"), kScreen},
-                                         {QStringLiteral("delta"), std::numeric_limits<double>::quiet_NaN()}})
-                     .value(QStringLiteral("handled"))
-                     .toBool());
-        QVERIFY(autotile
-                    ->invokeModeAction(QStringLiteral("increaseMasterRatio"),
-                                       {{QStringLiteral("screenId"), kScreen}, {QStringLiteral("delta"), 0.05}})
-                    .value(QStringLiteral("handled"))
-                    .toBool());
     }
 
     void passthroughDragModelAndLayoutSupportNone()
     {
         using namespace PlacementModesTest;
         QList<std::shared_ptr<IPlacementModePlugin>> plugins = EngineRuntime::defaultBuiltInModePlugins();
-        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
         plugins.append(std::make_shared<MonocleModePlugin>(PlacementModeDragModel::Passthrough,
                                                            PhosphorEngine::LayoutSupport::None));
 
@@ -1297,7 +1231,7 @@ private Q_SLOTS:
         QCOMPARE(world.runtime->overlayService()->visibleLayoutCount(kScreen), 0);
         QVERIFY(world.runtime->overlayService()->buildLayoutsList(kScreen).isEmpty());
 
-        // toggleScreenMode() must cleanly toggle OUT of a custom mode into Snapping and Autotile.
+        // toggleScreenMode() must cleanly toggle OUT of a custom mode into Snapping when autotile is absent.
         auto* snapLayout = new PhosphorZones::Layout(QStringLiteral("Two Halves"), world.runtime->layoutManager());
         world.runtime->layoutManager()->addLayout(snapLayout);
         world.runtime->layoutManager()->setActiveLayout(snapLayout);
@@ -1305,13 +1239,6 @@ private Q_SLOTS:
         Q_EMIT world.runtime->shortcutManager()->toggleAutotileRequested();
         QCoreApplication::processEvents();
         QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), QString(PhosphorLayout::ModeId::Snapping));
-
-        world.assignModeId(1, kMonocleModeId, QStringLiteral("focus"));
-        QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), kMonocleModeId);
-        const auto toggleToAutotile = world.runtime->controlService()->toggleAutotileForScreen(kScreen);
-        QVERIFY(toggleToAutotile.has_value());
-        QCoreApplication::processEvents();
-        QCOMPARE(world.runtime->screenModeRouter()->modeIdFor(kScreen), QString(PhosphorLayout::ModeId::Autotile));
 
         world.closeWindow(w1);
     }
@@ -1324,9 +1251,7 @@ private Q_SLOTS:
         platform.physicalScreens = std::make_unique<OneScreenSource>();
         platform.desktops = std::make_unique<FixedDesktopBackend>(3);
         platform.useGeometrySensors = false;
-        auto plugins = EngineRuntime::defaultBuiltInModePlugins();
-        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
-        platform.modePlugins = std::move(plugins);
+        platform.modePlugins = EngineRuntime::defaultBuiltInModePlugins();
         EngineRuntime runtime(std::move(platform));
 
         // First init() followed by stop() without start() must tear down cleanly.
@@ -1342,10 +1267,34 @@ private Q_SLOTS:
         runtime.shortcutManager()->setBackendForTesting(std::make_unique<StubShortcutBackend>());
         runtime.start();
         QVERIFY(runtime.modeRegistry() != nullptr);
-        QCOMPARE(runtime.modeRegistry()->count(), 2);
+        QCOMPARE(runtime.modeRegistry()->count(), 1);
         QVERIFY(runtime.snapEngine() != nullptr);
         QCOMPARE(runtime.screenModeRouter()->modeIdFor(kScreen), QString(PhosphorLayout::ModeId::Snapping));
         runtime.stop();
+    }
+
+    void tilingServiceWithoutLifecycleEnginesRunsAnnounceWorkImmediately()
+    {
+        using namespace PlacementModesTest;
+        World world(EngineRuntime::defaultBuiltInModePlugins());
+        QVERIFY(world.start());
+
+        PhosphorEngineRuntime::TilingService* const tiling = world.runtime->tilingService();
+        QVERIFY(tiling != nullptr);
+        QCOMPARE(world.runtime->autotileEngine(), nullptr);
+        QCOMPARE(world.runtime->scrollEngine(), nullptr);
+
+        QSignalSpy screensSpy(tiling, &PhosphorEngineRuntime::TilingService::managedScreensChanged);
+        tiling->notifyEngineScreensChanged(/*isDesktopSwitch=*/true);
+
+        bool workRan = false;
+        tiling->runBehindScreensAnnounce([&workRan]() {
+            workRan = true;
+        });
+        QVERIFY(workRan);
+
+        QCoreApplication::processEvents();
+        QCOMPARE(screensSpy.count(), 0);
     }
 };
 

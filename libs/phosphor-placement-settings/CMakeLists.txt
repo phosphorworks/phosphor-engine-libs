@@ -557,7 +557,6 @@ if(PHOSPHOR_ENGINE_LIBS_TESTS AND NOT DEFINED PHOSPHOR_PLACEMENT_SETTINGS_MODULE
 endif()
 add_subdirectory(module)
 add_subdirectory(snapping-module)
-add_subdirectory(tiling-module)
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     add_subdirectory(tests)

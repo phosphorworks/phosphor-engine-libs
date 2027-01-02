@@ -5,7 +5,7 @@
 // standalone placement control modules (Phosphor.Design + Phosphor.Settings +
 // Phosphor.Style + QtQuick.Templates, zero Kirigami, zero QtQuick.Controls,
 // zero Phosphor.Components):
-//   * Static source purity across all 3 standalone module QMLs, all 8
+//   * Static source purity across all 2 standalone module QMLs, all 8
 //     snapping QMLs under qml/pages/snapping/, PriorityPage.qml, and
 //     ShortcutsPage.qml
 //   * SnappingSimplePage: all 26 manifest search anchors, drag-trigger
@@ -239,10 +239,9 @@ private Q_SLOTS:
     void qmlSources_haveZeroKirigamiControlsComponentsMotionPercentNAndUnannotatedTypedFunctions()
     {
         const QStringList files{
-            // 3 standalone module QMLs
+            // 2 standalone module QMLs
             QStringLiteral("snapping-module/qml/SnappingLayoutsPage.qml"),
             QStringLiteral("snapping-module/qml/SnappingTriggerEditor.qml"),
-            QStringLiteral("tiling-module/qml/TilingAlgorithmsPage.qml"),
             // 8 snapping QMLs in placement.so plus consolidated Priority/Shortcuts pages
             QStringLiteral("qml/pages/snapping/SnappingSimplePage.qml"),
             QStringLiteral("qml/pages/snapping/SnappingOverlayBehaviorPage.qml"),

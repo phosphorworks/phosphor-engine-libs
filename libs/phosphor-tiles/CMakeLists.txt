@@ -13,7 +13,7 @@
 # code can render autotile previews without depending on the daemon engine.
 #
 # This library does NOT include the runtime engine that actually places windows
-# (that lives in phosphor-tile-engine). It also does NOT include daemon-side
+# (that ships in the out-of-tree tiling mode plugin). It also does NOT include daemon-side
 # overflow handling, settings bridge, or per-screen config resolution — those
 # are host-application internals.
 #

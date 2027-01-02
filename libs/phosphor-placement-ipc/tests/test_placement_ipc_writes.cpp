@@ -9,18 +9,12 @@
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/PlacementModeDescriptor.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
-#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorIpc/IpcProtocol.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
-#include <PhosphorTileEngine/AutotileModePlugin.h>
 
 #include <QDir>
-#include <QFile>
 #include <QFuture>
 #include <QPromise>
 #include <QRegularExpression>
-
-#include <chrono>
 
 using namespace PlacementIpcTest;
 
@@ -297,8 +291,6 @@ private Q_SLOTS:
         QCOMPARE(codeOf(placement("moveToZone", {window, QString()})), QStringLiteral("INVALID_ARG"));
         QCOMPARE(codeOf(placement("moveToZone", {window, true})), QStringLiteral("INVALID_ARG"));
         QCOMPARE(codeOf(placement("moveToZone", {window, 1, QStringLiteral("none")})), QStringLiteral("NO_SCREEN"));
-        useMode(kScreenB, Mode::Autotile);
-        QCOMPARE(codeOf(placement("moveToZone", {window, 1, kScreenB})), QStringLiteral("WRONG_MODE"));
         QCOMPARE(zonesOf(window), QStringList{zones.at(1)});
     }
 
@@ -395,58 +387,7 @@ private Q_SLOTS:
         QCOMPARE(spy.size(), 1);
     }
 
-    void tiles()
-    {
-        useMode(kScreenA, Mode::Autotile);
-        const QString first = addWindow(1, kScreenA);
-        const QString second = addWindow(2, kScreenA);
-        const auto order = [this] {
-            return m_runtime->autotileEngine()->managedWindowOrder(kScreenA);
-        };
-        QTRY_COMPARE(order().size(), 2);
-        const QString last = order().at(1);
-        QCOMPARE(windowOf(placement("promote", {last})), last);
-        QCOMPARE(order().at(0), last);
-        const QStringList before = order();
-        QVERIFY(!placement("swap", {first, second}).isError());
-        QCOMPARE(order(), QStringList({before.at(1), before.at(0)}));
-        QVERIFY(!placement("retile", {kScreenA}).isError());
-        QCOMPARE(codeOf(placement("snapAll", {kScreenA})), QStringLiteral("WRONG_MODE"));
-        QCOMPARE(codeOf(placement("moveToZone", {first, 1})), QStringLiteral("WRONG_MODE"));
-        QCOMPARE(codeOf(strip("toggleMaximizeToEdges", {first})), QStringLiteral("WRONG_MODE"));
-
-        // A floating window is no tile.
-        QVERIFY(!placement("setFloating", {first, true}).isError());
-        QCOMPARE(reasonOf(placement("promote", {first})), QStringLiteral("not_tiled"));
-        QCOMPARE(reasonOf(placement("swap", {second, first})), QStringLiteral("not_tiled"));
-        QVERIFY(!placement("setFloating", {first, false}).isError());
-        QTRY_COMPARE(order().size(), 2);
-    }
-
-    // A minimized window keeps its place in the order and is no tile.
-    void minimizedTile()
-    {
-        useMode(kScreenA, Mode::Autotile);
-        for (int i = 1; i <= 3; ++i) {
-            addWindow(i, kScreenA);
-        }
-        const auto order = [this] {
-            return m_runtime->autotileEngine()->managedWindowOrder(kScreenA);
-        };
-        QTRY_COMPARE(order().size(), 3);
-        const QStringList before = order();
-        pushMetadata(before.at(0), {{QString(PhosphorProtocol::Service::WindowMetadataKey::IsMinimized), true}});
-        m_runtime->windowTracker()->setWindowFloating(before.at(0), true);
-        QCOMPARE(order(), before);
-        QVERIFY(!m_runtime->autotileEngine()->isWindowTiled(before.at(0)));
-        for (const QString& window : {before.at(2), before.at(2), before.at(1)}) {
-            QCOMPARE(windowOf(placement("promote", {window})), window);
-        }
-        QCOMPARE(reasonOf(placement("swap", {before.at(1), before.at(0)})), QStringLiteral("not_tiled"));
-        QCOMPARE(windowOf(placement("swap", {before.at(1), before.at(2)})), before.at(1));
-    }
-
-    // The user turned the layout of the screen off, in each mode.
+    // The user turned the layout of the screen off.
     void noLayout()
     {
         const QStringList zones = useZones(kScreenB);
@@ -461,19 +402,6 @@ private Q_SLOTS:
         }
         QVERIFY(!placement("moveToZone", {window, 1, kScreenB}).isError());
         QCOMPARE(zonesOf(window), QStringList{zones.at(0)});
-
-        PhosphorZones::AssignmentEntry entry;
-        entry.mode = Mode::Autotile;
-        entry.tilingAlgorithm = PhosphorZones::NoTilingAlgorithm;
-        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
-        QCoreApplication::processEvents();
-        // Also while no screen tiles.
-        QCOMPARE(reasonOf(placement("retile", {kScreenA})), QStringLiteral("no_layout"));
-        useMode(kScreenB, Mode::Autotile);
-        QCOMPARE(reasonOf(placement("retile", {kScreenA})), QStringLiteral("no_layout"));
-        QCOMPARE(reasonOf(placement("focusDirection", {QStringLiteral("right"), kScreenA})),
-                 QStringLiteral("no_layout"));
-        QVERIFY(!placement("retile", {kScreenB}).isError());
     }
 
     // Two screens with one layout have the same zones. A rule keeps the first window away from the second screen.
@@ -530,18 +458,6 @@ private Q_SLOTS:
         QCOMPARE(zonesOf(window), QStringList{zones.at(0)});
     }
 
-    // The window is on a screen without zones.
-    void zoneFromATilingScreen()
-    {
-        const QStringList zones = useZones(kScreenB);
-        useMode(kScreenA, Mode::Autotile);
-        const QString window = addWindow(1, kScreenA);
-        QCOMPARE(codeOf(placement("moveToZone", {window, 1})), QStringLiteral("WRONG_MODE"));
-        const IpcReply reply = placement("moveToZone", {window, zones.at(1)});
-        QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-        QCOMPARE(zonesOf(window), QStringList{zones.at(1)});
-    }
-
     // The window is on a desktop that the screen does not show.
     void zoneOnAHiddenDesktop()
     {
@@ -582,182 +498,6 @@ private Q_SLOTS:
         QCOMPARE(reasonOf(placement("setFloating", {window, true})), QStringLiteral("dragged"));
         m_runtime->windowTracker()->setInteractiveDragWindow(QString());
         QVERIFY(!placement("moveToZone", {window, 1}).isError());
-    }
-
-    void focusDirection()
-    {
-        useMode(kScreenA, Mode::Autotile);
-        const QString first = addWindow(1, kScreenA);
-        const QString second = addWindow(2, kScreenA);
-        QTRY_COMPARE(m_runtime->autotileEngine()->managedWindowOrder(kScreenA).size(), 2);
-        m_runtime->windowTracker()->windowActivated(first, kScreenA);
-        QCOMPARE(windowOf(placement("focusDirection", {QStringLiteral("next"), kScreenA})), second);
-        // The cycle ends at the first tile.
-        QCOMPARE(codeOf(placement("focusDirection", {QStringLiteral("previous"), kScreenA})),
-                 QStringLiteral("NO_TARGET"));
-        m_runtime->windowTracker()->windowActivated(second, kScreenA);
-        QCOMPARE(windowOf(placement("focusDirection", {QStringLiteral("previous"), kScreenA})), first);
-        // The focus comes from the other screen.
-        const QString other = addWindow(3, kScreenB);
-        m_runtime->windowTracker()->windowActivated(other, kScreenB);
-        QVERIFY(QStringList({first, second})
-                    .contains(windowOf(placement("focusDirection", {QStringLiteral("left"), kScreenA}))));
-        QCOMPARE(codeOf(placement("focusDirection", {QStringLiteral("north")})), QStringLiteral("INVALID_ARG"));
-        m_runtime->tilingService()->windowClosed(other);
-        m_runtime->windowTracker()->windowClosed(other, kScreenB);
-        QCOMPARE(codeOf(placement("focusDirection", {QStringLiteral("left"), kScreenB})), QStringLiteral("NO_TARGET"));
-    }
-
-    // A focus that comes from another screen does not show a minimized window again.
-    void focusPassesOverMinimizedWindows()
-    {
-        const auto setMinimized = [this](const QString& window, bool minimized) {
-            m_runtime->windowTracker()->setWindowMetadata(
-                window.section(QLatin1Char('|'), 1), kApp, kApp, QStringLiteral("Text"), QString(), 100, 1, QString(),
-                static_cast<int>(PhosphorProtocol::WindowType::Normal), {{QStringLiteral("isMinimized"), minimized}});
-        };
-        useMode(kScreenA, Mode::Autotile);
-        useMode(kScreenB, Mode::Autotile);
-        const QString first = addWindow(1, kScreenA);
-        const QString second = addWindow(2, kScreenA);
-        const QString other = addWindow(3, kScreenB);
-        QTRY_COMPARE(m_runtime->autotileEngine()->managedWindowOrder(kScreenA).size(), 2);
-        QTRY_COMPARE(m_runtime->autotileEngine()->managedWindowOrder(kScreenB).size(), 1);
-        auto* const tracker = m_runtime->windowTracker();
-        tracker->windowActivated(first, kScreenA);
-        tracker->windowActivated(other, kScreenB);
-        const auto enter = [this]() {
-            return placement("focusDirection", {QStringLiteral("left"), kScreenA});
-        };
-        QCOMPARE(windowOf(enter()), first);
-        setMinimized(first, true);
-        QCOMPARE(windowOf(enter()), second);
-        setMinimized(second, true);
-        QCOMPARE(codeOf(enter()), QStringLiteral("NO_TARGET"));
-    }
-
-    void resizeStep()
-    {
-        useMode(kScreenA, Mode::Autotile);
-        const QString first = addWindow(1, kScreenA);
-        addWindow(2, kScreenA);
-        QTRY_COMPARE(m_runtime->autotileEngine()->managedWindowOrder(kScreenA).size(), 2);
-        const auto step = [&](const QJsonArray& edges) {
-            return placement("resizeStep", {first, QJsonValue(edges), 40, 0});
-        };
-        const QString main = m_runtime->autotileEngine()->managedWindowOrder(kScreenA).at(0);
-        const IpcReply reply = placement("resizeStep", {main, QJsonValue(QJsonArray{QStringLiteral("right")}), 40, 0});
-        QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-        const QString left = QStringLiteral("left");
-        const QString right = QStringLiteral("right");
-        for (const QJsonArray& edges : {QJsonArray(), QJsonArray{left, right}, QJsonArray{QStringLiteral("middle")}}) {
-            QCOMPARE(codeOf(step(edges)), QStringLiteral("INVALID_ARG"));
-        }
-    }
-
-    void toggleTiling()
-    {
-        useZones(kScreenA);
-        for (const char* const mode : {"tiling", "snapping"}) {
-            const IpcReply reply = placement("toggleTiling", {kScreenA});
-            QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-            QCOMPARE(reply.result.toObject().value(QLatin1StringView("mode")).toString(), QString::fromLatin1(mode));
-            QCoreApplication::processEvents();
-        }
-        PhosphorEngineRuntime::Settings* const settings = m_runtime->settings();
-        QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {kScreenA}));
-        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("screen_off"));
-        const int desktop = m_runtime->layoutService()->getCurrentVirtualDesktop();
-        QCOMPARE(m_runtime->layoutManager()->modeForScreen(kScreenA, desktop, m_activities->currentActivity()),
-                 Mode::Snapping);
-        QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {}));
-        // A directory in the place of the lock file refuses each save.
-        const QString lock = PhosphorEngineRuntime::ConfigDefaults::rulesFilePath() + QStringLiteral(".lock");
-        QFile::remove(lock);
-        QVERIFY(QDir().mkpath(lock));
-        const IpcReply unsaved = placement("toggleTiling", {kScreenA});
-        QVERIFY(QDir().rmdir(lock));
-        QCOMPARE(codeOf(unsaved), QStringLiteral("WRITE_FAILED"));
-        QCOMPARE(unsaved.errorDetail.value(Error::Reason).toString(), QStringLiteral("not_saved"));
-        settings->setAutotileEnabled(false);
-        QCoreApplication::processEvents();
-        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_disabled"));
-        // The reasons of the present mode come before the main switch of the other mode.
-        QVERIFY(m_runtime->settings()->setDisabledMonitors(Mode::Snapping, {kScreenA}));
-        QCoreApplication::processEvents();
-        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("screen_off"));
-        QVERIFY(m_runtime->settings()->setDisabledMonitors(Mode::Snapping, {}));
-        QCoreApplication::processEvents();
-        // The screen has an assignment for the mode that is off.
-        useMode(kScreenA, Mode::Autotile);
-        m_runtime->settings()->setAutotileEnabled(false);
-        QCoreApplication::processEvents();
-        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_disabled"));
-
-        // A desktop that is off comes on, but not without a write.
-        m_runtime->settings()->setAutotileEnabled(true);
-        const QStringList off{kScreenA + QLatin1String("/1")};
-        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
-            QVERIFY(m_runtime->settings()->setDisabledDesktops(mode, off));
-        }
-        QCoreApplication::processEvents();
-        {
-            const RefusedWrites refused(PhosphorEngineRuntime::ConfigDefaults::rulesFilePath());
-            QVERIFY(refused.isReady());
-            const IpcReply reply = placement("toggleTiling", {kScreenA});
-            QCOMPARE(reply.errorCode, QStringLiteral("WRITE_FAILED"));
-            QCOMPARE(reply.errorDetail.value(Error::Reason).toString(), QStringLiteral("not_saved"));
-        }
-        {
-            const QString rules = PhosphorEngineRuntime::ConfigDefaults::rulesFilePath();
-            const PhosphorFsLoader::FileLock::ScopedTimeout noWait(std::chrono::milliseconds::zero());
-            const auto other = PhosphorFsLoader::FileLock::acquire(rules);
-            QVERIFY(other.isLocked());
-            const IpcReply reply = placement("toggleTiling", {kScreenA});
-            QCOMPARE(reply.errorMessage, QStringLiteral("Another program uses %1 now. Try again").arg(rules));
-        }
-        QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Snapping), off);
-        // A screen that is off for one of the two modes stays as it is, with its desktops.
-        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
-            QVERIFY(m_runtime->settings()->setDisabledMonitors(mode, {kScreenA}));
-            QCoreApplication::processEvents();
-            QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("screen_off"));
-            QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Snapping), off);
-            QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Autotile), off);
-            QVERIFY(m_runtime->settings()->setDisabledMonitors(mode, {}));
-        }
-        const QString activity = m_activities->currentActivity();
-        QVERIFY(m_runtime->settings()->setDisabledActivities(Mode::Snapping, {kScreenA + QLatin1Char('/') + activity}));
-        QCoreApplication::processEvents();
-        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("activity_off"));
-        QVERIFY(m_runtime->settings()->setDisabledActivities(Mode::Snapping, {}));
-        QCoreApplication::processEvents();
-        QVERIFY(!placement("toggleTiling", {kScreenA}).isError());
-        QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Snapping), QStringList());
-        QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Autotile), QStringList());
-        QCoreApplication::processEvents();
-
-        const bool isTiling = m_runtime->screenModeRouter()->modeFor(kScreenA) == Mode::Autotile;
-        saveModeRule(kScreenA, isTiling ? QStringLiteral("autotile") : QStringLiteral("snapping"));
-        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_rule"));
-    }
-
-    // The user wants no default algorithm, and the screen has none. Its assignment changes, but nothing tiles.
-    void toggleTilingWithoutAnAlgorithm()
-    {
-        useZones(kScreenA);
-        m_runtime->settings()->setAutotileEnabled(true);
-        m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
-        const PhosphorEngineRuntime::ScreenModeRouter* const router = m_runtime->screenModeRouter();
-        PhosphorZones::AssignmentEntry entry;
-        entry.mode = Mode::Snapping;
-        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
-        QCoreApplication::processEvents();
-        QCOMPARE(router->modeFor(kScreenA), Mode::Snapping);
-        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("no_layout"));
-        QCOMPARE(router->modeFor(kScreenA), Mode::Snapping);
-        m_runtime->layoutManager()->clearAssignment(kScreenA, m_runtime->layoutService()->getCurrentVirtualDesktop(),
-                                                    m_activities->currentActivity());
     }
 
     // A drop proxy belongs to its connection.
@@ -806,13 +546,16 @@ private Q_SLOTS:
 
     void overlay()
     {
-        useMode(kScreenB, Mode::Autotile);
         QCOMPARE(codeOf(call(Target::Overlay, QStringLiteral("show"), {QStringLiteral("none")})),
                  QStringLiteral("NO_SCREEN"));
-        QCOMPARE(codeOf(call(Target::Overlay, QStringLiteral("show"), {kScreenB})), QStringLiteral("WRONG_MODE"));
         // This engine has no display.
         useZones(kScreenA);
         QCOMPARE(reasonOf(call(Target::Overlay, QStringLiteral("show"), {kScreenA})), QStringLiteral("not_shown"));
+        m_runtime->settings()->setSnappingEnabled(false);
+        QCoreApplication::processEvents();
+        QCOMPARE(codeOf(call(Target::Overlay, QStringLiteral("show"), {kScreenA})), QStringLiteral("WRONG_MODE"));
+        m_runtime->settings()->setSnappingEnabled(true);
+        QCoreApplication::processEvents();
         QVERIFY(!call(Target::Overlay, QStringLiteral("hide")).isError());
     }
 
@@ -1183,7 +926,7 @@ private Q_SLOTS:
         {
             QVERIFY(isolateXdg(QStringLiteral("case-nosnap")));
             QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> noSnapPlugins;
-            noSnapPlugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
+            noSnapPlugins.append(std::make_shared<IpcCustomModePlugin>());
             std::unique_ptr<EngineRuntime> noSnapRuntime = buildRuntime(std::move(noSnapPlugins));
             QVERIFY(noSnapRuntime != nullptr);
             ScopedIpcSession session;
@@ -1198,10 +941,9 @@ private Q_SLOTS:
                 syncCall(session.client, QString(Target::Placement), QStringLiteral("resnap"), {kScreenA});
             QCOMPARE(reasonOf(resnap), QStringLiteral("mode_unavailable"));
 
-            PhosphorZones::AssignmentEntry autoEntry;
-            autoEntry.mode = Mode::Autotile;
-            autoEntry.tilingAlgorithm = QStringLiteral("bsp");
-            noSnapRuntime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), autoEntry);
+            PhosphorZones::AssignmentEntry monocleEntry;
+            monocleEntry.setModeId(QStringLiteral("monocle"));
+            noSnapRuntime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), monocleEntry);
             QCoreApplication::processEvents();
 
             const IpcReply snapAll =
@@ -1215,7 +957,7 @@ private Q_SLOTS:
             QCOMPARE(status.result.toObject().value(QLatin1StringView("tilingEnabled")).toBool(), true);
             QCOMPARE(status.result.toObject().value(QLatin1StringView("scrollingEnabled")).toBool(), false);
             QVERIFY(!noSnapRuntime->modeEnabled(Mode::Snapping));
-            QVERIFY(noSnapRuntime->modeEnabled(Mode::Autotile));
+            QVERIFY(!noSnapRuntime->modeEnabled(Mode::Autotile));
             QVERIFY(!noSnapRuntime->modeEnabled(Mode::Scrolling));
 
             noSnapRuntime->stop();
@@ -1226,7 +968,6 @@ private Q_SLOTS:
         {
             QVERIFY(isolateXdg(QStringLiteral("case-custom")));
             auto plugins = EngineRuntime::defaultBuiltInModePlugins();
-            plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
             plugins.append(std::make_shared<IpcCustomModePlugin>());
             std::unique_ptr<EngineRuntime> customRuntime = buildRuntime(std::move(plugins));
             QVERIFY(customRuntime != nullptr);
@@ -1325,10 +1066,6 @@ private:
     {
         return call(Target::Placement, QString::fromLatin1(function), args);
     }
-    IpcReply strip(const char* function, const QJsonArray& args)
-    {
-        return call(Target::Strip, QString::fromLatin1(function), args);
-    }
     static QString windowOf(const IpcReply& reply)
     {
         return reply.isError() ? reply.errorCode + QLatin1Char(' ') + reply.errorMessage
@@ -1342,12 +1079,6 @@ private:
     QStringList zonesOf(const QString& window)
     {
         return m_runtime->windowTracker()->getMultiZoneForWindow(window);
-    }
-    void pushMetadata(const QString& window, const QVariantMap& extended)
-    {
-        m_runtime->windowTracker()->setWindowMetadata(window.section(QLatin1Char('|'), 1), kApp, kApp,
-                                                      QStringLiteral("Text"), QString(), 100, 1, QString(),
-                                                      static_cast<int>(PhosphorProtocol::WindowType::Normal), extended);
     }
     /// The result is the ID.
     QString addWindow(int number, const QString& screen, int desktop = 1)

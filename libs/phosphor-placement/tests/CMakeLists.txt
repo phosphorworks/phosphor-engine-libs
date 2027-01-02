@@ -11,9 +11,6 @@ endif()
 if(NOT TARGET PhosphorScreens::Runtime)
     find_package(PhosphorScreens CONFIG REQUIRED)
 endif()
-if(NOT TARGET PhosphorTileEngine::PhosphorTileEngine)
-    find_package(PhosphorTileEngine CONFIG REQUIRED)
-endif()
 
 if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake")
     include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
@@ -48,7 +45,6 @@ endfunction()
 pp_add_test(test_windowtrackingservice_dod test_windowtrackingservice_dod.cpp)
 
 pp_add_test(test_engine_float_reopen test_engine_float_reopen.cpp)
-target_link_libraries(test_engine_float_reopen PRIVATE PhosphorTileEngine::PhosphorTileEngine PhosphorTiles::PhosphorTiles)
 # It has a QGuiApplication. Without this it aborts where no display is, and uses the display of the user elsewhere.
 phosphor_append_test_environment(test_engine_float_reopen "QT_QPA_PLATFORM=offscreen")
 

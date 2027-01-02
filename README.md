@@ -3,9 +3,9 @@
 
 # phosphor-engine-libs
 
-phosphor-engine-libs is a set of LGPL Qt 6 libraries for window placement. It holds the snap and tile engines, the
-placement-engine contracts, the zone, tiling-algorithm and workspace models that they place against, placement state,
-the zone overlays and the engine runtime that a host embeds. An app that places windows builds them from a pinned commit.
+phosphor-engine-libs is a set of LGPL Qt 6 libraries for window placement. It holds the snap engine, the
+placement-engine contracts, and the zone, tiling-algorithm and workspace models. It also provides placement state, zone
+overlays and the engine runtime that a host embeds. An app that places windows builds them from a pinned commit.
 They build on [phosphor-libs](https://github.com/phosphorworks/phosphor-libs).
 
 ## Libraries
@@ -17,7 +17,6 @@ for each library, in three areas.
 | --- | --- | --- |
 | [`phosphor-engine`](libs/phosphor-engine/README.md) | Engines | The placement-engine interface that a daemon dispatches through, and the shared interfaces that every engine uses. |
 | [`phosphor-snap-engine`](libs/phosphor-snap-engine/README.md) | Engines | The manual engine that places windows in the zones of a layout that the user draws. |
-| [`phosphor-tile-engine`](libs/phosphor-tile-engine/README.md) | Engines | The automatic-tiling engine that lays out the windows again when they open, close or change focus. |
 | [`phosphor-zones`](libs/phosphor-zones/README.md) | Models | The zone data model, layout persistence, zone detection and the `ILayoutSource` adapter for manual layouts. |
 | [`phosphor-tiles`](libs/phosphor-tiles/README.md) | Models | The Luau tiling algorithms, `TilingState`, the algorithm registry and the `ILayoutSource` adapter for autotile output. |
 | [`phosphor-workspaces`](libs/phosphor-workspaces/README.md) | Models | Virtual desktop and activity tracking, and the dynamic-workspace model for each monitor. |
