@@ -22,11 +22,11 @@
 #include <PhosphorAnimation/Profile.h>
 #include <PhosphorAnimation/ShaderProfileTree.h>
 #include <PhosphorConfig/Store.h>
+#include <PhosphorEngine/IAutotileSettings.h>
 #include <PhosphorEngine/IScrollSettings.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorSnapEngine/ISnapSettings.h>
-#include <PhosphorTileEngine/IAutotileSettings.h>
 
 #include <QHash>
 #include <QJsonObject>

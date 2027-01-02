@@ -3,8 +3,8 @@
 
 #include <PhosphorEngineRuntime/AutotileService.h>
 
-#include <PhosphorTileEngine/AutotileConfig.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorEngine/AutotileContractTypes.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
 #include <PhosphorEngineRuntime/Constants.h>

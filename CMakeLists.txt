@@ -229,7 +229,7 @@ else()
     # these stay in this order.
     add_subdirectory(libs/phosphor-engine)           # unified placement engine contracts + window registry (SHARED lib)
     add_subdirectory(libs/phosphor-workspaces)       # virtual desktop / workspace management
-    add_subdirectory(libs/phosphor-tile-engine)      # autotile placement engine (IAutotileSettings + engine code)
+    add_subdirectory(libs/phosphor-tile-engine)      # autotile placement engine (implements TileEngineBase)
     add_subdirectory(libs/phosphor-snap-engine)      # zone-based snap placement engine
     add_subdirectory(libs/phosphor-placement)        # window placement state tracking
     add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones

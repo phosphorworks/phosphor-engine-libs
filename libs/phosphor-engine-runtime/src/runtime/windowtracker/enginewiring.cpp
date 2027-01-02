@@ -22,9 +22,9 @@
 #include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorEngine/ScrollEngineBase.h>
+#include <PhosphorEngine/TileEngineBase.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorRules/RuleAction.h>
@@ -222,7 +222,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         }
     }
     m_cachedSnapEngine = qobject_cast<PhosphorSnapEngine::SnapEngine*>(snapEngine);
-    m_cachedAutotileEngine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(autotileEngine);
+    m_cachedAutotileEngine = qobject_cast<PhosphorEngine::TileEngineBase*>(autotileEngine);
     m_cachedScrollEngine = qobject_cast<PhosphorEngine::ScrollEngineBase*>(scrollEngine);
 
     // The float-back refusal's (M) arm for frames the tiling engines manage:

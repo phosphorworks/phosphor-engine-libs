@@ -74,8 +74,8 @@ struct ModePluginConfig
     std::optional<QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>>> explicitPlugins = std::nullopt;
 };
 
-/// Build the default list of built-in placement mode plugins
-/// (snapping, autotile). Scrolling loads dynamically on the `placement-engine`
+/// Build the default list of built-in placement mode plugins (snapping).
+/// Autotile and scrolling load dynamically on the `placement-engine`
 /// plugin seam or via explicit registration.
 PHOSPHORENGINERUNTIME_EXPORT QList<std::shared_ptr<PhosphorEngine::IPlacementModePlugin>> defaultBuiltInModePlugins();
 

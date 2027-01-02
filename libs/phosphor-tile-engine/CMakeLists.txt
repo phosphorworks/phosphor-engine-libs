@@ -116,7 +116,6 @@ add_library(PhosphorTileEngine SHARED
     src/autotileengine/evacueepark.cpp
     src/autotileengine/evacueepark_p.h
     src/autotileengine/facade.cpp
-    src/AutotileConfig.cpp
     src/NavigationController.cpp
     src/NavigationController_crosssurface.cpp
     src/OverflowManager.cpp

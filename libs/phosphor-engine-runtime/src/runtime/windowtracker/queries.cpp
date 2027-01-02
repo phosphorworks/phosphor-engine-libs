@@ -15,7 +15,6 @@
 #include <PhosphorSnapEngine/snapnavigationtargets.h>
 #include "runtime/windowtracker/persistenceworker.h"
 #include <PhosphorEngine/IPlacementEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorEngineRuntime/ConfigBackends.h>
 #include <PhosphorEngineRuntime/Interfaces.h>

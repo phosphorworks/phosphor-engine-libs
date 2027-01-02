@@ -421,6 +421,10 @@ public:
     {
         return engine(QString(PhosphorLayout::ModeId::Scrolling));
     }
+    PhosphorTiles::AlgorithmRegistry* algorithmRegistry() const
+    {
+        return m_algorithmRegistry.get();
+    }
     const ScreenModeRouter* screenModeRouter() const
     {
         return m_screenModeRouter.get();

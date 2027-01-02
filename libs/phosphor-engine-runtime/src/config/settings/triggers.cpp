@@ -9,7 +9,7 @@
 #include <PhosphorLayoutApi/ModeId.h>
 
 #include <PhosphorProtocol/ServiceConstants.h>
-#include <PhosphorTileEngine/AutotileConfig.h>
+#include <PhosphorEngine/AutotileContractTypes.h>
 #include <PhosphorZones/AssignmentEntry.h>
 
 #include <QVariantList>
@@ -342,8 +342,8 @@ void Settings::setAutotilePerAlgorithmSettings(const QVariantMap& value)
     // form (the schema validator would canonicalize on both sides anyway,
     // but avoiding the redundant write keeps the settingsChanged signal
     // from firing when a caller writes a semantically equal unsorted map).
-    const QVariantMap sanitized = PhosphorTileEngine::AutotileConfig::perAlgoToVariantMap(
-        PhosphorTileEngine::AutotileConfig::perAlgoFromVariantMap(value));
+    const QVariantMap sanitized = PhosphorEngine::AutotileConfig::perAlgoToVariantMap(
+        PhosphorEngine::AutotileConfig::perAlgoFromVariantMap(value));
     if (autotilePerAlgorithmSettings() == sanitized) {
         return;
     }

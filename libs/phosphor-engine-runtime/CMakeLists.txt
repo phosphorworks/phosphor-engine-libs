@@ -93,9 +93,6 @@ endif()
 if(NOT TARGET PhosphorSurface::PhosphorSurface)
     find_package(PhosphorSurface CONFIG REQUIRED)
 endif()
-if(NOT TARGET PhosphorTileEngine::PhosphorTileEngine)
-    find_package(PhosphorTileEngine CONFIG REQUIRED)
-endif()
 if(NOT TARGET PhosphorTiles::PhosphorTiles)
     find_package(PhosphorTiles CONFIG REQUIRED)
 endif()
@@ -577,7 +574,6 @@ target_link_libraries(PhosphorEngineRuntime
         PhosphorShaders::PhosphorShaders
         PhosphorSnapEngine::PhosphorSnapEngine
         PhosphorSurface::PhosphorSurface
-        PhosphorTileEngine::PhosphorTileEngine
         PhosphorTiles::PhosphorTiles
         PhosphorAudio::PhosphorAudio
         PhosphorGeometry::PhosphorGeometry

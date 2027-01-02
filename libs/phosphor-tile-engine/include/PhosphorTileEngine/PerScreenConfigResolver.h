@@ -6,6 +6,7 @@
 #include "phosphortileengine_export.h"
 #include <PhosphorEngine/PerScreenKeys.h>
 #include <PhosphorLayoutApi/EdgeGaps.h>
+#include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorTiles/SingleWindowAspect.h>
@@ -24,7 +25,6 @@ namespace PhosphorTileEngine {
 
 namespace PerScreenKeys = PhosphorEngine::PerScreenKeys;
 
-struct AutotileConfig;
 class AutotileEngine;
 
 /**

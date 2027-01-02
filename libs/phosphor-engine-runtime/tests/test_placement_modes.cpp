@@ -987,6 +987,7 @@ private Q_SLOTS:
     {
         using namespace PlacementModesTest;
         QList<std::shared_ptr<IPlacementModePlugin>> plugins = EngineRuntime::defaultBuiltInModePlugins();
+        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
         plugins.append(std::make_shared<MonocleModePlugin>());
 
         World world(std::move(plugins));
@@ -1163,7 +1164,8 @@ private Q_SLOTS:
         QCOMPARE(autoDesc.dragModel, PlacementModeDragModel::DragInsert);
 
         auto plugins = EngineRuntime::defaultBuiltInModePlugins();
-        QCOMPARE(plugins.size(), 2);
+        QCOMPARE(plugins.size(), 1);
+        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
         World world(std::move(plugins));
         QVERIFY(world.start());
 
@@ -1256,6 +1258,7 @@ private Q_SLOTS:
     {
         using namespace PlacementModesTest;
         QList<std::shared_ptr<IPlacementModePlugin>> plugins = EngineRuntime::defaultBuiltInModePlugins();
+        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
         plugins.append(std::make_shared<MonocleModePlugin>(PlacementModeDragModel::Passthrough,
                                                            PhosphorEngine::LayoutSupport::None));
 
@@ -1321,7 +1324,9 @@ private Q_SLOTS:
         platform.physicalScreens = std::make_unique<OneScreenSource>();
         platform.desktops = std::make_unique<FixedDesktopBackend>(3);
         platform.useGeometrySensors = false;
-        platform.modePlugins = EngineRuntime::defaultBuiltInModePlugins();
+        auto plugins = EngineRuntime::defaultBuiltInModePlugins();
+        plugins.append(std::make_shared<PhosphorTileEngine::AutotileModePlugin>());
+        platform.modePlugins = std::move(plugins);
         EngineRuntime runtime(std::move(platform));
 
         // First init() followed by stop() without start() must tear down cleanly.

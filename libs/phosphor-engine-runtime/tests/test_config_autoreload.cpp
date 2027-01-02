@@ -38,7 +38,7 @@
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
-#include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/ITileAlgorithmRegistry.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/Layout.h>
@@ -432,8 +432,7 @@ struct LayoutChangeFixture
 
     [[nodiscard]] bool hasAlgorithm(const QString& id) const
     {
-        const auto* const autotile = qobject_cast<const PhosphorTileEngine::AutotileEngine*>(runtime->autotileEngine());
-        return autotile && autotile->algorithmRegistry() && autotile->algorithmRegistry()->hasAlgorithm(id);
+        return runtime->algorithmRegistry() && runtime->algorithmRegistry()->hasAlgorithm(id);
     }
 
     /// The zone of the window is the first one of the layout @p id.
@@ -1884,9 +1883,8 @@ private Q_SLOTS:
     {
         LayoutChangeFixture f;
         QVERIFY(f.start());
-        const auto* const autotile =
-            qobject_cast<const PhosphorTileEngine::AutotileEngine*>(f.runtime->autotileEngine());
-        QVERIFY(autotile && autotile->algorithmRegistry());
+        const auto* const registry = f.runtime->algorithmRegistry();
+        QVERIFY(registry);
         const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QLatin1Char('/')
             + PhosphorEngineRuntime::scriptedAlgorithmSubdir();
         const auto path = [&dir](const QString& id) {
@@ -1897,8 +1895,8 @@ private Q_SLOTS:
                 + "\", defaultMaxWindows = 4, minimumWindows = 1 }, tile = function(ctx) return { ctx.area } end }\n";
             return writeAtomicBytes(path(id), source);
         };
-        const auto known = [autotile](const QString& id) {
-            return autotile->algorithmRegistry()->hasAlgorithm(id);
+        const auto known = [registry](const QString& id) {
+            return registry->hasAlgorithm(id);
         };
         const QString first = QStringLiteral("held-first");
         const QString second = QStringLiteral("held-second");
@@ -1977,9 +1975,7 @@ private Q_SLOTS:
         };
         QObject listener;
         PhosphorZones::LayoutRegistry* const layouts = f.layouts();
-        const auto* const autotile =
-            qobject_cast<const PhosphorTileEngine::AutotileEngine*>(f.runtime->autotileEngine());
-        connect(autotile->algorithmRegistry(), &PhosphorTiles::ITileAlgorithmRegistry::algorithmRegistered, &listener,
+        connect(f.runtime->algorithmRegistry(), &PhosphorTiles::ITileAlgorithmRegistry::algorithmRegistered, &listener,
                 note("script"));
         connect(layouts->scrollingTemplateStore(), &PhosphorZones::ScrollingTemplateStore::templatesChanged, &listener,
                 note("templates"));
