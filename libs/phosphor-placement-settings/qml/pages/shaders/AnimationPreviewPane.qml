@@ -219,9 +219,8 @@ Item {
                 height: PreviewCanvas.size.height
                 scale: _canvasScale
                 transformOrigin: Item.Center
-                // No layer, also when the scale reduces. The shader item is a render node that takes its viewport
-                // from its place in the window. In a layer, an item smaller than the layer, such as the card, would
-                // draw too small and in the wrong place.
+                layer.enabled: _canvasScale < 1.0
+                layer.mipmap: true
                 active: root.active && root._previewable && !refreshHold
                 visible: active
 

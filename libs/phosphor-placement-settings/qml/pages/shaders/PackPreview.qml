@@ -151,9 +151,7 @@ Item {
         }
         scale: root._selfScaling ? 1.0 : root._canvasScale
         transformOrigin: Item.Center
-        // Never for the animation pane: its shader item can be smaller than the layer, and would then draw too
-        // small and in the wrong place. See the loader of AnimationPreviewPane.
-        layer.enabled: !root._selfLayering && root.previewKind !== "animation" && root._canvasScale < 1.0
+        layer.enabled: !root._selfLayering && root._canvasScale < 1.0
         layer.mipmap: true
 
         Loader {
