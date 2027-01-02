@@ -740,21 +740,6 @@ int AnimationsPageController::setShaderParameterOnPaths(const QStringList& rawPa
         });
 }
 
-int AnimationsPageController::setShaderPresetSentinelOnPaths(const QStringList& rawPaths)
-{
-    using namespace PhosphorAnimationShaders;
-
-    // UNCONDITIONAL, which is the whole difference from the call below: see the header.
-    // A motion set reproduces what it captured, so an empty captured id stores the block
-    // whether or not the path already owns a preset.
-    return applyShaderGroupWrite(rawPaths, QLatin1String("setShaderPresetSentinelOnPaths"), {},
-                                 [](const ShaderProfile& stored, bool /*hasStored*/) -> std::optional<ShaderProfile> {
-                                     ShaderProfile profile = stored;
-                                     profile.presetId = QString();
-                                     return profile;
-                                 });
-}
-
 int AnimationsPageController::setShaderPresetOnPaths(const QStringList& rawPaths, const QString& presetId,
                                                      bool blockInherited)
 {

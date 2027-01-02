@@ -501,19 +501,6 @@ public:
     /// supplied. The caller knows which, because it knows whether the preset it is
     /// showing is this path's own or inherited. The combo shows the RESOLVED
     /// one, so on an inheriting event only the blocking reading does anything.
-    /// Write the engaged-EMPTY preset sentinel at @p rawPaths, unconditionally.
-    ///
-    /// Not the same call as `setShaderPresetOnPaths(paths, "", blockInherited)`, and the
-    /// difference is why this exists. That one's `blockInherited` is a HEURISTIC for the
-    /// interactive combo: it writes the sentinel only where nothing is stored, because
-    /// picking "None" on a path that already owns a preset means "clear mine". A motion
-    /// set apply has no heuristic to apply. It has to reproduce what the capture
-    /// recorded, and an empty `presetId` in a set IS the sentinel, so applying one onto a
-    /// path that owns a preset must store the block rather than reset the slot and let an
-    /// ancestor's preset back in.
-    ///
-    /// Returns the number of paths written, or -1 on refusal, like its sibling.
-    int setShaderPresetSentinelOnPaths(const QStringList& rawPaths);
     Q_INVOKABLE int setShaderPresetOnPaths(const QStringList& rawPaths, const QString& presetId,
                                            bool blockInherited = false);
 
@@ -993,9 +980,10 @@ private:
     /// writer is the only path QML uses and had silently inherited neither.
     /// @param context names the caller in the diagnostics.
     bool acceptableShaderEffectId(const QString& effectId, QLatin1String context) const;
-    /// setShaderOverride() without the check that the pack is installed. For a set, which keeps the
-    /// name of a missing pack.
-    bool storeShaderOverride(const QString& path, const QString& effectId, const QVariantMap& parameters);
+    /// Store the effect of a set at @p path exactly as the set holds it: the pack, the parameters and
+    /// the preset. A field that the set does not have is then not stored either. It does not ask
+    /// whether the pack is installed, because a set keeps the name of a missing pack.
+    bool storeShaderOfSet(const QString& path, const QVariantMap& shader);
 
     /// Shared body of the two shader-leg group SETTERS
     /// (setShaderOverrideOnPaths and setShaderParametersOnPaths). Everything

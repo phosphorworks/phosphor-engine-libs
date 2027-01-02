@@ -125,6 +125,8 @@ bool stageEntries(const QJsonObject& root, const UnresolvableFn& unresolvable, Q
         // the pass that draws each surface knows only its own contract, so a
         // pack from the other family would persist and then never render.
         // Same gate as DecorationPageController::setChain.
+        // A pack that no registry knows passes, whatever the form of its id: the
+        // settings file keeps it, and nothing builds a path from it.
         if (profile.chain) {
             const QStringList foreign = unresolvable(path, *profile.chain);
             if (!foreign.isEmpty()) {

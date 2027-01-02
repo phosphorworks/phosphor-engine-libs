@@ -137,7 +137,8 @@ void OverlaysPageController::initSetsStore()
     // per sweep and one per layout.
     //
     // An entry that names a pack which is not installed stays, as in the
-    // settings file. The overlay comes back with the pack.
+    // settings file. The overlay comes back with the pack. An id with an
+    // illegal form is left out, because `validate` refuses it.
     config.snapshot = [this]() {
         QJsonObject root;
         QJsonArray overrides;
@@ -146,7 +147,7 @@ void OverlaysPageController::initSetsStore()
             // The baseline leads, so a reader sees the global default first.
             // Captured on PRESENCE, not on emptiness: an empty baseline means
             // "no global overlay", which is a real choice a set may carry.
-            if (!tree.baseline().isEmpty()) {
+            if (!tree.baseline().isEmpty() && isWellFormedPackId(tree.baseline().shaderId)) {
                 QJsonObject entry;
                 entry.insert(kSetPathKey, QString(kGlobalPath));
                 entry.insert(kSetProfileKey, profileToJson(tree.baseline()));
@@ -154,6 +155,9 @@ void OverlaysPageController::initSetsStore()
             }
             const QStringList layouts = tree.overriddenLayouts();
             for (const QString& layoutId : layouts) {
+                if (!isWellFormedPackId(tree.directOverride(layoutId).shaderId)) {
+                    continue;
+                }
                 QJsonObject entry;
                 entry.insert(kSetPathKey, layoutId);
                 // NOT gated on the profile being non-empty. An override whose
