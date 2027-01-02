@@ -328,16 +328,13 @@ bool AnimationsPageController::acceptableShaderEffectId(const QString& effectId,
 bool AnimationsPageController::setShaderOverride(const QString& path, const QString& effectId,
                                                  const QVariantMap& parameters)
 {
-    return acceptableShaderEffectId(effectId, QLatin1String("setShaderOverride"))
-        && storeShaderOverride(path, effectId, parameters);
-}
-
-bool AnimationsPageController::storeShaderOverride(const QString& path, const QString& effectId,
-                                                   const QVariantMap& parameters)
-{
     using namespace PhosphorAnimationShaders;
     if (!m_settings || path.isEmpty())
         return false;
+
+    if (!acceptableShaderEffectId(effectId, QLatin1String("setShaderOverride"))) {
+        return false;
+    }
 
     // Reject writes on paths the daemon's overlay service doesn't
     // consume as a shader-leg surface. Defense in depth: the QML UI
@@ -417,6 +414,21 @@ bool AnimationsPageController::storeShaderOverride(const QString& path, const QS
     // a same-tree write that would cycle through Settings + the boomerang
     // and fire a spurious pendingChangesChanged.
     if (tree.directOverride(path) == profile)
+        return true;
+    tree.setOverride(path, profile);
+    m_settings->setShaderProfileTree(tree);
+    // pendingChangesChanged is emitted by the shaderProfileTreeChanged handler.
+    return true;
+}
+
+bool AnimationsPageController::storeShaderOfSet(const QString& path, const QVariantMap& shader)
+{
+    using namespace PhosphorAnimationShaders;
+    if (!m_settings || !eventPathSupportsShaderLeg(path))
+        return false;
+    const ShaderProfile profile = ShaderProfile::fromJson(QJsonObject::fromVariantMap(shader));
+    ShaderProfileTree tree = shaderTree();
+    if (tree.hasOverride(path) && tree.directOverride(path) == profile)
         return true;
     tree.setOverride(path, profile);
     m_settings->setShaderProfileTree(tree);

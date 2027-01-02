@@ -85,41 +85,6 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         return allRawShaderProfiles();
     };
     auto writeShaderFn = [this](const QString& path, const QVariantMap& shader) {
-        const QVariantMap params = shader.value(JsonShaderParametersKey).toMap();
-        // The PRESET half, which the capture has always written
-        // (shaderProfileToMap inserts presetId whenever it is engaged) and this
-        // closure used to ignore entirely, so applying a set dropped every preset
-        // reference it carried and, on an entry that also named a pack, replaced an
-        // existing one with nothing.
-        //
-        // Applied AFTER whichever pack/params branch below runs, because those go
-        // through setShaderOverride, which builds a fresh ShaderProfile and keeps nothing
-        // of what was stored. An EMPTY captured id goes through the sentinel writer rather
-        // than the combo's heuristic, for the reason stated at the call.
-        const bool carriesPreset = shader.contains(JsonShaderPresetIdKey);
-        const QString presetId = shader.value(JsonShaderPresetIdKey).toString();
-        const auto applyPreset = [this, path, carriesPreset, presetId](bool ok) {
-            if (!ok || !carriesPreset) {
-                return ok;
-            }
-            // An EMPTY captured id is the blocking sentinel, written through the dedicated
-            // writer rather than through the combo's blockInherited heuristic: that
-            // heuristic stores the block only where nothing is stored, so applying a set
-            // onto a path that already owned a preset reset the slot and let an ancestor's
-            // preset back in. That is the opposite of what the set recorded.
-            const int written = presetId.isEmpty() ? setShaderPresetSentinelOnPaths({path})
-                                                   : setShaderPresetOnPaths({path}, presetId,
-                                                                            /*blockInherited=*/false);
-            // A REFUSAL (-1, an over-long id) fails the entry rather than reporting success
-            // with the preset half silently missing: this closure's caller is the whole-set
-            // apply, whose promise is that an entry commits completely or not at all.
-            if (written < 0) {
-                qCWarning(lcConfig) << "motion set: refusing an entry whose preset id could not be written for" << path;
-                return false;
-            }
-            return true;
-        };
-
         // ── De-seed, the counterpart of the snapshot capturing built-in
         // defaults (see motionsetdomain's snapshot). Decoration does this in
         // Settings::setDecorationProfileTree: a set carries the seeded look so
@@ -148,7 +113,8 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         // the set's badge reading inactive right after a successful apply.
         // Not when the entry carries a preset: the de-seed drops the whole override,
         // which would take the preset reference with it.
-        if (!carriesPreset && !shader.contains(JsonShaderParametersKey) && shader.contains(JsonEffectIdKey)) {
+        if (!shader.contains(JsonShaderPresetIdKey) && !shader.contains(JsonShaderParametersKey)
+            && shader.contains(JsonEffectIdKey)) {
             const QString id = shader.value(JsonEffectIdKey).toString();
             QString inheritedId;
             if (m_settings != nullptr) {
@@ -168,34 +134,11 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
                 return clearShaderOverride(path);
             }
         }
-        // The three states the shader tree models, each needing its own API.
-        // An engaged-empty effectId is NOT a clear: it is the sentinel for
-        // "this event deliberately runs no pack", which also blocks a parent's
-        // pack from cascading in, and setShaderOverride stores exactly that for
-        // an empty id. Routing it to clearShaderOverride would drop the entry
-        // and silently re-enable inheritance.
-        if (shader.contains(JsonEffectIdKey)) {
-            // A set keeps the name of a pack that is not installed, as the settings file does. So this
-            // write does not ask the registry. The set domain checked the form of the id.
-            return applyPreset(storeShaderOverride(path, shader.value(JsonEffectIdKey).toString(), params));
-        }
-        // A PRESET-ONLY half: the event inherits its pack and owns no parameters, so
-        // there is nothing for either writer below to do and the preset is the whole
-        // entry. Without this the params writer stored an engaged-empty parameter map,
-        // which blocks inheritance rather than leaving it alone.
-        if (!shader.contains(JsonShaderParametersKey) && carriesPreset)
-            return applyPreset(true);
-        // No effectId at all: the event inherits its pack and overrides only
-        // the parameter map. setShaderParametersOnPaths starts from the stored
-        // profile, so it preserves that unset state.
-        //
-        // Its return is a COUNT, and 0 is ambiguous. It means "nothing needed
-        // writing" but also "every path was refused", so it cannot be used as a
-        // success test. The set domain gates the path on eventPathSupportsShaderLeg
-        // before any write happens, which removes the refusal case here; the
-        // remaining 0 really is a no-op.
-        setShaderParametersOnPaths({path}, params);
-        return applyPreset(true);
+        // The set replaces all of the effect, as its mark "Active" compares all of
+        // it. An empty effectId is a value too: "this event runs no pack", which
+        // also blocks the pack of a parent. An entry with no effectId inherits the
+        // pack.
+        return storeShaderOfSet(path, shader);
     };
     // Sub-services are constructed before the dirty-forwarder wiring below.
     // Nothing is missed by that ordering: the forwarder seeds

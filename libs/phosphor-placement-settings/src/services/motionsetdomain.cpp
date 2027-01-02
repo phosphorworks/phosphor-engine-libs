@@ -305,6 +305,11 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         // timing walk below and then swept for any path that has a pack but no
         // timing override, which would otherwise be missing from the set.
         QVariantMap shaders = readShaders ? readShaders() : QVariantMap{};
+        // `validate` refuses an id with an illegal form, which only a file that
+        // was written by hand has. One such id must not prevent each save.
+        shaders.removeIf([](QVariantMap::iterator it) {
+            return !isWellFormedPackId(it.value().toMap().value(QString(kEffectIdKey)).toString());
+        });
         QJsonArray overrides;
 
         const QVariantMap tree = readTimings();
@@ -392,7 +397,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
             // is not using while still reading as active, because the live
             // side of the comparison is this same snapshot.
             const QString resolvedId = resolved.value(path).toString();
-            if (resolvedId.isEmpty()) {
+            if (resolvedId.isEmpty() || !isWellFormedPackId(resolvedId)) {
                 continue;
             }
             QJsonObject shader;

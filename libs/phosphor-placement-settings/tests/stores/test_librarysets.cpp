@@ -408,52 +408,140 @@ private Q_SLOTS:
         }
         const QString goneId = QStringLiteral("gone");
         const QString event = QStringLiteral("osd.show");
+        const QString group = QStringLiteral("window.appearance");
         PackFixture f;
+        auto* const layout = new PhosphorZones::Layout(QStringLiteral("Columns"), f.layouts.get());
+        f.layouts->addLayout(layout);
+        const QString layoutId = layout->id().toString();
+
         PhosphorAnimationShaders::ShaderProfile gone;
         gone.effectId = goneId;
-        gone.parameters = QVariantMap{{QStringLiteral("strength"), 0.5}};
+        PhosphorAnimationShaders::ShaderProfile tuned = gone;
+        tuned.parameters = QVariantMap{{QStringLiteral("strength"), 0.5}};
         PhosphorAnimationShaders::ShaderProfileTree shaders;
-        shaders.setOverride(event, gone);
-        f.animations.settings.setShaderProfileTree(shaders);
-        QVERIFY(f.animations.c.setOverride(event, {{QStringLiteral("duration"), 222}}));
-        f.decorations.setChain(kSurface, QStringList{goneId});
+        shaders.setOverride(event, tuned);
+        shaders.setOverride(group, gone);
         const OverlayShaderProfile overlay{goneId, {{QStringLiteral("speed"), 2}}};
         OverlayShaderTree overlays;
         overlays.setBaseline(overlay);
+        overlays.setOverride(layoutId, overlay);
+        f.animations.settings.setShaderProfileTree(shaders);
+        QVERIFY(f.animations.c.setOverride(event, {{QStringLiteral("duration"), 222}}));
+        f.decorations.setChain(kSurface, QStringList{goneId});
         f.overlaySettings.setOverlayShaderTree(overlays);
 
-        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
         const auto row = [&f] {
             return f.sets.availableSets().value(0).toMap();
         };
+        const auto setOtherValues = [&f] {
+            f.animations.settings.setShaderProfileTree({});
+            f.decorations.setChain(kSurface, QStringList{QStringLiteral("glow")});
+            f.overlaySettings.setOverlayShaderTree({});
+        };
+        const auto checkValues = [&] {
+            const auto tree = f.animations.settings.shaderProfileTree();
+            QCOMPARE(tree.directOverride(event), tuned);
+            QCOMPARE(tree.directOverride(group), gone);
+            // An event of the group continues to get the pack from the group.
+            QVERIFY(!tree.hasOverride(group + QStringLiteral(".open")));
+            QCOMPARE(f.decorationSettings.decorationProfileTree().directOverride(kSurface).chain,
+                     std::optional(QStringList{goneId}));
+            QCOMPARE(f.overlaySettings.overlayShaderTree().baseline(), overlay);
+            QCOMPARE(f.overlaySettings.overlayShaderTree().directOverride(layoutId), overlay);
+            QCOMPARE(row().value(QStringLiteral("active")).toBool(), true);
+        };
+
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
         QCOMPARE(row().value(QStringLiteral("animations")).toBool(), true);
-        QCOMPARE(row().value(QStringLiteral("overlays")).toInt(), 1);
+        QCOMPARE(row().value(QStringLiteral("overlays")).toInt(), 2);
         QVERIFY(row().value(QStringLiteral("surfaces")).toInt() > 0);
         QCOMPARE(row().value(QStringLiteral("active")).toBool(), true);
 
-        // Other values, and then the set again.
-        f.animations.settings.setShaderProfileTree({});
-        f.decorations.setChain(kSurface, QStringList{QStringLiteral("glow")});
-        f.overlaySettings.setOverlayShaderTree({});
+        setOtherValues();
         QCOMPARE(row().value(QStringLiteral("active")).toBool(), false);
         QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
-        QCOMPARE(f.animations.settings.shaderProfileTree().directOverride(event), gone);
-        QCOMPARE(f.decorationSettings.decorationProfileTree().directOverride(kSurface).chain,
-                 std::optional(QStringList{goneId}));
-        QCOMPARE(f.overlaySettings.overlayShaderTree().baseline(), overlay);
-        QCOMPARE(row().value(QStringLiteral("active")).toBool(), true);
+        checkValues();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
 
-        // The same on another computer without the pack.
+        // The same after an export and an import.
         QTemporaryDir other;
         const QString path = other.filePath(QStringLiteral("evening.json"));
         QVERIFY(f.sets.exportSet(QStringLiteral("sets/evening"), path));
         QVERIFY(f.sets.removeSet(QStringLiteral("sets/evening")));
+        setOtherValues();
         QVERIFY(f.sets.importSet(path));
         QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
+        checkValues();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
 
         // A card still takes only a pack that it can show.
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("unknown effectId")));
         QVERIFY(!f.animations.c.setShaderOverride(event, QStringLiteral("other-gone"), {}));
+    }
+
+    /// Only a file that was written by hand has such an id. The set leaves it
+    /// out and keeps all other values.
+    void anIllegalPackIdDoesNotPreventASave()
+    {
+        if (!TestHelpers::PopulatedControllerFixture::dataAvailable()) {
+            QSKIP("no animation packs");
+        }
+        PackFixture f;
+        PhosphorAnimationShaders::ShaderProfile illegal;
+        illegal.effectId = QStringLiteral("../illegal");
+        PhosphorAnimationShaders::ShaderProfileTree shaders;
+        shaders.setOverride(QStringLiteral("osd.show"), illegal);
+        shaders.setOverride(QStringLiteral("window.appearance"), illegal);
+        f.animations.settings.setShaderProfileTree(shaders);
+        QVERIFY(f.animations.c.setOverride(QStringLiteral("osd.show"), {{QStringLiteral("duration"), 222}}));
+        OverlayShaderTree overlays;
+        overlays.setBaseline({QStringLiteral("../illegal"), {}});
+        f.overlaySettings.setOverlayShaderTree(overlays);
+
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
+        const QByteArray text = readFile(f.animations.guard.dataPath() + ConfigDefaults::userLibrarySetsSubdir()
+                                         + QStringLiteral("/evening.json"));
+        QVERIFY(!text.contains("illegal"));
+        QVERIFY(text.contains("222"));
+        QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
+    }
+
+    /// The set replaces all of the effect of an event, so it is active after
+    /// "Use". A preset or values that the user picked later do not stay.
+    void useReplacesAllOfAnEffect_data()
+    {
+        QTest::addColumn<QByteArray>("effect");
+        QTest::newRow("no preset") << QByteArray(R"({"effectId": "gone", "parameters": {"a": 1}})");
+        QTest::newRow("no changed values") << QByteArray(R"({"effectId": "gone", "parameters": {}})");
+        QTest::newRow("no pack") << QByteArray(R"({"effectId": ""})");
+        QTest::newRow("only values") << QByteArray(R"({"parameters": {"a": 1}})");
+        QTest::newRow("only a preset") << QByteArray(R"({"presetId": "calm"})");
+        QTest::newRow("no preset of a parent") << QByteArray(R"({"effectId": "gone", "presetId": ""})");
+    }
+
+    void useReplacesAllOfAnEffect()
+    {
+        QFETCH(QByteArray, effect);
+        const auto profile = [](const QByteArray& text) {
+            return PhosphorAnimationShaders::ShaderProfile::fromJson(QJsonDocument::fromJson(text).object());
+        };
+        const QString event = QStringLiteral("osd.show");
+        Fixture f;
+        PhosphorAnimationShaders::ShaderProfileTree tree;
+        tree.setOverride(event, profile(effect));
+        f.animations.settings.setShaderProfileTree(tree);
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
+
+        tree.setOverride(event, profile(R"({"effectId": "gone", "parameters": {"b": 2}, "presetId": "loud"})"));
+        f.animations.settings.setShaderProfileTree(tree);
+        QVERIFY(!f.active());
+        QVERIFY(f.sets.applySet(QStringLiteral("sets/evening")));
+        QCOMPARE(f.animations.settings.shaderProfileTree().directOverride(event), profile(effect));
+        QVERIFY(f.active());
     }
 
     void aSetOfANewerVersionIsRefused()

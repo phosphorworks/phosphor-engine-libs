@@ -363,8 +363,8 @@ bool ShaderSetStore::applySet(const QString& name)
     if (!m_config.validate || !m_config.validate(root)) {
         qCWarning(lcConfig) << "ShaderSetStore::applySet: validation refused" << filePath;
         // Validation refuses a set that names something this build does not
-        // have: an event path that a newer version added, or a pack that is not
-        // installed here.
+        // have, for example an event path that a newer version added. A pack that
+        // is not installed is no reason.
         Q_EMIT toastRequested(
             // Domain-neutral wording: motion sets (events), decoration sets
             // (surfaces) and overlay sets (layouts) share this store.

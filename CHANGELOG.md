@@ -290,6 +290,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-placement-settings`: a set keeps the name of an effect or an overlay that is not installed, as the settings
   file does. The look comes back with the pack. Before, a set with such a name could not be used or imported.
+  A set of animations also replaces all of the effect of an event. Before, a preset that the user picked later stayed.
   ([workspace#455](https://github.com/phosphorworks/workspace/issues/455))
 - `phosphor-placement-ipc`: the description of each query without an event of its own names the event that covers it, or
   tells the reason why there is none. ([workspace#199](https://github.com/phosphorworks/workspace/issues/199))
@@ -462,6 +463,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the preview in the dialog of a pack has round corners.
+  ([workspace#455](https://github.com/phosphorworks/workspace/issues/455))
 - `phosphor-pack-validate`: a `usesHighlights` of a surface pack that is not true or false gives a warning, as the other
   flags do. ([workspace#332](https://github.com/phosphorworks/workspace/issues/332))
 - `phosphor-placement-settings`: the step of a slider for a shader parameter fits the range when the pack gives no step.
