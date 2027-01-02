@@ -14,7 +14,7 @@ else()
 endif()
 
 foreach(package IN ITEMS PhosphorEngineRules PhosphorFsLoader PhosphorLayer PhosphorPaths PhosphorProtocol
-                         PhosphorRules PhosphorTileEngine PhosphorZones)
+                         PhosphorRules PhosphorZones)
     if(NOT TARGET ${package}::${package})
         find_package(${package} CONFIG REQUIRED)
     endif()
@@ -60,7 +60,6 @@ foreach(name IN ITEMS Host Writes Edits Layouts Settings Bridge)
             PhosphorProtocol::PhosphorProtocol
             PhosphorRules::PhosphorRules
             PhosphorScreens::PhosphorScreens
-            PhosphorTileEngine::PhosphorTileEngine
             PhosphorWorkspaces::PhosphorWorkspaces
             PhosphorZones::PhosphorZones
             Qt6::Gui
@@ -72,8 +71,7 @@ foreach(name IN ITEMS Host Writes Edits Layouts Settings Bridge)
         target_compile_definitions(${test}
             PRIVATE "PHOSPHOR_CORE_MODE_PLUGIN_DIR=\"$<TARGET_FILE_DIR:PhosphorSnapModePlugin>\"")
         add_dependencies(${test}
-            PhosphorSnapModePlugin
-            PhosphorAutotileModePlugin)
+            PhosphorSnapModePlugin)
     endif()
     set_target_properties(${test} PROPERTIES AUTOMOC ON)
     add_test(NAME PhosphorPlacementIpc::${name} COMMAND ${test})

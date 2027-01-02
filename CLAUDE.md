@@ -20,10 +20,11 @@ fit each prompt.
 
 ## Overview
 
-phosphor-engine-libs holds the window-placement libraries: the snap and tile engines, the placement-engine contracts
-(including the scrolling contract), the zone, tiling-algorithm and workspace models they place against, placement state,
-the zone overlays and the engine runtime a host embeds. It builds on phosphor-libs. An app that places windows pins one
-commit of it. The libraries were split out of phosphor-libs, with their history, in November 2026.
+phosphor-engine-libs holds the window-placement libraries. These include the snap engine, the placement-engine
+contracts (including tiling and scrolling contracts), and the zone, tiling-algorithm and workspace models. It also
+provides placement state, zone overlays and the engine runtime that a host embeds. It builds on phosphor-libs. An app
+that places windows pins one commit of it. The libraries were split out of phosphor-libs, with their history, in
+November 2026.
 
 ## Layout
 
@@ -101,8 +102,8 @@ commit of it. The libraries were split out of phosphor-libs, with their history,
   a real free frame and frozen while the window is snapped or tiled. A zone or tile rect never enters it.
 - A new engine keys its own slot and needs no change to `WindowPlacement`. Core code compares an `EngineSlot::state`
   only for equality.
-- A cross-cutting feature usually needs an arm in `phosphor-snap-engine`, `phosphor-tile-engine`, and the
-  `ScrollEngineBase` or out-of-tree mode-plugin contracts. Check each before you call it done.
+- A cross-cutting feature usually needs an arm in `phosphor-snap-engine` and in the `TileEngineBase`,
+  `ScrollEngineBase`, or out-of-tree mode-plugin contracts. Check each before you call it done.
 - Luau algorithms run through `phosphor-tiles` on phosphor-libs' `phosphor-scripting`. A zero-size or negative rect
   from a script reaches the engine directly, so validate it at the boundary.
 
@@ -129,7 +130,7 @@ commit of it. The libraries were split out of phosphor-libs, with their history,
 
 ## Where things are
 
-[README.md](README.md#libraries) lists all 14 libraries under `libs/` and links each library's own `README.md`.
+[README.md](README.md#libraries) lists all 13 libraries under `libs/` and links each library's own `README.md`.
 Subproject, pin and firewall CMake details live in `.claude/rules/cmake.md`.
 
 | Area | Path |

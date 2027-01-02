@@ -121,7 +121,6 @@ target_compile_definitions(test_dynamic_placement_modes
 set_target_properties(test_dynamic_placement_modes PROPERTIES AUTOMOC ON)
 add_dependencies(test_dynamic_placement_modes
     PhosphorSnapModePlugin
-    PhosphorAutotileModePlugin
     fixture_monocle_mode
     fixture_bad_abi_mode
     fixture_capability_mode

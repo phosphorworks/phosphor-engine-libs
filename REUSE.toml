@@ -36,7 +36,6 @@ SPDX-License-Identifier = "LGPL-2.1-or-later"
 path = [
     "libs/phosphor-placement-settings/module/placement-module.json",
     "libs/phosphor-placement-settings/snapping-module/placement-snapping-module.json",
-    "libs/phosphor-placement-settings/tiling-module/placement-tiling-module.json",
 ]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
@@ -46,7 +45,6 @@ SPDX-License-Identifier = "LGPL-2.1-or-later"
 [[annotations]]
 path = [
     "libs/phosphor-snap-engine/plugin/*.json",
-    "libs/phosphor-tile-engine/plugin/*.json",
     "tests/mode-plugins/fixtures/*.json",
 ]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"

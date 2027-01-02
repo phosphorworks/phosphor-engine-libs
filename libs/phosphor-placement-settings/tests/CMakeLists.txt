@@ -392,39 +392,6 @@ target_link_libraries(test_placement_snapping_module_testhost
 target_compile_definitions(test_placement_snapping_module_testhost PRIVATE
     "P_SNAPPING_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementSnappingModule>\""
 )
-phosphor_placement_settings_add_test(module/test_placement_tiling_module.cpp MODULE)
-add_dependencies(test_placement_tiling_module PhosphorPlacementSnappingModule PhosphorPlacementTilingModule)
-target_link_libraries(test_placement_tiling_module
-    PRIVATE
-        PhosphorDesignQmlplugin
-        PhosphorStyleQmlplugin
-        PhosphorSettingsQmlplugin
-        PhosphorControlQmlplugin
-        PhosphorPlacementControlCore::PhosphorPlacementControlCore
-        PhosphorScreens::PhosphorScreens
-        Qt6::GuiPrivate
-        Qt6::Quick
-        Qt6::QuickControls2
-)
-target_compile_definitions(test_placement_tiling_module PRIVATE
-    "P_SNAPPING_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementSnappingModule>\""
-    "P_TILING_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementTilingModule>\""
-    "P_TILING_MODULE_QML_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../tiling-module/qml\""
-)
-phosphor_append_test_environment(test_placement_tiling_module "QSG_RHI_BACKEND=software")
-
-phosphor_placement_settings_add_test(module/test_placement_tiling_module_testhost.cpp MODULE)
-add_dependencies(test_placement_tiling_module_testhost PhosphorPlacementTilingModule)
-target_link_libraries(test_placement_tiling_module_testhost
-    PRIVATE
-        PhosphorDesignQmlplugin
-        PhosphorStyleQmlplugin
-        PhosphorSettingsQmlplugin
-        PhosphorControlQmlplugin
-)
-target_compile_definitions(test_placement_tiling_module_testhost PRIVATE
-    "P_TILING_MODULE_PLUGIN=\"$<TARGET_FILE:PhosphorPlacementTilingModule>\""
-)
 
 phosphor_placement_settings_add_test(pages/test_algorithm_tuning.cpp)
 phosphor_placement_settings_add_test(pages/test_animation_controller_pages.cpp)
