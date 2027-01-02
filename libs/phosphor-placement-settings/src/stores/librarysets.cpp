@@ -3,6 +3,8 @@
 
 #include "librarysets.h"
 
+#include "utils/animationfileutils.h"
+
 #include <QCollator>
 #include <QHash>
 #include <QJsonArray>
@@ -247,7 +249,10 @@ QString LibrarySets::existingSetName(const QString& name) const
 
 bool LibrarySets::saveCurrentAsSet(const QString& name, bool overwrite)
 {
-    return m_combined->saveCurrentAsSet(name, QString(), overwrite);
+    // The page has no field for the description, so a replaced file keeps its own.
+    const auto replaced = m_combined->label(animfileutil::slugify(name.trimmed()));
+    const QString description = replaced ? replaced->description : QString();
+    return m_combined->saveCurrentAsSet(name, description, overwrite);
 }
 
 bool LibrarySets::removeSet(const QString& id)

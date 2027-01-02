@@ -640,6 +640,37 @@ private Q_SLOTS:
         QCOMPARE(f.ids().size(), 1);
     }
 
+    /// The page shows no description, so the user cannot write a lost one again.
+    void aReplaceKeepsTheDescription()
+    {
+        Fixture f;
+        const QString path = f.dir(ConfigDefaults::userLibrarySetsSubdir()) + QStringLiteral("/evening.json");
+        const auto root = [&path] {
+            return QJsonDocument::fromJson(readFile(path)).object();
+        };
+        QVERIFY(f.setValues(222, QStringLiteral("border"), QStringLiteral("cosmic")));
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Evening")));
+        QVERIFY(!root().contains(QLatin1String("description")));
+
+        QJsonObject described = root();
+        described.insert(QStringLiteral("description"), QStringLiteral("from a friend"));
+        QVERIFY(writeFile(path, QJsonDocument(described).toJson()));
+        QVERIFY(f.setValues(444, QStringLiteral("glow"), QStringLiteral("aurora")));
+        // Spaces at the ends and capital letters make no other file.
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral(" evening "), true));
+
+        QCOMPARE(root().value(QLatin1String("description")).toString(), QStringLiteral("from a friend"));
+        QCOMPARE(root().value(QLatin1String("name")).toString(), QStringLiteral("evening"));
+        // The values are the new ones.
+        QVERIFY(root().value(QLatin1String("overrides")) != described.value(QLatin1String("overrides")));
+        QVERIFY(f.active());
+
+        // A new set does not take the description of another one.
+        QVERIFY(f.sets.saveCurrentAsSet(QStringLiteral("Night"), true));
+        const QString night = f.dir(ConfigDefaults::userLibrarySetsSubdir()) + QStringLiteral("/night.json");
+        QVERIFY(!QJsonDocument::fromJson(readFile(night)).object().contains(QLatin1String("description")));
+    }
+
     /// A save never replaces a set of an earlier version, so the two show.
     void anOldSetCanHaveTheNameOfANewOne()
     {
