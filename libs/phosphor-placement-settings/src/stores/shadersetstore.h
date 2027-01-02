@@ -11,6 +11,7 @@
 #include <QVariantList>
 
 #include <functional>
+#include <optional>
 
 namespace PhosphorPlacementSettings {
 
@@ -18,8 +19,8 @@ namespace PhosphorPlacementSettings {
 /// domains (motion sets over the animation motion profile tree, decoration
 /// sets over the surface profile tree, overlay sets over the zone-overlay
 /// shader assignments). One instance per domain, hosted as a child
-/// QObject of that domain's page controller and handed to QML as the
-/// `bridge` of ShaderSetsPage.
+/// QObject of that domain's page controller. LibrarySets shows the sets of all
+/// domains on the Library page, and keeps its own sets in a fourth store.
 ///
 /// The store owns everything domain-agnostic: the sets directory, slugs,
 /// atomic writes, listing, apply / save / remove / update / export / import,
@@ -79,7 +80,8 @@ public:
     /// alone. Under exact equality such an entry can never match a path that
     /// legitimately carries timing the set never mentioned, so the whole set
     /// reads as inactive because of one field it does not own.
-    using EntrySatisfiedFn = std::function<bool(const QJsonObject& setProfile, const QJsonObject& live)>;
+    using EntrySatisfiedFn =
+        std::function<bool(const QString& path, const QJsonObject& setProfile, const QJsonObject& live)>;
 
     /// Whether an entry at @p path can be applied on THIS machine at all.
     ///
@@ -119,6 +121,28 @@ public:
 
     explicit ShaderSetStore(Config config, QObject* parent = nullptr);
 
+    /// The domain of this store. LibrarySets builds its own domain from the
+    /// domains of the other stores.
+    const Config& config() const
+    {
+        return m_config;
+    }
+
+    /// The content of a set file that the user chose, or nothing when it is no
+    /// readable JSON object. It gives no message, so a caller can find the
+    /// store of the file first.
+    static std::optional<QJsonObject> readSource(const QString& sourcePathOrUrl);
+
+    /// The name and the description of one saved set.
+    struct Label
+    {
+        QString name;
+        QString description;
+    };
+    /// The label of the file `<slug>.json`, or nothing when availableSets()
+    /// does not show it. It reads only this file.
+    std::optional<Label> label(const QString& slug) const;
+
     /// True when @p newName is a name updateSet() will accept: non-empty,
     /// slugifiable to a real filename, and not colliding with a set other than
     /// @p currentName (the set being renamed).
@@ -135,8 +159,8 @@ public:
     Q_INVOKABLE bool canUseSetName(const QString& newName, const QString& currentName = QString()) const;
 
     /// Saved sets, one row per file:
-    /// `{ name, description, slug, coverage: [section…], coverageCount,
-    ///    active, modified }`
+    /// `{ name, description, slug, coverage: [section…],
+    ///    sectionCounts: { section: entries }, coverageCount, active, modified }`
     /// `active` is true when every entry the set carries is already satisfied
     /// live (containment, not equality, because apply merges, so unrelated live
     /// overrides must not clear the badge). What "satisfied" means for one
@@ -182,9 +206,6 @@ public:
     /// a local path or a file:// URL (the drop zone hands over raw URLs).
     Q_INVOKABLE bool importSet(const QString& sourcePathOrUrl);
 
-    /// Open (creating if needed) the sets directory in the file manager.
-    Q_INVOKABLE void openSetsDirectory();
-
     /// Re-emit setsChanged() so QML re-reads the rows. Wired to each
     /// domain's live-state signal: the `active` flag is derived from live
     /// state, so it goes stale when the user edits a chain elsewhere.
@@ -220,7 +241,14 @@ private:
     /// path. importSet feeds this a user-chosen path, so the size cap is a
     /// boundary check: a set is kilobytes, and readAll() on a multi-gigabyte
     /// file would be slurped into memory before the parser could reject it.
-    bool readSetFile(const QString& filePath, QJsonObject* out) const;
+    static bool readSetFile(const QString& filePath, QJsonObject* out);
+
+    /// The name that the row of the file @p slug shows, or an empty string
+    /// when no name leads back to the file.
+    static QString rowName(const QJsonObject& root, const QString& slug);
+
+    /// The local path of a dropped URL or a chosen path, or an empty string.
+    static QString localSourcePath(const QString& sourcePathOrUrl);
 
     /// Version gate shared by applySet and importSet.
     bool versionAccepted(const QJsonObject& root, const QString& context) const;

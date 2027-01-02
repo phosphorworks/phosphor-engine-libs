@@ -126,8 +126,7 @@ bool isMarkOnlyPage(const QString& page);
 bool isAnimationPage(const QString& page);
 
 /// The leaves of the Animations tree that read the animations controller: the
-/// event pages (AnimationsTransitionsPage.qml, AnimationsMotionPage.qml) and
-/// Animations > Presets. Each is a
+/// event pages (AnimationsTransitionsPage.qml, AnimationsMotionPage.qml). Each is a
 /// ConfigPage with that controller as its `shaders` part. Consumer: the
 /// composition of the module (module/placementcomposition.cpp), which makes
 /// and registers the pages.
@@ -136,18 +135,13 @@ const QStringList& animationControllerPageIds();
 /// Animation config keys owned by the General leaf alone.
 const Settings::ConfigKeyList& animationGeneralConfigKeys();
 
-/// Every animation config key: General's keys plus both profile trees.
-const Settings::ConfigKeyList& animationConfigKeys();
-
 /// The animation config keys that the dirty mark, Reset and Discard of
 /// @p page act on, beside the event subtree of its scope
 /// (animationPageScope). Empty for an event leaf that owns no key. Call it
-/// only for a page that isAnimationPage() accepts. An id that
-/// animationPageScope() does not know reads as a library leaf and gets
-/// every animation key.
+/// only for a page that isAnimationPage() accepts.
 Settings::ConfigKeyList animationPageConfigKeys(const QString& page);
 
-/// Decoration surface + library leaves, which share one DecorationProfileTree
+/// Decoration surface leaves, which share one DecorationProfileTree
 /// key and scope per surface root. See decorationPageScope.
 bool isDecorationPage(const QString& page);
 

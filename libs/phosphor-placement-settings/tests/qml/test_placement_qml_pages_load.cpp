@@ -29,9 +29,9 @@ private Q_SLOTS:
             files << QDir(root).relativeFilePath(it.next());
         }
         files.sort();
-        // The module has more than 150 files. A wrong directory must not
+        // The module has more than 140 files. A wrong directory must not
         // pass with no rows.
-        QVERIFY(files.size() > 150);
+        QVERIFY(files.size() > 140);
         for (const QString& file : std::as_const(files)) {
             QTest::newRow(qPrintable(file)) << file;
         }

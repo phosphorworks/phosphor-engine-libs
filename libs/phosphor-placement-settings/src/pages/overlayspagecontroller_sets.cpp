@@ -108,16 +108,6 @@ void OverlaysPageController::setSetsDirOverride(const QString& dir)
     m_setsDirOverride = dir;
 }
 
-QString OverlaysPageController::setCoverageLabel(const QString& token) const
-{
-    if (isGlobalPath(token))
-        return PlacementI18n::tr("Global default");
-    const QString name = layoutNameFor(token);
-    if (!name.isEmpty())
-        return name;
-    return absentLayoutLabel(token);
-}
-
 QString OverlaysPageController::absentLayoutLabel(const QString& layoutId) const
 {
     QString bare = layoutId;
@@ -138,13 +128,20 @@ void OverlaysPageController::initSetsStore()
         return overlaySetsDirectoryPath();
     };
 
+    const auto missingPack = [this](const QString& shaderId) {
+        return !shaderId.isEmpty() && m_shaderRegistry && m_shaderRegistry->shaderInfo(shaderId).isEmpty();
+    };
+
     // ── Snapshot ─────────────────────────────────────────────────────────────
     // ONE tree read. availableSets() runs this on the GUI thread for the active
     // badge on every setsChanged, and setsChanged re-fires on every live edit;
     // overlayShaderTree() rebuilds the tree from the config store on each call,
     // so deriving the payload from one copy is the difference between one parse
     // per sweep and one per layout.
-    config.snapshot = [this]() {
+    //
+    // An entry that names a pack which the user removed is left out. Nothing
+    // draws it, and `validate` refuses it, so it would prevent each save.
+    config.snapshot = [this, missingPack]() {
         QJsonObject root;
         QJsonArray overrides;
         if (m_settings) {
@@ -152,7 +149,7 @@ void OverlaysPageController::initSetsStore()
             // The baseline leads, so a reader sees the global default first.
             // Captured on PRESENCE, not on emptiness: an empty baseline means
             // "no global overlay", which is a real choice a set may carry.
-            if (!tree.baseline().isEmpty()) {
+            if (!tree.baseline().isEmpty() && !missingPack(tree.baseline().shaderId)) {
                 QJsonObject entry;
                 entry.insert(kSetPathKey, QString(kGlobalPath));
                 entry.insert(kSetProfileKey, profileToJson(tree.baseline()));
@@ -160,6 +157,9 @@ void OverlaysPageController::initSetsStore()
             }
             const QStringList layouts = tree.overriddenLayouts();
             for (const QString& layoutId : layouts) {
+                if (missingPack(tree.directOverride(layoutId).shaderId)) {
+                    continue;
+                }
                 QJsonObject entry;
                 entry.insert(kSetPathKey, layoutId);
                 // NOT gated on the profile being non-empty. An override whose
@@ -182,7 +182,7 @@ void OverlaysPageController::initSetsStore()
     //
     // Gated on the SAME facts the snapshot can produce, or a set would save,
     // list as a row, and be refused by its own validator on every apply.
-    config.validate = [this](const QJsonObject& root) {
+    config.validate = [missingPack](const QJsonObject& root) {
         if (root.contains(QLatin1String("baseline")))
             return false; // the global default is an entry, never an envelope key
         const QJsonValue overridesValue = root.value(kSetOverridesKey);
@@ -231,8 +231,7 @@ void OverlaysPageController::initSetsStore()
             // then failing mid-commit. Unlike a layout, a pack id is a global
             // name. A set naming one this machine lacks is a set this machine
             // genuinely cannot honor, not merely one describing other layouts.
-            const QString shaderId = shaderIdValue.toString();
-            if (!shaderId.isEmpty() && m_shaderRegistry && m_shaderRegistry->shaderInfo(shaderId).isEmpty())
+            if (missingPack(shaderIdValue.toString()))
                 return false;
         }
         return true;

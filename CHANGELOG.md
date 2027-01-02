@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-settings`, `phosphor-engine-runtime`: the page `library` shows the effects, the decorations, the
+  overlays, the curves and the sets in one place, with a tab for each. The dialog of a pack shows its preview and its
+  parameters, and it saves the values as a preset. A set holds the animations, the decorations and the overlays
+  together. The set files of the earlier versions show as sets with one part, and they stay where they are. The
+  extension point `library/tabs` takes more tabs. `ConfigDefaults::userLibrarySetsSubdir()` gives the folder of the new
+  set files. ([workspace#57](https://github.com/phosphorworks/workspace/issues/57))
 - `phosphor-scroll-engine`: `ScrollStripPlacedTile::overflows` is true for a tile that the stack of its column pushes
   past the screen. The engine shows no part of such a tile, also when its column is in view. A host that draws the whole
   strip can leave it out. The new field changes the size of the struct. Programs that use the library need a rebuild.
@@ -1162,6 +1168,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking.** `phosphor-placement-settings`: remove the pages `animations-presets`, `animations-motionsets`,
+  `animations-shaders`, `decorations-sets`, `decorations-shaders`, `overlays-sets` and `overlays-shaders`. The page
+  `library` replaces them, and their addresses open its tabs. The sort order, the groups, the filter by type, the button
+  that opens the shader folder and the drop of a pack folder are gone.
+- **Breaking.** `phosphor-placement-settings`: remove the QML types `EasingPreview`, `SpringPreview` and
+  `AnimatedBoxTrack`. `CurveEditorDialog` is now `CurveDialog` of Phosphor.Settings. It shows the curves of the user in
+  the group "Mine", below the included ones. It does not offer the easing styles Smooth, Aggressive, Circular and
+  Bounce. A curve that has one of them stays as it is.
 - **Breaking.** `phosphor-placement-settings`: remove the QML types `WizardConfigCard`, `WizardFooter`,
   `WizardPreviewBadge`, `WizardPreviewFrame`, `WizardStepIndicator` and `WizardTemplateCard`, and the key `icon` of
   `RuleController::ruleTemplates()`. The rule dialogs use `DialogCard` and `Stepper` of Phosphor.Design, and the

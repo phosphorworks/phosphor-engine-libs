@@ -411,7 +411,7 @@ private Q_SLOTS:
 
         // The curve editor, which also belongs to the page.
         QTRY_VERIFY(host.shown(QStringLiteral("actionCurvePickerButton")) != nullptr);
-        QObject* curveEditor = host.page->findChild<QObject*>(QStringLiteral("curveEditorDialog"));
+        QObject* curveEditor = host.page->findChild<QObject*>(QStringLiteral("curveDialog"));
         QVERIFY(curveEditor != nullptr);
         QVERIFY(QMetaObject::invokeMethod(host.shown(QStringLiteral("actionCurvePickerButton")), "clicked"));
         QTRY_VERIFY(curveEditor->property("opened").toBool());
@@ -420,8 +420,26 @@ private Q_SLOTS:
         QVERIFY(savePreset != nullptr);
         host.click(savePreset);
         QTRY_VERIFY2(curveEditor->property("_savingPreset").toBool(), "The click did not reach the curve editor");
+        QCOMPARE(curveEditor->property("unset").toBool(), false);
         QVERIFY(QMetaObject::invokeMethod(curveEditor, "close"));
         QTRY_VERIFY(!curveEditor->property("visible").toBool());
+
+        // The action shows a default curve while it has none. Apply gives it this curve.
+        for (const QString& stored : {QString(), QStringLiteral("spring:none")}) {
+            QSignalSpy applied(curveEditor, SIGNAL(applied(QString)));
+            const QVariantMap config{{QStringLiteral("eventLabel"), QString()},
+                                     {QStringLiteral("stored"), stored},
+                                     {QStringLiteral("timingMode"), stored.isEmpty() ? 0 : 1},
+                                     {QStringLiteral("easingCurve"), QStringLiteral("0.33,1.00,0.68,1.00")},
+                                     {QStringLiteral("springOmega"), 12.0},
+                                     {QStringLiteral("springZeta"), 0.8},
+                                     {QStringLiteral("duration"), 300}};
+            QVERIFY(QMetaObject::invokeMethod(curveEditor, "openFor", Q_ARG(QVariant, QVariant(config))));
+            QTRY_VERIFY(curveEditor->property("opened").toBool());
+            QVERIFY(QMetaObject::invokeMethod(curveEditor->property("contentItem").value<QQuickItem*>(), "accepted"));
+            QTRY_VERIFY(!curveEditor->property("visible").toBool());
+            QCOMPARE(applied.size(), 1);
+        }
 
         // A tooltip of an action row.
         QTRY_VERIFY(host.shown(QStringLiteral("removeActionButton")) != nullptr);

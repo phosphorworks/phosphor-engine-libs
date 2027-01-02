@@ -8,8 +8,7 @@ import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
 // Pick, save and maintain one pack's named parameter presets.
-// Shared by PackEditorBody (decoration/pointer chains, animation events) and
-// ShaderBrowserDetailDialog.
+// PackEditorBody has it for decoration chains, pointer chains and animation events.
 Column {
     id: root
 

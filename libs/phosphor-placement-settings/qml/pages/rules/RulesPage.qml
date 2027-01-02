@@ -447,6 +447,8 @@ Settings.SettingsFlickable {
 
         function openFor(cfg) {
             curveParamDialog.eventLabel = cfg.eventLabel;
+            // The dialog shows a default curve for an action that has none, or a text that is no curve.
+            curveParamDialog.unset = !Settings.Curves.isSpring(cfg.stored) && !Settings.Curves.isEasing(cfg.stored);
             curveParamDialog.timingMode = cfg.timingMode;
             curveParamDialog.easingCurve = cfg.easingCurve;
             curveParamDialog.springOmega = cfg.springOmega;

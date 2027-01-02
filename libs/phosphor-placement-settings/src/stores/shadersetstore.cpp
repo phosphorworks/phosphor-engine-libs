@@ -10,7 +10,6 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include "placementi18n.h"
 
-#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -43,16 +42,21 @@ QString rootSection(const QString& path)
     return path.section(QLatin1Char('.'), 0, 0);
 }
 
-/// The set's covered sections, in first-seen (taxonomy) order.
-QStringList coverageSections(const QJsonObject& root)
+/// The set's covered sections, in first-seen (taxonomy) order. @p counts gets
+/// the number of entries in each.
+QStringList coverageSections(const QJsonObject& root, QVariantMap* counts)
 {
     QStringList sections;
     const QJsonArray overrides = root.value(kOverridesKey).toArray();
     for (const QJsonValue& v : overrides) {
         const QString section = rootSection(v.toObject().value(kPathKey).toString());
-        if (!section.isEmpty() && !sections.contains(section)) {
+        if (section.isEmpty()) {
+            continue;
+        }
+        if (!sections.contains(section)) {
             sections.append(section);
         }
+        counts->insert(section, counts->value(section).toInt() + 1);
     }
     return sections;
 }
@@ -106,7 +110,7 @@ bool payloadContainedIn(const QJsonObject& set, const QJsonObject& live,
             return false;
         }
         const QJsonObject setProfile = entry.value(kProfileKey).toObject();
-        if (satisfied ? !satisfied(setProfile, *it) : (*it != setProfile)) {
+        if (satisfied ? !satisfied(path, setProfile, *it) : (*it != setProfile)) {
             return false;
         }
     }
@@ -166,7 +170,7 @@ void ShaderSetStore::notifyLiveStateChanged()
         Qt::QueuedConnection);
 }
 
-bool ShaderSetStore::readSetFile(const QString& filePath, QJsonObject* out) const
+bool ShaderSetStore::readSetFile(const QString& filePath, QJsonObject* out)
 {
     // Both checks come BEFORE the open. importSet hands this a user-chosen path,
     // and opening a fifo blocks in the kernel until a writer shows up, so an
@@ -251,6 +255,37 @@ QString ShaderSetStore::uniqueSetName(const QString& desiredName) const
     return candidate;
 }
 
+QString ShaderSetStore::rowName(const QJsonObject& root, const QString& slug)
+{
+    // Every mutator resolves a row by name -> slugify(name) + ".json", so a
+    // row whose name does not slugify back to THIS file's stem is one the
+    // user could see but never apply, rename or delete. That happens for a
+    // file hand-placed in the sets dir with a name the store did not write.
+    // Fall back to the stem, and give no name when even that cannot address it.
+    const QString stored = root.value(kNameKey).toString();
+    for (const QString& name : {stored, slug}) {
+        if (!name.isEmpty() && animfileutil::slugify(name) == slug) {
+            return name;
+        }
+    }
+    return QString();
+}
+
+std::optional<ShaderSetStore::Label> ShaderSetStore::label(const QString& slug) const
+{
+    const QString dirPath = setsDirectory();
+    // A slug that is no slug can name a file of another folder.
+    if (dirPath.isEmpty() || slug.isEmpty() || animfileutil::slugify(slug) != slug) {
+        return std::nullopt;
+    }
+    const QString filePath = animfileutil::jsonFilePath(dirPath, slug);
+    QJsonObject root;
+    if (!QFile::exists(filePath) || !readSetFile(filePath, &root)) {
+        return std::nullopt;
+    }
+    return Label{rowName(root, slug), root.value(kDescriptionKey).toString()};
+}
+
 QVariantList ShaderSetStore::availableSets() const
 {
     QVariantList result;
@@ -270,19 +305,11 @@ QVariantList ShaderSetStore::availableSets() const
         if (!readSetFile(info.absoluteFilePath(), &root)) {
             continue;
         }
-        const QStringList sections = coverageSections(root);
+        QVariantMap sectionCounts;
+        const QStringList sections = coverageSections(root, &sectionCounts);
 
-        // Every mutator resolves a row by name -> slugify(name) + ".json", so a
-        // row whose name does not slugify back to THIS file's stem is one the
-        // user could see but never apply, rename or delete. That happens for a
-        // file hand-placed in the sets dir (which openSetsDirectory invites) with
-        // a name the store did not write. Fall back to the stem, and skip the file
-        // outright when even that cannot address it.
-        QString rowName = root.value(kNameKey).toString();
-        if (rowName.isEmpty() || animfileutil::slugify(rowName) != info.completeBaseName()) {
-            rowName = info.completeBaseName();
-        }
-        if (animfileutil::slugify(rowName) != info.completeBaseName()) {
+        const QString name = rowName(root, info.completeBaseName());
+        if (name.isEmpty()) {
             qCWarning(lcConfig) << "ShaderSetStore: skipping" << info.fileName()
                                 << "— its name does not resolve back to this file, so it could not be applied or"
                                    " deleted";
@@ -290,10 +317,11 @@ QVariantList ShaderSetStore::availableSets() const
         }
 
         QVariantMap row;
-        row.insert(QLatin1String("name"), rowName);
+        row.insert(QLatin1String("name"), name);
         row.insert(QLatin1String("description"), root.value(kDescriptionKey).toString());
         row.insert(QLatin1String("slug"), info.completeBaseName());
         row.insert(QLatin1String("coverage"), sections);
+        row.insert(QLatin1String("sectionCounts"), sectionCounts);
         // One entry per covered path. The raw entry count: for store-written
         // files it is exact (the snapshot filters empty entries); a hand-placed
         // file may carry entries applySet later rejects, and one carrying zero
@@ -334,18 +362,13 @@ bool ShaderSetStore::applySet(const QString& name)
     // Skipping validation would apply an unvetted payload instead.
     if (!m_config.validate || !m_config.validate(root)) {
         qCWarning(lcConfig) << "ShaderSetStore::applySet: validation refused" << filePath;
-        // Deliberately not "wrong page": validation also refuses a set for THIS
-        // page that names something this build does not have: an event path a
-        // newer version added, or a pack that is not installed here. Telling a
-        // user they picked the wrong page when they did not sends them looking
-        // in the wrong place entirely.
+        // Validation refuses a set that names something this build does not
+        // have: an event path that a newer version added, or a pack that is not
+        // installed here.
         Q_EMIT toastRequested(
-            // Domain-neutral wording: this store is shared by motion sets
-            // (events), decoration sets (surfaces) and overlay sets (layouts),
-            // so naming any one of them tells two thirds of the callers to
-            // look for something their page does not have.
-            PlacementI18n::tr("“%1” could not be used here. It may be for another page, or it may need packs or "
-                              "entries this version does not have.")
+            // Domain-neutral wording: motion sets (events), decoration sets
+            // (surfaces) and overlay sets (layouts) share this store.
+            PlacementI18n::tr("“%1” could not be used. It may need packs or entries this version does not have.")
                 .arg(name));
         return false;
     }
@@ -595,8 +618,8 @@ bool ShaderSetStore::exportSet(const QString& name, const QString& destLocalPath
     if (sourcePath.isEmpty()) {
         return false;
     }
-    // Same boundary as readSetFile: the sets dir is user-writable and
-    // openSetsDirectory() actively invites hand-placing files in it.
+    // Same boundary as readSetFile: the user can place files in the sets
+    // directory by hand.
     const QFileInfo sourceInfo(sourcePath);
     if (!sourceInfo.isFile() || sourceInfo.size() > kMaxSetFileBytes) {
         qCWarning(lcConfig) << "ShaderSetStore::exportSet: refusing to read" << sourcePath;
@@ -620,19 +643,30 @@ bool ShaderSetStore::exportSet(const QString& name, const QString& destLocalPath
     return true;
 }
 
+QString ShaderSetStore::localSourcePath(const QString& sourcePathOrUrl)
+{
+    // The drop zone hands over raw file:// URLs; the file dialog hands over
+    // local paths. Accept both.
+    const QUrl url(sourcePathOrUrl);
+    return Utils::sanitizeIOPath(url.isLocalFile() ? url.toLocalFile() : sourcePathOrUrl);
+}
+
+std::optional<QJsonObject> ShaderSetStore::readSource(const QString& sourcePathOrUrl)
+{
+    const QString sourcePath = localSourcePath(sourcePathOrUrl);
+    QJsonObject root;
+    if (sourcePath.isEmpty() || !readSetFile(sourcePath, &root)) {
+        return std::nullopt;
+    }
+    return root;
+}
+
 bool ShaderSetStore::importSet(const QString& sourcePathOrUrl)
 {
     if (sourcePathOrUrl.isEmpty()) {
         return false;
     }
-    // The drop zone hands over raw file:// URLs; the file dialog hands over
-    // local paths. Accept both.
-    QString sourcePath = sourcePathOrUrl;
-    const QUrl url(sourcePathOrUrl);
-    if (url.isLocalFile()) {
-        sourcePath = url.toLocalFile();
-    }
-    sourcePath = Utils::sanitizeIOPath(sourcePath);
+    const QString sourcePath = localSourcePath(sourcePathOrUrl);
     if (sourcePath.isEmpty()) {
         Q_EMIT toastRequested(PlacementI18n::tr("That file is not a readable set."));
         return false;
@@ -654,13 +688,13 @@ bool ShaderSetStore::importSet(const QString& sourcePathOrUrl)
         Q_EMIT toastRequested(PlacementI18n::tr("That set is empty."));
         return false;
     }
-    // Validate against THIS domain's taxonomy, so a motion set dropped on the
-    // decoration page is refused at the boundary instead of failing later. A
-    // null validate closure refuses too (see applySet).
+    // Validate against THIS domain's taxonomy, so a set that it cannot use is
+    // refused at the boundary instead of failing later. A null validate closure
+    // refuses too (see applySet).
     if (!m_config.validate || !m_config.validate(root)) {
         Q_EMIT toastRequested(
-            PlacementI18n::tr("That set could not be imported here. It may be for another page, or it may need packs "
-                              "or entries this version does not have."));
+            PlacementI18n::tr("That set could not be imported. It may need packs or entries this version does not "
+                              "have."));
         return false;
     }
 
@@ -689,20 +723,6 @@ bool ShaderSetStore::importSet(const QString& sourcePathOrUrl)
 
     Q_EMIT setsChanged();
     return true;
-}
-
-void ShaderSetStore::openSetsDirectory()
-{
-    const QString dir = setsDirectory();
-    if (dir.isEmpty() || !QDir().mkpath(dir)) {
-        qCWarning(lcConfig) << "ShaderSetStore::openSetsDirectory: cannot create" << dir;
-        Q_EMIT toastRequested(PlacementI18n::tr("Could not create the sets folder."));
-        return;
-    }
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir))) {
-        qCWarning(lcConfig) << "ShaderSetStore::openSetsDirectory: no handler for" << dir;
-        Q_EMIT toastRequested(PlacementI18n::tr("Could not open the sets folder."));
-    }
 }
 
 } // namespace PhosphorPlacementSettings

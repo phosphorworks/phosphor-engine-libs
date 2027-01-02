@@ -35,6 +35,7 @@
 #include <QTest>
 
 #include <memory>
+#include <utility>
 
 using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
 
@@ -119,7 +120,7 @@ private Q_SLOTS:
         const QSet<QString> groups = localSet(h.groups());
         const QSet<QString> bound = localSet(h.host->boundPages(ModuleHarness::moduleId()));
         const QSet<QString> omitted = localSet(h.host->omittedPages(ModuleHarness::moduleId()));
-        QCOMPARE(declared.size(), 55);
+        QCOMPARE(declared.size(), 46);
 
         for (const QString& id : declared) {
             const int kinds = int(bound.contains(id)) + int(groups.contains(id)) + int(omitted.contains(id));
@@ -196,15 +197,16 @@ private Q_SLOTS:
         QVERIFY(!metadata->version.isEmpty());
         QCOMPARE(metadata->version, QStringLiteral(P_PROJECT_VERSION));
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
-        QCOMPARE(metadata->search.size(), 399);
+        QCOMPARE(metadata->search.size(), 393);
         // Named extension points for tabs, sections, and the Focused card.
-        QCOMPARE(metadata->extensionPoints.size(), 12);
+        QCOMPARE(metadata->extensionPoints.size(), 13);
         QSet<QString> extensionPointKeys;
         for (const PhosphorControl::ModuleExtensionPointMetadata& ep : metadata->extensionPoints) {
             extensionPointKeys.insert(ep.page + QLatin1Char('/') + ep.id);
             QCOMPARE(ep.version, 1);
         }
         const QSet<QString> expectedExtensionPoints{
+            QStringLiteral("library/tabs"),
             QStringLiteral("screens/tabs"),
             QStringLiteral("workspaces/tabs"),
             QStringLiteral("workspaces/behavior"),
@@ -324,6 +326,38 @@ private Q_SLOTS:
                  QStringLiteral("placement:animations-motion#editor.snapIn"));
         QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:animations-editor#editor.snapResize")),
                  QStringLiteral("placement:animations-motion#editor.snapResize"));
+        // The seven pages that the Library page replaces, with and without the id of the module.
+        const std::pair<const char*, const char*> libraryAddresses[] = {
+            {"animations-library", "effectPacks"},
+            {"animations-presets", "curves"},
+            {"animations-presets#easingPresets", "curves"},
+            {"animations-presets#springPresets", "springs"},
+            {"animations-motionsets", "sets"},
+            {"animations-motionsets#saveMotionSet", "saveSet"},
+            {"animations-motionsets#importMotionSets", "importSet"},
+            {"animations-motionsets#savedMotionSets", "sets"},
+            {"animations-shaders", "effectPacks"},
+            {"animations-shaders#userShaders", "effectPacks"},
+            {"decorations-library", "decorationPacks"},
+            {"decorations-sets", "sets"},
+            {"decorations-sets#saveDecorationSet", "saveSet"},
+            {"decorations-sets#importDecorationSets", "importSet"},
+            {"decorations-sets#savedDecorationSets", "sets"},
+            {"decorations-shaders", "decorationPacks"},
+            {"decorations-shaders#userShaders", "decorationPacks"},
+            {"overlays-library", "overlayPacks"},
+            {"overlays-sets", "sets"},
+            {"overlays-sets#saveOverlaySet", "saveSet"},
+            {"overlays-sets#importOverlaySets", "importSet"},
+            {"overlays-sets#savedOverlaySets", "sets"},
+            {"overlays-shaders", "overlayPacks"},
+            {"overlays-shaders#userShaders", "overlayPacks"},
+        };
+        for (const auto& [address, anchor] : libraryAddresses) {
+            const QString target = QStringLiteral("placement:library#") + QLatin1String(anchor);
+            QCOMPARE(h.host->resolvePageAlias(QLatin1String(address)), target);
+            QCOMPARE(h.host->resolvePageAlias(QStringLiteral("placement:") + QLatin1String(address)), target);
+        }
         QVERIFY(source.value(QLatin1String("SearchProviders")).toBool());
         QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 5);
         // Without standalone mode modules, the fallback mode search provider

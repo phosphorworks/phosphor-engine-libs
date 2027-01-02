@@ -14,18 +14,16 @@ namespace PhosphorPlacementSettings {
 /// single AnimationsPageController staging domain AND the single
 /// ShaderProfileTree key, but Reset/Discard/dirty are NOT whole-tree: each
 /// surface leaf owns one event-path root subtree (the table in the .cpp is the
-/// list of them, and is the only place that list should live), General owns only the
-/// config keys, and the presets / motion sets / shaders library leaves act on the whole
-/// editable tree. Scoping keeps a Reset on one surface from wiping the
+/// list of them, and is the only place that list should live), and General owns only
+/// the config keys. Scoping keeps a Reset on one surface from wiping the
 /// others (mirrors the decoration domain, see decorationpagescope.h).
 struct AnimationPageScope
 {
     enum Kind {
         EventSubtree,
-        ConfigOnly,
-        WholeTree
+        ConfigOnly
     };
-    Kind kind = WholeTree;
+    Kind kind = EventSubtree;
     /// For EventSubtree: a path is in scope iff it is under an `include` root.
     QStringList include;
     // The config keys that a page acts on beside its subtree (the simple page)
@@ -33,7 +31,8 @@ struct AnimationPageScope
     // lists them.
 };
 
-/// Scope for @p page. Unknown / library leaves fall back to WholeTree.
+/// Scope for @p page. An unknown page gets an event subtree with no roots, so
+/// nothing is in its scope.
 AnimationPageScope animationPageScope(const QString& page);
 
 /// True iff @p path is @p root or a descendant of it, for any root in
@@ -48,9 +47,8 @@ bool animationPathInScope(const QString& path, const AnimationPageScope& scope);
 ///
 /// PRECONDITION: EventSubtree scopes only. Both this and shaderTreeScopeDiffers
 /// funnel through animationPathInScope, which requires a non-empty `include`,
-/// so a WholeTree or ConfigOnly scope yields the EMPTY set here and "no
-/// difference" below, NOT "everything", which is what WholeTree's name
-/// suggests. Every caller pre-branches on scope.kind, which is why that is
+/// so a ConfigOnly scope yields the EMPTY set here and "no difference" below.
+/// Every caller pre-branches on scope.kind, which is why that is
 /// safe today. Call these only on an EventSubtree scope.
 QStringList animationScopedBuiltInPaths(const AnimationPageScope& scope);
 

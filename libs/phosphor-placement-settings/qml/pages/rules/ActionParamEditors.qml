@@ -954,6 +954,7 @@ QtObject {
                         picker.focusReturnItem = curveButton;
                     picker.openFor({
                         "eventLabel": (row.action.event && row.appSettings && row.appSettings.animationsController) ? row.appSettings.animationsController.eventLabel(row.action.event) : "",
+                        "stored": curveSlot._stored,
                         "timingMode": curveSlot._isSpring ? CurvePresets.timingModeSpring : CurvePresets.timingModeEasing,
                         "easingCurve": curveSlot._easingCurve,
                         "springOmega": curveSlot._springOmega,

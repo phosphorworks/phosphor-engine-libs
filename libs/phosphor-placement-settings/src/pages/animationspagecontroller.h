@@ -76,9 +76,7 @@ class AnimationPreviewController;
 /// QObjects: `AnimationPresetLibrary` (preset CRUD) and `ShaderSetStore`
 /// (motion-set CRUD). The preset library's signals are forwarded to the
 /// controller's own signals via `connect()` so QML rebinds without poking
-/// at it directly. The set store is the exception: QML binds it straight
-/// as `setsBridge` (the shared ShaderSetsPage talks to it), so only its
-/// `pendingChangesChanged` is forwarded, for the dirty flag.
+/// at it directly. LibrarySets uses the set store as `setsBridge()`.
 class AnimationsPageController : public PhosphorControl::PageController
 {
     Q_OBJECT
@@ -91,9 +89,6 @@ class AnimationsPageController : public PhosphorControl::PageController
     /// ConfigDefaults. The Settings setters clamp to the same bounds.
     Q_PROPERTY(int durationMin READ durationMin CONSTANT)
     Q_PROPERTY(int durationMax READ durationMax CONSTANT)
-
-    /// The motion-set store, bound by AnimationsMotionSetsPage as its `bridge`.
-    Q_PROPERTY(PhosphorPlacementSettings::ShaderSetStore* setsBridge READ setsBridge CONSTANT)
 
     /// Live-preview data source for the shader browser's detail dialog:
     /// an AnimationPreviewController, typed QObject* for the shared dialog.
@@ -298,29 +293,17 @@ public:
     /// @return true only when this call did the removing.
     Q_INVOKABLE bool clearOverride(const QString& path);
 
-    /// Clear every per-event timing override (each built-in event path falls back
-    /// to its built-in default). Backs the settings app's per-page "Reset to
-    /// defaults" for the animation pages: the clear is one write to
+    /// Clear the per-event timing overrides at @p eventPaths (one settings
+    /// page's own event-path subtree), and leave every other override
+    /// untouched. Each path falls back to its built-in default. Called from the
+    /// per-page kebab AND from the event card's Reset button, which clears the
+    /// card's whole write-path group in one batch. The clear is one write to
     /// `Animations/MotionProfileTree`, staged like any other edit, so a
     /// subsequent Discard restores it from the committed baseline.
-    /// The shader tree, animation Profile blob, and window filtering are separate
-    /// Settings keys the caller resets alongside this.
+    /// @p eventPaths must be built-in event paths; non-built-in entries are skipped.
     /// @return the number of entries actually removed, or -1 when the reset did
-    /// not run at all. Since schema v8 the only cause of -1 is a missing settings
-    /// object, i.e. a wiring bug: the async-discard refusal and the
-    /// partial-removal case both went with the per-event files, and a partial
-    /// result is no longer possible because the whole clear is a single tree
-    /// write. A caller must not treat -1 as "nothing to clear".
-    int clearAllOverrides();
-
-    /// Scoped sibling of clearAllOverrides, called from the per-page kebab AND
-    /// from the event card's Reset button (which clears the card's whole
-    /// write-path group in one batch). Q_INVOKABLE for that second
-    /// caller: clear only the
-    /// overrides at @p eventPaths (one settings page's own event-path
-    /// subtree), leaving every other page's overrides untouched. Same
-    /// return-code contract as clearAllOverrides (-1 = did not run). @p
-    /// eventPaths must be built-in event paths; non-built-in entries are skipped.
+    /// not run at all. The only cause of -1 is a missing settings object, i.e. a
+    /// wiring bug. A caller must not treat -1 as "nothing to clear".
     Q_INVOKABLE int clearOverridesUnder(const QStringList& eventPaths);
 
     // ─── Group writes ─────────────────────────────────────────────────────
@@ -673,7 +656,7 @@ public:
 
     // ── Motion sets ──────────────────────────────────────────────────
 
-    /// The motion-set store: the `bridge` ShaderSetsPage binds to.
+    /// The motion-set store, for LibrarySets.
     /// A motion set is a file under
     /// `~/.local/share/phosphor-works/motionsets/<slug>.json` carrying both halves
     /// of each event it covers: the timing entry and the pack assignment.
@@ -720,17 +703,8 @@ public:
     Q_INVOKABLE QVariantList shaderParameters(const QString& effectId) const;
 
     /// XDG-writable user shader directory path (no side effects). The directory
-    /// is created on demand by openUserShaderDirectory() and by the pack
-    /// installer, so a caller that only needs the path pays for no filesystem
-    /// write.
-    /// Internal helper, not exposed to QML. The page surfaces an
-    /// "Open Folder" button that calls `openUserShaderDirectory()`
-    /// directly rather than displaying the path as a label.
+    /// is created on demand by the pack installer.
     QString userShaderDirectoryPath() const;
-
-    /// Open the user shader directory in the system file manager,
-    /// creating it first if missing.
-    Q_INVOKABLE void openUserShaderDirectory();
 
     /// Install a shader pack from a dropped folder. @p sourceUrl accepts
     /// either a `file://` URL (drag-drop from a file manager) or a bare
@@ -1050,7 +1024,7 @@ private:
                               const std::function<std::optional<PhosphorAnimationShaders::ShaderProfile>(
                                   const PhosphorAnimationShaders::ShaderProfile& stored, bool hasStored)>& build);
 
-    /// Shared body of clearAllOverrides / clearOverridesUnder: clears every
+    /// Body of clearOverridesUnder: clears every
     /// override among @p eventPaths in ONE tree write, then emits.
     /// @p context names the caller for the failure log.
     /// @return the number cleared, or -1 when there is no settings object.

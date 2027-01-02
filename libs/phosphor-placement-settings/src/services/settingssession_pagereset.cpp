@@ -115,8 +115,7 @@ bool SettingsSession::pageSupportsReset(const QString& page) const
     // page resets workspace shortcut keys and unassigns every quick slot; the
     // Screens page unsplits every monitor; animation pages clear every
     // per-event override and reset the animation config keys; decoration surface
-    // pages clear their own root subtree of the DecorationProfileTree (the
-    // sets/shaders leaves the whole key).
+    // pages clear their own root subtree of the DecorationProfileTree.
     //
     // The condensed simple pages delegate to their backing advanced pages,
     // which resets those pages' FULL key sets, deliberately wider than the
@@ -312,10 +311,9 @@ void SettingsSession::resetPage(const QString& page)
     // below. A SURFACE leaf clears its own event subtree, which is its
     // per-event timing-tree entries and its shader-tree overrides. It also
     // resets the config keys the page owns (animationPageConfigKeys), for
-    // example the simple page's General keys. The other surfaces and the library stay untouched. General
-    // resets only its config keys (enable, motion Profile and filtering). A
-    // library leaf resets the whole tree (both per-event trees plus every
-    // animation key). All staged like ordinary edits: the clears are config
+    // example the simple page's General keys. The other surfaces stay untouched. General
+    // resets only its config keys (enable, motion Profile and filtering).
+    // All staged like ordinary edits: the clears are config
     // writes the committed baseline still holds, so Discard restores them and
     // Save commits. Suppress onSettingsPropertyChanged during the reset;
     // reconcile the whole animation leaf set below (a scoped reset can flip a
@@ -332,7 +330,7 @@ void SettingsSession::resetPage(const QString& page)
             const ScopedFlag loadingScope(m_loading);
             if (scope.kind == AnimationPageScope::ConfigOnly) {
                 m_s.settings->resetKeys(animationPageConfigKeys(page));
-            } else if (scope.kind == AnimationPageScope::EventSubtree) {
+            } else {
                 // Files first. -1 means the clear did not complete (refused
                 // mid-discard, or a file could not be removed): leave the shader
                 // tree and the page's own config keys un-reset so the page stays visibly
@@ -355,20 +353,12 @@ void SettingsSession::resetPage(const QString& page)
                     }
                     // A page that owns config keys resets them too. The simple
                     // page hosts the global timing and filter cards. This is the page's
-                    // own key list, NOT animationConfigKeys, because the
-                    // shader-tree key is per-event state that the scope above
-                    // already handled.
+                    // own key list. The shader-tree key is per-event state
+                    // that the scope above already handled.
                     const Settings::ConfigKeyList keys = animationPageConfigKeys(page);
                     if (!keys.isEmpty()) {
                         m_s.settings->resetKeys(keys);
                     }
-                }
-            } else {
-                // WholeTree library leaf: both per-event trees plus every animation key.
-                if (m_s.animations != nullptr && m_s.animations->clearAllOverrides() < 0) {
-                    failed = true;
-                } else {
-                    m_s.settings->resetKeys(animationConfigKeys());
                 }
             }
         }
@@ -391,27 +381,22 @@ void SettingsSession::resetPage(const QString& page)
     // page clears only its own root subtree's overrides. The seeds show
     // through again, restoring the default chrome for seeded surfaces and "no
     // decoration" everywhere else, and the other four roots (and the
-    // global baseline) stay standing. A non-surface leaf (sets/shaders, empty root)
-    // resets the whole tree key.
+    // global baseline) stay standing.
     // Staged like ordinary edits: Save commits, Discard restores the baseline.
     // Same NOTIFY-storm suppression as the manifest path.
     if (isDecorationPage(page)) {
         {
             const ScopedFlag loadingScope(m_loading);
             const QString root = decorationSurfaceRoot(page);
-            if (root.isEmpty()) {
-                m_s.settings->resetKeys(decorationConfigKeys());
-            } else {
-                // Only this root's overrides go; the stored default for a surface
-                // subtree is "no user overrides", and the write path strips
-                // whatever seed-injected entries the merged read view carried, so
-                // the seeds re-surface on the next read.
-                PhosphorSurfaceShaders::DecorationProfileTree tree = m_s.settings->decorationProfileTree();
-                if (clearOverridesInScope(tree, [&root](const QString& path) {
-                        return decorationPathInRoot(path, root);
-                    })) {
-                    m_s.settings->setDecorationProfileTree(tree);
-                }
+            // Only this root's overrides go; the stored default for a surface
+            // subtree is "no user overrides", and the write path strips
+            // whatever seed-injected entries the merged read view carried, so
+            // the seeds re-surface on the next read.
+            PhosphorSurfaceShaders::DecorationProfileTree tree = m_s.settings->decorationProfileTree();
+            if (clearOverridesInScope(tree, [&root](const QString& path) {
+                    return decorationPathInRoot(path, root);
+                })) {
+                m_s.settings->setDecorationProfileTree(tree);
             }
         }
         // isPageDirty(decoration) is value-based. Reconcile EVERY decoration
@@ -545,9 +530,7 @@ void SettingsSession::discardPage(const QString& page)
     // shader-tree paths (restored to baseline). It also reverts only the
     // config keys it owns (animationPageConfigKeys), so a discard on
     // Transitions cannot drop a pending Motion edit. General reverts only its
-    // config keys. A library leaf reverts the whole tree via
-    // discardKeys(animationConfigKeys()), which carries BOTH profile trees;
-    // revertPending alongside it only drops the page's memo.
+    // config keys.
     // Reverting the shader tree re-emits shaderProfileTreeChanged, which the
     // controller observes to refresh the cards.
     if (isAnimationPage(page)) {
@@ -576,7 +559,7 @@ void SettingsSession::discardPage(const QString& page)
             const ScopedFlag loadingScope(m_loading);
             if (scope.kind == AnimationPageScope::ConfigOnly) {
                 m_s.settings->discardKeys(animationPageConfigKeys(page));
-            } else if (scope.kind == AnimationPageScope::EventSubtree) {
+            } else {
                 if (m_s.animations != nullptr
                     && !m_s.animations->revertPendingUnder(
                         animationScopedTimingPaths(scope, m_s.animations->storedTimingPaths()))) {
@@ -610,16 +593,6 @@ void SettingsSession::discardPage(const QString& page)
                 m_s.settings->finishPartialDiscard(
                     {{ConfigDefaults::animationsGroup(), ConfigDefaults::motionProfileTreeKey()},
                      {ConfigDefaults::animationsGroup(), ConfigDefaults::shaderProfileTreeKey()}});
-            } else {
-                // WholeTree library leaf. Same gate as the subtree branch and
-                // as resetPage: a refused revert must not leave half the leaf
-                // reverted.
-                if (m_s.animations != nullptr && !m_s.animations->revertPending()) {
-                    failed = true;
-                }
-                if (!failed) {
-                    m_s.settings->discardKeys(animationConfigKeys());
-                }
             }
         }
 
@@ -639,27 +612,22 @@ void SettingsSession::discardPage(const QString& page)
     // baseline's value (re-added, changed, or removed) while the other four
     // roots' staged edits stand, so discarding OSDs cannot drop a pending
     // Windows edit.
-    // A non-surface leaf (sets/shaders, empty root) reverts the whole tree key via
-    // discardKeys. Either way the setDecorationProfileTree / discardKeys write
-    // re-emits decorationProfileTreeChanged, which DecorationPageController
-    // forwards as profilesChanged so the open cards refresh.
+    // The write of the tree re-emits decorationProfileTreeChanged, which
+    // DecorationPageController forwards as profilesChanged so the open cards
+    // refresh.
     if (isDecorationPage(page)) {
         {
             const ScopedFlag loadingScope(m_loading);
             const QString root = decorationSurfaceRoot(page);
-            if (root.isEmpty()) {
-                m_s.settings->discardKeys(decorationConfigKeys());
-            } else {
-                PhosphorSurfaceShaders::DecorationProfileTree current = m_s.settings->decorationProfileTree();
-                const PhosphorSurfaceShaders::DecorationProfileTree baseline =
-                    m_s.settings->committedDecorationProfileTree();
-                if (restoreScopeToBaseline(current, baseline, [&root](const QString& path) {
-                        return decorationPathInRoot(path, root);
-                    })) {
-                    m_s.settings->setDecorationProfileTree(current);
-                }
-                m_s.settings->finishPartialDiscard(decorationConfigKeys());
+            PhosphorSurfaceShaders::DecorationProfileTree current = m_s.settings->decorationProfileTree();
+            const PhosphorSurfaceShaders::DecorationProfileTree baseline =
+                m_s.settings->committedDecorationProfileTree();
+            if (restoreScopeToBaseline(current, baseline, [&root](const QString& path) {
+                    return decorationPathInRoot(path, root);
+                })) {
+                m_s.settings->setDecorationProfileTree(current);
             }
+            m_s.settings->finishPartialDiscard(decorationConfigKeys());
         }
         // Reconcile every decoration leaf against the value-based truth (this
         // surface clean post-discard; siblings unchanged). Batched: one emission

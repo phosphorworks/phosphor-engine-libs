@@ -299,9 +299,9 @@ private Q_SLOTS:
         }
         files.sort();
         QVERIFY2(
-            files.size() >= 24,
+            files.size() >= 18,
             qPrintable(
-                QStringLiteral("Expected at least 24 files under qml/pages/animations/, found %1").arg(files.size())));
+                QStringLiteral("Expected at least 18 files under qml/pages/animations/, found %1").arg(files.size())));
 
         const QRegularExpression controlsRe(QStringLiteral(R"(\bimport\s+QtQuick\.Controls\b)"));
         for (const QString& rel : std::as_const(files)) {

@@ -94,6 +94,9 @@ Column {
     property bool simpleTiming: false
     property bool showOverrideStatus: false
     property bool curveOverridden: false
+    /// The curve that shows is not the value of the setting: an inherited curve, or a default in
+    /// place of a text that is no curve. Apply in the curve dialog then always sends the curve.
+    property bool curveUnset: root.showOverrideStatus && !root.curveOverridden
     property bool durationOverridden: false
     property bool shaderOwnsPack: false
     property bool shaderOwnsParamsOnly: false
@@ -873,6 +876,7 @@ Column {
         hostItem: root
         fallbackFocusItem: customizeButton
         animations: root.animations
+        unset: root.curveUnset
         eventLabel: root.eventLabel
         timingMode: root.timingMode
         easingCurve: root.easingCurve

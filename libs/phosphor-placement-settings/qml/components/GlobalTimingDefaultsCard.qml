@@ -4,6 +4,7 @@
 import "../js/SearchAnchorHelpers.js" as SearchAnchors
 import QtQuick
 import Phosphor.Design
+import Phosphor.Settings as Settings
 import Phosphor.Style as Style
 import org.phosphor.placementsettings
 
@@ -206,6 +207,10 @@ SettingSection {
             width: parent.width
             animations: card.controller.parts.shaders
             enabled: card.toggleChecked
+            curveUnset: {
+                const curve = String(card.cardSettings.animationEasingCurve);
+                return !Settings.Curves.isSpring(curve) && !Settings.Curves.isEasing(curve);
+            }
             shaderLegSupported: false
             shaderPresetBridge: null
             shaderSupportsPresets: false

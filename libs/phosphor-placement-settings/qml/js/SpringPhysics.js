@@ -5,8 +5,8 @@
 /**
  * @brief Shared spring physics evaluation matching C++ Spring::evaluate().
  *
- * Single source of truth for all QML spring calculations (SpringPreview,
- * CurveThumbnail, etc.). It keeps the damped harmonic oscillator formula
+ * Single source of truth for the spring calculations of CurveThumbnail and
+ * the Library page. It keeps the damped harmonic oscillator formula
  * in one place instead of duplicated across components.
  *
  * The C++ implementation is `Spring::evaluate()` in
@@ -78,25 +78,11 @@ function evaluate(t, stiffness, dampingRatio, initialVelocity) {
 }
 
 /**
- * Check if the spring has settled within epsilon at time t (seconds).
- * Matches C++ Spring::isSettled() in libs/phosphor-animation/src/spring.cpp.
- */
-function isSettled(t, stiffness, dampingRatio, epsilon) {
-    if (t <= 0)
-        return false;
-    var pos = evaluate(t, stiffness, dampingRatio, 0);
-    var dt = 0.001;
-    var vel = (evaluate(t + dt, stiffness, dampingRatio, 0) - pos) / dt;
-    return Math.abs(pos - 1) < epsilon && Math.abs(vel) < epsilon * 10;
-}
-
-/**
  * Settle-time estimate, matching C++ `Spring::settleTime()` in
  * `libs/phosphor-animation/src/spring.cpp` analytically rather than by
  * sampling. The previous sampling-based implementation walked the spring
- * at 0.005s steps for up to 10s (~2000 evaluate() calls per request,
- * with isSettled() invoking evaluate() twice per step, ~4000 calls).
- * Each repaint of CurveThumbnail / SpringPreview triggered this, and the
+ * at 0.005s steps for up to 10s (~4000 evaluate() calls per request).
+ * Each repaint of CurveThumbnail triggered this, and the
  * C++ side already exposes the closed-form solution: switch to it.
  *
  * Each branch bounds the RESIDUAL (amplitude and decay), not the bare
@@ -126,7 +112,7 @@ function estimateSettleTime(stiffness, dampingRatio, epsilon) {
 
     // Critical-damping epsilon. Match C++ Spring::CriticalDampingEpsilon. A wider
     // band here would produce a settle time on a different ζ partition than
-    // evaluate() does, causing visible canvas-width stutter in SpringPreview.
+    // evaluate() does, causing visible stutter in the width of the picture.
     var critBand = 1e-3;
 
     // The critical branch has no closed form, so its coefficient is the numerical

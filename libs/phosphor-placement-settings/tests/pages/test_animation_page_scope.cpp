@@ -47,24 +47,18 @@ private Q_SLOTS:
         QVERIFY(scope.include.isEmpty());
     }
 
-    void libraryLeavesAreWholeTree()
+    void unknownPageOwnsNoEvent()
     {
-        // Presets / motion sets / shaders act on the entire editable tree, and
-        // an unknown page falls back to the same. The condensed simple page is
-        // deliberately NOT here. See simplePageScopesToItsOwnCards.
-        for (const auto* page :
-             {"animations-presets", "animations-motionsets", "animations-shaders", "not-an-animation-page"}) {
-            // QVERIFY2 over QCOMPARE: a bare compare in this loop names neither
-            // the failing page nor the rows it never reached.
-            const AnimationPageScope scope = animationPageScope(QLatin1String(page));
-            QVERIFY2(scope.kind == AnimationPageScope::WholeTree, page);
-        }
+        const AnimationPageScope scope = animationPageScope(QStringLiteral("library"));
+        QCOMPARE(scope.kind, AnimationPageScope::EventSubtree);
+        QVERIFY(scope.include.isEmpty());
+        QVERIFY(!animationPathInScope(QStringLiteral("window.appearance.open"), scope));
     }
 
     void simplePageScopesToItsOwnCards()
     {
         // The condensed page shows five event cards plus the global timing and
-        // window-filter cards. Falling back to WholeTree here would make its
+        // window-filter cards. A scope that is too wide would make its
         // Reset clear every override on surfaces it does not even display
         // (osd / popup / panel / widget / editor), which is silent data loss.
         const AnimationPageScope simple = animationPageScope(QStringLiteral("animations-simple"));
@@ -206,24 +200,18 @@ private Q_SLOTS:
         QVERIFY(shaderTreeScopeDiffers(current, baseline, motion));
     }
 
-    void nonSubtreeScopesYieldNothingFromTheSubtreeHelpers()
+    void aScopeWithoutRootsYieldsNothingFromTheSubtreeHelpers()
     {
-        // Both helpers funnel through animationPathInScope, which requires a
-        // non-empty `include`. So a WholeTree scope yields the EMPTY path set
-        // and reports "no difference", NOT "everything", which is what the
-        // name suggests and what a caller forgetting to branch on scope.kind
-        // would assume. Every current caller pre-branches, so this pins the
-        // degenerate contract the header documents rather than a behavior
-        // anyone should rely on.
-        const AnimationPageScope whole = animationPageScope(QStringLiteral("animations-presets"));
-        QCOMPARE(whole.kind, AnimationPageScope::WholeTree);
-        QVERIFY(animationScopedBuiltInPaths(whole).isEmpty());
+        // Both helpers use animationPathInScope, which requires a non-empty
+        // `include`. A scope without roots yields no path and no difference.
+        const AnimationPageScope general = animationPageScope(QStringLiteral("animations-general"));
+        QVERIFY(general.include.isEmpty());
+        QVERIFY(animationScopedBuiltInPaths(general).isEmpty());
 
         ShaderProfileTree current;
         current.setOverride(QStringLiteral("window.movement.placeIn"), effectProfile(QStringLiteral("slide")));
         const ShaderProfileTree baseline;
-        // Trees plainly differ, yet a WholeTree scope reports no difference.
-        QVERIFY(!shaderTreeScopeDiffers(current, baseline, whole));
+        QVERIFY(!shaderTreeScopeDiffers(current, baseline, general));
     }
 };
 

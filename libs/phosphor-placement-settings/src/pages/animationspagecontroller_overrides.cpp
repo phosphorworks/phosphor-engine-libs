@@ -9,7 +9,7 @@
 //   * Path derivation (userProfilesDir / userMotionSetsDir)
 //   * Existence + read (hasOverride / rawProfile / resolvedProfile)
 //   * Write + clear (setOverride, and the clear family: clearOverride /
-//     clearOverridesForPaths / clearAllOverrides / clearOverridesUnder)
+//     clearOverridesForPaths / clearOverridesUnder)
 //   * Scoped dirty check (hasScopedPendingOverrides)
 //
 // STORAGE. Every per-event TIMING override lives in one config key,
@@ -297,14 +297,6 @@ bool AnimationsPageController::clearOverride(const QString& path)
     return removal == OverrideRemoval::Removed;
 }
 
-int AnimationsPageController::clearAllOverrides()
-{
-    // Clear every built-in event path. Paths with no override are skipped, so
-    // only real overrides are removed.
-    return clearOverridesForPaths(PhosphorAnimation::ProfilePaths::allBuiltInPaths(),
-                                  QLatin1String("clearAllOverrides"));
-}
-
 int AnimationsPageController::clearOverridesForPaths(const QStringList& eventPaths, QLatin1String context)
 {
     if (m_settings == nullptr) {
@@ -334,7 +326,7 @@ int AnimationsPageController::clearOverridesForPaths(const QStringList& eventPat
 
 int AnimationsPageController::clearOverridesUnder(const QStringList& eventPaths)
 {
-    // Scoped clearAllOverrides, over the caller's own page subtree.
+    // The overrides of the caller's own page subtree.
     return clearOverridesForPaths(eventPaths, QLatin1String("clearOverridesUnder"));
 }
 

@@ -15,7 +15,7 @@ Column {
     /// The pack the notices describe.
     property string packId: ""
 
-    /// Invokable-call dependency tick. See DecorationPreviewPane._rev.
+    /// A binding reads this to run its invokable call again after a change of the packs.
     readonly property int _rev: previewController ? previewController.previewRevision : 0
 
     readonly property var _info: {

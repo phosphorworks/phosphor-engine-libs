@@ -31,9 +31,8 @@ AnimationPageScope animationPageScope(const QString& page)
     // The condensed simple page spans several roots AND hosts the global
     // timing / window-filter cards, so it scopes to the union of the event
     // roots its cards bind (animationPageConfigKeys() gives it the General
-    // keys as well). It must NOT fall through to
-    // WholeTree: that would make a Reset here clear every override across
-    // osd/popup/panel/widget/editor as well, none of which this page shows.
+    // keys as well). The
+    // other roots are not in its scope, because the page does not show them.
     // These roots are held in lockstep with AnimationsSimplePage.qml's
     // eventModel by test_animations_qml_contracts'
     // simpleScopeCoversEverySimplePageCard, which parses that file's eventPath
@@ -48,9 +47,7 @@ AnimationPageScope animationPageScope(const QString& page)
                  QStringLiteral("window.appearance.minimize"), QStringLiteral("window.movement"),
                  QStringLiteral("desktop.switch")}};
     }
-    // animations-presets / animations-motionsets / animations-shaders: library
-    // leaves that genuinely act on the whole editable tree.
-    return {AnimationPageScope::WholeTree, {}};
+    return {};
 }
 
 bool animationPathUnderAny(const QString& path, const QStringList& roots)

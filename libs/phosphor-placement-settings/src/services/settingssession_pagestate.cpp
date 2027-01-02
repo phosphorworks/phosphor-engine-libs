@@ -441,8 +441,7 @@ bool SettingsSession::isPageDirty(const QString& page) const
     // dirty iff its own event subtree carries a staged timing override, a config
     // key the page owns diverges (animationPageConfigKeys), or its shader tree
     // diverges from baseline within scope. General is dirty iff its config keys
-    // diverge. The library leaves fall back to whole-tree, so any edit to
-    // either tree or any animation key shows there.
+    // diverge.
     if (isAnimationPage(page)) {
         const AnimationPageScope scope = animationPageScope(page);
         if (scope.kind == AnimationPageScope::ConfigOnly) {
@@ -453,52 +452,31 @@ bool SettingsSession::isPageDirty(const QString& page) const
             }
             return false;
         }
-        if (scope.kind == AnimationPageScope::EventSubtree) {
-            if (m_s.animations != nullptr
-                && m_s.animations->hasScopedPendingOverrides(
-                    animationScopedTimingPaths(scope, m_s.animations->storedTimingPaths())))
-                return true;
-            // A page that owns config keys is also dirty when one of them
-            // diverges: the simple page hosts the global timing / filter
-            // cards.
-            const Settings::ConfigKeyList keys = animationPageConfigKeys(page);
-            for (const auto& gk : keys) {
-                if (m_s.settings->isKeyModified(gk.first, gk.second))
-                    return true;
-            }
-            return shaderTreeScopeDiffers(m_s.settings->shaderProfileTree(), m_s.settings->committedShaderProfileTree(),
-                                          scope);
-        }
-        // WholeTree library leaves (presets / motion sets / shaders).
-        if (m_s.animations != nullptr && m_s.animations->hasPendingChanges())
+        if (m_s.animations != nullptr
+            && m_s.animations->hasScopedPendingOverrides(
+                animationScopedTimingPaths(scope, m_s.animations->storedTimingPaths())))
             return true;
-        for (const auto& gk : animationConfigKeys()) {
+        // A page that owns config keys is also dirty when one of them
+        // diverges: the simple page hosts the global timing / filter
+        // cards.
+        const Settings::ConfigKeyList keys = animationPageConfigKeys(page);
+        for (const auto& gk : keys) {
             if (m_s.settings->isKeyModified(gk.first, gk.second))
                 return true;
         }
-        return false;
+        return shaderTreeScopeDiffers(m_s.settings->shaderProfileTree(), m_s.settings->committedShaderProfileTree(),
+                                      scope);
     }
 
     // Decoration pages share the single DecorationProfileTree key but are
     // value-based per SURFACE ROOT: a surface page (windows, osds, popups,
     // shell, pointer) is dirty iff its own root subtree differs from the
     // committed baseline, so a revert on one surface never lights another's
-    // badge. The non-surface leaves (sets
-    // library, read-only shaders browser) have no root of their own, so they fall
-    // back to whole-tree dirty, so any decoration edit shows there. The
-    // manifest-owned window-appearance leaf is handled by the manifest branch
-    // above.
+    // badge. The manifest-owned window-appearance leaf is handled by the
+    // manifest branch above.
     if (isDecorationPage(page)) {
-        const QString root = decorationSurfaceRoot(page);
-        if (!root.isEmpty()) {
-            return decorationRootDiffers(m_s.settings->decorationProfileTree(),
-                                         m_s.settings->committedDecorationProfileTree(), root);
-        }
-        for (const auto& gk : decorationConfigKeys()) {
-            if (m_s.settings->isKeyModified(gk.first, gk.second))
-                return true;
-        }
-        return false;
+        return decorationRootDiffers(m_s.settings->decorationProfileTree(),
+                                     m_s.settings->committedDecorationProfileTree(), decorationSurfaceRoot(page));
     }
 
     // Library pages are never dirty: their stores (layouts / algorithms /
@@ -524,8 +502,7 @@ bool SettingsSession::isPageDirty(const QString& page) const
     // the group is dirty. Single direct-membership lookup against
     // `pageGroupChildren()` rather than the old prefix-walk-or-hash-
     // lookup branch. Top-level parents (snapping / tiling / animations) and
-    // virtual mid-level parents (animations-library / decorations-surfaces /
-    // decorations-library / overlays-library) share the same code path now.
+    // the mid-level parent (decorations-surfaces) share the same code path now.
     // Recurse through
     // isPageDirty (not a bare lookup of the marks) so a manifest-backed child
     // contributes its value-based dirty state to the collapsed parent badge.

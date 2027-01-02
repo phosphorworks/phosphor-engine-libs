@@ -249,10 +249,6 @@ private Q_SLOTS:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("set no folder for the surface packs")));
         QVERIFY(!c.installShaderPack(QStringLiteral("file:///nonexistent/pack")));
         QCOMPARE(toasts.size(), 1);
-        // The folder action opens no XDG data directory either.
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("set no folder for the surface packs")));
-        c.openUserShaderDirectory();
-        QCOMPARE(toasts.size(), 2);
     }
 
     /// hasOverride is true only where a direct override lives: never for
@@ -1146,32 +1142,21 @@ private Q_SLOTS:
         QVERIFY2(pointerRow, "availableShaderEffects lists no row typed \"pointer\" for the pointer pack");
     }
 
-    /// The route token the shader browser switches its preview pane on.
-    ///
-    /// The literal is duplicated across this controller and the QML that
-    /// compares against it (ShaderBrowserDetailDialog's pane choice, because the
-    /// browser cards render no preview and no longer carry the token), and
-    /// the QML side reads it through a guarded `bridge.previewKind ? ... :
-    /// "zone"` fallback. So changing it here does not fail anything loudly:
-    /// the decoration route silently reverts to the zone pane and the live
-    /// preview just disappears. Both halves are pinned here so that cannot
-    /// happen quietly.
-    void preview_kind_is_the_token_the_browser_switches_on()
+    /// The word that tells the dialog of a pack which preview to show. The QML
+    /// has a copy of it, and a word that it does not know gives the preview of
+    /// an overlay pack without an error.
+    void preview_kind_is_the_word_that_the_pack_dialog_knows()
     {
         PhosphorSurfaceShaders::SurfaceShaderRegistry registry;
         TreeStubSettings settings;
         DecorationPageController c(&registry, &settings);
         QCOMPARE(c.previewKind(), QStringLiteral("decoration"));
 
-        const QString qmlDir = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders");
-        for (const QString& name : {QStringLiteral("/ShaderBrowserDetailDialog.qml")}) {
-            QFile f(qmlDir + name);
+        for (const QString& name :
+             {QStringLiteral("library/LibraryPackDialog.qml"), QStringLiteral("shaders/PackPreview.qml")}) {
+            QFile f(QStringLiteral(P_MODULE_QML_DIR "/pages/") + name);
             QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(name));
-            const QString src = QString::fromUtf8(f.readAll());
-            QVERIFY2(src.contains(QStringLiteral("previewKind === \"decoration\"")),
-                     qPrintable(QStringLiteral("%1 no longer compares previewKind against \"decoration\" — the "
-                                               "controller's token and the QML's have drifted")
-                                    .arg(name)));
+            QVERIFY2(QString::fromUtf8(f.readAll()).contains(QStringLiteral("=== \"decoration\"")), qPrintable(name));
         }
     }
 

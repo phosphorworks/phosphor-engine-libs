@@ -40,15 +40,8 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // the mode groups (`snapping`, `tiling`, `scrolling`) under the
     // `window-management` category; the appearance groups (`animations`,
     // `decorations`, `overlays`) under the `appearance` category; and their
-    // collapsible sub-groups (`animations-library`, `decorations-surfaces`,
-    // `decorations-library`, `overlays-library`). The explicit set sidesteps
+    // collapsible sub-group `decorations-surfaces`. The explicit set sidesteps
     // any asymmetry between a prefix-walk and a direct membership lookup.
-    //
-    // The "animations" entry is built at static-init by unioning the
-    // virtual sub-bucket (`animations-library`) with the leaves that hang
-    // directly off `animations` (simple, general, transitions, motion).
-    // Without this, a future leaf added to a virtual parent only would
-    // silently miss the top-level dirty propagation.
     //
     // Keep the per-group leaf lists in sync with the `Parent` of each page
     // in the metadata of the module (module/placement-module.json). That
@@ -57,45 +50,26 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // walk over `m_app->registry()` to derive the parent→leaf mapping would
     // scan every page again on every dirty check.
     // The sidebar of the host reads the tree from the registry itself.
-    static const QSet<QString> kAnimationsLibraryChildren{QStringLiteral("animations-presets"),
-                                                          QStringLiteral("animations-motionsets"),
-                                                          QStringLiteral("animations-shaders")};
-    static const QSet<QString> kAnimationsDirectChildren{
+    //
+    // The page `library` is in no set. Its packs, curves and sets are files
+    // that it writes at once. "Use" on a set edits the keys of other pages, and
+    // those pages report the edit.
+    static const QSet<QString> kAnimationsAllLeaves{
         QStringLiteral("animations-simple"), QStringLiteral("animations-general"),
         QStringLiteral("animations-transitions"), QStringLiteral("animations-motion")};
-    static const QSet<QString> kAnimationsAllLeaves = kAnimationsDirectChildren + kAnimationsLibraryChildren;
-    // Decoration drill-down: Surfaces / Library sub-buckets, mirroring
-    // animations. decorations-shaders is a read-only browser; like
-    // animations-shaders it still rides the shared decoration domain (see
-    // isDecorationPage), so it reports the tree's dirty state and its kebab
-    // Reset/Discard act on the whole tree (the shared-domain semantics, not a
-    // per-page edit surface).
+    // The surface pages of the decorations.
     static const QSet<QString> kDecorationSurfacesChildren{
         QStringLiteral("decorations-windows"), QStringLiteral("decorations-osds"),
         QStringLiteral("decorations-popups"),  QStringLiteral("decorations-shell"),
         QStringLiteral("decorations-pointer"),
     };
-    static const QSet<QString> kDecorationLibraryChildren{QStringLiteral("decorations-sets"),
-                                                          QStringLiteral("decorations-shaders")};
     // Decoration → General is the window-appearance page (its historical id).
     static const QSet<QString> kDecorationDirectChildren{QStringLiteral("window-appearance")};
-    static const QSet<QString> kDecorationAllLeaves =
-        kDecorationDirectChildren + kDecorationSurfacesChildren + kDecorationLibraryChildren;
-    // Overlays drill-down: a Library sub-bucket holding the saved sets and the
-    // pack browser, mirroring decorations. The two direct children are the
-    // config pages: the overlay's look, and which shader each layout draws.
-    //
-    // overlays-sets is deliberately ABSENT from these sets, like the per-mode
-    // library pages below: its files are written immediately and it owns no
-    // config key, so it can never be dirty and listing it would only add a dead
-    // hop to the hot isPageDirty walk. Applying a set writes the assignments
-    // key, and overlays-assignments reports that. overlays-shaders is the pack
-    // browser and owns no config either, but it is listed because it is this
-    // category's registered page.
-    static const QSet<QString> kOverlaysLibraryChildren{QStringLiteral("overlays-shaders")};
-    static const QSet<QString> kOverlaysDirectChildren{QStringLiteral("overlays-appearance"),
-                                                       QStringLiteral("overlays-assignments")};
-    static const QSet<QString> kOverlaysAllLeaves = kOverlaysDirectChildren + kOverlaysLibraryChildren;
+    static const QSet<QString> kDecorationAllLeaves = kDecorationDirectChildren + kDecorationSurfacesChildren;
+    // The config pages of the overlays: the look of the overlay, and the shader
+    // of each layout.
+    static const QSet<QString> kOverlaysAllLeaves{QStringLiteral("overlays-appearance"),
+                                                  QStringLiteral("overlays-assignments")};
     // Direct leaves under the snapping group (no nested config sub-category).
     // (Snapping's Overlay category is gone: its Appearance leaf became the
     // Overlays entry under Appearance, and its Behavior leaf is a standalone
@@ -136,11 +110,8 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
         {QStringLiteral("scrolling"), kScrollingAllLeaves},
         {QStringLiteral("animations"), kAnimationsAllLeaves},
         {QStringLiteral("decorations-surfaces"), kDecorationSurfacesChildren},
-        {QStringLiteral("decorations-library"), kDecorationLibraryChildren},
-        {QStringLiteral("animations-library"), kAnimationsLibraryChildren},
         {QStringLiteral("decorations"), kDecorationAllLeaves},
         {QStringLiteral("overlays"), kOverlaysAllLeaves},
-        {QStringLiteral("overlays-library"), kOverlaysLibraryChildren},
     };
     return groups;
 }
@@ -206,8 +177,7 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
              PhosphorControl::configKeys(snappingOverlayBehaviorPageEntries())},
             {QStringLiteral("overlays-appearance"), PhosphorControl::configKeys(overlaysAppearancePageEntries())},
             // The whole OverlayShaderTree blob (baseline + per-layout overrides)
-            // is one key, owned solely by this page. The browser leaf
-            // (overlays-shaders) edits no config.
+            // is one key, owned solely by this page.
             {QStringLiteral("overlays-assignments"), PhosphorControl::configKeys(overlaysAssignmentsPageEntries())},
             {QStringLiteral("snapping-zoneselector"), PhosphorControl::configKeys(snappingZoneSelectorPageEntries())},
             {QStringLiteral("scrolling-zoneselector"), PhosphorControl::configKeys(scrollingZoneSelectorPageEntries())},
@@ -407,8 +377,6 @@ const QSet<QString>& validPageNames()
             QStringLiteral("snapping-zoneselector"),
             QStringLiteral("snapping-window-behavior"),
             QStringLiteral("overlays-assignments"),
-            QStringLiteral("overlays-sets"),
-            QStringLiteral("overlays-shaders"),
             QStringLiteral("tiling-simple"),
             QStringLiteral("tiling-library"),
             QStringLiteral("tiling-behavior"),
@@ -423,14 +391,13 @@ const QSet<QString>& validPageNames()
             QStringLiteral("shortcuts"),
             QStringLiteral("gestures"),
             QStringLiteral("shaders"),
+            QStringLiteral("library"),
             QStringLiteral("window-appearance"),
             QStringLiteral("decorations-windows"),
             QStringLiteral("decorations-osds"),
             QStringLiteral("decorations-popups"),
             QStringLiteral("decorations-shell"),
             QStringLiteral("decorations-pointer"),
-            QStringLiteral("decorations-sets"),
-            QStringLiteral("decorations-shaders"),
             QStringLiteral("rules"),
             QStringLiteral("profiles"),
             QStringLiteral("editor"),
@@ -441,9 +408,6 @@ const QSet<QString>& validPageNames()
             QStringLiteral("animations-general"),
             QStringLiteral("animations-transitions"),
             QStringLiteral("animations-motion"),
-            QStringLiteral("animations-presets"),
-            QStringLiteral("animations-motionsets"),
-            QStringLiteral("animations-shaders"),
         };
         // Registered only where the host has dynamic workspaces.
         return names;

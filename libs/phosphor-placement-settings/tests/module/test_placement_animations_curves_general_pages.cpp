@@ -5,22 +5,19 @@
 // pages of `placement.so` (Phosphor.Design + Phosphor.Settings +
 // Phosphor.Style, zero Kirigami, zero QtQuick.Controls, zero
 // Phosphor.Components, zero PhosphorMotionAnimation):
-//   * Static source purity across all 10 Wave 3f-1 files under
+//   * Static source purity across the Wave 3f-1 files under
 //     qml/pages/animations/ plus qml/components/GlobalTimingDefaultsCard.qml
 //   * AnimationsGeneralPage & AnimationWindowFilterCard: all 8 manifest search
 //     anchors, global defaults toggle, sequencing/stagger controls, filter
 //     switches and focused SpinBox resets
 //   * AnimationsSimplePage: header GlobalTimingDefaultsCard +
 //     AnimationWindowFilterCard integration and anchor registration
-//   * AnimationsPresetsPage: both manifest search anchors, built-in and user
-//     preset apply, delete confirmation modal (safe default, cancel/accept,
-//     single-submit guard, focus restore)
 //   * AnimationProfileEditor & CurveEditorDialog: modal open, easing preset
 //     and custom bezier/spring edits, inline Save-as-preset flow, single-submit
 //     guard, focus restore, shader picker and revert links
 //   * Offscreen software rendering of dark + light screenshots for
-//     AnimationsGeneralPage, AnimationsSimplePage, and AnimationsPresetsPage
-//     (exported via PHASE57_W3F1_SHOT_DIR)
+//     AnimationsGeneralPage and AnimationsSimplePage (exported via
+//     PHASE57_W3F1_SHOT_DIR)
 
 #include "helpers/ModuleHarness.h"
 #include "qmlsource.h"
@@ -34,6 +31,7 @@
 #include <QMetaObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -225,15 +223,11 @@ private Q_SLOTS:
     void qmlSources_portedAnimationFilesArePure()
     {
         const QStringList portedFiles{
-            QStringLiteral("qml/pages/animations/AnimatedBoxTrack.qml"),
             QStringLiteral("qml/pages/animations/CurveThumbnail.qml"),
-            QStringLiteral("qml/pages/animations/EasingPreview.qml"),
-            QStringLiteral("qml/pages/animations/SpringPreview.qml"),
             QStringLiteral("qml/pages/animations/CurveEditorDialog.qml"),
             QStringLiteral("qml/pages/animations/AnimationWindowFilterCard.qml"),
             QStringLiteral("qml/pages/animations/AnimationsGeneralPage.qml"),
             QStringLiteral("qml/pages/animations/AnimationsSimplePage.qml"),
-            QStringLiteral("qml/pages/animations/AnimationsPresetsPage.qml"),
             QStringLiteral("qml/pages/animations/AnimationProfileEditor.qml"),
             QStringLiteral("qml/components/GlobalTimingDefaultsCard.qml"),
         };
@@ -377,6 +371,23 @@ private Q_SLOTS:
         QTRY_COMPARE(minWidthSpin->property("value").toInt(), defaultMinWidth);
         QTRY_COMPARE(spinEditor->property("text").toString(), minWidthSpin->property("displayText").toString());
 
+        // The file has a text that is no curve. The editor shows a default, and Apply writes it.
+        QQuickItem* const defaults = findVisualChild(page, QStringLiteral("sectionGlobalAnimationDefaults"));
+        QQuickItem* const editor = findVisualChild(page, QStringLiteral("globalAnimationProfileEditor"));
+        QVERIFY(defaults != nullptr && editor != nullptr);
+        QVERIFY(!editor->property("curveUnset").toBool());
+        auto* settings = defaults->property("cardSettings").value<QObject*>();
+        QVERIFY(settings != nullptr);
+        QVERIFY(settings->setProperty("animationEasingCurve", QStringLiteral("spring:none")));
+        QTRY_VERIFY(editor->property("curveUnset").toBool());
+        QVERIFY(QMetaObject::invokeMethod(findVisualChild(editor, QStringLiteral("customizeCurveButton")), "clicked"));
+        QObject* const dialog = editor->findChild<QObject*>(QStringLiteral("curveDialog"));
+        QVERIFY(dialog != nullptr);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog->property("contentItem").value<QQuickItem*>(), "accepted"));
+        QTRY_COMPARE(settings->property("animationEasingCurve").toString(), QStringLiteral("spring:12.00,0.80"));
+        QTRY_VERIFY(!editor->property("curveUnset").toBool());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
@@ -432,125 +443,6 @@ private Q_SLOTS:
         transientSwitch->setProperty("checked", !before);
         QVERIFY(QMetaObject::invokeMethod(transientSwitch, "toggled"));
         QCOMPARE(ctrl->values()->property("excludeTransient").toBool(), !before);
-
-        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
-    }
-
-    void animationsPresetsPage_anchorsApplyBuiltInAndUserPresetCrud()
-    {
-        ModuleHarness h;
-        QVERIFY2(h.loaded, qPrintable(h.error));
-
-        auto* ctrl = h.controller(QStringLiteral("animations-presets"));
-        QVERIFY(ctrl != nullptr);
-        QObject* shadersPart = partOf(h, QStringLiteral("animations-presets"), "shaders");
-        QVERIFY(shadersPart != nullptr);
-
-        const auto cleanupPresets = qScopeGuard([shadersPart]() {
-            QMetaObject::invokeMethod(shadersPart, "removeUserPreset", Q_ARG(QString, QStringLiteral("My Easing")));
-            QMetaObject::invokeMethod(shadersPart, "removeUserPreset", Q_ARG(QString, QStringLiteral("My Spring")));
-        });
-
-        bool addedEasing = false;
-        QVariantMap easingPayload;
-        easingPayload.insert(QStringLiteral("curve"), QStringLiteral("0.20,0.80,0.40,1.00"));
-        easingPayload.insert(QStringLiteral("duration"), 240);
-        QVERIFY(QMetaObject::invokeMethod(shadersPart, "addUserPreset", Q_RETURN_ARG(bool, addedEasing),
-                                          Q_ARG(QString, QStringLiteral("My Easing")),
-                                          Q_ARG(QVariantMap, easingPayload)));
-        QVERIFY(addedEasing);
-
-        bool addedSpring = false;
-        QVariantMap springPayload;
-        springPayload.insert(QStringLiteral("curve"), QStringLiteral("spring:15.00,0.75"));
-        QVERIFY(QMetaObject::invokeMethod(shadersPart, "addUserPreset", Q_RETURN_ARG(bool, addedSpring),
-                                          Q_ARG(QString, QStringLiteral("My Spring")),
-                                          Q_ARG(QVariantMap, springPayload)));
-        QVERIFY(addedSpring);
-
-        QStringList warnings;
-        QQmlEngine engine;
-        connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError>& list) {
-            for (const QQmlError& err : list) {
-                warnings.append(err.toString());
-            }
-        });
-
-        std::unique_ptr<QObject> winObj =
-            createWindowHost(engine, h.qmlSource(QStringLiteral("animations-presets")), ctrl, &h.app, true);
-        QVERIFY(winObj != nullptr);
-
-        QQuickWindow* window = nullptr;
-        QQuickItem* page = nullptr;
-        QVERIFY(waitReady(winObj.get(), window, page));
-        QTRY_VERIFY(page->width() > 0 && page->height() > 0);
-
-        verifyAnchorsReveal(page, {QStringLiteral("easingPresets"), QStringLiteral("springPresets")});
-        if (QTest::currentTestFailed()) {
-            return;
-        }
-
-        // Built-in and user preset rows exist.
-        QQuickItem* builtInApply = nullptr;
-        QQuickItem* userEasingApply = nullptr;
-        QQuickItem* deleteEasingBtn = nullptr;
-        QQuickItem* userSpringRow = nullptr;
-        QTRY_VERIFY((builtInApply = findVisualChild(page, QStringLiteral("useEasingPreset_0"))) != nullptr);
-        QTRY_VERIFY((userEasingApply = findVisualChild(page, QStringLiteral("useUserEasingPreset_0"))) != nullptr);
-        QTRY_VERIFY((deleteEasingBtn = findVisualChild(page, QStringLiteral("deleteUserEasingPreset_0"))) != nullptr);
-        QTRY_VERIFY((userSpringRow = findVisualChild(page, QStringLiteral("userSpringPresetRow_0"))) != nullptr);
-        QVERIFY(userSpringRow->isVisible());
-        for (const char* name : {"deleteUserEasingPreset_0", "deleteUserSpringPreset_0"}) {
-            QQuickItem* button = nullptr;
-            QTRY_VERIFY((button = findVisualChild(page, QLatin1String(name))) != nullptr);
-            QObject* tip = button->findChild<QObject*>(QStringLiteral("hoverTip"));
-            QVERIFY2(tip != nullptr, name);
-            QCOMPARE(tip->property("text").toString(), button->property("text").toString());
-        }
-
-        // Apply built-in and user easing preset and verify settings update.
-        QObject* placementCtx = engine.singletonInstance<QObject*>(QStringLiteral("org.phosphor.placementsettings"),
-                                                                   QStringLiteral("PlacementContext"));
-        QVERIFY(placementCtx != nullptr);
-        QObject* liveSettings = placementCtx->property("settings").value<QObject*>();
-        QVERIFY(liveSettings != nullptr);
-        QVERIFY(QMetaObject::invokeMethod(builtInApply, "clicked"));
-        QVERIFY(QMetaObject::invokeMethod(userEasingApply, "clicked"));
-        QTRY_COMPARE(liveSettings->property("animationEasingCurve").toString(), QStringLiteral("0.20,0.80,0.40,1.00"));
-        QTRY_COMPARE(liveSettings->property("animationDuration").toInt(), 240);
-
-        // Delete confirmation modal: Cancel keeps preset and restores focus; Accept deletes preset and moves focus to
-        // fallback.
-        QQuickItem* easingToggle = nullptr;
-        QTRY_VERIFY((easingToggle = findVisualChild(page, QStringLiteral("easingPresetsToggleButton"))) != nullptr);
-        deleteEasingBtn->forceActiveFocus();
-        QTRY_VERIFY(deleteEasingBtn->hasActiveFocus());
-        QVERIFY(QMetaObject::invokeMethod(deleteEasingBtn, "clicked"));
-
-        QObject* deletePopup = page->findChild<QObject*>(QStringLiteral("deletePresetPopup"));
-        QVERIFY(deletePopup != nullptr);
-        QTRY_COMPARE(deletePopup->property("opened").toBool(), true);
-        auto* deleteCard = qobject_cast<QQuickItem*>(deletePopup->property("contentItem").value<QObject*>());
-        QVERIFY(deleteCard != nullptr);
-        QCOMPARE(deleteCard->property("defaultAnswer").toString(), QStringLiteral("reject"));
-
-        // Cancel preserves the user preset and restores focus.
-        QVERIFY(QMetaObject::invokeMethod(deleteCard, "rejected"));
-        QTRY_COMPARE(deletePopup->property("opened").toBool(), false);
-        QTRY_VERIFY(deleteEasingBtn->hasActiveFocus());
-        QCOMPARE(page->property("_easingUserPresets").toList().size(), 1);
-
-        // Re-open and confirm delete -> detached grandchild does not swallow focus; fallback toggle takes focus.
-        QVERIFY(QMetaObject::invokeMethod(deleteEasingBtn, "clicked"));
-        QTRY_COMPARE(deletePopup->property("opened").toBool(), true);
-        QVERIFY(QMetaObject::invokeMethod(deleteCard, "accepted"));
-        QTRY_COMPARE(deletePopup->property("opened").toBool(), false);
-        QTRY_COMPARE(page->property("_easingUserPresets").toList().size(), 0);
-        QTRY_VERIFY(easingToggle->hasActiveFocus());
-
-        // Stray accepted() while closed must be a no-op (single-submit guard).
-        QVERIFY(QMetaObject::invokeMethod(deleteCard, "accepted"));
-        QCOMPARE(page->property("_springUserPresets").toList().size(), 1);
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
@@ -671,7 +563,7 @@ private Q_SLOTS:
 
         QVERIFY(QMetaObject::invokeMethod(customizeBtn, "clicked"));
 
-        QObject* curveDialog = editor->findChild<QObject*>(QStringLiteral("curveEditorDialog"));
+        QObject* curveDialog = editor->findChild<QObject*>(QStringLiteral("curveDialog"));
         QVERIFY(curveDialog != nullptr);
         QTRY_COMPARE(curveDialog->property("opened").toBool(), true);
         // Verify popup stays strictly clamped inside window - 2 * margins.
@@ -683,39 +575,35 @@ private Q_SLOTS:
         auto* dialogCard = qobject_cast<QQuickItem*>(curveDialog->property("contentItem").value<QObject*>());
         QVERIFY(dialogCard != nullptr);
 
-        // Pick Elastic preset (index 9) and verify amplitude/period sliders become visible.
-        QQuickItem* presetCombo = nullptr;
-        QTRY_VERIFY((presetCombo = findVisualChild(dialogCard, QStringLiteral("dialogCurvePresetCombo"))) != nullptr);
-        QVERIFY(QMetaObject::invokeMethod(presetCombo, "activated", Q_ARG(int, 9)));
-        QQuickItem* ampSlider = nullptr;
-        QQuickItem* periodSlider = nullptr;
-        QTRY_VERIFY((ampSlider = findVisualChild(dialogCard, QStringLiteral("amplitudeSlider"))) != nullptr);
-        QTRY_VERIFY((periodSlider = findVisualChild(dialogCard, QStringLiteral("periodSlider"))) != nullptr);
-        QTRY_VERIFY(ampSlider->isVisible());
-        QTRY_VERIFY(periodSlider->isVisible());
+        // An elastic curve has sliders for its overshoot and its period.
+        const auto part = [dialogCard](const char* name) {
+            return findVisualChild(dialogCard, QString::fromLatin1(name));
+        };
+        QTRY_VERIFY(part("easingPresets") != nullptr);
+        QQuickItem* const graph = part("curveGraph");
+        QVERIFY(graph != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(part("easingPresets"), "picked", Q_ARG(int, 6)));
+        QTRY_VERIFY(part("curveOvershoot") != nullptr && part("curveOvershoot")->isVisible());
+        QTRY_VERIFY(part("curvePeriod") != nullptr && part("curvePeriod")->isVisible());
 
-        // Custom bezier edit via EasingPreview.curveEdited signal.
-        QQuickItem* easingPreview = nullptr;
-        QTRY_VERIFY((easingPreview = findVisualChild(dialogCard, QStringLiteral("easingPreviewInDialog"))) != nullptr);
-        QVERIFY(QMetaObject::invokeMethod(easingPreview, "curveEdited",
-                                          Q_ARG(QString, QStringLiteral("0.25,0.90,0.45,1.00"))));
+        // A drag of the two handles.
+        graph->setProperty("x1", 0.25);
+        graph->setProperty("y1", 0.9);
+        graph->setProperty("x2", 0.45);
+        graph->setProperty("y2", 1.0);
+        QVERIFY(QMetaObject::invokeMethod(graph, "edited"));
+        QTRY_VERIFY(!part("curvePeriod")->isVisible());
+        QVERIFY(!part("userPresetGroup")->isVisible());
 
         // Save current curve as user preset inline without closing the dialog.
         QQuickItem* saveAsBtn = nullptr;
         QTRY_VERIFY((saveAsBtn = findVisualChild(dialogCard, QStringLiteral("saveAsPresetButton"))) != nullptr);
         QVERIFY(QMetaObject::invokeMethod(saveAsBtn, "clicked"));
         QQuickItem* saveField = nullptr;
-        QTRY_VERIFY((saveField = findVisualChild(dialogCard, QStringLiteral("savePresetNameField"))) != nullptr);
+        QTRY_VERIFY((saveField = findVisualChild(dialogCard, QStringLiteral("presetNameField"))) != nullptr);
         QTRY_VERIFY(saveField->isVisible());
         QTRY_VERIFY(saveField->hasActiveFocus());
-        for (const char* name : {"confirmSavePresetButton", "cancelSavePresetButton"}) {
-            QQuickItem* button = findVisualChild(dialogCard, QLatin1String(name));
-            QVERIFY2(button != nullptr, name);
-            QObject* tip = button->findChild<QObject*>(QStringLiteral("hoverTip"));
-            QVERIFY2(tip != nullptr, name);
-            QCOMPARE(tip->property("text").toString(), button->property("text").toString());
-        }
-        // Rejected preset name keeps savePresetNameField visible with its text intact.
+        // Rejected preset name keeps the field visible with its text intact.
         saveField->setProperty("text", QStringLiteral("window.appearance.open"));
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(saveField->isVisible());
@@ -729,17 +617,44 @@ private Q_SLOTS:
         QVariantList savedPresets;
         QVERIFY(QMetaObject::invokeMethod(shadersPart, "userPresets", Q_RETURN_ARG(QVariantList, savedPresets)));
         QCOMPARE(savedPresets.size(), 1);
+        // The saved curve is at once in the group "Mine", and it has the mark.
+        QTRY_VERIFY(part("userPresetGroup")->isVisible());
+        QCOMPARE(part("userPresets")->property("model").toList().size(), 1);
+        QCOMPARE(part("userPresets")->property("current").toInt(), 0);
 
-        // The card shows the focus ring only when the button that opened the field showed the focus.
+        // Escape in the field closes only the field, and the dialog keeps the focus.
         QTRY_VERIFY(dialogCard->hasActiveFocus());
-        QVERIFY(!dialogCard->property("visualFocus").toBool());
         saveAsBtn->forceActiveFocus(Qt::TabFocusReason);
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(saveField->hasActiveFocus());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(dialogCard->hasActiveFocus());
-        QVERIFY(dialogCard->property("visualFocus").toBool());
         QCOMPARE(curveDialog->property("opened").toBool(), true);
+
+        // Another curve, and then the saved one again.
+        QVERIFY(QMetaObject::invokeMethod(part("easingPresets"), "picked", Q_ARG(int, 0)));
+        QTRY_COMPARE(part("userPresets")->property("current").toInt(), -1);
+        QVERIFY(QMetaObject::invokeMethod(part("userPresets"), "picked", Q_ARG(int, 0)));
+        QTRY_COMPARE(part("userPresets")->property("current").toInt(), 0);
+
+        // LIBRARY_SHOT_DIR gets a picture of the dialog with the curves of the user.
+        const QString shots = qEnvironmentVariable("LIBRARY_SHOT_DIR");
+        QImage before;
+        for (const char* scheme : {"light", "dark"}) {
+            QQmlExpression setScheme(qmlContext(editor), editor,
+                                     QStringLiteral("Theme.scheme = \"%1\"").arg(QLatin1String(scheme)));
+            setScheme.evaluate();
+            QVERIFY2(!setScheme.hasError(), qPrintable(setScheme.error().toString()));
+            QTest::qWait(200);
+            const QImage image = window->grabWindow();
+            QVERIFY(imageHasVisualVariance(image));
+            QVERIFY(image != before);
+            before = image;
+            if (!shots.isEmpty()) {
+                QVERIFY(QDir().mkpath(shots));
+                QVERIFY(image.save(QStringLiteral("%1/curve-dialog-%2.png").arg(shots, QLatin1String(scheme))));
+            }
+        }
 
         // Apply easing curve -> updates editor, closes modal, restores focus to customizeBtn.
         const int curveEditsBefore = winObj->property("curveEdits").toInt();
@@ -762,27 +677,33 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(customizeBtn, "clicked"));
         QTRY_COMPARE(curveDialog->property("opened").toBool(), true);
 
-        QQuickItem* springPreview = nullptr;
-        QQuickItem* springCombo = nullptr;
-        QQuickItem* omegaSlider = nullptr;
-        QQuickItem* zetaSlider = nullptr;
-        QTRY_VERIFY((springPreview = findVisualChild(dialogCard, QStringLiteral("springPreviewInDialog"))) != nullptr);
-        QTRY_VERIFY(springPreview->isVisible());
-        QTRY_VERIFY((springCombo = findVisualChild(dialogCard, QStringLiteral("springPresetCombo"))) != nullptr);
-        QTRY_VERIFY((omegaSlider = findVisualChild(dialogCard, QStringLiteral("springOmegaSlider"))) != nullptr);
-        QTRY_VERIFY((zetaSlider = findVisualChild(dialogCard, QStringLiteral("springZetaSlider"))) != nullptr);
-
-        QVERIFY(QMetaObject::invokeMethod(springCombo, "activated", Q_ARG(int, 2))); // Bouncy (10, 0.5)
-        omegaSlider->setProperty("value", 16.0);
-        QVERIFY(QMetaObject::invokeMethod(omegaSlider, "moved"));
-        zetaSlider->setProperty("value", 0.65);
-        QVERIFY(QMetaObject::invokeMethod(zetaSlider, "moved"));
+        QTRY_VERIFY(part("springPresets") != nullptr && part("springPresets")->isVisible());
+        // The saved curve is an easing curve, so the springs have no group "Mine".
+        QVERIFY(!part("userPresetGroup")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(part("springPresets"), "picked", Q_ARG(int, 2)));
+        for (const auto& [name, number] : {std::pair("curveSpeed", 16.0), std::pair("curveDamping", 0.65)}) {
+            QQuickItem* const slider = part(name);
+            QVERIFY2(slider != nullptr && slider->isVisible(), name);
+            slider->setProperty("value", number);
+            QVERIFY(QMetaObject::invokeMethod(slider, "moved"));
+        }
 
         QVERIFY(QMetaObject::invokeMethod(dialogCard, "accepted"));
         QTRY_COMPARE(curveDialog->property("opened").toBool(), false);
         QVERIFY(qAbs(editor->property("springOmega").toReal() - 16.0) < 0.01);
         QVERIFY(qAbs(editor->property("springZeta").toReal() - 0.65) < 0.01);
         QTRY_VERIFY(customizeBtn->hasActiveFocus());
+
+        // Apply with no change makes an inherited curve the curve of the event. An own curve stays.
+        for (const bool own : {true, false}) {
+            editor->setProperty("curveOverridden", own);
+            const int edits = winObj->property("curveEdits").toInt();
+            QVERIFY(QMetaObject::invokeMethod(customizeBtn, "clicked"));
+            QTRY_COMPARE(curveDialog->property("opened").toBool(), true);
+            QVERIFY(QMetaObject::invokeMethod(dialogCard, "accepted"));
+            QTRY_COMPARE(curveDialog->property("opened").toBool(), false);
+            QCOMPARE(winObj->property("curveEdits").toInt(), edits + (own ? 0 : 1));
+        }
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
@@ -794,24 +715,8 @@ private Q_SLOTS:
 
         auto* generalCtrl = h.controller(QStringLiteral("animations-general"));
         auto* simpleCtrl = h.controller(QStringLiteral("animations-simple"));
-        auto* presetsCtrl = h.controller(QStringLiteral("animations-presets"));
         QVERIFY(generalCtrl != nullptr);
         QVERIFY(simpleCtrl != nullptr);
-        QVERIFY(presetsCtrl != nullptr);
-
-        QObject* shadersPart = partOf(h, QStringLiteral("animations-presets"), "shaders");
-        QVERIFY(shadersPart != nullptr);
-        const auto cleanupPresets = qScopeGuard([shadersPart]() {
-            QMetaObject::invokeMethod(shadersPart, "removeUserPreset", Q_ARG(QString, QStringLiteral("Snappy Expo")));
-        });
-        bool seeded = false;
-        QVariantMap samplePreset;
-        samplePreset.insert(QStringLiteral("curve"), QStringLiteral("0.22,1.00,0.36,1.00"));
-        samplePreset.insert(QStringLiteral("duration"), 180);
-        QVERIFY(QMetaObject::invokeMethod(shadersPart, "addUserPreset", Q_RETURN_ARG(bool, seeded),
-                                          Q_ARG(QString, QStringLiteral("Snappy Expo")),
-                                          Q_ARG(QVariantMap, samplePreset)));
-        QVERIFY(seeded);
 
         QStringList warnings;
         QQmlEngine engine;
@@ -866,17 +771,6 @@ private Q_SLOTS:
         }
         renderPage(h.qmlSource(QStringLiteral("animations-simple")), simpleCtrl, false,
                    QStringLiteral("animations-simple-light.png"));
-        if (QTest::currentTestFailed()) {
-            return;
-        }
-
-        renderPage(h.qmlSource(QStringLiteral("animations-presets")), presetsCtrl, true,
-                   QStringLiteral("animations-presets-dark.png"));
-        if (QTest::currentTestFailed()) {
-            return;
-        }
-        renderPage(h.qmlSource(QStringLiteral("animations-presets")), presetsCtrl, false,
-                   QStringLiteral("animations-presets-light.png"));
         if (QTest::currentTestFailed()) {
             return;
         }

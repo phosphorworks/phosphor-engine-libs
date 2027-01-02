@@ -513,8 +513,7 @@ private Q_SLOTS:
         QVERIFY(!sets->applySet(QStringLiteral("foreign")));
         QCOMPARE(validateSpy.count(), 1);
         QCOMPARE(validateSpy.first().first().toString(),
-                 PlacementI18n::tr("“%1” could not be used here. It may be for another page, or it may need packs or "
-                                   "entries this version does not have.")
+                 PlacementI18n::tr("“%1” could not be used. It may need packs or entries this version does not have.")
                      .arg(QStringLiteral("foreign")));
     }
 

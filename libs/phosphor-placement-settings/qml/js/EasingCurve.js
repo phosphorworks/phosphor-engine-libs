@@ -5,8 +5,8 @@
 /**
  * @brief Shared easing curve evaluation matching C++ EasingCurve::evaluate().
  *
- * Single source of truth for all QML easing calculations (CurveThumbnail,
- * EasingPreview, etc.). It keeps the bezier/elastic/bounce formulas in one
+ * Single source of truth for the easing calculations of CurveThumbnail and
+ * the Library page. It keeps the bezier/elastic/bounce formulas in one
  * place instead of duplicated across components.
  */
 

@@ -311,13 +311,11 @@ QStringList DecorationPageController::unresolvableChainPacks(const QString& path
 namespace {
 
 /// Type token a browser row carries, and the sole value of its `appliesTo`
-/// list. Two families share the decoration browser now, and the type axis is
-/// what separates them there.
+/// list. Two families share the list of the decoration packs.
 constexpr QLatin1String kTypeSurface{"surface"};
 constexpr QLatin1String kTypePointer{"pointer"};
 
-/// Tag @p row with the family it came from, in the shape ShaderBrowserPage's
-/// type axis reads: a `type` token plus a one-element `appliesTo`.
+/// Tag @p row with the family it came from, as a `type` token plus a one-element `appliesTo`.
 QVariantMap tagged(QVariantMap row, QLatin1String type)
 {
     row.insert(QLatin1String("type"), QString(type));

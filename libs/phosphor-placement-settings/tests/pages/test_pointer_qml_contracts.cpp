@@ -89,8 +89,8 @@ QStringList unreachableOn(const QMetaObject* meta, const QSet<QString>& used)
 const QString kShadersQml = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders");
 const QString kPagesDir = QStringLiteral(P_MODULE_SRC_DIR "/pages");
 
-/// The files the pointer route scrapes. The pane and the canvas are the
-/// pointer route proper, and the notice strip reads packInfo for both hosts.
+/// The files the pointer route scrapes. The canvas is the pointer route
+/// proper, and the notice strip reads packInfo for its hosts.
 /// PackPreview is NOT here: it is the shared stage every family renders
 /// through, and its decoration branch reads audioSpectrum, which the pointer
 /// controller has no reason to carry. The two names it reads on every route
@@ -98,8 +98,7 @@ const QString kPagesDir = QStringLiteral(P_MODULE_SRC_DIR "/pages");
 /// by everyPreviewControllerCarriesTheNamesPackPreviewReads.
 QStringList pointerMirrorPaths()
 {
-    return {kShadersQml + QStringLiteral("/PointerPreviewPane.qml"),
-            kShadersQml + QStringLiteral("/PointerPreviewCanvas.qml"),
+    return {kShadersQml + QStringLiteral("/PointerPreviewCanvas.qml"),
             kShadersQml + QStringLiteral("/PointerPackNotices.qml")};
 }
 
@@ -114,13 +113,11 @@ private Q_SLOTS:
     void everyPointerFileThatCallsThePreviewControllerIsMirrored();
     void everyPreviewControllerCarriesTheNamesPackPreviewReads();
     void thePointerDrivingCallsKeepTheirArgumentCount();
-    void theBrowserDialogRoutesThePointerPreviewKind();
+    void thePackDialogRoutesThePointerPreviewKind();
 };
 
 void TestPointerQmlContracts::everyPreviewControllerCallFromThePointerQmlIsReachable()
 {
-    // Every file, not just the pane: the canvas is where the simulated pointer
-    // is driven, so it carries the calls most likely to be renamed.
     const QStringList paths = pointerMirrorPaths();
 
     QString readError;
@@ -227,18 +224,17 @@ void TestPointerQmlContracts::thePointerDrivingCallsKeepTheirArgumentCount()
     }
 }
 
-void TestPointerQmlContracts::theBrowserDialogRoutesThePointerPreviewKind()
+void TestPointerQmlContracts::thePackDialogRoutesThePointerPreviewKind()
 {
-    // The browser dialog picks a preview pane by the page's previewKind, so it
-    // must actually route the pointer token somewhere or the pane is dead code
-    // whatever the controller answers. Which controller answers "pointer" is
-    // checked on the decoration route that now owns the pointer surface.
-    const QString dialog = readFile(kShadersQml + QStringLiteral("/ShaderBrowserDetailDialog.qml"));
-    QVERIFY2(!dialog.isEmpty(), "cannot read ShaderBrowserDetailDialog.qml");
-    QVERIFY2(dialog.contains(QLatin1String("\"pointer\"")),
-             "ShaderBrowserDetailDialog does not route the pointer previewKind");
-    QVERIFY2(dialog.contains(QLatin1String("PointerPreviewPane")),
-             "ShaderBrowserDetailDialog never instantiates PointerPreviewPane");
+    // The dialog gives the kind of the pack to PackPreview, which makes the
+    // pointer preview. test_decorationpagecontroller checks which controller
+    // answers "pointer".
+    const QString dialog =
+        stripComments(readFile(QStringLiteral(P_MODULE_QML_DIR "/pages/library/LibraryPackDialog.qml")));
+    QVERIFY(dialog.contains(QLatin1String("previewKind: root._kind")));
+    const QString preview = stripComments(readFile(kShadersQml + QStringLiteral("/PackPreview.qml")));
+    QVERIFY(preview.contains(QLatin1String("case \"pointer\":")));
+    QVERIFY(preview.contains(QLatin1String("PointerPreviewCanvas {")));
 }
 
 QTEST_MAIN(TestPointerQmlContracts)

@@ -42,9 +42,8 @@ class TestDecorationPageScope : public QObject
 
 private Q_SLOTS:
 
-    /// The five surface pages map to their roots; the non-surface leaves
-    /// (sets library, shaders browser) and unknown ids map to the empty
-    /// string, which the callers dispatch to whole-tree handling.
+    /// The five surface pages map to their roots. Each other id maps to the
+    /// empty string.
     void testDecorationSurfaceRoot_mapsSurfacePagesOnly()
     {
         QCOMPARE(decorationSurfaceRoot(QStringLiteral("decorations-windows")), QStringLiteral("window"));
@@ -52,8 +51,7 @@ private Q_SLOTS:
         QCOMPARE(decorationSurfaceRoot(QStringLiteral("decorations-popups")), QStringLiteral("popup"));
         QCOMPARE(decorationSurfaceRoot(QStringLiteral("decorations-shell")), QStringLiteral("shell"));
         QCOMPARE(decorationSurfaceRoot(QStringLiteral("decorations-pointer")), QStringLiteral("pointer"));
-        QVERIFY(decorationSurfaceRoot(QStringLiteral("decorations-sets")).isEmpty());
-        QVERIFY(decorationSurfaceRoot(QStringLiteral("decorations-shaders")).isEmpty());
+        QVERIFY(decorationSurfaceRoot(QStringLiteral("library")).isEmpty());
         QVERIFY(decorationSurfaceRoot(QStringLiteral("window-appearance")).isEmpty());
         QVERIFY(decorationSurfaceRoot(QString()).isEmpty());
     }

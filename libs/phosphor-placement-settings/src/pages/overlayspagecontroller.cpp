@@ -51,8 +51,8 @@ QVariantMap profileToMap(const OverlayShaderProfile& profile)
 OverlaysPageController::OverlaysPageController(PhosphorPlacementSettings::ShaderRegistry* shaderRegistry,
                                                PhosphorZones::IZoneLayoutRegistry* layoutRegistry, ISettings* settings,
                                                ShaderPreviewController* previewController, QObject* parent)
-    // "overlays-staging", not "overlays-shaders": the Shaders page is a
-    // ConfigPage of its own, with this controller as its `shaders` part.
+    // "overlays-staging" is no page id: the pages of the overlays are ConfigPages
+    // with this controller as a part.
     // Same split as AnimationsPageController's "animations-staging".
     : PhosphorControl::PageController(QStringLiteral("overlays-staging"), parent)
     , m_shaderRegistry(shaderRegistry)
@@ -338,7 +338,7 @@ QVariantList OverlaysPageController::availableShaderEffects() const
     if (!m_shaderRegistry)
         return {};
     // Registry returns its native shape with `isUserShader`; rename to
-    // `isUserEffect` so the pack-agnostic ShaderBrowserPage / Card /
+    // `isUserEffect` so the pack-agnostic LibraryPackTab / Card /
     // Dialog can read both registries through the same key. The rest of
     // the keys (id, name, description, author, version, category,
     // parameters) already match.
@@ -355,17 +355,6 @@ QVariantList OverlaysPageController::availableShaderEffects() const
         v = m;
     }
     return effects;
-}
-
-void OverlaysPageController::openUserShaderDirectory()
-{
-    if (!m_shaderRegistry)
-        return;
-    // Forward to the registry's create-and-open primitive. This keeps the
-    // mkpath / openUrl pair in one place so `installShaderPack` and the
-    // "Open Folder" button can never drift apart on what counts as the
-    // user shader directory.
-    m_shaderRegistry->openUserShaderDirectory();
 }
 
 bool OverlaysPageController::installShaderPack(const QString& sourceUrl)
@@ -427,19 +416,6 @@ QVariantList OverlaysPageController::shaderEffectUsages(const QString& effectId)
     });
     out.append(layoutRows);
     return out;
-}
-
-int OverlaysPageController::shaderEffectLayoutUsageCount(const QString& effectId) const
-{
-    if (!m_settings || effectId.isEmpty())
-        return 0;
-    // The same per-layout test shaderEffectUsages applies to build its layout
-    // rows, so the count always matches the rows the dialog lists under it.
-    const OverlayShaderTree tree = m_settings->overlayShaderTree();
-    const QStringList overridden = tree.overriddenLayouts();
-    return static_cast<int>(std::count_if(overridden.cbegin(), overridden.cend(), [&](const QString& layoutId) {
-        return tree.directOverride(layoutId).shaderId == effectId;
-    }));
 }
 
 } // namespace PhosphorPlacementSettings
