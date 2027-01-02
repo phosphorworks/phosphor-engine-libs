@@ -479,6 +479,18 @@ int AnimationsPageController::applyShaderGroupWrite(
     const std::function<std::optional<PhosphorAnimationShaders::ShaderProfile>(
         const PhosphorAnimationShaders::ShaderProfile& stored, bool hasStored)>& build)
 {
+    return applyShaderGroupWrite(
+        rawPaths, context, preflight,
+        [&build](const QString& /*path*/, const PhosphorAnimationShaders::ShaderProfile& stored, bool hasStored) {
+            return build(stored, hasStored);
+        });
+}
+
+int AnimationsPageController::applyShaderGroupWrite(
+    const QStringList& rawPaths, QLatin1String context, const std::function<bool()>& preflight,
+    const std::function<std::optional<PhosphorAnimationShaders::ShaderProfile>(
+        const QString& path, const PhosphorAnimationShaders::ShaderProfile& stored, bool hasStored)>& build)
+{
     using namespace PhosphorAnimationShaders;
     if (!m_settings) {
         // Named, because a page with no settings object answers 0 to every
@@ -521,7 +533,7 @@ int AnimationsPageController::applyShaderGroupWrite(
             continue;
         const bool hasStored = tree.hasOverride(path);
         const ShaderProfile stored = hasStored ? tree.directOverride(path) : ShaderProfile{};
-        const std::optional<ShaderProfile> wanted = build(stored, hasStored);
+        const std::optional<ShaderProfile> wanted = build(path, stored, hasStored);
         if (!wanted.has_value()) {
             // "Store nothing here." Removing beats storing an empty profile: a
             // no-op entry still reads as a real override to the pruner, the
@@ -710,15 +722,36 @@ int AnimationsPageController::setShaderParameterOnPaths(const QStringList& rawPa
     }
     return applyShaderGroupWrite(
         rawPaths, QLatin1String("setShaderParameterOnPaths"), {},
-        [&](const ShaderProfile& stored, bool /*hasStored*/) -> std::optional<ShaderProfile> {
+        [&](const QString& path, const ShaderProfile& stored, bool /*hasStored*/) -> std::optional<ShaderProfile> {
             // From the stored profile, so `effectId` and
             // `presetId` stay exactly as they were: a
             // parameter edit is not a pack pick and not a
             // preset pick.
             ShaderProfile profile = stored;
-            QVariantMap params = profile.parameters.value_or(QVariantMap());
+            // A map of its own replaces the whole map that the path inherits. So
+            // the first edit takes the inherited values along. Without them each
+            // other parameter goes to the default of the pack.
+            const QVariantMap inherited = parametersFromAncestor(path);
+            QVariantMap params = profile.parameters.value_or(inherited);
+            if (!profile.parameters.has_value() && profile.effectId.has_value()) {
+                // For a pack of its own, only the values that this pack has.
+                QVariantMap known;
+                for (const QVariant& entry : shaderParameters(*profile.effectId)) {
+                    const QString id = entry.toMap().value(QLatin1String("id")).toString();
+                    if (const auto it = inherited.constFind(id); it != inherited.cend())
+                        known.insert(id, *it);
+                }
+                params = known;
+            }
             params.insert(paramId, value);
             const QVariantMap bounded = boundedWrittenMap(params, QLatin1String("setShaderParameterOnPaths"));
+            // The values of the ancestor again: the path follows the ancestor, and
+            // later changes of the ancestor apply here too. A path with a pack or
+            // a preset of its own keeps its values, which are for that pack.
+            if (!profile.effectId.has_value() && !profile.presetId.has_value()
+                && playsSameParameters(path, bounded, inherited)) {
+                return std::nullopt;
+            }
             // Prune to nullopt when bounding left nothing, exactly as the two
             // siblings do. `boundedWrittenMap` drops an over-long key or string
             // value, so the single key the user moved can be the one dropped.

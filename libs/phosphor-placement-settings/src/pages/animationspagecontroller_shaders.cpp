@@ -44,6 +44,7 @@
 #include <PhosphorAnimation/ProfilePaths.h>
 
 #include <QDir>
+#include <QJsonValue>
 #include <QLoggingCategory>
 #include <QStandardPaths>
 
@@ -202,6 +203,18 @@ QVariantMap AnimationsPageController::resolvedShaderProfile(const QString& path)
 
 QVariantMap AnimationsPageController::inheritedShaderParameters(const QString& path) const
 {
+    if (!m_settings || !isValidEventPath(path))
+        return {};
+    // An engaged map of the path's own, even an empty one, replaces every
+    // ancestor's map in `ShaderProfile::overlay`, so nothing is inherited.
+    const PhosphorAnimationShaders::ShaderProfileTree& tree = shaderTree();
+    if (tree.hasOverride(path) && tree.directOverride(path).parameters.has_value())
+        return {};
+    return ancestorShaderParameters(path);
+}
+
+QVariantMap AnimationsPageController::ancestorShaderParameters(const QString& path) const
+{
     using namespace PhosphorAnimationShaders;
     if (!m_settings || !isValidEventPath(path))
         return {};
@@ -209,10 +222,6 @@ QVariantMap AnimationsPageController::inheritedShaderParameters(const QString& p
     if (shaderPathResolvesInIsolation(path))
         return {};
     const ShaderProfileTree& tree = shaderTree();
-    // An engaged map of the path's own, even an empty one, replaces every
-    // ancestor's map in `ShaderProfile::overlay`, so nothing is inherited.
-    if (tree.hasOverride(path) && tree.directOverride(path).parameters.has_value())
-        return {};
     // The walk of `ShaderProfileTree::resolve`, nearest first: the nearest
     // ancestor with an engaged map is the last one the overlay applies. The
     // walk stops at the isolation root, above which nothing reaches the path.
@@ -236,6 +245,58 @@ QVariantMap AnimationsPageController::inheritedShaderParameters(const QString& p
         cursor = PhosphorAnimation::ProfilePaths::parentPath(cursor);
     }
     return {};
+}
+
+QVariantMap AnimationsPageController::parametersFromAncestor(const QString& path) const
+{
+    return ancestorShaderParameters(path).value(QLatin1String("parameters")).toMap();
+}
+
+bool AnimationsPageController::playsSameParameters(const QString& path, const QVariantMap& left,
+                                                   const QVariantMap& right) const
+{
+    // A parameter that a map does not have plays the value of the preset, and the default of the pack without one.
+    // This controller does not know the values of a preset, so with a preset only equal maps play the same.
+    const QVariantMap resolved = resolvedShaderProfile(path);
+    const QString effectId = resolved.value(QLatin1String("effectId")).toString();
+    const QVariantList declared = shaderParameters(effectId);
+    if (declared.isEmpty() || !resolved.value(QLatin1String("presetId")).toString().isEmpty())
+        return QJsonValue::fromVariant(left) == QJsonValue::fromVariant(right);
+    return std::ranges::all_of(declared, [&](const QVariant& entry) {
+        const QVariantMap parameter = entry.toMap();
+        const QString id = parameter.value(QLatin1String("id")).toString();
+        const QVariant fallback = parameter.value(QLatin1String("default"));
+        // As JSON, because a slider writes a double where the file has an integer.
+        return QJsonValue::fromVariant(left.value(id, fallback)) == QJsonValue::fromVariant(right.value(id, fallback));
+    });
+}
+
+bool AnimationsPageController::playsSame(const QString& path, const QString& other) const
+{
+    using PhosphorAnimation::Profile;
+    const QVariantMap timing = resolvedProfile(path);
+    const QVariantMap otherTiming = resolvedProfile(other);
+    const QString curve = timing.value(QLatin1String(Profile::JsonFieldCurve)).toString();
+    if (curve != otherTiming.value(QLatin1String(Profile::JsonFieldCurve)).toString())
+        return false;
+    // A spring has no duration.
+    const QLatin1String durationKey(Profile::JsonFieldDuration);
+    if (!curve.startsWith(QLatin1String("spring:"))
+        && timing.value(durationKey).toInt() != otherTiming.value(durationKey).toInt()) {
+        return false;
+    }
+    if (!supportsShaderLeg(path))
+        return true;
+    const QVariantMap shader = resolvedShaderProfile(path);
+    const QVariantMap otherShader = supportsShaderLeg(other) ? resolvedShaderProfile(other) : QVariantMap();
+    const QString effectId = shader.value(QLatin1String("effectId")).toString();
+    if (effectId != otherShader.value(QLatin1String("effectId")).toString())
+        return false;
+    return effectId.isEmpty()
+        || (shader.value(QLatin1String("presetId")).toString()
+                == otherShader.value(QLatin1String("presetId")).toString()
+            && playsSameParameters(path, shader.value(QLatin1String("parameters")).toMap(),
+                                   otherShader.value(QLatin1String("parameters")).toMap()));
 }
 
 QStringList AnimationsPageController::stockSuppressedEvents() const
